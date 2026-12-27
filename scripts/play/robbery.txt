@@ -1,0 +1,80 @@
+# The corner market behind its counter: the staff's door, the alarm, the recorder, the safe by ear and by charge, and the keeper who
+# opens it with a gun in the back.
+#   node scripts/smoke.mjs --play scripts/play/robbery.txt --out test-results/robbery
+# Look at: the walls and the door behind the sales floor, the lamps on the box and the camera, the safe open and shut, the hands.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+place 72.97 98 0
+wait 2
+walk 72.97 102.6
+turn 0 0.12
+wait 0.5
+shot 01-the-counter
+place 69.87 112.6 0
+wait 0.5
+shot 02-the-door
+tap e
+wait 1
+shot 03-open
+walk 69.87 114.6
+wait 0.3
+shot 04-inside
+walk 67.37 114.1
+theft pick
+wait 0.2
+tap e
+wait 1
+shot 05-the-alarm
+wait 6
+walk 68.67 116.8
+wait 0.2
+tap e
+wait 1.5
+shot 06-the-recorder
+wait 4
+walk 66.07 116.7
+wait 0.3
+shot 07-the-safe
+tap e
+until menu 5
+shot 08-the-list
+tap enter
+wait 1
+shot 09-the-dial
+wait 9
+shot 10-open
+tap e
+wait 1
+shot 11-packing
+wait 3.5
+reads 3 The safe of Wren Corner Market
+shot 12-empty
+state
+stars 0
+# ---- an hour later: the shop is in order again, and this time it is loud
+place 250 256 0
+wait 70
+rob gear
+place 66.07 116.5 0
+wait 1
+shot 13-shut-again
+tap e
+until menu 5
+tap up
+wait 0.3
+shot 14-the-charge
+tap enter
+wait 0.6
+shot 15-the-fuse
+walk 69.87 114.3 10
+wait 0.4
+tap e
+wait 1
+walk 69.87 108 10
+until stars:1 30
+shot 16-after
+state
+stars 0

@@ -370,6 +370,7 @@ pub struct News<'w, 's> {
     clear: MessageReader<'w, 's, ClearStars>,
     set: MessageReader<'w, 's, SetStars>,
     traced: MessageReader<'w, 's, wants::Traced>,
+    pictured: MessageReader<'w, 's, wants::Pictured>,
     bodies: Query<'w, 's, &'static Body, With<Vehicle>>,
     fired: MessageReader<'w, 's, Fired>,
     alarms: MessageReader<'w, 's, Alarm>,
@@ -531,6 +532,9 @@ pub fn hear(
     }
     for set in news.set.read() {
         p.level.at_least(set.stars.min(5), mark.at, now);
+    }
+    for wants::Pictured(wears) in news.pictured.read() {
+        p.level.pictured(*wears);
     }
     let cleared = news.clear.read().count() > 0;
     // Back at the hospital or the station, or an older game: nobody remembers.

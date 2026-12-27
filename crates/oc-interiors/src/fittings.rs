@@ -124,7 +124,11 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
         Kind::Bank => {
             // To the left stands whoever has business; the desks are on the right.
             k.panes(at(0.0, 13.5, Out), 1.8, 1.04, 2.2);
-            k.vault(at(3.5, 15.3, Out));
+            // What the public sees; the money of the day is behind the staff's door.
+            k.vault(at(-3.6, 15.3, Out));
+            if let Some(b) = oc_economy::backroom::of(room.name) {
+                k.back_room(b);
+            }
             for d in [3.0, 6.0] {
                 k.desk(at(3.7, d, Left), WOOD);
                 k.chair(at(2.55, d, Right), 0x5b4a3c);
@@ -247,9 +251,13 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.counter([0.75, 9.5], 0.84, [0.2, 0.6]);
             for (i, d) in [7.0, 9.6, 12.2, 14.8].into_iter().enumerate() {
                 k.produce(at(-4.8, d, Out), HEAPS[i % 4]);
-                k.produce(at(4.6, d, Out), HEAPS[(i + 2) % 4]);
+                // The back room is further in on this side.
+                if d < 11.0 {
+                    k.produce(at(4.9, d, Out), HEAPS[(i + 2) % 4]);
+                }
             }
-            for (x, name) in [(-4.8, "FRUIT"), (4.6, "ROOTS")] {
+            k.back_room(oc_economy::backroom::of("market").expect("it has one"));
+            for (x, name) in [(-4.8, "FRUIT"), (4.9, "ROOTS")] {
                 hanging(k, x, 6.2, name);
             }
             k.sign(at(0.0, back, Out), 2.9, "WREN CORNER MARKET", 0.06, 0x3d5539, CREAM);

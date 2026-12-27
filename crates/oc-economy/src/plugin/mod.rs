@@ -82,6 +82,8 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::Ring>()
             .add_message::<wants::LiftSold>()
             .init_resource::<wants::Lift>()
+            .init_resource::<wants::BackRooms>()
+            .add_message::<wants::SafeOpened>()
             .init_resource::<wants::Rebate>()
             .init_resource::<Desk>()
             .init_resource::<Ferry>()

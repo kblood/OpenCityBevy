@@ -190,6 +190,13 @@ impl Level {
         }
     }
 
+    /// They have a picture of whoever they look for.
+    pub fn pictured(&mut self, wears: Clothes) {
+        if self.stars() > 0 {
+            self.described(Some(wears));
+        }
+    }
+
     /// The suspect did something. Nobody knows yet: only [`Level::call`] tells the police.
     pub fn commit(&mut self, offence: Offence, now: f64) -> u32 {
         if let Some(act) = self.acts.back_mut()

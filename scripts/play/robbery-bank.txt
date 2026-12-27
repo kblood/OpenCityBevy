@@ -1,0 +1,59 @@
+# The bank: the guard on their round, the staff's door behind the ropes, and what the guard does with a gun in their face.
+#   node scripts/smoke.mjs --play scripts/play/robbery-bank.txt --out test-results/robbery-bank
+# Look at: the guard walks and stands, the walls of the room beside the counter, hands up or a gun, the teller's way to the safe.
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+place 89.97 128 0
+wait 3
+walk 89.97 143.5
+wait 1
+face 91.5 1.5 152
+wait 0.5
+shot 01-inside
+wait 8
+shot 02-the-round
+walk 88 149.5
+face 87 1.5 152
+wait 0.5
+shot 03-the-door
+wait 5
+state
+give pistol 40
+wait 0.5
+walk 90.6 151.6
+face 89.97 1.5 155.45
+grip aim
+wait 1
+shot 04-the-teller
+wait 6
+shot 05-the-guard
+tap e
+wait 0.6
+face 89.97 1.5 155.45
+wait 0.3
+shot 06-the-order
+tap e
+wait 3
+shot 07-on-the-way
+grip off
+walk 89 150.4
+face 87 1.5 152
+grip aim
+wait 5
+shot 08-through-the-door
+wait 12
+grip off
+shot 09-open
+walk 87.07 150.6
+walk 87.07 153
+walk 85.37 154.8
+tap e
+wait 0.5
+hold space 3.4
+reads 3 The safe of
+shot 10-paid
+state
+stars 0

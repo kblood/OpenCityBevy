@@ -42,6 +42,8 @@ pub struct Sees {
     pub alive: bool,
     /// The robber reaches for the money.
     pub grab: bool,
+    /// The alarm under the counter is cut off.
+    pub hushed: bool,
     pub dt: f32,
 }
 
@@ -156,7 +158,7 @@ impl Stickup {
                 self.aimed = if sees.aimed { self.aimed + sees.dt } else { 0.0 };
                 if self.aimed >= HOLD {
                     *self = Stickup { state: State::Robbed, seed, ..self.again() };
-                    if temper(seed) == Temper::Sly {
+                    if temper(seed) == Temper::Sly && !sees.hushed {
                         self.call = Some(between(seed, 0, 3, 1.2, 3.4));
                     }
                     out.push(Event::Started);

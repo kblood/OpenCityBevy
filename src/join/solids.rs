@@ -219,5 +219,6 @@ mod tests {
             assert!(!super::changes(&format!("economy/house/{}", h.id)));
         }
         assert!(super::changes("economy/shutter/wren"));
+        assert!(super::changes("robbery/leaf/market"));
     }
 }

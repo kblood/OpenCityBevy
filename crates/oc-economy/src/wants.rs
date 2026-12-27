@@ -136,6 +136,23 @@ pub struct CarFetched {
     pub body: Option<Entity>,
 }
 
+/// How it stands behind each counter with a back room, in the order of [`BACKS`](crate::backroom::BACKS). **Core writes it** from the
+/// robberies.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct BackRooms(pub Vec<BackRoom>);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BackRoom {
+    /// The safe stands open, or is empty.
+    pub open: bool,
+    /// The alarm is cut off.
+    pub hushed: bool,
+    /// Somebody drills there, or worse.
+    pub noise: bool,
+}
+/// The keeper of this shop has opened the safe for a gun. Written here, **core** hands it on.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SafeOpened(pub &'static str);
+
 /// The alarm of this car goes off: `by` was at its door. Anybody may write it, **this crate answers it**.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Ring {
