@@ -474,6 +474,11 @@ fn input(
             if hud.did.now("cancel") || close {
                 act(Action::Back);
             }
+            // The key that takes the phone out puts it away, and leads back from a page of somebody else's. No list uses it otherwise.
+            let phone = bindings.get("phone", Side::Keys);
+            if crate::handset::is_phone(&menu.owner) && phone.with.is_empty() && hud.devices.keys.just.contains(&phone.control) {
+                act(if menu.owner == "phone" { Action::Phone } else { Action::Back });
+            }
             if let Some(dot) = aim.and_then(|words| sheet.dot_of(w, h, words)) {
                 (cursor, moved, hud.cursor) = (Some(dot), true, Some(dot));
             }

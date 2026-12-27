@@ -71,6 +71,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     }
     if st.pressed.now(Action::Phone) {
         close(&mut desk.phone, st);
+        st.pressed.just.clear();
         return;
     }
     let keys = [
