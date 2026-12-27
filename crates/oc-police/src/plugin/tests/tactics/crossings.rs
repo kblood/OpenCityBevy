@@ -169,3 +169,18 @@ fn a_crew_that_got_out_while_the_car_backed_off_drives_on_later() {
         assert!(seconds < 25, "it stands at {}", g.outline(car).at);
     }
 }
+
+/// A crew that goes back before whoever comes does not do so before the one they hunt.
+#[test]
+fn a_crew_makes_way_for_others_but_not_for_the_suspect() {
+    let mut g = Game::hunt(1);
+    let (at, nose) = (Vec2::new(14.0, -102.0), Vec2::X);
+    let car = g.car_of_the_hunt(at, PI / 2.0);
+    let other = g.make_car(Vec3::new(21.5, 0.0, -102.0), -PI / 2.0, 1);
+    g.send(GetIn { who: g.me, car: other, seat: 0, force: true });
+    g.run(0.1);
+    let suspects = g.police().mark.as_ref().unwrap().car;
+    assert_eq!(suspects, Some(other));
+    let way = |g: &mut Game, suspects| units::nose_to_nose(&g.police(), car, at, nose, suspects);
+    assert!(way(&mut g, None) && !way(&mut g, suspects));
+}
