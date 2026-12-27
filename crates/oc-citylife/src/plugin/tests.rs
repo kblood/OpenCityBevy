@@ -541,6 +541,22 @@ fn two_play_tennis_until_it_rains_and_leave_by_the_door() {
         }
     }
     assert!(moved.iter().all(|m| (0.8..9.0).contains(m)), "{moved:?}");
+    // The player takes the place of the first: that one looks on from beside the net, the second runs where the match wants them.
+    let open = g.app.world().resource::<Courts>().0.clone();
+    let here = open.iter().find(|c| c.id == court).unwrap();
+    let [first, second] = here.players.unwrap();
+    let goal = flat(here.at) + Vec2::new(here.yaw.sin(), here.yaw.cos()) * 9.0;
+    let joined = Joined(Some(Match { id: court, side: 0, goal, pace: 4.0, arm: Some(0.0) }));
+    g.app.insert_resource(joined);
+    g.run(8.0);
+    assert!(flat(g.at(second)).distance(goal) < 0.5);
+    let aside = flat(g.at(first)).distance(flat(here.at));
+    assert!((6.8..8.0).contains(&aside), "{aside}");
+    assert_eq!((things(&mut g, Gear::Racket), things(&mut g, Gear::TennisBall)), (2, 0));
+    assert!(g.app.world().get::<Posture>(second).is_some() && g.app.world().get::<Posture>(first).is_none());
+    g.app.insert_resource(Joined::default());
+    g.run(6.0);
+    assert_eq!(things(&mut g, Gear::TennisBall), 1);
     // In the rain, with the player looking on, they go out by the door and then with the crowd.
     g.app.insert_resource(View { eye, forward: Vec3::Z });
     g.app.world_mut().resource_mut::<Weather>().rain = 0.8;

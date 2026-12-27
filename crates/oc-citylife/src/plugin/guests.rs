@@ -149,7 +149,7 @@ pub(super) struct Out<'w, 's> {
 pub(super) fn minds(
     mut out: Out,
     (town, clock, view, wheel): (Res<Town>, Res<Clock>, Res<View>, Res<ride::Wheel>),
-    places: Res<Places>,
+    (places, joined): (Res<Places>, Res<Joined>),
     me: Me,
     mut guests: Query<Row, Without<Player>>,
     mut players: Local<usize>,
@@ -187,7 +187,10 @@ pub(super) fn minds(
         }
 
         // Hours have passed in a moment, or the player was carried here: whoever was about to leave has long gone.
-        let stays = l.open && g.spot < l.grant && matches!(g.state, State::Coming | State::There);
+        // Nobody leaves the player in the middle of a match.
+        let joined = joined.0.filter(|m| m.id == g.venue);
+        let wanted = joined.is_some() || l.open && g.spot < l.grant;
+        let stays = wanted && matches!(g.state, State::Coming | State::There);
         if places.leapt == now && !stays {
             if !g.recruit {
                 out.commands.entity(e).try_despawn();
@@ -209,7 +212,7 @@ pub(super) fn minds(
         }
 
         if matches!(g.state, State::Coming | State::There) {
-            if l.open && g.spot < l.grant {
+            if wanted {
                 g.leaves = 0.0;
             } else if g.leaves == 0.0 {
                 // Rain hurries them; otherwise they leave one after another.
@@ -292,9 +295,19 @@ pub(super) fn minds(
                         Walk { way: to.normalize_or_zero(), speed: if speed < 0.5 { 0.0 } else { speed }, face: Some(look), jump: false };
                 }
                 Does::Play { who, on } => {
-                    let to = if l.playing { on.stand(who, now) } else { spot.at } - at;
-                    let look = if l.playing { on.looks(who, now) } else { spot.yaw };
-                    let speed = (to.length() * 3.0).min(games::PACE);
+                    let (to, look, pace) = match joined {
+                        // Whoever makes room for the player looks on from beside the net.
+                        Some(m) if m.side == who => {
+                            let aside = on.place(Vec2::new(7.1, if who == 0 { -2.2 } else { 2.2 }));
+                            let to = on.at - at;
+                            (aside, to.x.atan2(to.y), 2.2)
+                        }
+                        Some(m) => (m.goal, spot.yaw, m.pace),
+                        None if l.playing => (on.stand(who, now), on.looks(who, now), games::PACE),
+                        None => (spot.at, spot.yaw, games::PACE),
+                    };
+                    let to = to - at;
+                    let speed = (to.length() * 3.0).min(pace);
                     wish =
                         Walk { way: to.normalize_or_zero(), speed: if speed < 0.5 { 0.0 } else { speed }, face: Some(look), jump: false };
                 }

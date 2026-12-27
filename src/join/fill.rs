@@ -28,7 +28,7 @@ use oc_hideouts::{
     stash::BUYERS,
     turf::{CORNERS, SPOTS},
 };
-use oc_leisure::places::{CABINETS, GOLF_DESK, KEEPERS, RANGE_DESK, STALL};
+use oc_leisure::places::{CABINETS, GOLF_DESK, KEEPERS, POOL, RANGE_DESK, STALL};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -196,7 +196,10 @@ fn places(folder: &Path) -> Vec<(&'static str, Vec3)> {
     put("a place of the city life", venues.iter().flat_map(|v| v.spots.iter().map(|s| s.at).chain([v.gate])).collect());
     let stops = oc_transit::lines::Place::all().flat_map(|q| (0..5).flat_map(move |n| [q.stop().queue(n), q.stop().off(n)]));
     put("a bus stop", stops.collect());
-    put("a game", oc_leisure::hoops::SPOTS.into_iter().chain(CABINETS).chain([GOLF_DESK, RANGE_DESK, STALL]).collect());
+    put(
+        "a game",
+        oc_leisure::hoops::SPOTS.into_iter().chain(CABINETS).chain([GOLF_DESK, RANGE_DESK, STALL, POOL + Vec2::Y * 2.05]).collect(),
+    );
     put("a keeper of a game", KEEPERS.iter().map(|k| k.at).collect());
     put("somebody at the shore", oc_encounters::place::owners().chain(oc_encounters::place::machines().map(|m| m.0)).collect());
     put("a bicycle stand", oc_cycling::stands::STANDS.iter().flat_map(|s| [-1.6, 0.0, 1.6].map(|x| s.point(x, 0.0))).collect());

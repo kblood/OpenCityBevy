@@ -32,18 +32,18 @@ const LEAVE: &str = "{interact}: leave";
 const AGAIN: &str = "{fire}: once more   {interact}: leave";
 
 /// All that a game may look at in a frame.
-struct Now<'a> {
-    keys: Keys,
+pub(super) struct Now<'a> {
+    pub keys: Keys,
     /// Up or down with the mouse or the right stick, and sideways, as parts of full speed.
     turn: f32,
     me: Entity,
-    body: &'a Body,
-    view: &'a View,
-    clock: &'a Clock,
+    pub body: &'a Body,
+    pub view: &'a View,
+    pub clock: &'a Clock,
     town: &'a Town,
     /// In a boat, see [`Hips`].
     hips: f32,
-    dt: f32,
+    pub dt: f32,
 }
 
 /// Where somebody stands who putts from `ball` along `aim`: the ball before their feet, the hole to their left.
@@ -58,22 +58,22 @@ pub(super) fn to_tee(who: Entity, hole: usize, floor: f32) -> Teleport {
 }
 
 /// A thing one metre long along +z, laid from one place to another.
-fn stretch(from: Vec3, to: Vec3) -> Transform {
+pub(super) fn stretch(from: Vec3, to: Vec3) -> Transform {
     let way = to - from;
     let long = way.length().max(0.01);
     let turned = Quat::from_rotation_y(way.x.atan2(way.z)) * Quat::from_rotation_x(-(way.y / long).clamp(-1.0, 1.0).asin());
     Transform { translation: from, rotation: turned, scale: Vec3::new(1.0, 1.0, long) }
 }
 /// From somebody's own frame, which is to the left, up and ahead of their feet, to the city.
-fn before(feet: Vec3, yaw: f32, p: Vec3) -> Vec3 {
+pub(super) fn before(feet: Vec3, yaw: f32, p: Vec3) -> Vec3 {
     feet + Quat::from_rotation_y(yaw) * p
 }
 /// Both fists on something long that lies from one place to another in the player's own frame, so far from its start.
-fn grip(yaw: f32, from: Vec3, to: Vec3, fists: [f32; 2], bent: bool) -> Grip {
+pub(super) fn grip(yaw: f32, from: Vec3, to: Vec3, fists: [f32; 2], bent: bool) -> Grip {
     let way = (to - from).normalize_or(Vec3::Y);
     Grip { at: fists.map(|far| from + way * far), yaw, fists: true, bent }
 }
-fn at(place: Vec3) -> Transform {
+pub(super) fn at(place: Vec3) -> Transform {
     Transform::from_translation(place)
 }
 /// The fishing line in pieces, each a little less than a dot of the picture at its own distance from the eye. In one piece it would be
@@ -94,14 +94,28 @@ fn thread(l: &mut Leisure, from: Vec3, to: Vec3, eye: Vec3) {
 pub(super) fn play(
     mut l: ResMut<Leisure>,
     (clock, town, view, wallet, wanted, hips): (Res<Clock>, Res<Town>, Res<View>, Res<Wallet>, Res<Wanted>, Res<Hips>),
-    (mut pressed, mut playing): (ResMut<Pressed>, ResMut<Playing>),
+    (mut pressed, mut playing, mut matched, mut partner, courts): (
+        ResMut<Pressed>,
+        ResMut<Playing>,
+        ResMut<Match>,
+        ResMut<Partner>,
+        Res<Courts>,
+    ),
     player: Query<Hero, With<Player>>,
-    boats: Boats,
+    (boats, people): (Boats, Query<&Body, (With<Person>, Without<Player>)>),
     mut hurts: MessageReader<Hurt>,
     mut out: Out,
 ) {
     let l = &mut *l;
     l.scene.clear();
+    if matched.0.is_some() {
+        matched.0 = None;
+    }
+    if partner.0.is_some() {
+        partner.0 = None;
+    }
+    l.rival = None;
+    let mut beside = None;
     let Ok((me, body, act, seated, dead)) = player.single() else {
         l.session = None;
         hurts.clear();
@@ -115,14 +129,29 @@ pub(super) fn play(
         }
         return;
     };
-    let reach = if matches!(s.game, Game::Golf(_) | Game::Hoops(_)) { ABOUT } else { ON_THE_SPOT };
-    let gone = match s.boat {
-        Some(boat) => {
-            let drifts = boats.get(boat).is_ok_and(|(b, ..)| flat(b.velocity).length() > DRIFTS);
-            drifts || seated.is_none_or(|s| s.car != boat)
-        }
-        None => seated.is_some() || body.at.distance(s.start) > reach,
+    let reach = if matches!(s.game, Game::Golf(_) | Game::Hoops(_) | Game::Tennis(_) | Game::Pool(_)) { ABOUT } else { ON_THE_SPOT };
+    // The other player may be frightened away.
+    let rival = match &s.game {
+        Game::Tennis(set) => set.rival(&courts),
+        Game::Pool(_) => l.posts[places::RIVAL].who(),
+        _ => None,
     };
+    let rival = rival.and_then(|e| Some((e, people.get(e).ok()?)));
+    let alone = matches!(s.game, Game::Tennis(_) | Game::Pool(_)) && rival.is_none();
+    if alone {
+        if matches!(s.game, Game::Pool(_)) && s.result.is_none() {
+            out.pay(STAKE, "Your stake");
+        }
+        out.note("Nobody is left to play with");
+    }
+    let gone = alone
+        || match s.boat {
+            Some(boat) => {
+                let drifts = boats.get(boat).is_ok_and(|(b, ..)| flat(b.velocity).length() > DRIFTS);
+                drifts || seated.is_none_or(|s| s.car != boat)
+            }
+            None => seated.is_some() || body.at.distance(s.start) > reach,
+        };
     let left = pressed.now(Action::Interact) || pressed.now(Action::EnterCar);
     if left || gone || hurt || dead || caught(act) || wanted.stars > 0 {
         pressed.focus = Focus::Game;
@@ -159,7 +188,7 @@ pub(super) fn play(
         if *left <= 0.0 || off.length() < 0.02 {
             s.face = None;
         }
-    } else if !matches!(s.game, Game::Arcade(_)) {
+    } else if !matches!(s.game, Game::Arcade(_) | Game::Tennis(_)) {
         show.turn.x = -keys.step.x * FINE * dt;
     }
     if let Some((spot, _)) = s.spot {
@@ -178,6 +207,17 @@ pub(super) fn play(
         Game::Golf(_) => golf(l, &mut s, &now, &mut show, &mut out),
         Game::Range(_) => range(l, &mut s, &now, &mut show, &mut out),
         Game::Arcade(_) => arcade(l, &mut s, &now, &mut show, &mut out),
+        Game::Tennis(_) => {
+            matched.0 = rival.and_then(|r| tennis::play(l, &mut s, &now, r.1, &mut show, &mut out));
+        }
+        Game::Pool(_) => {
+            if let Some((who, body)) = rival
+                && let Some((goal, hands)) = pool::play(l, &mut s, &now, body, &mut show, &mut out)
+            {
+                l.rival = Some(goal);
+                beside = Some((who, hands));
+            }
+        }
     }
     if !was_over {
         s.ended = s.time;
@@ -188,6 +228,9 @@ pub(super) fn play(
         show.bar = None;
     }
     *playing = show;
+    if beside.is_some() {
+        partner.0 = beside;
+    }
     l.session = Some(s);
 }
 
@@ -208,6 +251,9 @@ fn rest(l: &mut Leisure, body: &Body, clock: &Clock) {
             l.show(Prop::Basketball, at(over(hoops::SPOTS[0] + Vec2::new(0.5, -0.3), l.floors.court + hoops::BALL)));
         }
     }
+    if p.distance(places::POOL) < 45.0 && !running(l, |g| matches!(g, Game::Pool(_))) {
+        l.racked();
+    }
     if p.distance(Vec2::new(STAND.x, STAND.z)) < SEEN && !running(l, |g| matches!(g, Game::Range(_))) {
         boards(l, &range::resting());
     }
@@ -227,12 +273,19 @@ fn boards(l: &mut Leisure, all: &[range::Board]) {
 
 /// The same game once more, for the same money.
 fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) {
+    let level = l.level();
+    if let Game::Tennis(set) = &mut s.game {
+        set.again(level);
+        (s.result, s.word.left) = (None, 0.0);
+        return;
+    }
     let fun = match &s.game {
         Game::Hoops(_) => Fun::Hoops,
         Game::Golf(_) => Fun::Golf,
         Game::Range(_) => Fun::Range,
         Game::Arcade(_) => Fun::Arcade,
-        Game::Fish(_) => return,
+        Game::Pool(_) => Fun::Pool,
+        Game::Fish(_) | Game::Tennis(_) => return,
     };
     let price = l.price(fun);
     if cash < price {
@@ -244,6 +297,9 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
     s.game = l.fresh(fun);
     (s.result, s.best, s.waited, s.since) = (None, None, 0.0, 9.0);
     s.word.left = 0.0;
+    if fun == Fun::Pool {
+        s.face = Some(pool::VIEW);
+    }
     if fun == Fun::Golf {
         s.face = Some(TEE_VIEW);
         out.teleport.write(to_tee(now.me, 0, l.floors.golf));

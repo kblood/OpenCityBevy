@@ -48,9 +48,10 @@ pub struct CitylifePlugin;
 impl Plugin for CitylifePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Built>().init_resource::<Lamps>().init_resource::<Stalls>().init_resource::<Rider>();
+        app.init_resource::<Courts>().init_resource::<Joined>();
         app.init_resource::<Places>().init_resource::<ride::Wheel>();
         app.add_message::<News>().add_message::<Return>().add_message::<Witnessed>().add_message::<CallStopped>().add_message::<Shell>();
-        let think = (open, restart, tend, listen, fill, guests::minds).chain();
+        let think = (open, restart, tend, courts, listen, fill, guests::minds).chain();
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
         // All others offer what a key does while they think: only then is it known whether the key is free.
         app.add_systems(Update, (ride::board, ride::turn, chat).chain().in_set(Phase::Move).run_if(resource_exists::<Town>));
@@ -341,6 +342,19 @@ fn tend(
     }
     signs.lamps.set_if_neq(Lamps(lamps));
     signs.stalls.set_if_neq(Stalls(stalls));
+}
+
+/// The tennis courts about, and who plays there.
+fn courts(places: Res<Places>, guests: Query<(Entity, &Guest)>, mut courts: ResMut<Courts>) {
+    let near = |l: &&Live| l.near && l.far < 60.0 && l.venue.court().is_some_and(|c| c.game == crate::games::Game::Tennis);
+    let open = places.live.iter().enumerate().filter(|(_, l)| near(l)).filter_map(|(id, l)| {
+        let court = l.venue.court()?;
+        let who = |spot: usize| guests.iter().find(|(_, g)| g.venue == id && g.spot == spot).map(|g| g.0);
+        let players = if l.playing { who(0).zip(who(1)).map(|(a, b)| [a, b]) } else { None };
+        Some(Open { id, at: Vec3::new(court.at.x, l.gate, court.at.y), yaw: court.yaw, players })
+    });
+    let open = Courts(open.collect());
+    courts.set_if_neq(open);
 }
 
 fn sells(id: &str) -> Vec2 {

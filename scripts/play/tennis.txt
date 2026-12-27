@@ -1,0 +1,47 @@
+# A match of tennis on one of the city's courts: one of the two makes room, the player serves, and the other plays on.
+#   node scripts/smoke.mjs --play scripts/play/tennis.txt --out test-results/tennis
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 172 403 90
+wait 8
+shot tennis-01-two-play
+reads 20 PLAY TENNIS
+tap e
+wait 1.2
+shot tennis-02-one-makes-room
+wait 6
+shot tennis-03-ready-to-serve
+hold space 0.65
+shot tennis-04-the-toss space
+wait 0.25
+shot tennis-05-the-service
+wait 0.7
+shot tennis-06-they-answer
+wait 0.5
+shot tennis-07-it-comes-back
+wait 0.3
+shot tennis-07-the-ring
+wait 0.3
+tap space
+shot tennis-07-a-stroke
+wait 0.3
+shot tennis-07-and-after
+wait 4
+shot tennis-08-after-the-point
+wait 5
+shot tennis-09-their-service
+wait 1
+hold d 0.5
+shot tennis-10-running d
+wait 4
+state
+tap e
+wait 3
+shot tennis-11-they-go-on
+reads 5 PLAY TENNIS
+state

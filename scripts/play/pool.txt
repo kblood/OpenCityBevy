@@ -1,0 +1,42 @@
+# A game of pool in the park, beside the arcade: the player strikes off, and the regular plays on.
+#   node scripts/smoke.mjs --play scripts/play/pool.txt --out test-results/pool
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 99 66 -150
+wait 6
+shot pool-01-the-hall
+walk 97.3 62.1
+wait 1
+reads 20 POOL FOR
+tap e
+wait 1.5
+shot pool-02-to-the-ball
+wait 3
+shot pool-03-behind-the-ball
+hold space 1.1
+shot pool-04-drawn-back space
+wait 0.15
+shot pool-05-the-break
+wait 1.2
+shot pool-06-they-spread
+wait 9
+shot pool-07-they-walk
+wait 4
+shot pool-08-they-aim
+wait 1
+shot pool-09-they-strike
+wait 9
+state
+shot pool-10-later
+wait 8
+shot pool-11-later-still
+tap e
+wait 3
+shot pool-12-left
+reads 5 POOL FOR
+state

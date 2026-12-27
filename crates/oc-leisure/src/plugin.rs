@@ -8,7 +8,9 @@
 
 mod games;
 mod keepers;
+mod pool;
 mod stall;
+mod tennis;
 #[cfg(test)]
 mod tests;
 
@@ -21,7 +23,8 @@ use crate::{
     places::{self, CABINETS, Fun, PIERS, PLAYS},
     range::{self, Range, STAND},
     records::{BOX, Book},
-    wants::{Blocks, Hips, Laden, Lamps, Picture, Playing, Prop},
+    tennis as rules,
+    wants::{Blocks, Courts, Hips, Laden, Lamps, Match, Partner, Picture, Playing, Prop},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -39,9 +42,11 @@ pub const BAIT: i64 = 2;
 pub const ROD: i64 = 25;
 pub const COIN: i64 = 1;
 pub const FEE: i64 = 5;
+/// What each of the two puts down for a game of pool.
+pub const STAKE: i64 = 10;
 /// Within this of the park or the range its moving things are shown.
 const SEEN: f32 = 150.0;
-pub const MOST_PROPS: usize = 32;
+pub const MOST_PROPS: usize = 48;
 
 pub struct LeisurePlugin;
 impl Plugin for LeisurePlugin {
@@ -51,6 +56,9 @@ impl Plugin for LeisurePlugin {
             .init_resource::<Playing>()
             .init_resource::<Laden>()
             .init_resource::<Hips>()
+            .init_resource::<Courts>()
+            .init_resource::<Match>()
+            .init_resource::<Partner>()
             .init_resource::<Leisure>()
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
             .add_systems(
@@ -70,6 +78,8 @@ pub(crate) enum Game {
     Golf(Golf),
     Range(Range),
     Arcade(Box<arcade::Keeper>),
+    Tennis(Box<tennis::Set>),
+    Pool(Box<pool::Table>),
 }
 
 /// A game that runs.
@@ -148,6 +158,7 @@ struct Floors {
     golf: f32,
     arcade: f32,
     court: f32,
+    pool: f32,
     range: f32,
 }
 
@@ -160,6 +171,8 @@ pub struct Leisure {
     /// Everything of ours that moves or shines, as of this frame.
     scene: Vec<(Prop, Transform)>,
     posts: [keepers::Post; places::KEEPERS.len()],
+    /// Where the rival at pool goes, while they play.
+    rival: Option<pool::Goal>,
     /// The fish buyer's menu is open, with its last word.
     desk: Option<String>,
     /// The prompt we asked for in this frame, and whether the last one was the one on the screen.
@@ -179,6 +192,7 @@ impl Default for Leisure {
             floors: Floors::default(),
             scene: Vec::with_capacity(MOST_PROPS),
             posts: Default::default(),
+            rival: None,
             desk: None,
             offered: String::new(),
             shown: false,
@@ -278,6 +292,7 @@ fn settle(mut l: ResMut<Leisure>, town: Res<Town>, mut blocks: MessageWriter<Blo
         golf: floor(golf::COURSE),
         arcade: floor(places::ARCADE),
         court: floor(places::COURT),
+        pool: floor(places::POOL),
         range: floor(Vec2::new(STAND.x, STAND.z)),
     };
     l.session = None;
@@ -292,7 +307,7 @@ type Boats<'w, 's> = Query<'w, 's, (&'static Body, &'static OffRoad, &'static Ve
 fn offer(
     mut l: ResMut<Leisure>,
     (mut pressed, mut prompt, mut menu): (ResMut<Pressed>, ResMut<Prompt>, ResMut<Menu>),
-    (town, wallet, wanted, held, laden): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Held>, Res<Laden>),
+    (town, wallet, wanted, held, laden, courts): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Held>, Res<Laden>, Res<Courts>),
     player: Query<Hero, With<Player>>,
     boats: Boats,
     mut out: Out,
@@ -320,7 +335,13 @@ fn offer(
         return;
     }
 
-    let Some((fun, _)) = places::near(body.at) else { return };
+    let court = courts.0.iter().find(|c| c.holds(body.at));
+    let Some(fun) = places::near(body.at).map(|n| n.0).or(court.map(|c| Fun::Tennis(c.id))) else { return };
+    let set = court.filter(|_| matches!(fun, Fun::Tennis(_))).and_then(|c| tennis::Set::new(c, body.at, l.level()));
+    if matches!(fun, Fun::Tennis(_)) && set.is_none() {
+        l.ask(&mut prompt, RANK, "Nobody to play with now");
+        return;
+    }
     if wanted.stars > 0 {
         l.ask(&mut prompt, RANK, "Not with the police after you");
         return;
@@ -347,7 +368,9 @@ fn offer(
         return;
     }
     out.pay(-price, why(fun));
-    let mut s = Session::new(l.fresh(fun), body.at, None);
+    let face = set.as_ref().map(tennis::Set::view);
+    let game = set.map_or_else(|| l.fresh(fun), |set| Game::Tennis(Box::new(set)));
+    let mut s = Session::new(game, body.at, None);
     let feet = flat(body.at);
     match fun {
         Fun::Hoops => s.face = Some((crate::yaw_of(flat(hoops::RIM) - hoops::SPOTS[0]), 0.0, 1.2)),
@@ -367,6 +390,8 @@ fn offer(
             s.spot = Some((flat(PIERS[i].at), PIERS[i].yaw));
             s.face = Some((PIERS[i].yaw, -0.12, 1.2));
         }
+        Fun::Tennis(_) => s.face = face,
+        Fun::Pool => s.face = Some(pool::VIEW),
         Fun::Stall => {}
     }
     l.session = Some(s);
@@ -386,6 +411,8 @@ fn why(fun: Fun) -> &'static str {
         Fun::Golf => "Mini golf",
         Fun::Pier(_) => "Bait and a lent rod",
         Fun::Stall => "Fish",
+        Fun::Tennis(_) => "Tennis",
+        Fun::Pool => "Pool",
     }
 }
 
@@ -394,16 +421,22 @@ impl Leisure {
         match fun {
             Fun::Arcade => COIN,
             Fun::Range | Fun::Golf => FEE,
+            Fun::Pool => STAKE,
             Fun::Pier(_) if !self.book.rod => BAIT,
             _ => 0,
         }
     }
     fn fresh(&mut self, fun: Fun) -> Game {
         match fun {
-            Fun::Hoops | Fun::Stall => Game::Hoops(Hoops::default()),
+            // A set of tennis is made where its court is known.
+            Fun::Hoops | Fun::Stall | Fun::Tennis(_) => Game::Hoops(Hoops::default()),
             Fun::Arcade => Game::Arcade(Box::new(arcade::Keeper::new(self.chance.roll().into()))),
             Fun::Range => Game::Range(Range::default()),
             Fun::Golf => Game::Golf(Golf::default()),
+            Fun::Pool => {
+                let skill = self.skill();
+                Game::Pool(Box::new(pool::Table::new(&mut self.chance, skill)))
+            }
             Fun::Pier(i) => Game::Fish(Fishing::new(PIERS[i].waters)),
         }
     }
@@ -419,6 +452,14 @@ impl Leisure {
             Fun::Pier(_) if self.book.rod => "{interact}  FISH".into(),
             Fun::Pier(_) => format!("{{interact}}  FISH · bait and a lent rod ${BAIT}"),
             Fun::Stall => "{interact}  FISH BUYER · rods".into(),
+            Fun::Pool => {
+                let won = self.book.best("pool").map_or(String::new(), |n| format!(" · {n} won"));
+                format!("{{interact}}  POOL FOR ${STAKE}{won}")
+            }
+            Fun::Tennis(_) => {
+                let won = self.book.best("tennis").map_or(String::new(), |n| format!(" · {n} won"));
+                format!("{{interact}}  PLAY TENNIS TO {}{won}", rules::POINTS)
+            }
         }
     }
 }

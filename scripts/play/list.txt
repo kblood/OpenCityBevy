@@ -83,6 +83,7 @@ play/transit-rides.txt 270
 play/leisure.txt 200
 play/leisure-fishing.txt 200
 play/leisure-boat.txt 200
+play/tennis.txt 200
 play/wilds-road.txt 300
 play/wilds-islands.txt 300
 play/wilds-night.txt 260
@@ -276,3 +277,4 @@ play/robbery-jeweller.txt 300
 play/burglary-day.txt 420
 play/burglary-night.txt 180
 play/locks.txt 300
+play/pool.txt 200
