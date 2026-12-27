@@ -96,6 +96,20 @@ fn press(app: &mut App, action: Action) {
 fn body(app: &App, e: Entity) -> Body {
     *app.world().get::<Body>(e).unwrap()
 }
+/// Steps over the edge and to a seat, each frame a small bit of the way.
+fn aboard(app: &mut App, who: Entity) {
+    let mut before = body(app, who).at;
+    for i in 0..30 * 4 {
+        run(app, 1);
+        if app.world().get::<Seated>(who).is_some() {
+            assert!(i > 15, "aboard after {i} frames");
+            return;
+        }
+        let now = body(app, who).at;
+        assert!(now.distance(before) < 0.35, "{} m in one frame", now.distance(before));
+        before = now;
+    }
+}
 fn boats(app: &mut App) -> Vec<(Entity, Craft, Vehicle)> {
     app.world_mut().query::<(Entity, &Craft, &Vehicle)>().iter(app.world()).map(|(e, c, v)| (e, c.clone(), v.clone())).collect()
 }
@@ -107,7 +121,7 @@ fn the_player_boards_sails_out_jumps_in_and_climbs_aboard_again() {
     assert_eq!(app.world().resource::<Yard>().0.len(), BOATS.len());
     assert_eq!(app.world().resource::<Prompt>().text, "F  BOARD THE OTTER ROWING BOAT");
     press(&mut app, Action::EnterCar);
-    run(&mut app, 1);
+    aboard(&mut app, me);
     let car = app.world().get::<Seated>(me).expect("aboard").car;
     assert!(app.world().get::<Rider>(me).is_some());
     let start = body(&app, car).at;
@@ -129,7 +143,7 @@ fn the_player_boards_sails_out_jumps_in_and_climbs_aboard_again() {
     assert!(app.world().resource::<Gauges>().strength.is_some());
 
     app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
-    run(&mut app, 2);
+    aboard(&mut app, me);
     assert!(app.world().get::<Swimmer>(me).is_none() && app.world().get::<Seated>(me).is_some());
 
     // A wreck puts everybody into the water and is cleared away.
@@ -162,7 +176,7 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     // First the ordinary way: a ride along, and the skipper stays at the helm.
     run(&mut app, 1);
     press(&mut app, Action::Interact);
-    run(&mut app, 1);
+    aboard(&mut app, me);
     assert_eq!(app.world().get::<Seated>(me).map(|s| (s.car, s.seat)), Some((car, 1)));
     assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(skipper));
     app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
@@ -477,7 +491,7 @@ fn a_boat_is_not_boarded_where_the_key_stood_for_a_car() {
         let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
         app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
         press(&mut app, Action::EnterCar);
-        run(&mut app, 2);
+        aboard(&mut app, me);
         assert_eq!(app.world().get::<Seated>(me).is_some(), boards, "{line}");
     }
 }
