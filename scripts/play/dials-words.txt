@@ -85,7 +85,7 @@ board gannet_jetski 25
 stars 0
 sail 700 -300 8 stop
 out
-reads 5 BOARD THE GANNET
+reads 5 TAKE THE LOW HUM
 # Others may have their turn first, each with a pause after it.
 advice 60 Swimming
 shot dials-06-swimming

@@ -1,7 +1,8 @@
 //! The workshop's page: a list of slots, a list of choices for each, and the plates' letters. The choice under the finger is tried
 //! on the car at once; it is his after two presses.
 
-use crate::tune::{COLOURS, Choice, LETTERS, PLATE, PLATE_PRICE, SLOTS, Slot, Subject, Tune, colour_index, plate};
+use crate::tune::{COLOURS, Choice, PLATE, PLATE_PRICE, SLOTS, Slot, Subject, Tune, colour_index};
+use oc_city::lettering::EditLine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -60,8 +61,7 @@ pub struct Page {
     index: usize,
     confirming: bool,
     message: String,
-    /// Places in [`LETTERS`].
-    letters: [usize; PLATE],
+    letters: EditLine<PLATE>,
     /// Shown over the slots until he has moved.
     hint: String,
 }
@@ -69,7 +69,7 @@ pub struct Page {
 impl Page {
     pub fn new(subject: Subject, tune: Tune, paint: u32, hint: impl Into<String>) -> Page {
         let slots = SLOTS.into_iter().filter(|s| s.fits(subject)).collect();
-        let (view, letters) = (View::Slots, [0; PLATE]);
+        let (view, letters) = (View::Slots, EditLine::new(""));
         Page { tune, paint, slots, view, index: 0, confirming: false, message: String::new(), letters, hint: hint.into() }
     }
 
@@ -100,8 +100,16 @@ impl Page {
     }
     /// What the letters say now.
     pub fn text(&self) -> String {
-        let text: String = self.letters.iter().map(|&i| LETTERS.as_bytes()[i] as char).collect();
-        plate(&text)
+        self.letters.text()
+    }
+    pub fn writing(&self) -> bool {
+        self.view == View::Plate && (self.index < PLATE || self.index == PLATE && self.letters.typing && !self.confirming)
+    }
+    pub fn type_in(&mut self, typed: &str) {
+        if self.writing() {
+            self.letters.enter(&mut self.index, typed);
+            self.message.clear();
+        }
     }
     fn plate_price(&self) -> i64 {
         if self.text().is_empty() { 0 } else { PLATE_PRICE }
@@ -120,14 +128,14 @@ impl Page {
                 slot.choices().into_iter().enumerate().map(row).collect()
             }
             View::Plate => {
-                let letter = |(i, &l): (usize, &usize)| {
-                    let shown = if l == 0 { "gap".to_string() } else { (LETTERS.as_bytes()[l] as char).to_string() };
+                let letter = |(i, &l): (usize, &u8)| {
+                    let shown = if l == b' ' { "gap".to_string() } else { char::from(l).to_string() };
                     Row { text: format!("Letter {}", i + 1), right: format!("< {shown} >"), greyed: false }
                 };
                 let price = self.plate_price();
                 let text = if price == 0 { "Take the plates off".into() } else { format!("Make \"{}\"", self.text()) };
                 let order = Row { text, right: dollars(price), greyed: price > cash };
-                self.letters.iter().enumerate().map(letter).chain([order]).collect()
+                self.letters.letters.iter().enumerate().map(letter).chain([order]).collect()
             }
         };
         rows.push(Row { text: if self.view == View::Slots { DONE } else { BACK }.into(), ..Row::default() });
@@ -155,7 +163,7 @@ impl Page {
                 Some(c) => c.note.into(),
                 None => String::new(),
             },
-            View::Plate if self.index < PLATE => "Left and right change the letter".into(),
+            View::Plate if self.index < PLATE => "Type or use the arrows to change letters".into(),
             View::Plate => String::new(),
         }
     }
@@ -213,9 +221,7 @@ impl Page {
                 Did::Moved
             }
             Key::Left | Key::Right if self.view == View::Plate && self.index < PLATE => {
-                let step = if key == Key::Right { 1 } else { LETTERS.len() - 1 };
-                let letter = &mut self.letters[self.index];
-                *letter = (*letter + step) % LETTERS.len();
+                self.letters.step(self.index, key == Key::Right);
                 Did::Moved
             }
             Key::Left => Did::Turned(TURN),
@@ -236,11 +242,7 @@ impl Page {
                 let slot = self.slots[self.index];
                 if slot == Slot::Plate {
                     let text = if self.tune.plate.is_empty() { BLANK } else { self.tune.plate.as_str() };
-                    let mut letters = [0; PLATE];
-                    for (to, c) in letters.iter_mut().zip(text.chars()) {
-                        *to = LETTERS.find(c).unwrap_or(0);
-                    }
-                    self.letters = letters;
+                    self.letters = EditLine::new(text);
                     self.show(View::Plate, 0);
                 } else {
                     let index = self.fitted(slot).unwrap_or(0);
@@ -249,7 +251,7 @@ impl Page {
                 return Did::Opened;
             }
             View::Plate if self.index < PLATE => {
-                self.show(View::Plate, self.index + 1);
+                self.show(View::Plate, if self.letters.typing { PLATE } else { self.index + 1 });
                 return Did::Opened;
             }
             View::Plate => (Slot::Plate, self.plate_price(), self.text() == self.tune.plate, "plates"),
@@ -275,6 +277,7 @@ impl Page {
         }
         (self.tune, self.paint, _) = self.trying();
         self.confirming = false;
+        self.letters.typing = false;
         self.message = if price > 0 { format!("Fitted · ${price}") } else { "Fitted".into() };
         Did::Fitted { slot, price }
     }

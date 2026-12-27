@@ -229,52 +229,15 @@ fn spoiler(out: &mut Vec<Face>, kind: u8, wide: f32, deck: Vec2, colour: u32) {
     }
 }
 
-/// Letters of 3 by 5 dots, top row first, the left dot is 4.
-#[rustfmt::skip]
-fn glyph(c: char) -> [u8; 5] {
-    match c {
-        'A' => [2, 5, 7, 5, 5], 'B' => [6, 5, 6, 5, 6], 'C' => [3, 4, 4, 4, 3], 'D' => [6, 5, 5, 5, 6],
-        'E' => [7, 4, 6, 4, 7], 'F' => [7, 4, 6, 4, 4], 'G' => [3, 4, 5, 5, 3], 'H' => [5, 5, 7, 5, 5],
-        'I' => [7, 2, 2, 2, 7], 'J' => [1, 1, 1, 5, 2], 'K' => [5, 5, 6, 5, 5], 'L' => [4, 4, 4, 4, 7],
-        'M' => [5, 7, 7, 5, 5], 'N' => [6, 5, 5, 5, 5], 'O' => [7, 5, 5, 5, 7], 'P' => [6, 5, 6, 4, 4],
-        'Q' => [2, 5, 5, 6, 3], 'R' => [6, 5, 6, 5, 5], 'S' => [3, 4, 2, 1, 6], 'T' => [7, 2, 2, 2, 2],
-        'U' => [5, 5, 5, 5, 7], 'V' => [5, 5, 5, 5, 2], 'W' => [5, 5, 7, 7, 5], 'X' => [5, 5, 2, 5, 5],
-        'Y' => [5, 5, 2, 2, 2], 'Z' => [7, 1, 2, 4, 7],
-        '0' => [2, 5, 5, 5, 2], '1' => [2, 6, 2, 2, 7], '2' => [6, 1, 2, 4, 7], '3' => [6, 1, 2, 1, 6],
-        '4' => [5, 5, 7, 1, 1], '5' => [7, 4, 6, 1, 6], '6' => [3, 4, 7, 5, 7], '7' => [7, 1, 2, 2, 2],
-        '8' => [7, 5, 7, 5, 7], '9' => [7, 5, 7, 1, 6],
-        _ => [0; 5],
-    }
-}
-
 /// A plate with its text. `back` is the middle of its back, `end` where it looks: -1 to the rear, 1 to the front.
 fn plate(out: &mut Vec<Face>, text: &str, back: Vec3, end: f32, half: Vec2) {
     let middle = back + Vec3::Z * end * 0.012;
     cuboid(out, middle, half.extend(0.012), BOARD);
-    let count = text.chars().count();
-    if count == 0 {
-        return;
-    }
-    // One dot of the letters; they have a gap of one between them.
-    let wide = (count * 4 - 1) as f32;
-    let dot = (half.x * 1.84 / wide).min(half.y * 1.5 / 5.0);
-    // To the right for whoever reads it, and a hair before the board.
-    let (right, face) = (Vec3::X * end, middle + Vec3::Z * end * 0.017);
-    let place = |x: f32, y: f32| face + right * (x - wide / 2.0) * dot + Vec3::Y * (2.5 - y) * dot;
-    for (i, c) in text.chars().enumerate() {
-        for (row, bits) in glyph(c).into_iter().enumerate() {
-            let mut x = 0;
-            while x < 3 {
-                let run = (x..3).take_while(|k| bits & (4 >> k) != 0).count();
-                if run > 0 {
-                    let (l, r) = ((i * 4 + x) as f32, (i * 4 + x + run) as f32);
-                    let (top, foot) = (row as f32, row as f32 + 1.0);
-                    out.push(Face { corners: [place(l, foot), place(r, foot), place(r, top), place(l, top)], colour: INK });
-                }
-                x += run.max(1);
-            }
-        }
-    }
+    let face = middle + Vec3::Z * end * 0.017;
+    oc_city::lettering::line(text, half * Vec2::new(1.84, 1.5), |lo, hi| {
+        let place = |x, y| face + Vec3::new(end * x, y, 0.0);
+        out.push(Face { corners: [place(lo.x, lo.y), place(hi.x, lo.y), place(hi.x, hi.y), place(lo.x, hi.y)], colour: INK });
+    });
 }
 
 /// One thing that is bolted on.

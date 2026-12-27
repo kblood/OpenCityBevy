@@ -58,6 +58,28 @@ fn strike(app: &mut App, key: KeyCode) {
     change(app, |k| k.release(key));
 }
 
+#[test]
+fn writing_keeps_game_keys_out_of_the_menu() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Menu>().owner = "workshop".into();
+    app.world_mut().resource_mut::<Writing>().owner = "workshop";
+    for code in [KeyCode::KeyW, KeyCode::Space, KeyCode::Backspace] {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: code,
+            logical_key: bevy::input::keyboard::Key::Character("w".into()),
+            state: bevy::input::ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(code);
+    }
+    app.update();
+    assert_eq!(app.world().resource::<Writing>().typed, "W \u{8}");
+    assert!(app.world().resource::<Pressed>().just.is_empty());
+    press(&mut app, KeyCode::ArrowRight);
+    assert!(app.world().resource::<Pressed>().now(Action::Right));
+}
 fn screen(app: &App) -> &Screen {
     app.world().resource::<Hud>().screen.as_ref().unwrap()
 }

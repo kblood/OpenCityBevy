@@ -33,6 +33,7 @@ use bevy::{
 use std::collections::BTreeMap;
 
 mod floor;
+mod registry;
 
 pub struct DrawPlugin;
 impl Plugin for DrawPlugin {
@@ -423,6 +424,7 @@ struct Shown {
     parts: Vec<Entity>,
     lamps: Option<[Entity; 2]>,
     wake: Wake,
+    inscription: Option<(String, u32)>,
     /// Left out of a sequence's picture.
     away: bool,
 }
@@ -441,12 +443,15 @@ fn fleet(
     boats: Query<(Entity, &Craft, &Body, &Vehicle, &Pedals, Has<Cast>)>,
     filming: Option<Res<Filming>>,
     mut fleet: ResMut<Fleet>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut pieces: Pieces,
     mut commands: Commands,
 ) {
     let Some(stage) = stage else { return };
+    let mut budget = registry::Budget::default();
     fleet.0.retain(|e, shown| {
         let stays = boats.contains(*e);
+        budget.count += usize::from(stays && shown.inscription.is_some());
         if !stays {
             commands.entity(shown.root).try_despawn();
         }
@@ -477,7 +482,7 @@ fn fleet(
             };
             let parts = stage.parts[craft.kind].iter().zip(&m.parts).map(|(mesh, part)| piece(mesh, &part.name)).collect();
             let lamps = (m.id == "harbour_patrol").then(|| [0, 1].map(|k| piece(&stage.lamps[k], "lamp")));
-            Shown { root, parts, lamps, wake: Wake::default(), away: false }
+            Shown { root, parts, lamps, wake: Wake::default(), away: false, inscription: None }
         });
         let boat = Boat { at: body.at, yaw: body.yaw, ..craft.boat };
         shown.away = filming.hides(cast);
@@ -487,7 +492,9 @@ fn fleet(
         }
         // New ones have their pieces from the next frame on.
         let Ok((mut root, mut seen, _)) = pieces.get_mut(shown.root) else { continue };
-        let near = !shown.away && body.at.distance(view.eye) < SEEN;
+        let distance = if shown.away { f32::INFINITY } else { body.at.distance(view.eye) };
+        budget.update(shown, distance, craft, vehicle.paint, m, &stage, &mut meshes, &mut commands);
+        let near = distance < SEEN;
         seen.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
         if !near {
             continue;

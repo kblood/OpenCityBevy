@@ -142,6 +142,17 @@ fn it_refuses_the_poor_and_the_senseless() {
 }
 
 #[test]
+fn typing_a_plate_still_needs_confirmation() {
+    let mut p = Page::new(CAR, Tune::default(), 0, "");
+    open(&mut p, Slot::Plate);
+    p.type_in("wasd 1");
+    assert_eq!(p.press(Key::Accept, 50), Did::Opened);
+    assert_eq!(p.trying().0.plate, "WASD 1");
+    assert_eq!(p.press(Key::Accept, 50), Did::Asked);
+    assert!(!p.writing());
+    assert_eq!(p.press(Key::Accept, 50), Did::Fitted { slot: Slot::Plate, price: 50 });
+}
+#[test]
 fn plates_are_written_letter_by_letter() {
     let mut p = Page::new(CAR, Tune::default(), 0, "");
     open(&mut p, Slot::Plate);

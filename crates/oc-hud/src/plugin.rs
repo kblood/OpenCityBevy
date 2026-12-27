@@ -20,6 +20,7 @@ use crate::{
     },
     wants::*,
 };
+use bevy::input::keyboard::KeyboardInput;
 use bevy::{
     asset::RenderAssetUsages,
     ecs::system::SystemParam,
@@ -58,6 +59,8 @@ impl Plugin for HudPlugin {
             .insert_resource(bindings)
             .insert_resource(HudPicture { image, size, dot: 1.0 })
             .init_resource::<Loading>()
+            .init_resource::<Writing>()
+            .add_message::<KeyboardInput>()
             .init_resource::<AtTitle>()
             .init_resource::<PointAt>()
             .init_resource::<SaveBook>()
@@ -224,6 +227,8 @@ const STICK: Vec2 = Vec2::new(2.6, 1.82);
 #[derive(SystemParam)]
 struct Hands<'w, 's> {
     keys: Res<'w, ButtonInput<KeyCode>>,
+    letters: MessageReader<'w, 's, KeyboardInput>,
+    writing: ResMut<'w, Writing>,
     buttons: Res<'w, ButtonInput<MouseButton>>,
     motion: Res<'w, AccumulatedMouseMotion>,
     scroll: Res<'w, AccumulatedMouseScroll>,
@@ -282,8 +287,39 @@ impl Orders<'_, '_> {
     }
 }
 
+/// The keyboard belongs to a text field. Retain the arrows, Enter and Escape,
+/// together with the mouse and pad. In particular P and Space have no second job.
+fn write_letters(hands: &mut Hands, menu: &Menu, keys: &mut crate::bindings::Controls) {
+    let writing = &mut hands.writing;
+    if !writing.typed.is_empty() {
+        writing.typed.clear();
+    }
+    if writing.owner.is_empty() || writing.owner != menu.owner {
+        hands.letters.clear();
+        return;
+    }
+    for key in hands.letters.read().filter(|k| k.state.is_pressed()) {
+        match key.key_code {
+            KeyCode::Backspace => writing.typed.push('\u{8}'),
+            KeyCode::Space => writing.typed.push(' '),
+            _ => {
+                // Scripts and some platforms only supply the physical key.
+                let text = key.text.as_deref().or_else(|| crate::devices::key(key.key_code).filter(|s| s.len() == 1));
+                if let Some(text) = text {
+                    writing.typed.extend(text.chars().filter(char::is_ascii_alphanumeric));
+                }
+            }
+        }
+    }
+    for list in [&mut keys.down, &mut keys.just, &mut keys.up] {
+        list.retain(|&s| {
+            matches!(s, "Up" | "Down" | "Left" | "Right" | "Enter" | "Escape") || s.starts_with("Mouse.") || s.starts_with("Wheel.")
+        });
+    }
+}
+
 fn input(
-    hands: Hands,
+    mut hands: Hands,
     mut orders: Orders,
     picture: Res<HudPicture>,
     loading: Res<Loading>,
@@ -301,6 +337,7 @@ fn input(
     let dt = hud.step(orders.real.delta_secs());
     let dead_zone = settings.dead as f32 * settings::DEAD;
     let used = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter(), dead_zone);
+    write_letters(&mut hands, &menu, &mut hud.devices.keys);
     if let Some(side) = used {
         pad.set_if_neq(OnPad(side == Side::Pad));
     }
@@ -441,12 +478,24 @@ fn input(
                 (cursor, moved, hud.cursor) = (Some(dot), true, Some(dot));
             }
             // The mouse picks a row; a click is the same as the key.
-            if let Some((row, _)) = cursor.and_then(|at| sheet.at(w, h, at)) {
+            if let Some(at) = cursor
+                && let Some((row, _)) = sheet.at(w, h, at)
+            {
                 if moved || hud.did.now("click") {
                     menu.chosen = row;
                 }
                 if hud.did.now("click") {
-                    act(Action::Accept);
+                    let right = &menu.rows[row].right;
+                    let action =
+                        if matches!(menu.owner.as_str(), "workshop" | "boat-name") && right.starts_with("< ") && right.ends_with(" >") {
+                            let p = sheet.places(w, h);
+                            let end = p.panel.x + 7 + p.text_room();
+                            let x = at.0;
+                            if x < end - crate::canvas::width(right) / 2 { Action::Left } else { Action::Right }
+                        } else {
+                            Action::Accept
+                        };
+                    act(action);
                 }
             }
             return;
