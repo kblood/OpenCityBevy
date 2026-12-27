@@ -1,0 +1,49 @@
+# Four locked cars in a quiet street, each with another tool: the window, the slim bar, the picks and the reader.
+#   node scripts/smoke.mjs --play scripts/play/locks.txt --out test-results/locks
+# Look at: the list beside the door, the hands at the lock and the arm for the blow, the board, the window that is gone and the
+# hands under the wheel.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+place -898 -115 -90
+wait 2
+set car -900 -115 0 mote_hatch
+wait 1
+theft lock mote_hatch 1 alarm
+beside left mote_hatch
+wait 0.5
+shot 01-plain-lock
+tap f
+until menu 6
+shot 02-the-list
+theft bar
+wait 0.8
+shot 03-the-bar
+until car 25
+shot 04-in
+wait 1
+shot 05-at-the-wheel
+wait 6
+state
+stars 0
+out
+wait 1
+sweep
+theft blow
+set car -900 -115 0 mote_hatch
+wait 1
+theft lock mote_hatch 1 alarm
+beside left mote_hatch
+wait 0.5
+tap f
+wait 1.8
+shot 06-the-arm
+wait 0.4
+shot 07-the-blow
+until car 20
+shot 08-the-window
+wait 6
+state
+stars 0

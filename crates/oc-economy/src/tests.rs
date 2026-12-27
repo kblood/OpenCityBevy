@@ -227,7 +227,8 @@ fn a_strange_car_is_registered_for_a_fee_but_not_while_the_police_want_you() {
     let car = respray::Car { shape: 0.6, paint: 1, stars: 0, seen: false, papers: respray::Papers::For(respray::fee(9_000)) };
     let row = |car: &respray::Car| respray::rows(car).into_iter().find(|r| r.id == respray::REGISTER);
     let free = row(&car).unwrap();
-    assert!(free.price == 170 && free.refusal.is_none());
+    assert!(free.price == 3_600 && free.refusal.is_none());
+    assert_eq!([640, 641, 100].map(respray::fee), [260, 260, 80]);
     assert_eq!(row(&respray::Car { stars: 1, ..car }).unwrap().refusal.as_deref(), Some("Lose the police first"));
     assert!(row(&respray::Car { papers: respray::Papers::Yours, ..car }).unwrap().refusal.is_some());
     assert!(row(&respray::Car { papers: respray::Papers::Never, ..car }).is_none());

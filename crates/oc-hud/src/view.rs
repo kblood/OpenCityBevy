@@ -711,6 +711,23 @@ pub struct SoughtShown {
     pub known: bool,
 }
 
+/// A mark on the board of a game's card, which is one wide and one high, from its upper left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bit {
+    pub at: [f32; 2],
+    /// Of a filled box. Without one it is an arrow with its middle at `at`, that points as `way` says: up, right, down, left.
+    pub size: Option<[f32; 2]>,
+    pub way: u8,
+    pub tone: Tone,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Faint,
+    Plain,
+    Warm,
+    Good,
+    Bad,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TipShown {
     pub title: String,
@@ -718,6 +735,8 @@ pub struct TipShown {
     pub hint: String,
     /// It may go down to the small map.
     pub tall: bool,
+    /// Drawn instead of the text.
+    pub board: Vec<Bit>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1019,7 +1038,52 @@ fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
     }
 }
 
+const ARROWS: [[&str; 5]; 4] = [
+    ["..#..", ".###.", "#.#.#", "..#..", "..#.."],
+    ["..#..", "...#.", "#####", "...#.", "..#.."],
+    ["..#..", "..#..", "#.#.#", ".###.", "..#.."],
+    ["..#..", ".#...", "#####", ".#...", "..#.."],
+];
+
+/// The board of a small game of hand, between its title and its keys.
+fn draw_board(c: &mut Canvas, a: Area, t: &TipShown) {
+    let hint = wrap(&t.hint, a.w - 7);
+    let keys = (hint.len() as i32).min(((a.h - 13 - 16) / LINE).max(0));
+    let h = a.h.min(13 + a.w / 2 + keys * LINE);
+    c.rect(Area::new(a.x, a.y, a.w, h), PANEL);
+    c.rect(Area::new(a.x, a.y, 1, h), AMBER);
+    c.text(a.x + 4, a.y + 3, &t.title, 1, AMBER);
+    let b = Area::new(a.x + 4, a.y + 13, a.w - 8, h - 14 - keys * LINE);
+    let at = |p: [f32; 2]| (b.x + (p[0] * b.w as f32).round() as i32, b.y + (p[1] * b.h as f32).round() as i32);
+    for m in &t.board {
+        let ink = match m.tone {
+            Tone::Faint => FAINT,
+            Tone::Plain => WHITE,
+            Tone::Warm => AMBER,
+            Tone::Good => GREEN,
+            Tone::Bad => RED,
+        };
+        let (x, y) = at(m.at);
+        match m.size {
+            Some(size) => {
+                let (right, foot) = at([m.at[0] + size[0], m.at[1] + size[1]]);
+                // Something thin still shows, and nothing leaves the board.
+                let (x, y) = (x.clamp(b.x, b.x + b.w - 1), y.clamp(b.y, b.y + b.h - 1));
+                let (w, h) = ((right.min(b.x + b.w) - x).max(1), (foot.min(b.y + b.h) - y).max(1));
+                c.rect(Area::new(x, y, w, h), ink);
+            }
+            None => c.stamp(x - 2, y - 2, &ARROWS[m.way as usize % 4], ink),
+        }
+    }
+    for (i, line) in hint.iter().take(keys as usize).enumerate() {
+        c.text(a.x + 4, a.y + h - (keys - i as i32) * LINE, line, 1, DIM);
+    }
+}
+
 fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
+    if !t.board.is_empty() {
+        return draw_board(c, a, t);
+    }
     if t.text.is_empty() {
         return;
     }

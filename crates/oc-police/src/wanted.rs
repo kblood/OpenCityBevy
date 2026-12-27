@@ -101,6 +101,8 @@ pub struct Level {
     /// Somebody saw the face to these clothes.
     face: bool,
     broken: bool,
+    /// Nobody has seen anybody: they know the car alone, from its tracker.
+    only_car: bool,
     cooling: f32,
     now: f64,
 }
@@ -161,6 +163,9 @@ impl Level {
     }
     /// Whether what an officer sees fits what the police know.
     pub fn fits(&self, suspect: &Suspect) -> bool {
+        if self.only_car && suspect.car.is_none() {
+            return false;
+        }
         match (&self.car, &suspect.car) {
             (Some(told), Some(seen)) => told == seen,
             _ => self.likeness(suspect) >= FITS,
@@ -237,7 +242,7 @@ impl Level {
         if self.stars() == 0 {
             return;
         }
-        self.identified_at = Some(now);
+        (self.identified_at, self.only_car) = (Some(now), false);
         self.car.clone_from(&suspect.car);
         self.described(suspect.wears);
         self.lead_to(suspect.at, suspect.heading, now);
@@ -266,6 +271,28 @@ impl Level {
         self.lead_to(at, heading, when);
         // The trail is warmer again, not fresh.
         self.cooling = cooling * 0.5;
+        true
+    }
+
+    /// The tracker of a stolen car tells where that is. One star, if they looked for nobody; never more than there are. Whoever has left
+    /// the car leaves the trail as cold as it was. Whether anything came of it.
+    pub fn traced(&mut self, look: CarLook, at: Vec3, driven: bool, now: f64) -> bool {
+        if self.identified() || self.stars() == 0 && !driven {
+            return false;
+        }
+        if self.stars() == 0 {
+            (self.heat, self.now, self.only_car) = (STARS_AT[0], now, true);
+            (self.car, self.on_scene) = (Some(look), false);
+            self.reported_at = Some(now);
+        } else if self.car.as_ref().is_some_and(|c| *c != look) && !self.only_car {
+            // They are after somebody in another one.
+            return false;
+        } else {
+            self.car = Some(look);
+        }
+        let cooling = self.cooling;
+        self.lead_to(at, None, now);
+        self.cooling = if driven { 0.0 } else { cooling };
         true
     }
 
@@ -301,6 +328,7 @@ impl Level {
                     self.car = call.look.car;
                 }
                 self.described(call.look.wears);
+                self.only_car = false;
                 self.reported_at = Some(now);
                 self.on_scene = false;
             }
@@ -394,6 +422,34 @@ mod tests {
         // Somebody sees both.
         l.identify(&new, now);
         assert!(l.fits(&new) && !l.faceless(&new));
+    }
+
+    #[test]
+    fn a_tracker_gives_away_the_car_and_not_who_drives_it() {
+        let look = |paint| CarLook { model: "skarv_gt".into(), paint };
+        let drives = |paint| Suspect { car: Some(look(paint)), ..at(0.0) };
+        let mut l = Level::default();
+        assert!(!l.traced(look(1), Vec3::ZERO, false, 0.0) && l.stars() == 0, "it stands there, and nobody drives");
+        assert!(l.traced(look(1), Vec3::ZERO, true, 0.0));
+        assert_eq!(l.stars(), 1);
+        assert!(l.fits(&drives(1)) && !l.fits(&drives(2)) && !l.fits(&at(0.0)));
+        // Left behind, the car draws them to itself, and the trail of its thief goes cold all the same.
+        let mut now = 0.0;
+        for _ in 0..12 {
+            now = run(&mut l, now, 5.0, &at(900.0));
+            l.traced(look(1), Vec3::ZERO, false, now);
+        }
+        assert_eq!(l.stars(), 0);
+        // Whoever stays in it is told of again and again.
+        l.traced(look(1), Vec3::ZERO, true, now);
+        for _ in 0..12 {
+            now = run(&mut l, now, 5.0, &drives(1));
+            l.traced(look(1), Vec3::ZERO, true, now);
+        }
+        assert_eq!(l.stars(), 1, "and never more than that");
+        // Seen, they are known.
+        l.identify(&drives(1), now);
+        assert!(l.fits(&at(0.0)));
     }
 
     #[test]

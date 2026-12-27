@@ -67,6 +67,8 @@
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
+//! - `theft bar|pick|reader|blow` (that tool is there and opens locks by itself; `theft` anywhere in a script guards every parked car),
+//!   `theft lock model [seed] [alarm]`: the nearest car of that model is guarded, wherever it came from
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
@@ -2994,6 +2996,28 @@ fn act(
             });
             done = Some(true);
         }
+        "theft" if word(1) == "lock" => {
+            // The nearest car of this model is locked and guarded, as if it stood at the kerb.
+            let of = |c: &&Wagon| named(c, word(2));
+            let near = w.cars.iter().filter(of).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let mut guard = oc_theft::locks::Guard::of(word(2), number(3, 1.0) as u32, false);
+                guard.alarm |= word(4) == "alarm";
+                commands.entity(c.id).try_insert((oc_theft::wants::Guarded(guard), Unstarted));
+            }
+            done = Some(near.is_some());
+        }
+        "theft" => {
+            // The tool is there and is the one in hand; the lock has to be opened all the same.
+            let tool = oc_theft::kit::Tool::ALL.into_iter().find(|t| format!("{t:?}").eq_ignore_ascii_case(word(1)));
+            if let Some(tool) = tool {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    world.insert_resource(oc_theft::wants::Rehearsal(Some(tool)));
+                    world.write_message(oc_theft::wants::Bought(tool));
+                });
+            }
+            done = Some(tool.is_some());
+        }
         "offers" => {
             let on = word(1) == "on";
             commands.queue(move |world: &mut bevy::prelude::World| world.insert_resource(crate::limit::Offers(on)));
@@ -3499,7 +3523,10 @@ impl Plugin for PlayPlugin {
         // The clock never steps more than a tenth of a second.
         let step = FRAME.mul_f32(self.haste.clamp(0.5, 3.0));
         let (laps, drawing) = (Laps::new(), Laps::new());
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(step))
+        // A script takes cars as if every lock were open, unless it is about locks.
+        let locks = script.lines().any(|l| l.trim_start().starts_with("theft "));
+        app.insert_resource(oc_theft::wants::NoGuards(!locks))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(step))
             .insert_resource(Play {
                 steps: script.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect(),
                 t: 0.0,

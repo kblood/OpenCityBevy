@@ -20,6 +20,15 @@ pub struct Report {
     pub calls_in_seconds: f32,
 }
 
+/// The tracker of a stolen car tells where it is. It knows no face: they look for that car, and whoever drives it. **Core writes it**
+/// from the theft system, **this crate answers**.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Traced {
+    pub car: Entity,
+    /// The player sits in it.
+    pub driven: bool,
+}
+
 /// What the player looks like at this moment, for descriptions. **The wardrobe writes it**, by way of core. Nothing means that nobody
 /// goes by clothes.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

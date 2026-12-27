@@ -159,6 +159,7 @@ pub fn thefts(
     mut got_in: MessageReader<GotIn>,
     player: Query<(&Body, Option<&Seated>), With<Player>>,
     cars: Query<OthersCar>,
+    guarded: Query<&oc_theft::wants::Guarded>,
     mut crime: MessageWriter<Crime>,
     mut taken: ResMut<Taken>,
 ) {
@@ -170,7 +171,10 @@ pub fn thefts(
         }
         if belongs_to_others(vehicle, mine) {
             let kind = if g.pulled_out.is_some() { CrimeKind::CarJacking } else { CrimeKind::CarTheft };
-            crime.write(Crime { kind, by: g.who, victim: g.pulled_out, at: body.at });
+            // At a lock the street saw what there was to see. Whoever simply gets in passes for the owner.
+            if g.pulled_out.is_some() || !guarded.get(g.car).is_ok_and(|g| g.0.grade > 0) {
+                crime.write(Crime { kind, by: g.who, victim: g.pulled_out, at: body.at });
+            }
             taken.0.push((g.who, g.car, 3));
         }
     }

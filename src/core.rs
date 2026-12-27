@@ -513,7 +513,7 @@ fn player_wishes(
     clock: Res<Clock>,
     mut game: ResMut<Game>,
     mut player: Query<(&mut Walk, &Act, Option<&Seated>, Has<Dead>), With<Player>>,
-    mut cars: Query<(&mut Pedals, &mut Vehicle, Option<&mut Bike>, &Body, Option<&OffRoad>)>,
+    mut cars: Query<(&mut Pedals, &mut Vehicle, Option<&mut Bike>, &Body, Option<&OffRoad>, Has<Unstarted>)>,
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut kicks: MessageReader<TurnView>,
     (mut notice, mut alarm): (MessageWriter<Notice>, MessageWriter<Alarm>),
@@ -545,11 +545,16 @@ fn player_wishes(
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
     *walk = Walk::default();
     if let Some(seated) = seated {
-        if let Ok((mut pedals, mut vehicle, bike, body, off_road)) = cars.get_mut(seated.car)
+        if let Ok((mut pedals, mut vehicle, bike, body, off_road, unstarted)) = cars.get_mut(seated.car)
             && seated.seat == 0
         {
             let whole = if able { pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE) } else { Vec2::ZERO };
             *pedals = Pedals { drive: whole.y, steer: -whole.x, handbrake: able && pressed.is(Action::Handbrake) };
+            if unstarted {
+                // Without the engine there are the brakes.
+                let ahead = body.velocity.dot(Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()));
+                pedals.drive = oc_fuel::tank::pedal(pedals.drive, ahead);
+            }
             // On a bicycle one brakes with S, sprints with the key for running and hops with the one of the handbrake.
             if let Some(mut bike) = bike.filter(|_| vehicle.pedalled()) {
                 pedals.handbrake = false;
@@ -1058,7 +1063,9 @@ impl Plugin for CorePlugin {
             .init_resource::<Centre>()
             .init_resource::<Moves>()
             .init_resource::<Lot>()
-            .init_resource::<passenger::Key>();
+            .init_resource::<passenger::Key>()
+            // The way into a car waits for whoever works at its lock.
+            .add_message::<oc_theft::wants::Done>();
         app.configure_sets(
             Update,
             (

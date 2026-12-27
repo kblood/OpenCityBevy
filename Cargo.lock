@@ -4542,6 +4542,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-theft"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oc-contract",
+ "oc-theft",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-traffic"
 version = "0.1.0"
 dependencies = [
@@ -4734,6 +4745,7 @@ dependencies = [
  "oc-sky",
  "oc-sound",
  "oc-tally",
+ "oc-theft",
  "oc-traffic",
  "oc-transit",
  "oc-vehicles",

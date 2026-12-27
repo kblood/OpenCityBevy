@@ -248,8 +248,8 @@ fn caught(act: &Act) -> bool {
 }
 
 /// The keys belong to the running game, after a pause as before it. A menu of somebody else ends the game.
-fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut l: ResMut<Leisure>) {
-    if l.session.is_none() && pressed.focus != Focus::Play {
+fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut l: ResMut<Leisure>, mut ours: Local<bool>) {
+    if l.session.is_none() && !*ours {
         return;
     }
     let free = menu.owner.is_empty();
@@ -260,8 +260,8 @@ fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut l: ResMut<Leisure>) {
         _ => l.session = None,
     }
     if l.session.is_some() {
-        pressed.focus = Focus::Play;
-    } else if pressed.focus == Focus::Play {
+        (pressed.focus, *ours) = (Focus::Play, true);
+    } else if std::mem::take(&mut *ours) && pressed.focus == Focus::Play {
         pressed.focus = if free { Focus::Game } else { Focus::Menu };
         pressed.just.clear();
     }

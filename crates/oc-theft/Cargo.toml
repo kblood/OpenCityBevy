@@ -1,0 +1,26 @@
+[package]
+name = "oc-theft"
+description = "Other people's cars: how each is guarded, the tools that open it, and the games of hand to use them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy plugin. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+oc-contract = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Tests the plugin too, as long as the game does not use this crate and switch it on.
+oc-theft = { path = ".", features = ["game"] }
+
+[lints]
+workspace = true

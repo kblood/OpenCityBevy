@@ -33,9 +33,10 @@ pub enum Papers {
 
 /// The row that makes a car his own.
 pub const REGISTER: &str = "register";
-/// Papers and a plate, for a car that costs so much new. The dealer still pays no more for it than before, or this would be a trade.
+/// Papers and a plate, for a car that costs so much new: two fifths of that, in steps of $5. It pays to keep the car more than to
+/// sell it again.
 pub fn fee(list_price: i64) -> i64 {
-    80 + list_price / 100
+    ((list_price * 2 + 24) / 25 * 5).max(80)
 }
 
 /// The row that leads to the workshop's own page.

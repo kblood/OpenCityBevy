@@ -136,6 +136,27 @@ pub struct CarFetched {
     pub body: Option<Entity>,
 }
 
+/// The alarm of this car goes off: `by` was at its door. Anybody may write it, **this crate answers it**.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Ring {
+    pub car: Entity,
+    pub by: Option<Entity>,
+}
+
+/// More that Slant Motor Works sells to whoever stands on its lift, below its own, and whether the car there has a tracker in it that
+/// tells where it is: with one it can be neither registered nor sold. **Core writes it** from the theft system.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Lift {
+    pub rows: Vec<crate::dialog::Row>,
+    pub tracked: bool,
+}
+/// One of the rows of [`Lift`] was paid for. Written here, **core** hands it on.
+#[derive(Message, Clone, Debug)]
+pub struct LiftSold {
+    pub id: String,
+    pub car: Entity,
+}
+
 /// Something for a fight went over the counter. **Combat** answers, by way of core: with `to_car` it lies in the boot from now on, else
 /// it was given to the player already, and only counts as paid for.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]

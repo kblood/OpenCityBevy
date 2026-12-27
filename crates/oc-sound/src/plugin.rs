@@ -653,7 +653,12 @@ fn cars(
     mut crashes: MessageReader<Crash>,
     vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
     hums: Query<(Entity, Option<&Body>, Option<(&Transform, &GlobalTransform, Has<ChildOf>)>, &Hum, Option<&Vehicle>)>,
-    (horns, cast, filming, stalled): (Query<&OwnHorn>, Query<(), With<Cast>>, Option<Res<Filming>>, Query<(), With<Stalled>>),
+    (horns, cast, filming, stalled): (
+        Query<&OwnHorn>,
+        Query<(), With<Cast>>,
+        Option<Res<Filming>>,
+        Query<(), Or<(With<Stalled>, With<Unstarted>)>>,
+    ),
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
     let studio = &mut *studio;
@@ -667,7 +672,7 @@ fn cars(
             studio.play("door", at, 1.0, drive::door(&vehicle.model));
         }
         let heard = known.entry(m.car).or_default();
-        if m.seat == 0 && drive::starts(&vehicle.model) {
+        if m.seat == 0 && drive::starts(&vehicle.model) && !stalled.contains(m.car) {
             if heard.on <= 0.0 && m.pulled_out.is_none() {
                 heard.engine.start();
                 studio.play_late("starter", at, 1.0, if make == Make::Car { 1.0 } else { 1.25 }, 0.15);

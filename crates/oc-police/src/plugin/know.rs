@@ -6,7 +6,7 @@ use crate::{
     crimes::{Loot, Offence},
     dog, flat, hide,
     sight::{Eye, Hint, Sighting, hears},
-    wanted::OFFICER_CALL,
+    wanted::{CarLook, OFFICER_CALL},
     wants::{self, ClearStars, Report, ReportStopped, SetStars},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -368,6 +368,8 @@ pub struct News<'w, 's> {
     stopped: MessageReader<'w, 's, ReportStopped>,
     clear: MessageReader<'w, 's, ClearStars>,
     set: MessageReader<'w, 's, SetStars>,
+    traced: MessageReader<'w, 's, wants::Traced>,
+    bodies: Query<'w, 's, &'static Body, With<Vehicle>>,
     fired: MessageReader<'w, 's, Fired>,
     alarms: MessageReader<'w, 's, Alarm>,
     setback: MessageReader<'w, 's, Setback>,
@@ -514,6 +516,16 @@ pub fn hear(
         }
         if heard && from_player {
             p.level.heard(alarm.at, now);
+        }
+    }
+    for t in news.traced.read() {
+        let (Ok(v), Ok(body)) = (news.vehicles.get(t.car), news.bodies.get(t.car)) else { continue };
+        let look = CarLook { model: v.model.clone(), paint: v.paint };
+        if p.busted.is_none() && p.level.stars() == 0 && t.driven {
+            p.loot = Loot::Car;
+        }
+        if p.busted.is_none() {
+            p.level.traced(look, body.at, t.driven, now);
         }
     }
     for set in news.set.read() {
