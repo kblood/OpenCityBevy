@@ -73,6 +73,8 @@ impl Panel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
     pub panels: [Option<Panel>; SLOTS],
+    /// Two bumpers, then the two mirrors. None where the model has no such part.
+    pub trim: [Option<Panel>; 4],
     width: f32,
 }
 
@@ -195,8 +197,36 @@ impl Plan {
         if first > f32::MIN {
             plan.panels[BONNET] = bonnet(shell, first, high);
             plan.boot(shell, roof, high);
+            plan.trim = std::array::from_fn(|i| plan.trim_piece(shell, i));
         }
         plan
+    }
+
+    fn trim_piece(&self, shell: &Shell, slot: usize) -> Option<Panel> {
+        let sign = if slot.is_multiple_of(2) { 1.0 } else { -1.0 };
+        let (planes, inward, middle, mirror) = if slot < 2 {
+            let z = shell.z[1 - slot];
+            let bottom = shell.belly + 0.04;
+            let top = (shell.belt * 0.64).min(bottom + 0.45).max(bottom + 0.22);
+            let mut planes = vec![(Vec3::Z * sign, z * sign - 0.24)];
+            planes.extend(between(Vec3::Y, bottom, top));
+            (planes, -Vec3::Z * sign * 0.09, Vec3::new(0.0, (bottom + top) * 0.5, z - sign * 0.09), None)
+        } else {
+            let mirror = self.panels[slot - 2].as_ref()?.mirror?;
+            let mut low = Vec3::splat(f32::MAX);
+            let mut high = Vec3::splat(f32::MIN);
+            for t in shell.vertices.as_chunks::<3>().0.iter().filter(|t| is_mirror(t, mirror, self.width)) {
+                for p in t.iter().map(place) {
+                    low = low.min(p);
+                    high = high.max(p);
+                }
+            }
+            if high.x < low.x {
+                return None;
+            }
+            (Vec::new(), -Vec3::X * sign * 0.04, (low + high) * 0.5, Some(mirror))
+        };
+        Some(Panel { planes, inward, middle, mirror, pivot: middle, axis: Vec3::Y, open: 0.0, sill: None })
     }
 
     fn boot(&mut self, shell: &Shell, roof: f32, high: impl Fn(f32) -> f32) {
@@ -421,9 +451,75 @@ fn back(panel: &[Triangle], inward: Vec3, sill: Option<f32>) -> (Vec<Lined>, Vec
 
 /// Cuts the panels of `slots` out of a mesh, which may be dented.
 pub fn cut(vertices: &[Vertex], plan: &Plan, slots: [bool; SLOTS]) -> Cut {
+    separate(vertices, plan, &plan.panels, |i| slots[i])
+}
+
+/// Peel the trim from the original mesh before denting. A mirror is a closed object on its own.
+pub fn trim(vertices: &[Vertex], plan: &Plan, lost: u8) -> Cut {
+    separate(vertices, plan, &plan.trim, |i| lost & (1 << i) != 0)
+}
+
+/// Both sides can share the same skin, and even a single face can span two windows.
+/// Split at the pillar and flag whole triangles in the second UV coordinate. The shader
+/// takes the flag back out before sampling and only changes actual glass texels.
+pub fn mark_panes(cut: &mut Cut, plan: &Plan, panes: u8) {
+    if panes == 0 {
+        return;
+    }
+    let mark = |t: &mut Triangle, pane: usize| {
+        if panes & (1 << pane) != 0 {
+            for v in t {
+                v[7] += 2.0;
+            }
+        }
+    };
+    let faces = |tris: &mut Vec<Triangle>| {
+        for i in 0..tris.len() {
+            let t = &mut tris[i];
+            let [a, b, c] = t.map(|v| place(&v));
+            let n = (b - a).cross(c - a).abs();
+            let centre = (a + b + c) / 3.0;
+            if n.x <= n.z {
+                mark(t, usize::from(centre.z < 0.0));
+                continue;
+            }
+            let side = usize::from(centre.x < 0.0);
+            let front = 2 + side;
+            let Some(rear) = &plan.panels[2 + side] else {
+                mark(t, front);
+                continue;
+            };
+            let z = rear.pivot.z;
+            if a.z.min(b.z).min(c.z) < z && a.z.max(b.z).max(c.z) > z {
+                let (ahead, behind) = split(t, Vec3::Z, z);
+                let mut pieces = Vec::with_capacity(3);
+                for (polygon, pane) in [(ahead, front), (behind, front + 2)] {
+                    let start = pieces.len();
+                    fan(&polygon, &mut pieces);
+                    for part in &mut pieces[start..] {
+                        mark(part, pane);
+                    }
+                }
+                if let Some(first) = pieces.pop() {
+                    *t = first;
+                    tris.extend(pieces);
+                }
+            } else {
+                mark(t, if centre.z < z { front + 2 } else { front });
+            }
+        }
+    };
+    faces(&mut cut.body);
+    for p in cut.panels.iter_mut().flatten() {
+        faces(&mut p.outside);
+        faces(&mut p.window);
+    }
+}
+
+fn separate(vertices: &[Vertex], plan: &Plan, panels: &[Option<Panel>], take: impl Fn(usize) -> bool) -> Cut {
     let mut done = Cut { body: vertices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(), ..Cut::default() };
-    for (slot, panel) in plan.panels.iter().enumerate() {
-        let Some(panel) = panel.as_ref().filter(|_| slots[slot]) else { continue };
+    for (slot, panel) in panels.iter().enumerate() {
+        let Some(panel) = panel.as_ref().filter(|_| take(slot)) else { continue };
         let outward = -panel.inward.normalize_or_zero();
         let mut part: Vec<Triangle> = Vec::new();
         // They are round about whole and need no inner side.
@@ -436,7 +532,7 @@ pub fn cut(vertices: &[Vertex], plan: &Plan, slots: [bool; SLOTS]) -> Cut {
             }
             let [a, b, c] = [0, 1, 2].map(|i| place(&t[i]));
             // Only the skin of the car, not the undersides of steps and sills behind it.
-            if (b - a).cross(c - a).normalize_or_zero().dot(outward) < 0.12 {
+            if panel.planes.is_empty() || (b - a).cross(c - a).normalize_or_zero().dot(outward) < 0.12 {
                 rest.push(*t);
                 continue;
             }
@@ -533,6 +629,33 @@ pub(crate) mod tests {
 
     fn area(triangles: &[Triangle]) -> f32 {
         triangles.iter().map(|t| (place(&t[1]) - place(&t[0])).cross(place(&t[2]) - place(&t[0])).length() / 2.0).sum()
+    }
+
+    #[test]
+    fn a_bumper_and_mirror_leave_the_rest_of_the_shell_intact() {
+        let (mut mesh, doors) = saloon();
+        mesh.extend([[0.89, 1.0, 0.72], [1.01, 1.06, 0.8], [0.98, 1.1, 0.8]].map(|[x, y, z]| [x, y, z, 0.0, 1.0, 0.0, 0.0, 0.0]));
+        let plan = Plan::of(&shell(&mesh, &doors));
+        let c = trim(&mesh, &plan, 5);
+        let bumper = &c.panels[0].as_ref().unwrap().outside;
+        let mirror = &c.panels[2].as_ref().unwrap().outside;
+        assert!(area(bumper) > 0.3 && bumper.iter().flatten().all(|v| v[2] > 1.95));
+        assert_eq!(mirror.len(), 1);
+        assert!(c.panels[1].is_none() && c.panels[3].is_none());
+        assert!((area(mesh.as_chunks::<3>().0) - area(&c.body) - area(bumper) - area(mirror)).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_face_spanning_the_pillar_only_breaks_over_the_hit_seat() {
+        let (mesh, mut doors) = saloon();
+        doors.push(DoorAt { seat: 2, hinge: doors[0].handle, handle: Vec3::new(0.9, 0.7, -1.25) });
+        let plan = Plan::of(&shell(&mesh, &doors));
+        let mut c = cut(&mesh, &plan, [false; SLOTS]);
+        let before = area(&c.body);
+        mark_panes(&mut c, &plan, 1 << 4);
+        let broken: Vec<_> = c.body.iter().filter(|t| t[0][7] > 1.5).collect();
+        assert!(!broken.is_empty() && broken.iter().all(|t| t.iter().all(|v| v[7] > 1.5 && v[0] > 0.0 && v[2] < -0.299)));
+        assert!((area(&c.body) - before).abs() < 0.001);
     }
 
     #[test]

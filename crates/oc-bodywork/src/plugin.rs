@@ -79,9 +79,8 @@ fn panels(
     clock: Res<Clock>,
     shapes: Res<Shapes>,
     mut asked: MessageReader<OpenPanel>,
-    mut crashes: MessageReader<Crash>,
     vehicles: Query<&Vehicle>,
-    bruised: Query<(Entity, &Vehicle, &Bruises), Changed<Bruises>>,
+    bruised: Query<(Entity, &Vehicle, &Bruises, Option<&Hinges>), Changed<Bruises>>,
     mut healed: RemovedComponents<Bruises>,
     mut cars: Query<(Entity, &Body, &mut Panels, Has<Bruises>)>,
     mut sounds: MessageWriter<PlaySound>,
@@ -105,24 +104,31 @@ fn panels(
     }
     for car in healed.read() {
         if let Ok((_, _, mut p, _)) = cars.get_mut(car) {
-            p.all.iter_mut().for_each(|s| s.hold = swing::Hold::Shut);
+            p.all.iter_mut().filter(|s| s.hold != swing::Hold::Shut).for_each(|s| *s = swing::Swing::default());
+            p.gone = 0;
         }
     }
-    for (car, vehicle, wear) in &bruised {
-        let holds: [swing::Hold; SLOTS] =
-            std::array::from_fn(|slot| if has(vehicle, slot) { swing::hold(slot, &wear.0, seed(car, vehicle)) } else { swing::Hold::Shut });
-        if holds != [swing::Hold::Shut; SLOTS] || cars.contains(car) {
-            edit(&mut cars, car, &|all| all.iter_mut().zip(holds).for_each(|(s, h)| s.hold = h));
+    for (car, vehicle, wear, hinges) in &bruised {
+        if !(0..SLOTS).any(|i| has(vehicle, i)) {
+            continue;
         }
-    }
-    for c in crashes.read() {
-        for car in [Some(c.car), c.other].into_iter().flatten() {
-            if let Ok((_, _, mut p, _)) = cars.get_mut(car)
-                && p.all.iter_mut().map(|s| s.struck(c.speed)).fold(false, |a, b| a | b)
-            {
-                sounds.write(sound("metal_light", c.at, 0.9));
+        let hinges = hinges.copied().unwrap_or_default();
+        edit(&mut cars, car, &|all| {
+            for (slot, panel) in all.iter_mut().enumerate().filter(|(i, _)| has(vehicle, *i)) {
+                let bit = 1 << slot;
+                let hit = if hinges.torn & bit != 0 {
+                    swing::Hold::Torn
+                } else if hinges.loose & bit != 0 {
+                    swing::Hold::Loose
+                } else if slot < BONNET && (hinges.torn | hinges.loose) & (0b0101 << (slot % 2)) != 0 {
+                    // The other door took this hit. Do not apply it a second time as general side wear.
+                    swing::Hold::Shut
+                } else {
+                    swing::hold(slot, &wear.0, seed(car, vehicle))
+                };
+                panel.hold = panel.hold.max(hit);
             }
-        }
+        });
     }
     if clock.dt > 0.0 {
         for (car, body, mut p, bruised) in &mut cars {

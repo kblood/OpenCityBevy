@@ -44,7 +44,51 @@ pub enum Side {
     Right,
     Top,
 }
-const SIDES: [Side; 5] = [Side::Front, Side::Rear, Side::Left, Side::Right, Side::Top];
+/// Permanent damage to individual parts. All masks are in model space, independent of how a car is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Breaks {
+    /// Seat doors, bonnet, boot and the second rear door, in that order.
+    pub loose: u8,
+    pub torn: u8,
+    /// Front and rear bumper, left and right mirror.
+    pub trim: u8,
+    /// Windscreen, rear screen, then the four seat windows.
+    pub panes: u8,
+}
+
+impl Breaks {
+    /// A side hit belongs to the door abreast of it, even on a two-door car.
+    fn door(f: &Facts, side: Side, z: f32) -> usize {
+        let front = usize::from(side == Side::Right);
+        if f.doors.iter().any(|d| d.seat as usize == front + 2 && z < d.hinge.z) { front + 2 } else { front }
+    }
+
+    fn strike(&mut self, f: &Facts, side: Side, at: Vec3, speed: f32) {
+        if f.doors.is_empty() || side == Side::Top {
+            return;
+        }
+        let end = matches!(side, Side::Front | Side::Rear);
+        let slot = if end { 4 + side as usize } else { Self::door(f, side, at.z) };
+        if !end {
+            let Some(door) = f.doors.iter().find(|d| d.seat as usize == slot) else { return };
+            if speed >= 5.0 && slot < 2 && self.torn & (1 << slot) == 0 && (at.z - door.hinge.z).abs() < 0.55 {
+                self.trim |= 1 << (slot + 2);
+            }
+            if !(door.handle.z - 0.25..=door.hinge.z + 0.25).contains(&at.z) {
+                return;
+            }
+        } else if speed >= 12.0 {
+            self.trim |= 1 << (side as usize);
+        }
+        let (spring, tear) = if end { (11.0, 19.0) } else { (8.0, 15.0) };
+        if speed >= spring {
+            self.loose |= 1 << slot;
+        }
+        if speed >= tear {
+            self.torn |= 1 << slot;
+        }
+    }
+}
 
 /// What has just happened, for sound and effects.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,6 +122,7 @@ pub struct Damage {
     pub dents: Vec<Dent>,
     /// Broken: front, rear, left and right.
     pub glass: [bool; 4],
+    pub breaks: Breaks,
     /// Broken: front left, front right, rear left, rear right.
     pub lamps: [bool; 4],
     pub tyres: Tyres,
@@ -100,6 +145,7 @@ impl Default for Damage {
             sparks: SPARKS,
             dents: Vec::new(),
             glass: [false; 4],
+            breaks: Breaks::default(),
             lamps: [false; 4],
             tyres: Tyres::default(),
             version: 0,
@@ -178,6 +224,9 @@ impl Damage {
         }
         d.lamps[0] = worn > 0.45;
         d.glass[2] = worn > 0.6;
+        if d.glass[2] {
+            d.breaks.panes |= 1 << 2;
+        }
         d.restage();
         d.version = 1;
         d
@@ -185,7 +234,8 @@ impl Damage {
 
     /// `Vehicle::shape`.
     pub fn shape(&self) -> f32 {
-        if self.stage == Stage::Wreck { 0.0 } else { (self.health * (1.0 - 0.35 * self.engine)).clamp(0.01, 1.0) }
+        let best = if self.breaks == Breaks::default() { 1.0 } else { 0.99 };
+        if self.stage == Stage::Wreck { 0.0 } else { (self.health * (1.0 - 0.35 * self.engine)).clamp(0.01, best) }
     }
     pub fn on_fire(&self) -> bool {
         self.stage == Stage::Fire
@@ -261,9 +311,40 @@ impl Damage {
             self.version += 1;
         }
         let side = side_of(way);
+        self.breaks.strike(facts, side, at, speed);
         self.wear(side, crash_cost(speed) * facts.armour * self.plating);
+        if speed >= 9.0 {
+            self.window(facts, side, at, &mut news);
+        }
         self.shatter(facts, side, at, &mut news);
         news
+    }
+
+    /// A torn hinge leaves a repairable car even when the body itself cleared the post.
+    pub fn rip(&mut self, slot: usize) {
+        let bit = 1 << slot;
+        if self.breaks.torn & bit == 0 {
+            self.breaks.torn |= bit;
+            self.version += 1;
+        }
+    }
+
+    fn window(&mut self, facts: &Facts, side: Side, at: Vec3, news: &mut Vec<News>) {
+        let pane = match side {
+            Side::Front | Side::Rear => side as usize,
+            Side::Left | Side::Right => 2 + Breaks::door(facts, side, at.z),
+            Side::Top => return,
+        };
+        if self.breaks.panes & (1 << pane) == 0 {
+            self.breaks.panes |= 1 << pane;
+            self.glass[side as usize] = true;
+            let mut point = facts.pane(side as usize);
+            if pane >= 2 {
+                point.z = at.z;
+            }
+            news.push(News::Glass(point));
+            self.version += 1;
+        }
     }
 
     /// Lamps and glass that give way with the metal around them.
@@ -283,12 +364,8 @@ impl Damage {
                 }
             }
         }
-        for (k, s) in SIDES.iter().enumerate().take(4) {
-            let limit = if *s == side { 0.45 } else { 0.8 };
-            if self.sides[k] > limit && !self.glass[k] {
-                self.glass[k] = true;
-                news.push(News::Glass(facts.pane(k)));
-            }
+        if hurt > 0.45 {
+            self.window(facts, side, at, news);
         }
         if !news.is_empty() {
             self.version += 1;
@@ -326,11 +403,7 @@ impl Damage {
         let pane = side as usize;
         if pane < 4 && at.y > facts.belt - 0.02 && at.y < facts.size.y - 0.08 {
             // Through the window: the glass goes, the car itself hardly notices.
-            if !self.glass[pane] {
-                self.glass[pane] = true;
-                self.version += 1;
-                news.push(News::Glass(at));
-            }
+            self.window(facts, side, at, &mut news);
             return news;
         }
         let tank = facts.armour > 0.5 && at.distance(facts.tank) < half.x + 0.25 && at.y < facts.belt * 0.8;
@@ -421,11 +494,8 @@ impl Damage {
         let side = side_of(way);
         self.sides[side as usize] = (self.sides[side as usize] + strength).min(1.0);
         self.shatter(facts, side, at, &mut news);
-        if strength >= PANES
-            && let Some(glass) = self.glass.get_mut(side as usize)
-            && !std::mem::replace(glass, true)
-        {
-            news.push(News::Glass(facts.pane(side as usize)));
+        if strength >= PANES {
+            self.window(facts, side, at, &mut news);
         }
         news
     }
@@ -463,6 +533,7 @@ impl Damage {
     pub fn wreck(&mut self, facts: &Facts) {
         (self.health, self.engine, self.stage, self.leak) = (0.0, 1.0, Stage::Wreck, None);
         (self.glass, self.lamps, self.sides) = ([true; 4], [true; 4], [1.0; 5]);
+        self.breaks.panes = 0x3f;
         self.tyres.0.iter_mut().for_each(|t| t.hit(1.0, true));
         // The roof sinks and the engine bay opens.
         let (h, middle) = (facts.size.y, facts.middle());
@@ -594,6 +665,54 @@ pub fn worn_skin(skin: &[u8], damage: &Damage) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::{G, blast, facts};
+
+    #[test]
+    fn a_mirror_can_go_alone_and_a_slam_can_spring_or_tear_just_one_door() {
+        let car = facts::of("halden_suv");
+        let mut d = Damage::default();
+        let front = car.doors[0].hinge;
+        d.crash(car, front, Vec3::NEG_X, 5.5);
+        assert_eq!(d.breaks, Breaks { trim: 4, ..Breaks::default() });
+        d.crash(car, front, Vec3::NEG_X, 8.5);
+        assert_eq!((d.breaks.loose, d.breaks.torn), (1, 0));
+        d.crash(car, car.doors[3].handle, Vec3::X, 15.0);
+        assert_eq!((d.breaks.loose, d.breaks.torn, d.breaks.panes), (9, 8, 32));
+        d.repair();
+        assert_eq!(d.breaks, Breaks::default());
+        d.rip(0);
+        assert!(d.shape() < 1.0 && d.handling(car, 0) == Handling::default());
+    }
+
+    #[test]
+    fn each_end_loses_its_own_latch_before_the_bumper_and_then_the_hinges() {
+        let car = facts::of("mote_hatch");
+        for (i, way) in [Vec3::NEG_Z, Vec3::Z].into_iter().enumerate() {
+            let mut d = Damage::default();
+            let at = Vec3::new(0.0, 0.6, car.z[1 - i]);
+            d.crash(car, at, way, 11.0);
+            assert_eq!((d.breaks.loose, d.breaks.trim), (16 << i, 0));
+            d.crash(car, at, way, 12.0);
+            assert_eq!((d.breaks.torn, d.breaks.trim, d.breaks.panes), (0, 1 << i, 1 << i));
+            d.crash(car, at, way, 19.0);
+            assert_eq!(d.breaks.torn, 16 << i);
+        }
+    }
+
+    #[test]
+    fn a_second_window_on_the_same_side_can_still_break() {
+        let car = facts::of("halden_suv");
+        let mut d = Damage::default();
+        for (z, mask) in [(-0.55, 16), (0.4, 20)] {
+            let at = Vec3::new(1.0, car.belt + 0.16, z);
+            assert!(matches!(d.shot(car, at, Vec3::NEG_X, 20.0)[..], [News::Glass(_)]));
+            assert!(d.shot(car, at, Vec3::NEG_X, 20.0).is_empty());
+            assert_eq!(d.breaks.panes, mask);
+        }
+        assert_eq!(d.glass, [false, false, true, false]);
+        assert!(d.shape() < 1.0 && d.health == 1.0);
+        d.repair();
+        assert_eq!(d.breaks.panes, 0);
+    }
 
     #[test]
     fn a_crash_costs_by_its_speed() {

@@ -201,6 +201,40 @@ fn an_open_door_has_a_window_from_inside() {
 }
 
 #[test]
+fn a_missing_door_and_bumper_survive_a_save_without_landing_twice() {
+    let (mut app, old) = tuned_car();
+    let mut d = app.world_mut().get_mut::<Damage>(old).unwrap();
+    d.rip(0);
+    d.breaks.trim = 1;
+    d.breaks.panes = 4;
+    let lost = d.breaks;
+    run(&mut app, 0.4);
+    let pieces = |app: &mut App| {
+        let w = app.world_mut();
+        let mut slots: Vec<_> = w.query_filtered::<&Off, With<Mesh3d>>().iter(w).map(|p| p.slot).collect();
+        slots.sort_unstable();
+        slots
+    };
+    assert_eq!(pieces(&mut app), [0, SLOTS]);
+    app.world_mut().write_message(Saving);
+    app.update();
+    let save = app.world().resource::<SaveParts>().0.clone();
+    let mut app = game();
+    app.world_mut().resource_mut::<SaveParts>().0 = save;
+    let new = car(&mut app);
+    app.world_mut().write_message(Restored);
+    run(&mut app, 0.4);
+    assert_eq!(app.world().get::<Damage>(new).unwrap().breaks, lost);
+    assert!(app.world().get::<CutOpen>(new).is_some() && pieces(&mut app).is_empty());
+    app.world_mut().get_mut::<Damage>(new).unwrap().repair();
+    run(&mut app, 0.4);
+    assert!(app.world().get::<CutOpen>(new).is_none());
+    app.world_mut().write_message(Saving);
+    app.update();
+    assert!(!app.world().resource::<SaveParts>().0.contains_key("bodywork/parts"));
+}
+
+#[test]
 fn a_boot_that_is_torn_off_takes_its_wing_along_and_a_repair_brings_both_back() {
     let (mut app, car) = tuned_car();
     let whole = looks(&mut app, car, false);

@@ -9,7 +9,9 @@ use oc_combat::{plugin::Launch, throw::Thing, wants::Incoming};
 
 /// The messages of these steps.
 #[derive(SystemParam)]
-pub(super) struct Shelf<'w> {
+pub(super) struct Shelf<'w, 's> {
+    blocks: MessageWriter<'w, oc_economy::wants::Blocks>,
+    scrap: Query<'w, 's, &'static crate::join::bodywork::Off>,
     launch: MessageWriter<'w, Launch>,
     release: MessageWriter<'w, Release>,
     /// The red rings.
@@ -112,6 +114,19 @@ impl Range {
                     let at = Vec3::new(number(2).unwrap_or(0.0), 0.4, number(3).unwrap_or(0.0));
                     let yaw = number(4).unwrap_or(0.0).to_radians();
                     let owner = "script";
+                    // A removable test post. Like a garage shutter its drawing and solid share one key.
+                    if matches!(what, "post" | "clearpost") {
+                        let post = oc_economy::buildings::Block {
+                            centre: at.with_y(0.9),
+                            size: Vec3::new(0.16, 1.8, 0.16),
+                            yaw,
+                            colour: 0xe6a43b,
+                            solid: true,
+                        };
+                        let blocks = if what == "post" { vec![post] } else { Vec::new() };
+                        shelf.blocks.write(oc_economy::wants::Blocks { key: "script/shutter/post".into(), blocks });
+                        return None;
+                    }
                     if what != "person" {
                         let entity = commands.spawn_empty().id();
                         let (model, keeper) = (model.into(), Keeper::Civilian);
@@ -206,6 +221,16 @@ impl Range {
                     hands.buttons.push(MouseButton::Left);
                 }
                 (t > number(2).unwrap_or(20.0)).then_some(false)
+            }
+            "upto" | "regard" if word(1) == "door" => {
+                let door = shelf.scrap.iter().filter(|p| self.made.contains(&p.car)).find_map(|p| p.resting_door());
+                let Some(at) = door else { return (t > 6.0).then_some(false) };
+                if word(0) == "upto" {
+                    *place = Some((flat(at) + Vec2::X * 2.0, -std::f32::consts::FRAC_PI_2));
+                    return Some(true);
+                }
+                play.look(w, hands, at);
+                (t > 1.0).then_some(true)
             }
             "upto" | "regard" => {
                 let Some(m) = self.last.and_then(|who| w.people.iter().find(|m| m.id == who)) else { return Some(false) };
