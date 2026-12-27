@@ -373,6 +373,28 @@ fn a_skipper_who_was_made_with_the_boat_is_at_the_helm_at_once() {
 }
 
 #[test]
+fn from_a_deck_out_at_sea_one_jumps_over_the_side() {
+    let (mut app, me) = app();
+    let car = app.world_mut().spawn_empty().id();
+    let (model, at) = ("heron_cruiser".into(), Vec3::new(900.0, -1.6, 0.0));
+    let (keeper, motion) = (Keeper::Story, Motion::Free);
+    app.world_mut().write_message(MakeCar { entity: car, owner: "missions", model, paint: 0, keeper, at, yaw: 0.4, motion });
+    run(&mut app, 2);
+    let craft = |app: &App| app.world().get::<Craft>(car).map(|c| (c.boat, c.kind)).unwrap();
+    let (boat, kind) = craft(&app);
+    let m = app.world().resource::<Yard>().0[kind].model.clone();
+    app.world_mut().get_mut::<Body>(me).unwrap().at = boat.place(m.walk[0]);
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Prompt>().read_f(), Some("TAKE THE HELM"));
+    press(&mut app, Action::Interact);
+    assert!(app.world().get::<Steps>(me).is_some());
+    run(&mut app, 60 * 6);
+    let (boat, _) = craft(&app);
+    assert!(app.world().get::<Steps>(me).is_none());
+    assert!(!aboard::on_board(&m, boat.turned().inverse() * (body(&app, me).at - boat.at)), "{}", body(&app, me).at);
+}
+
+#[test]
 fn who_walks_off_the_quay_swims_and_the_save_keeps_the_boat_where_it_lies() {
     let (mut app, me) = app();
     let mine = |app: &mut App| boats(app).into_iter().filter(|b| b.2.keeper == Keeper::Player).collect::<Vec<_>>();

@@ -35,6 +35,7 @@ pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SHEET";
 /// On the deck of a boat that is big enough to walk about on.
 pub const HELM_HINT: &str = "F  TAKE THE HELM";
 pub const DECK_HINT: &str = "F  TAKE THE HELM · E  GO ASHORE";
+pub const SIDE_HINT: &str = "F  TAKE THE HELM · E  JUMP IN";
 /// Before it is really short of air, a find (24, 25) or a shark (23) may be read first.
 const AIR_HINT: &str = "SPACE  COME UP FOR AIR";
 const GASPS: u8 = 35;
@@ -496,8 +497,12 @@ fn prompts(
         let m = &yard.0[craft.kind].model;
         let here = craft.boat.turned().inverse() * (body.at - craft.boat.at);
         let calm = craft.boat.velocity.length() < boat::BOARDS;
-        let off = if calm { aboard::ashore(&craft.boat, m, here, &sea) } else { None };
-        prompt.offer(RANK, if off.is_some() { DECK_HINT } else { HELM_HINT });
+        // Onto land where there is some, else into the water.
+        let land = if calm { aboard::ashore(&craft.boat, m, here, &sea) } else { None };
+        let line = if land.is_some() { DECK_HINT } else { SIDE_HINT };
+        let off = land.or_else(|| aboard::overboard(&craft.boat, m, here));
+        let line = if off.is_some() { line } else { HELM_HINT };
+        prompt.offer(RANK, line);
         let helm = |f: &str| "TAKE THE HELM".starts_with(f);
         if pressed.now(Action::EnterCar) && prompt.read_f().is_none_or(helm) {
             pressed.just.retain(|a| *a != Action::EnterCar);
@@ -505,7 +510,7 @@ fn prompts(
             return;
         }
         if let Some((way, lands)) = off
-            && pressed.takes(Action::Interact, &prompt, DECK_HINT)
+            && pressed.takes(Action::Interact, &prompt, line)
         {
             commands.entity(who).try_insert(Steps::ashore(car, &craft.boat, here, way, lands));
         }

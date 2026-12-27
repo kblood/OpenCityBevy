@@ -140,6 +140,22 @@ pub fn ashore(boat: &Boat, m: &Model, here: Vec3, sea: &Sea) -> Option<(Vec<Vec3
     ways.min_by(|a, b| a.0.total_cmp(&b.0)).map(|w| (w.1, w.2))
 }
 
+/// From a place on the deck to the nearest edge, and a step past it in the world, from where one falls into the water.
+pub fn overboard(boat: &Boat, m: &Model, here: Vec3) -> Option<(Vec<Vec3>, Vec3)> {
+    let from = joins(m, here).0;
+    let ways = m.board.iter().filter_map(|edge| {
+        let (s, free) = joins(m, *edge);
+        let foot = foot(*edge, at(m, s));
+        free.then(|| {
+            let mut way = between(m, from, s);
+            way.extend([foot, *edge]);
+            let out = flat(*edge - foot).normalize_or(flat(*edge).normalize_or_zero()) * 0.7;
+            (length(&way), way, boat.place(*edge + Vec3::new(out.x, 0.0, out.y)))
+        })
+    });
+    ways.min_by(|a, b| a.0.total_cmp(&b.0)).map(|w| (w.1, w.2))
+}
+
 /// How long a way is.
 pub fn length(way: &[Vec3]) -> f32 {
     way.windows(2).map(|w| w[0].distance(w[1])).sum()

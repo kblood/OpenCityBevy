@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn the_hints_at_a_boat_fit_the_smallest_picture() {
         let room = oc_hud::view::Places::of(320, 180).prompt.w - 8;
-        for hint in [oc_water::plugin::RIDE_HINT, oc_water::plugin::SHEET_HINT, oc_water::plugin::DECK_HINT] {
+        for hint in [oc_water::plugin::RIDE_HINT, oc_water::plugin::SHEET_HINT, oc_water::plugin::DECK_HINT, oc_water::plugin::SIDE_HINT] {
             assert!(oc_hud::canvas::width(hint) <= room, "{hint}: {} of {room}", oc_hud::canvas::width(hint));
         }
     }
