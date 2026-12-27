@@ -428,7 +428,8 @@ fn hands_stay_within_reach_and_tools_on_the_ground() {
 /// Against the real city, when `tools/fetch-assets.mjs` has fetched it.
 #[test]
 fn everything_stands_on_free_ground_in_the_real_city() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = std::env::var_os("OC_CITY")
+        .map_or(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export"), std::path::PathBuf::from);
     if !folder.join("layout.json").exists() {
         return println!("SKIPPED: no city export in {}", folder.display());
     }
@@ -521,7 +522,8 @@ fn a_rally_goes_over_the_net_and_meets_the_racket() {
 /// Against the real city: through the door in the fence, round the net, and out again.
 #[test]
 fn everybody_gets_to_their_court_in_the_real_city() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = std::env::var_os("OC_CITY")
+        .map_or(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export"), std::path::PathBuf::from);
     if !folder.join("layout.json").exists() {
         return println!("SKIPPED: no city export in {}", folder.display());
     }

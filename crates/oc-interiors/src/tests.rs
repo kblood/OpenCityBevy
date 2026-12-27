@@ -1,4 +1,4 @@
-//! All rooms in the real city, which is not in the repository.
+//! All rooms in the real city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 
 use crate::*;
 use glam::Vec2;
@@ -14,7 +14,8 @@ const STEP: f32 = 0.35;
 fn town() -> Option<&'static (World, Vec<Room>)> {
     static TOWN: OnceLock<Option<(World, Vec<Room>)>> = OnceLock::new();
     TOWN.get_or_init(|| {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        let here = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        let folder = std::env::var_os("OC_CITY").map_or_else(here, Into::into);
         if !folder.join("layout.json").exists() {
             println!("SKIPPED: no city export");
             return None;
@@ -264,8 +265,8 @@ fn furniture_keeps_clear_of_the_hideouts() {
 /// The shadow under somebody's feet lies 0.028 over the ground they stand on; floors and carpets stay below it.
 #[test]
 fn floors_stay_under_the_shadows() {
-    let shadow = oc_city::export::CURB + 0.028;
     for room in rooms() {
+        let shadow = room.floor.max(oc_city::export::CURB) + 0.028;
         for p in pieces(&room).iter().filter(|p| p.faces == rooms::side::TOP) {
             let top = p.centre.y + p.size.y / 2.0;
             // A cloth on a table is flat too.

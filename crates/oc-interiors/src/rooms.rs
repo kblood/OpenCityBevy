@@ -282,7 +282,7 @@ pub fn rooms() -> Vec<Room> {
     all.extend(HOUSES.iter().filter(|h| h.built.is_some()).map(|h| {
         let ((low, high), half) = (h.corners(), house::DOOR.x / 2.0);
         let kind = if h.wide < 8.0 { Kind::Cabin } else { Kind::House };
-        room(h.id, kind, [low.x, high.x], [low.y, high.y], h.out, 0.0, [h.front.x - half, h.front.x + half])
+        room(h.id, kind, [low.x, high.x], [low.y, high.y], h.out, h.floor, [h.front.x - half, h.front.x + half])
     }));
     all
 }

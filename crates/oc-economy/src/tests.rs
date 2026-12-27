@@ -384,7 +384,8 @@ fn cars_and_keepers_fit_the_buildings() {
 /// Against the real city, when `tools/fetch-assets.mjs` has fetched it.
 #[test]
 fn everything_stands_on_free_ground_in_the_real_city() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = std::env::var_os("OC_CITY")
+        .map_or(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export"), std::path::PathBuf::from);
     if !folder.join("layout.json").exists() {
         return println!("SKIPPED: no city export in {}", folder.display());
     }

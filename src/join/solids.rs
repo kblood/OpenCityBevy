@@ -163,7 +163,7 @@ impl Asked<'_, '_> {
 
 /// Whether a key's boxes change during the game. The rest comes once and joins the city, where it costs nothing to look past.
 fn changes(key: &str) -> bool {
-    ["/shutter/", "/safe", "/loot"].iter().any(|part| key.contains(part))
+    ["/shutter/", "/leaf/", "/safe", "/loot"].iter().any(|part| key.contains(part))
 }
 
 /// The walls and shutters of the garages and the hideouts. They are drawn in `shapes`.
@@ -206,5 +206,18 @@ pub fn posts(
     if posts.is_changed() && !posts.0.is_empty() {
         edit(&mut town, &mut game, |world| world.add(posts.0.iter().copied()));
         park.0 = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The leaf of a front door is solid only while it is shut, so it must not join the walls for good.
+    #[test]
+    fn doors_and_shutters_can_be_opened() {
+        for h in oc_economy::house::HOUSES.iter().filter(|h| h.built.is_some()) {
+            assert!(super::changes(&format!("economy/leaf/{}", h.id)));
+            assert!(!super::changes(&format!("economy/house/{}", h.id)));
+        }
+        assert!(super::changes("economy/shutter/wren"));
     }
 }

@@ -61,10 +61,17 @@ pub struct House {
     /// Between the inner sides of the walls.
     pub wide: f32,
     pub deep: f32,
+    /// The height of the floor.
+    pub floor: f32,
     /// None: the city has built it.
     pub built: Option<Colours>,
 }
 
+const CURB: f32 = oc_city::export::CURB;
+/// A step above a paved lot, whose paving and painted lines would lie over the boards.
+const RAISED: f32 = CURB + 0.1;
+/// Everything goes so far down into the ground.
+const FOOT: f32 = -0.12;
 pub const WALL: f32 = 0.2;
 /// The ceiling over the floor.
 pub const HIGH: f32 = 2.7;
@@ -77,13 +84,14 @@ const STONE: u32 = 0x8d8a82;
 pub const WREN: &str = "wren-flat";
 pub const HOUSES: [House; 5] = [
     // The room beside the first garage, by the inner sides of its walls.
-    House { id: WREN, front: Vec2::new(224.435, 15.58), out: -1.0, wide: 6.77, deep: 12.74, built: None },
+    House { id: WREN, front: Vec2::new(224.435, 15.58), out: -1.0, wide: 6.77, deep: 12.74, floor: CURB, built: None },
     House {
         id: "marsh-cabin",
         front: Vec2::new(-580.0, 98.0),
         out: 1.0,
         wide: 6.4,
         deep: 6.2,
+        floor: RAISED,
         built: Some(Colours { walls: 0x7d6a50, trim: 0x4f4334, roof: 0x50584a, door: 0x4d6b57 }),
     },
     House {
@@ -92,6 +100,7 @@ pub const HOUSES: [House; 5] = [
         out: 1.0,
         wide: 6.6,
         deep: 6.4,
+        floor: 0.0,
         built: Some(Colours { walls: 0xd9d6c8, trim: 0x4c7f96, roof: 0x5b7480, door: 0xd98a45 }),
     },
     House {
@@ -100,6 +109,7 @@ pub const HOUSES: [House; 5] = [
         out: -1.0,
         wide: 9.4,
         deep: 7.6,
+        floor: RAISED,
         built: Some(Colours { walls: 0xe0c69a, trim: 0xf0e8d6, roof: 0xa65b3f, door: 0x2f6f6b }),
     },
     // Beside its garage.
@@ -109,6 +119,7 @@ pub const HOUSES: [House; 5] = [
         out: 1.0,
         wide: 13.6,
         deep: 8.8,
+        floor: 0.0,
         built: Some(Colours { walls: 0xe9e5da, trim: 0x33383c, roof: 0x3b3f43, door: 0x7a4a2c }),
     },
 ];
@@ -198,7 +209,14 @@ impl House {
         let (low, high) = (Vec3::from(low), Vec3::from(high));
         let middle = (low + high) / 2.0;
         let at = self.at(middle.x, middle.z);
-        Block { centre: Vec3::new(at.x, middle.y, at.y), size: high - low, yaw: 0.0, colour, solid: high.y > 0.3 && low.y < 5.0 }
+        Block {
+            centre: Vec3::new(at.x, self.floor + middle.y, at.y),
+            size: high - low,
+            yaw: 0.0,
+            colour,
+            // What ends at the floor is what one walks on.
+            solid: (high.y > 0.3 || high.y == 0.0) && low.y < 5.0,
+        }
     }
 
     /// Walls, roof and what is at them: across, up and in from the inner side of the front wall.
@@ -207,12 +225,12 @@ impl House {
         let (w, d, t, gap) = (self.half(), self.deep, WALL, DOOR.x / 2.0);
         let mut all = Vec::new();
         let mut put = |low, high, colour| all.push(self.block(low, high, colour));
-        put([-w - t, 0.0, -t], [-gap, EAVES, 0.0], c.walls);
-        put([gap, 0.0, -t], [w + t, EAVES, 0.0], c.walls);
+        put([-w - t, FOOT, -t], [-gap, EAVES, 0.0], c.walls);
+        put([gap, FOOT, -t], [w + t, EAVES, 0.0], c.walls);
         put([-gap, DOOR.y, -t], [gap, EAVES, 0.0], c.walls);
-        put([-w - t, 0.0, 0.0], [-w, EAVES, d], c.walls);
-        put([w, 0.0, 0.0], [w + t, EAVES, d], c.walls);
-        put([-w - t, 0.0, d], [w + t, EAVES, d + t], c.walls);
+        put([-w - t, FOOT, 0.0], [-w, EAVES, d], c.walls);
+        put([w, FOOT, 0.0], [w + t, EAVES, d], c.walls);
+        put([-w - t, FOOT, d], [w + t, EAVES, d + t], c.walls);
         // The roof stands out over the walls, and further over the door.
         put([-w - 0.6, EAVES, -0.7], [w + 0.6, EAVES + 0.16, d + 0.6], c.trim);
         put([-w - 0.45, EAVES + 0.16, -0.55], [w + 0.45, EAVES + 0.42, d + 0.45], c.roof);
@@ -221,14 +239,17 @@ impl House {
         put([w * 0.5, EAVES + 0.42, d * 0.7], [w * 0.5 + 0.55, EAVES + 1.35, d * 0.7 + 0.55], STONE);
         // The frame of the door, a porch on two posts, and a flat stone before it.
         for x in [-gap - 0.12, gap] {
-            put([x, 0.0, -t - 0.05], [x + 0.12, DOOR.y, -t], c.trim);
+            put([x, FOOT, -t - 0.05], [x + 0.12, DOOR.y, -t], c.trim);
         }
         put([-gap - 0.12, DOOR.y, -t - 0.05], [gap + 0.12, DOOR.y + 0.12, -t], c.trim);
         put([-1.6, 2.5, -t - 1.7], [1.6, 2.62, -t], c.roof);
         for x in [-1.5, 1.4] {
-            put([x, 0.0, -t - 1.6], [x + 0.1, 2.5, -t - 1.5], c.trim);
+            put([x, FOOT, -t - 1.6], [x + 0.1, 2.5, -t - 1.5], c.trim);
         }
-        put([-1.6, 0.0, -t - 1.7], [1.6, 0.02, -t], STONE);
+        put([-1.6, FOOT, -t - 1.7], [1.6, if self.floor == RAISED { 0.0 } else { 0.02 }, -t], STONE);
+        if self.floor == RAISED {
+            put([-w - t, FOOT, -t], [w + t, 0.0, d + t], STONE);
+        }
         // Windows with a frame, on the outside only: within, the furniture stands before them.
         let mut window = |x: f32, wide: f32| {
             put([x - wide / 2.0 - 0.08, 0.92, -t - 0.04], [x + wide / 2.0 + 0.08, 2.18, -t - 0.01], c.trim);
@@ -255,7 +276,7 @@ impl House {
             let at = hinge + along * (from + to) / 2.0;
             let at = self.at(at.x, at.y);
             let way = Vec2::new(along.x, -along.y) * self.out;
-            let centre = Vec3::new(at.x, (low + high) / 2.0, at.y);
+            let centre = Vec3::new(at.x, self.floor + (low + high) / 2.0, at.y);
             Block { centre, size: Vec3::new(to - from, high - low, thick), yaw: (-way.y).atan2(way.x), colour, solid: open == 0.0 }
         };
         vec![

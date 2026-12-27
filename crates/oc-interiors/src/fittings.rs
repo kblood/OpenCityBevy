@@ -398,10 +398,10 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.clock(at(-1.2, back, Out), 2.2);
             k.plant(at(-1.4, back - 0.4, Out));
             if large {
-                // A second place to sit, by the window, and a desk.
-                k.settee(at(-w + 2.0, 1.5, In), 1.1, 0x8a8f96);
-                k.table(at(-w + 2.0, 2.75, Out), 0.6, 0.3, 0xd8d4c8);
-                k.rug(at(-w + 2.0, 2.4, Out), 1.7, 1.3, 0x6a4a3f, CREAM);
+                // A second place to sit, clear of the weapons cabinet, and a desk.
+                k.settee(at(-w + 3.3, 1.5, In), 1.1, 0x8a8f96);
+                k.table(at(-w + 3.3, 2.75, Out), 0.6, 0.3, 0xd8d4c8);
+                k.rug(at(-w + 3.3, 2.4, Out), 1.7, 1.3, 0x6a4a3f, CREAM);
                 k.desk(at(w - 0.9, back - 2.6, Left), WOOD);
                 k.plant(at(-w + 0.35, 2.4, Out));
             }

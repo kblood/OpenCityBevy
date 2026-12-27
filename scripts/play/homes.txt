@@ -71,6 +71,7 @@ shot 11-cabinet
 tap e
 wait 0.6
 shot 12-cabinet-open
+choose put in brant
 state
 tap backspace
 wait 0.5
@@ -155,6 +156,7 @@ walk 458 -289
 turn 25 0.12
 wait 0.5
 shot 23-ibis-inside
+walk 458 -287.6
 turn 325 0.12
 wait 0.5
 shot 24-ibis-inside-left
@@ -200,6 +202,7 @@ wait 0.5
 shot 31-wren-flat-left
 
 # ---- a hall for six cars: he parks, gets out and walks between them
+cash 40000
 place 284.5 233 180
 wait 2
 shot 32-the-hall
@@ -209,11 +212,15 @@ wait 0.3
 choose buy it
 tap enter
 reads 3 YOURS
+# No garage takes a car while the police are after its driver.
 steal brannock_muscle
 park 276.8 238 180
+stars 0
 wait 2
 creep 276.8 230
+stars 0
 creep 276.8 223.4
+stars 0
 reads 5 Stored
 wait 1
 shot 33-parked
@@ -224,9 +231,12 @@ walk 275 231
 wait 0.5
 steal mote_hatch
 park 273.2 240 180
+stars 0
 wait 2
 creep 273.2 230
+stars 0
 creep 273.2 223.4
+stars 0
 reads 5 Stored
 out
 wait 1.5

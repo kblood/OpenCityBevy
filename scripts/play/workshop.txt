@@ -173,7 +173,9 @@ walk 279 243.6
 board brannock_muscle 20
 wait 1
 reads 5 Roll out onto the drive
-creep 279 247
+# It stands with its nose to the wall, as it was driven in.
+hold s 0.8
+hold space 1.5
 state
 reads 8 E  WORKSHOP
 tap e

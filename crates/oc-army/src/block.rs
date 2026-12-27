@@ -180,7 +180,8 @@ mod tests {
     /// The real city, where it has been fetched: wherever somebody is in its streets, and whichever way they look.
     #[test]
     fn there_is_a_place_for_it_from_every_street_of_the_real_city() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        let folder = std::env::var_os("OC_CITY")
+            .map_or(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export"), std::path::PathBuf::from);
         if !folder.exists() {
             return;
         }

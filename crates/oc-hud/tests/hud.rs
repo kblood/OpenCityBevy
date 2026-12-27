@@ -1999,7 +1999,7 @@ fn png(c: &Canvas) -> Vec<u8> {
 #[test]
 fn every_screen_is_drawn_quickly_enough() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let export = root.join("assets/imported/city-export");
+    let export = std::env::var_os("OC_CITY").map_or(root.join("assets/imported/city-export"), std::path::PathBuf::from);
     let mut times = String::new();
     let mut note = |what: String, t: Instant, parts: u32| {
         times += &format!("{what}: {:.3} ms\n", t.elapsed().as_secs_f32() * 1000.0 / parts as f32);
