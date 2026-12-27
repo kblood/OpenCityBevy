@@ -38,6 +38,7 @@
         "Stroud: Where the Ledger is. I'd like to know that too. But I ask people who can leave.",
         "Stroud: There's a gap in the east wall. Keep low, and move when they turn their backs.",
         "Stroud: If one of them notices you, all of them will come. I'd go back out by that gap.",
+        "Stroud: They carry pistols. The shop up the road sells vests. I'm not advising you.",
         "Stroud: The grey truck isn't mine. The key in it isn't mine either."
       ] },
     { "goal": "lose_wanted", "when": "interview-room/seen", "stars": 1, "text": "Stroud's colleagues know your face. Lose them first.",
