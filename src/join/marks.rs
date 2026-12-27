@@ -147,6 +147,9 @@ fn place(key: &str, blip: &Blip) -> Option<String> {
     if let Some(n) = number("finds.trial") {
         return COURSES.get(n).map(|c| format!("Race: {}", c.name));
     }
+    if key.starts_with("leisure/pot-") {
+        return Some("Your lobster pot".into());
+    }
     if let Some(n) = number("leisure/pier-") {
         return PIERS.get(n).map(|p| format!("Fishing: {}", p.name));
     }
@@ -213,6 +216,7 @@ mod tests {
         assert_eq!(told("finds.ramp0"), Some(format!("Jump: {}", RAMPS[0].name)));
         assert_eq!(told("finds.trial6"), Some(format!("Race: {}", COURSES[6].name)));
         assert_eq!((told("finds.trial7"), told("finds.cricket61").as_deref()), (None, Some("Tin cricket")));
+        assert_eq!(told("leisure/pot-2").as_deref(), Some("Your lobster pot"));
         assert_eq!(told("leisure/pier-4").as_deref(), Some("Fishing: the lake jetty"));
         assert_eq!(told("errands/nobody"), None);
         assert_eq!(told(&format!("errands/{}", PEOPLE[0].id)), Some(format!("{} wants a word", PEOPLE[0].name)));

@@ -136,7 +136,7 @@ pub fn marks() -> Vec<(String, Vec3)> {
     out
 }
 
-const SEA: f32 = -2.0;
+pub const SEA: f32 = -2.0;
 const LAKE: (Vec2, f32) = (Vec2::new(-190.0, 600.0), 160.0);
 const POND: f32 = -0.25;
 pub fn in_lake(p: Vec2) -> bool {

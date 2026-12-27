@@ -48,9 +48,25 @@ pub enum Prop {
     /// The balls of pool by their number, the cue ball is 0, round their middle; and a cue one metre long along +z, its tip ahead.
     PoolBall(u8),
     Cue,
+    /// What marks a pot in the water, a metre of stick and flag over the waterline; and a pot, 0.7 m wide, standing on its origin.
+    Buoy,
+    Pot,
     /// A fish by its number in [`crate::fish::SPECIES`], one metre long along +z, its nose ahead and its back up.
     Fish(u8),
 }
+
+/// "Fishing" on the phone: how many kinds they have caught, of how many. None before they began. **Core** makes the row.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnPhone(pub Option<(usize, usize)>);
+/// That row was chosen, and the phone is shut. **Core** sends it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct OpenApp;
+/// Our page is shut again. **Core** brings the phone back.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct AppShut;
+/// Set the player's own mark on the map here. **Core** passes it on.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct MarkMap(pub Vec2);
 
 /// The player's arms are full already: a box of goods, somebody they drag. **Core** writes it; no game begins meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

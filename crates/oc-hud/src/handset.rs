@@ -28,7 +28,7 @@ const BUBBLE: Ink = [44, 60, 90, 255];
 
 /// Whose menus are pages of the phone.
 pub fn is_phone(owner: &str) -> bool {
-    matches!(owner, "phone" | "chat" | "camera" | "birds" | "people")
+    matches!(owner, "phone" | "chat" | "camera" | "birds" | "people" | "leisure/app")
 }
 
 fn row_high(s: &Sheet) -> i32 {
@@ -220,6 +220,9 @@ fn app(name: &str) -> (Ink, Option<[&'static str; 9]>) {
         }
         () if has(&["bird"]) => {
             (5, ["...###...", "..##.##..", "#######..", "..######.", "..#######", "..######.", "...###...", "....#....", "...##...."])
+        }
+        () if has(&["fishing"]) => {
+            (1, [".........", "#...###..", "##.#####.", "#######.#", "#########", "########.", "##.#####.", "#...###..", "........."])
         }
         () if has(&["people"]) => {
             (0, [".##...##.", ".##...##.", ".........", "####.####", "####.####", "####.####", ".........", ".........", "........."])

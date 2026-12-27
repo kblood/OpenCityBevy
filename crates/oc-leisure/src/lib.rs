@@ -15,6 +15,7 @@ pub mod plugin;
 pub mod pool;
 pub mod range;
 pub mod records;
+pub mod sea;
 pub mod tennis;
 #[cfg(feature = "game")]
 pub mod wants;

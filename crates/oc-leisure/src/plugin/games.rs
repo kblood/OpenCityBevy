@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     Keys, fish,
-    fish::{HIGH, SLACK, SPECIES, Stage},
+    fish::{HIGH, SLACK, Stage},
     golf::HOLES,
     hoops::{BALLS, RIM},
     range::{PELLETS, ROUNDS},
@@ -43,7 +43,15 @@ pub(super) struct Now<'a> {
     town: &'a Town,
     /// In a boat, see [`Hips`].
     hips: f32,
+    /// The aim key, this very frame.
+    aim_now: bool,
     pub dt: f32,
+}
+impl Now<'_> {
+    /// How much higher than standing somebody aboard holds things.
+    pub fn lift(&self) -> f32 {
+        self.hips - STANDING
+    }
 }
 
 /// Where somebody stands who putts from `ball` along `aim`: the ball before their feet, the hole to their left.
@@ -78,7 +86,7 @@ pub(super) fn at(place: Vec3) -> Transform {
 }
 /// The fishing line in pieces, each a little less than a dot of the picture at its own distance from the eye. In one piece it would be
 /// a beam right before the camera, or nothing far out.
-fn thread(l: &mut Leisure, from: Vec3, to: Vec3, eye: Vec3) {
+pub(super) fn thread(l: &mut Leisure, from: Vec3, to: Vec3, eye: Vec3) {
     let pieces = (from.distance(to) / 2.0).ceil().clamp(1.0, 14.0);
     let joint = |i: f32| from.lerp(to, i / pieces);
     for i in 0..pieces as usize {
@@ -189,7 +197,8 @@ pub(super) fn play(
         aim: yaw_of(flat(view.forward)),
     };
     let turn = pressed.step.x + pressed.look.x / dt.max(0.001) * 0.4;
-    let mut now = Now { keys, turn, me, body, view: &view, clock: &clock, town: &town, hips: hips.0, dt };
+    let mut now =
+        Now { keys, turn, me, body, view: &view, clock: &clock, town: &town, hips: hips.0, aim_now: pressed.now(Action::Aim), dt };
 
     let mut show = Playing { on: true, hint: LEAVE.into(), ..default() };
     if let Some((to, up, left)) = &mut s.face {
@@ -212,8 +221,10 @@ pub(super) fn play(
         now.keys.main_now = false;
     }
     let was_over = s.result.is_some();
+    let mut on = true;
     match s.game {
         Game::Fish(_) => fishing(l, &mut s, &now, &mut show, &mut out),
+        Game::Pot(_) => on = sea::work(l, &mut s, &now, &mut show, &mut out),
         Game::Hoops(_) => hoops(l, &mut s, &now, &mut show, &mut out),
         Game::Golf(_) => golf(l, &mut s, &now, &mut show, &mut out),
         Game::Range(_) => range(l, &mut s, &now, &mut show, &mut out),
@@ -229,6 +240,12 @@ pub(super) fn play(
                 beside = Some((who, hands));
             }
         }
+    }
+    if !on {
+        pressed.focus = Focus::Game;
+        pressed.just.clear();
+        *playing = Playing::default();
+        return;
     }
     if !was_over {
         s.ended = s.time;
@@ -296,7 +313,7 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
         Game::Range(_) => Fun::Range,
         Game::Arcade(_) => Fun::Arcade,
         Game::Pool(_) => Fun::Pool,
-        Game::Fish(_) | Game::Tennis(_) => return,
+        Game::Fish(_) | Game::Pot(_) | Game::Tennis(_) => return,
     };
     let price = l.price(fun);
     if cash < price {
@@ -358,6 +375,20 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
             out.tell("menu-move", 0.5, 1.0);
         }
         game.bait = l.book.bait;
+        if now.aim_now && l.book.pots > 0 && game.spot.waters != Waters::Lake {
+            let (spot, bay) = (game.spot, game.spot.waters == Waters::Bay);
+            match l.sink(place, now.keys.aim, now.town, now.clock, bay, Some(spot)) {
+                Some(work) => {
+                    s.game = Game::Pot(work);
+                    // It begins with the next frame; the rod is laid down.
+                    return;
+                }
+                None => {
+                    s.word.say("A pot needs open water, away from the others.");
+                    out.tell("menu-denied", 0.6, 1.0);
+                }
+            }
+        }
     }
     let news = game.step(&now.keys, place, now.clock.hour, water, now.dt, &mut l.chance);
 
@@ -381,7 +412,7 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
     let mut from = Vec3::new(-0.09, 1.10, 0.31).lerp(Vec3::new(-0.17, 1.30, 0.31), back);
     let mut yaw = now.body.yaw;
     if aboard {
-        from.y += now.hips - STANDING;
+        from.y += now.lift();
         let faces = s.faces.get_or_insert(yaw);
         *faces += turn_to(*faces, toward) * (14.0 * now.dt).min(1.0);
         yaw = *faces;
@@ -424,19 +455,10 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
         Some(fish::News::Hooked) => out.play("stroke", place, 0.6, 1.1),
         Some(fish::News::Runs) => splash(float, 0.6, out),
         Some(fish::News::Landed(catch)) => {
-            let new = !l.book.heaviest.contains_key(catch.species().name);
-            let record = l.book.landed(catch);
+            let record = sea::noted(&mut l.book, &catch, out);
             s.kept = l.book.keep(catch);
             splash(float, 0.7, out);
             out.tell(if record { "won" } else { "menu-yes" }, 0.5, 1.0);
-            if new {
-                out.note(format!("New in your catch book: {} · {} of {}", catch.species().name, l.book.kinds(), SPECIES.len()));
-                if l.book.kinds() == SPECIES.len() {
-                    out.pay(stall::WHOLE_BOOK, "Every fish there is");
-                }
-            } else if record {
-                out.note(format!("Your heaviest: {}, {:.1} kg", catch.species().name, catch.kg));
-            }
         }
         Some(fish::News::LetGo(_)) => {
             if s.kept {
@@ -454,11 +476,20 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
     show.title = format!("Fishing · box {} of {BOX}", l.book.basket.len());
     show.text = match &game.stage {
         Stage::Ready if s.word.left > 0.0 => s.word.text.clone(),
-        Stage::Ready if l.book.worms + l.book.squid > 0 => {
-            let left = l.book.left(l.book.bait).map_or(String::new(), |n| format!(", {n} left"));
-            format!("Hold {fire}, let go to throw. {{reload}}: bait ({}{left})", l.book.bait.name())
+        Stage::Ready => {
+            let mut text = format!("Hold {fire}, let go to throw.");
+            if l.book.worms + l.book.squid > 0 {
+                let left = l.book.left(l.book.bait).map_or(String::new(), |n| format!(", {n} left"));
+                text += &format!(" {{reload}}: bait ({}{left})", l.book.bait.name());
+            }
+            if l.book.pots > 0 && game.spot.waters != Waters::Lake {
+                text += &format!(" {{aim}}: set a pot ({} left)", l.book.pots);
+            }
+            if text.ends_with("throw.") {
+                text += " Far out swim the big ones.";
+            }
+            text
         }
-        Stage::Ready => format!("Hold {fire}, let go to throw. Far out swim the big ones."),
         Stage::Flying(_) => String::from("Out it goes."),
         Stage::Waiting(..) => format!("When the float goes under, press {fire} at once."),
         Stage::Bite(_) => format!("NOW! {fire}"),

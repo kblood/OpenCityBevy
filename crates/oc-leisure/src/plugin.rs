@@ -6,9 +6,11 @@
 //! Cost: far from every place only the distances to ten points are looked at. A game costs its own small step; at most
 //! [`MOST_PROPS`] things are drawn, and the cabinet's picture is painted thirty times a second only while it is played.
 
+mod app;
 mod games;
 mod keepers;
 mod pool;
+mod sea;
 mod stall;
 mod tennis;
 #[cfg(test)]
@@ -16,7 +18,7 @@ mod tests;
 
 use crate::{
     Chance, ahead, arcade, build,
-    fish::{Bait, Fishing, RODS, SPECIES, Spot, Waters},
+    fish::{self, Bait, Fishing, RODS, SPECIES, Spot, Waters},
     flat,
     golf::{self, Golf},
     hoops::{self, Hoops},
@@ -24,7 +26,7 @@ use crate::{
     range::{self, Range, STAND},
     records::{BOX, Book, ORDER, Order},
     tennis as rules,
-    wants::{Blocks, Courts, Hips, Laden, Lamps, Match, Partner, Picture, Playing, Prop},
+    wants::{AppShut, Blocks, Courts, Hips, Laden, Lamps, MarkMap, Match, OnPhone, OpenApp, Partner, Picture, Playing, Prop},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -51,6 +53,10 @@ pub struct LeisurePlugin;
 impl Plugin for LeisurePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Blocks>()
+            .add_message::<OpenApp>()
+            .add_message::<AppShut>()
+            .add_message::<MarkMap>()
+            .init_resource::<OnPhone>()
             .init_resource::<Lamps>()
             .init_resource::<Playing>()
             .init_resource::<Laden>()
@@ -62,10 +68,13 @@ impl Plugin for LeisurePlugin {
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
             .add_systems(
                 Update,
-                (settle, keepers::work, offer, stall::serve, games::play).chain().in_set(Phase::Think).run_if(resource_exists::<Town>),
+                (settle, keepers::work, app::serve, offer, sea::tow, stall::serve, games::play, sea::show)
+                    .chain()
+                    .in_set(Phase::Think)
+                    .run_if(resource_exists::<Town>),
             )
             .add_systems(Update, stand.after(Phase::Think).before(Phase::Move).run_if(resource_exists::<Town>))
-            .add_systems(Update, (props, lamps, marks).in_set(Phase::React).run_if(resource_exists::<Town>))
+            .add_systems(Update, (props, lamps, marks, sea::marks, app::on_phone).in_set(Phase::React).run_if(resource_exists::<Town>))
             // Saving also happens while the game is paused.
             .add_systems(Update, (save, seen).chain().in_set(Phase::Show));
     }
@@ -73,6 +82,8 @@ impl Plugin for LeisurePlugin {
 
 pub(crate) enum Game {
     Fish(Fishing),
+    /// A pot goes down or comes up.
+    Pot(sea::Work),
     Hoops(Hoops),
     Golf(Golf),
     Range(Range),
@@ -174,6 +185,10 @@ pub struct Leisure {
     rival: Option<pool::Goal>,
     /// The fish buyer's menu is open, with its last word.
     desk: Option<stall::Desk>,
+    /// The page on the phone.
+    app: Option<app::App>,
+    /// The trawler's net, while it is not on deck.
+    pub(crate) towed: Option<sea::Towed>,
     /// The prompt we asked for in this frame, and whether the last one was the one on the screen.
     offered: String,
     shown: bool,
@@ -193,6 +208,8 @@ impl Default for Leisure {
             posts: Default::default(),
             rival: None,
             desk: None,
+            app: None,
+            towed: None,
             offered: String::new(),
             shown: false,
             posed: None,
@@ -306,12 +323,20 @@ type Boats<'w, 's> = Query<'w, 's, (&'static Body, &'static OffRoad, &'static Ve
 fn offer(
     mut l: ResMut<Leisure>,
     (mut pressed, mut prompt, mut menu): (ResMut<Pressed>, ResMut<Prompt>, ResMut<Menu>),
-    (town, wallet, wanted, held, laden, courts): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Held>, Res<Laden>, Res<Courts>),
-    player: Query<Hero, With<Player>>,
+    (town, wallet, wanted, clock): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Clock>),
+    (held, laden, courts): (Res<Held>, Res<Laden>, Res<Courts>),
+    (player, view): (Query<Hero, With<Player>>, Res<View>),
     boats: Boats,
     mut out: Out,
 ) {
-    if l.session.is_some() || l.desk.is_some() || pressed.focus != Focus::Game || !menu.owner.is_empty() || held.aiming || laden.0 {
+    if l.session.is_some()
+        || l.desk.is_some()
+        || l.app.is_some()
+        || pressed.focus != Focus::Game
+        || !menu.owner.is_empty()
+        || held.aiming
+        || laden.0
+    {
         return;
     }
     let Ok((me, body, act, seated, dead)) = player.single() else { return };
@@ -321,13 +346,39 @@ fn offer(
     if let Some(seated) = seated {
         let Ok((boat, OffRoad::Boat, vehicle)) = boats.get(seated.car) else { return };
         let calm = seated.seat == 0 && boat.velocity.length() < 1.5 && wanted.stars == 0;
-        if !l.book.rod || !calm || places::water(&town.solids, flat(boat.at)).is_none() {
+        let pot = l.pot_near(flat(body.at));
+        let any = l.book.rod || l.book.pots > 0 || pot.is_some();
+        if !any || l.towed.is_some() || !calm || places::water(&town.solids, flat(boat.at)).is_none() {
+            return;
+        }
+        let lake = places::in_lake(flat(boat.at));
+        // An empty pot is left where it is as long as there is a rod.
+        let pot = pot.filter(|i| !l.book.rod || l.book.set[*i].holds(crate::sea::hours(clock.day, clock.hour)) > 0);
+        if pot.is_some() || !l.book.rod {
+            if pot.is_none() && (lake || l.book.pots == 0) {
+                return;
+            }
+            let text = pot.map_or("SET A POT".into(), |i| l.pot_hint(i, &clock));
+            l.ask(&mut prompt, BOAT_RANK, format!("{{reload}}  {text} · {{enter}}  GET OFF"));
+            if l.shown && pressed.now(Action::Reload) {
+                let work = match pot {
+                    Some(i) => Some(l.haul(i, &town, &clock, &mut out)),
+                    None => l.sink(body.at, crate::yaw_of(flat(view.forward)), &town, &clock, true, None),
+                };
+                match work {
+                    Some(work) => {
+                        l.session = Some(Session::new(Game::Pot(work), body.at, Some(seated.car)));
+                        begin(&mut pressed);
+                    }
+                    None => out.note("A pot needs open water, away from the others"),
+                }
+            }
             return;
         }
         let sheet = if vehicle.model == SLOOP { " · UP AND DOWN: SAIL" } else { "" };
         l.ask(&mut prompt, BOAT_RANK, format!("{{reload}}  FISH · {{enter}}  GET OFF{sheet}"));
         if l.shown && pressed.now(Action::Reload) {
-            let waters = if places::in_lake(flat(boat.at)) { Waters::Lake } else { Waters::Bay };
+            let waters = if lake { Waters::Lake } else { Waters::Bay };
             l.session =
                 Some(Session::new(Game::Fish(Fishing::new(Spot { waters, pier: None }, l.book.tackle())), body.at, Some(seated.car)));
             begin(&mut pressed);
@@ -350,8 +401,22 @@ fn offer(
         l.ask(&mut prompt, RANK, "Nobody is here");
         return;
     }
-    let text = l.tells(fun);
+    let mut text = l.tells(fun);
+    let pot = l.pot_near(flat(body.at)).filter(|_| matches!(fun, Fun::Pier(_)));
+    if let Some(i) = pot {
+        text += &format!(" · {{reload}}  {}", l.pot_hint(i, &clock));
+    }
     l.ask(&mut prompt, RANK, text);
+    if let (Some(i), Fun::Pier(pier)) = (pot, fun)
+        && l.shown
+        && pressed.now(Action::Reload)
+    {
+        let mut s = Session::new(Game::Pot(l.haul(i, &town, &clock, &mut out)), body.at, None);
+        s.spot = Some((flat(PIERS[pier].at), PIERS[pier].yaw));
+        l.session = Some(s);
+        begin(&mut pressed);
+        return;
+    }
     if !l.shown || !pressed.now(Action::Interact) {
         return;
     }
@@ -569,13 +634,13 @@ fn save(
     mut parts: ResMut<SaveParts>,
 ) {
     if setback.read().count() > 0 {
-        l.session = None;
+        (l.session, l.towed) = (None, None);
     }
     if saving.read().count() > 0 {
         parts.0.insert(OWNER.into(), l.book.write());
     }
     if restored.read().count() > 0 {
         l.book = parts.0.get(OWNER).map(Book::read).unwrap_or_default();
-        l.session = None;
+        (l.session, l.towed) = (None, None);
     }
 }

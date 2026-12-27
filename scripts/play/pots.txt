@@ -1,0 +1,103 @@
+# Lobster pots, fish for the fridge, the page on the phone, and the trawler's net.
+#   node scripts/smoke.mjs --play scripts/play/pots.txt --out test-results/pots
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 9000
+
+# ---- bought
+place 604 76 90
+wait 3
+walk 606.6 76 20
+reads 10 FISH BUYER
+tap e
+choose Lobster pot
+reads 3 With a line and a buoy
+choose Lobster pot
+wait 0.5
+shot pots-01-bought
+choose rod of your own
+tap backspace
+wait 0.5
+
+# ---- set from the mole
+place 614 -150 90
+wait 2
+walk 618.6 -148.2 20
+reads 5 E  FISH
+tap e
+wait 1.5
+shot pots-02-ready
+tap aim
+wait 0.3
+shot pots-03-at-the-hands
+wait 0.8
+shot pots-04-goes-down
+wait 1.3
+shot pots-05-the-buoy-goes-out
+wait 1.5
+shot pots-06-the-buoy
+angle 150
+wait 0.5
+angle 150
+tap e
+wait 1
+reads 5 TAKE UP THE EMPTY POT
+hour 23.5
+wait 1
+reads 5 HAUL THE POT
+hour 13
+wait 0.5
+tap r
+wait 0.6
+shot pots-07-on-the-rope
+wait 1.3
+shot pots-08-it-comes-up
+wait 1.5
+shot pots-09-lobsters
+wait 4
+
+# ---- the phone
+tap t
+wait 0.6
+shot pots-10-the-phone
+choose Fishing
+wait 0.6
+shot pots-11-what-bites
+choose The lake jetty
+reads 3 Marked on your map
+choose Catch book
+wait 0.4
+shot pots-12-the-book
+tap backspace
+wait 0.3
+tap backspace
+wait 0.5
+tap backspace
+wait 0.5
+
+# ---- into the fridge at home
+place 578 -20 180
+wait 2
+walk 578 -29.9
+reads 10 for sale, $3,200
+tap e
+wait 0.3
+choose buy it
+reads 2 for $3,200?
+tap enter
+reads 3 YOURS
+wait 1.5
+walk 578 -33
+walk 580.1 -32.2
+reads 5 PUT YOUR FISH IN
+turn 90 0.15
+wait 0.4
+shot pots-13-the-fridge
+tap r
+reads 3 in the fridge
+wait 0.3
+shot pots-14-meals
+state

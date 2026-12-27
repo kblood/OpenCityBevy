@@ -158,7 +158,8 @@ pub(super) fn things(
     (mut desk, mut menu, mut pressed, mut prompt): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>, ResMut<Prompt>),
     (mut living, holdings, held): (ResMut<Living>, Res<Holdings>, Res<Held>),
     player: Query<Hero, With<Player>>,
-    (mut dress, mut cabinet): (MessageWriter<wants::Dress>, MessageWriter<wants::Cabinet>),
+    (mut dress, mut cabinet, mut store): (MessageWriter<wants::Dress>, MessageWriter<wants::Cabinet>, MessageWriter<wants::StoreFood>),
+    fresh: Res<wants::FreshFood>,
 ) {
     let Ok((_, body, .., None, false)) = player.single() else { return };
     let free = desk.open.is_none() && !desk.just_shut && menu.owner.is_empty() && pressed.focus == Focus::Game;
@@ -166,8 +167,18 @@ pub(super) fn things(
         return;
     }
     let Some((i, t)) = before(body.at, &holdings.0) else { return };
-    let text = line(t.does, &holdings.0);
+    let mut text = line(t.does, &holdings.0);
+    let room = house::MEALS.saturating_sub(holdings.0.meals);
+    let puts = t.does == Does::Fridge && fresh.0 > 0 && room > 0;
+    if puts {
+        let head = if holdings.0.meals == 0 { "FRIDGE · Empty".into() } else { text };
+        text = format!("{head} · {{reload}}  PUT YOUR FISH IN · {} meals", fresh.0.min(room));
+    }
     prompt.offer(RANK, text.as_str());
+    if puts && pressed.takes(Action::Reload, &prompt, &text) {
+        store.write(wants::StoreFood { room });
+        return;
+    }
     if t.does == Does::Fridge && holdings.0.meals == 0 || !pressed.takes(Action::Interact, &prompt, &text) {
         return;
     }

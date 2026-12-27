@@ -215,3 +215,14 @@ pub struct OnCounter {
     /// The way the counter runs.
     pub yaw: f32,
 }
+
+/// How many meals the fish that the player carries would make. **Core** copies it from the fishing; the fridge at home offers to take
+/// them.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FreshFood(pub u32);
+/// The player puts their fish into the fridge, which has room for so many meals. **Core** takes them from the box and adds the meals to
+/// `Holdings`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreFood {
+    pub room: u32,
+}

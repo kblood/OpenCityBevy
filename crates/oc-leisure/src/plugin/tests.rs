@@ -469,3 +469,123 @@ fn a_game_of_pool_is_played_to_its_end_by_both() {
     t.tap(Action::Interact, 1);
     assert_eq!((t.plays().0, t.get::<Partner>().0), (false, None));
 }
+
+#[test]
+fn a_pot_goes_down_from_the_mole_and_comes_up_full() {
+    let pier = &PIERS[0];
+    let mut t = Test::new(pier.at, 20);
+    t.get_mut::<View>().forward = Vec3::Z;
+    t.get_mut::<Leisure>().book = Book { rod: true, pots: 1, ..default() };
+    t.run(3);
+    t.tap(Action::Interact, 1);
+    t.run(3);
+    assert!(t.get::<Playing>().text.contains("set a pot (1 left)"), "{}", t.get::<Playing>().text);
+    t.tap(Action::Aim, 1);
+    t.run(1);
+    assert!(t.place(Prop::Pot).is_some() && t.get::<Playing>().hands.is_some());
+    let mut last = t.place(Prop::Pot).unwrap().translation;
+    // It goes down without a jump, and the buoy swims where it was set.
+    for _ in 0..60 {
+        t.run(1);
+        if let Some(now) = t.place(Prop::Pot).map(|p| p.translation) {
+            assert!(now.distance(last) < 0.45, "{last} to {now}");
+            last = now;
+        }
+    }
+    t.run(20);
+    let book = &t.get::<Leisure>().book;
+    assert_eq!((book.pots, book.set.len()), (0, 1));
+    let place = book.set[0].at;
+    assert!(flat(t.place(Prop::Buoy).unwrap().translation).distance(place) < 0.1);
+    assert_eq!(t.get::<Blips>().0["leisure/pot-0"].at, over(place, places::SEA));
+    // They go on fishing, and leave.
+    assert!(t.place(Prop::Rod).is_some());
+    t.tap(Action::Interact, 1);
+    t.run(2);
+    assert!(t.get::<Prompt>().text.contains("TAKE UP THE EMPTY POT"), "{}", t.get::<Prompt>().text);
+    t.get_mut::<Clock>().day += 1;
+    t.run(2);
+    assert!(t.get::<Prompt>().text.contains("HAUL THE POT · 4 in it"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Reload, 1);
+    t.run(70);
+    assert!(t.place(Prop::Pot).is_some() && t.get::<Playing>().text.contains(" kg"), "{}", t.get::<Playing>().text);
+    assert!(t.place(Prop::Fish(19)).is_some() || t.place(Prop::Fish(20)).is_some());
+    t.run(80);
+    assert!(!t.plays().0 && t.place(Prop::Buoy).is_none());
+    let book = &t.get::<Leisure>().book;
+    assert_eq!((book.pots, book.set.len(), book.basket.len()), (1, 0, 4));
+    assert!(!t.get::<Blips>().0.contains_key("leisure/pot-0"));
+}
+
+#[test]
+fn the_trawler_tows_a_net_and_brings_it_in() {
+    let mut t = Test::new(Vec3::new(700.0, -1.0, 0.0), 0);
+    let half = Vec3::new(2.5, 1.5, 7.0);
+    let hull = Body { at: Vec3::new(700.0, -2.0, 0.0), half, velocity: Vec3::Z * 4.0, ..default() };
+    let trawler = Vehicle { model: crate::sea::TRAWLER.into(), ..default() };
+    let boat = t.app.world_mut().spawn((hull, trawler, OffRoad::Boat, Pedals::default())).id();
+    t.app.world_mut().entity_mut(t.me).insert(Seated { car: boat, seat: 0 }).remove::<Walk>();
+    let sail = |t: &mut Test, frames: u32| {
+        for _ in 0..frames {
+            let mut b = t.app.world_mut().get_mut::<Body>(boat).unwrap();
+            let way = b.velocity * DT;
+            b.at += way;
+            t.run(1);
+        }
+    };
+    sail(&mut t, 3);
+    assert!(t.get::<Prompt>().text.contains("LET OUT THE NET"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Reload, 1);
+    sail(&mut t, 90);
+    assert!(t.get::<Prompt>().text.contains("HAUL THE NET"), "{}", t.get::<Prompt>().text);
+    let stern = t.app.world().get::<Body>(boat).unwrap().at.z - half.z;
+    let corks = t.all(Prop::Float);
+    assert!(corks.len() == 7 && corks.iter().all(|c| (15.0..25.0).contains(&(stern - c.translation.z))));
+    sail(&mut t, 900);
+    let n = t.get::<Leisure>().towed.as_ref().unwrap().net.fish.len();
+    assert!((4..=10).contains(&n), "{n} on 180 m");
+    t.tap(Action::Reload, 1);
+    sail(&mut t, 130);
+    let l = t.get::<Leisure>();
+    assert!(l.towed.is_none() && l.book.hold.len() >= n && l.book.basket.is_empty());
+    assert!(t.all(Prop::Float).is_empty());
+    // Whoever leaves the wheel does not lose it.
+    t.run(2);
+    t.tap(Action::Reload, 1);
+    sail(&mut t, 100);
+    assert!(t.get::<Leisure>().towed.is_some());
+    t.app.world_mut().entity_mut(t.me).remove::<Seated>();
+    sail(&mut t, 130);
+    assert!(t.get::<Leisure>().towed.is_none());
+}
+
+#[test]
+fn the_phone_tells_where_they_bite_and_marks_it() {
+    let mut t = Test::new(Vec3::new(300.0, 0.0, 300.0), 0);
+    assert_eq!(*t.get::<OnPhone>(), OnPhone(None));
+    t.get_mut::<Leisure>().book.rod = true;
+    t.run(2);
+    assert_eq!(*t.get::<OnPhone>(), OnPhone(Some((0, SPECIES.len()))));
+    t.send(OpenApp);
+    let menu = t.get::<Menu>().clone();
+    assert_eq!((menu.title.as_str(), menu.rows.len()), ("Fishing", 1 + 6 + 1));
+    assert!(menu.rows[1].text == "The mole" && menu.rows[1].right.contains("erring"), "{:?}", menu.rows);
+    assert_eq!(super::app::bites(1, 23.0)[0], "Sturgeon");
+    let tap = |t: &mut Test, action| {
+        t.get_mut::<Pressed>().just = vec![action];
+        t.run(1);
+    };
+    tap(&mut t, Action::Down);
+    tap(&mut t, Action::Accept);
+    let marks: Vec<_> = t.get_mut::<Messages<MarkMap>>().drain().map(|m| m.0).collect();
+    assert_eq!(marks, [flat(PIERS[0].at)]);
+    tap(&mut t, Action::Up);
+    tap(&mut t, Action::Up);
+    tap(&mut t, Action::Accept);
+    assert_eq!((t.get::<Menu>().title.as_str(), t.get::<Menu>().rows.len()), ("Catch book", SPECIES.len()));
+    tap(&mut t, Action::Back);
+    assert_eq!(t.get::<Menu>().title, "Fishing");
+    tap(&mut t, Action::Back);
+    assert!(t.get::<Menu>().owner.is_empty() && t.get::<Pressed>().focus == Focus::Game);
+    assert_eq!(t.get_mut::<Messages<AppShut>>().drain().count(), 1);
+}

@@ -16,14 +16,18 @@ use bevy::{
 use oc_air::wants::Look as Wish;
 use oc_citylife::{shapes::gear, wants::Gear};
 use oc_combat::wants::{HandsFull, TurnView, Wields};
-use oc_contract::{Body, Phase, Player, Seated};
+use oc_contract::{Body, Notice, Phase, PlaySound, Player, Seated};
+use oc_economy::{plugin::Holdings, wants as economy};
 use oc_figures::wants as figures;
 use oc_hideouts::wants::Carries;
-use oc_hud::wants::{Bar, Bars, Drawing, GameCard};
+use oc_hud::wants::{Bar, Bars, Drawing, GameCard, SetMarker};
 use oc_leisure::{
-    fish, golf, hoops, pool, range,
-    wants::{Grip, Hips, Laden, Partner, Playing, Prop},
+    fish, golf, hoops,
+    plugin::Leisure,
+    pool, range,
+    wants::{AppShut, Grip, Hips, Laden, MarkMap, OnPhone, OpenApp, Partner, Playing, Prop},
 };
+use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
 use oc_sealife::{body, kinds::Kind};
 use oc_water::wants::Swimmer;
 use std::{
@@ -34,7 +38,10 @@ use std::{
 pub struct LeisureJoin;
 impl Plugin for LeisureJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (hands, partner).in_set(Between::Begin))
+        app.add_systems(Update, (hands, partner, fresh, shut).in_set(Between::Begin))
+            // The camera writes its own rows first.
+            .add_systems(Update, row.after(Between::Begin).before(Phase::Think))
+            .add_systems(Update, (opened, store, mark).in_set(Between::Answer))
             .add_systems(Update, (camera.after(air::camera), aboard.after(water::figures)).in_set(Phase::Move))
             .add_systems(Update, (turn, card).in_set(Phase::React))
             .add_systems(Update, draw.in_set(Phase::Show).run_if(resource_exists::<Stage>));
@@ -66,8 +73,67 @@ const FISH: [(Kind, u32); fish::SPECIES.len()] = {
         (Roach, 0xffd040),
         (Flounder, 0xa8b0a0),
         (Tuna, 0xc8d0e8),
+        (Lobster, OWN),
+        (Crab, OWN),
     ]
 };
+
+// ---- fish at home, and on the phone ---------------------------------------------------------------------------------------
+
+/// Our app on the phone.
+const APP: &str = "fishing";
+
+fn fresh(leisure: Res<Leisure>, mut fresh: ResMut<economy::FreshFood>) {
+    if leisure.is_changed() {
+        fresh.set_if_neq(economy::FreshFood(leisure.book.food()));
+    }
+}
+/// Their fish go into the fridge.
+fn store(
+    mut asked: MessageReader<economy::StoreFood>,
+    (mut leisure, mut holdings): (ResMut<Leisure>, ResMut<Holdings>),
+    (mut notice, mut sound): (MessageWriter<Notice>, MessageWriter<PlaySound>),
+) {
+    for economy::StoreFood { room } in asked.read() {
+        let had = leisure.book.basket.len();
+        let meals = leisure.book.cook(*room);
+        if meals == 0 {
+            continue;
+        }
+        holdings.0.meals += meals;
+        let gone = had - leisure.book.basket.len();
+        notice.write(Notice { text: format!("{gone} fish in the fridge: {meals} meals"), big: false, answer: true });
+        sound.write(PlaySound { name: "menu-yes".into(), at: None, volume: 0.6, pitch: 1.0 });
+    }
+}
+
+fn row(ours: Res<OnPhone>, mut phone: ResMut<PhoneApps>) {
+    let there = phone.0.iter().position(|a| a.id == APP);
+    let Some((n, of)) = ours.0 else {
+        if let Some(i) = there {
+            phone.0.remove(i);
+        }
+        return;
+    };
+    let right = format!("{n} of {of}");
+    match there {
+        Some(i) if phone.0[i].right == right => {}
+        Some(i) => phone.0[i].right = right,
+        None => {
+            let note = "What bites now and where, what is wanted today, and your pots".into();
+            phone.0.push(PhoneApp { id: APP.into(), name: "Fishing".into(), right, note, why: None });
+        }
+    }
+}
+fn opened(mut opened: MessageReader<AppOpened>, mut open: MessageWriter<OpenApp>) {
+    open.write_batch(opened.read().filter(|o| o.id == APP).map(|_| OpenApp));
+}
+fn shut(mut shut: MessageReader<AppShut>, mut back: MessageWriter<BackToPhone>) {
+    back.write_batch(shut.read().map(|_| BackToPhone { id: APP.into() }));
+}
+fn mark(mut asked: MessageReader<MarkMap>, mut marker: MessageWriter<SetMarker>) {
+    marker.write_batch(asked.read().map(|m| SetMarker(Some(m.0))));
+}
 
 /// Our bar among the others of the HUD; the first by name is shown.
 const BAR: &str = "a-leisure";
@@ -314,6 +380,36 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
             bar(&mut out, 0.02, 0.62, 0.985, plain(0xd8b070));
             bar(&mut out, 0.02, 0.985, 1.0, plain(0x3060a0));
         }
+        Prop::Buoy => {
+            let (orange, white) = (0xe8602c, 0xf0ede4);
+            ball(&mut out, Vec3::Y * 0.02, 0.26, 8, [orange, orange, white, orange, orange]);
+            out.block(Vec3::Y * 0.62, Vec3::new(0.035, 0.8, 0.035), plain(0x3a3430));
+            out.block(Vec3::new(0.0, 0.9, 0.17), Vec3::new(0.015, 0.22, 0.32), plain(orange));
+        }
+        Prop::Pot => {
+            let (wood, rope) = (plain(0x9a7448), plain(0x4c7a68));
+            for x in [-0.34f32, 0.34] {
+                for y in [0.02f32, 0.4] {
+                    out.block(Vec3::new(x, y, 0.0), Vec3::new(0.04, 0.04, 0.5), wood);
+                }
+                for z in [-0.23f32, 0.23] {
+                    out.block(Vec3::new(x, 0.21, z), Vec3::new(0.04, 0.36, 0.04), wood);
+                }
+            }
+            for z in [-0.23f32, -0.08, 0.08, 0.23] {
+                out.block(Vec3::new(0.0, 0.02, z), Vec3::new(0.72, 0.03, 0.05), wood);
+            }
+            for z in [-0.23f32, 0.23] {
+                out.block(Vec3::new(0.0, 0.4, z), Vec3::new(0.72, 0.04, 0.04), wood);
+                // The net between the slats.
+                for i in 1..6 {
+                    out.block(Vec3::new(-0.34 + 0.113 * i as f32, 0.21, z), Vec3::new(0.012, 0.36, 0.012), rope);
+                }
+                for y in [0.13f32, 0.25] {
+                    out.block(Vec3::new(0.0, y, z), Vec3::new(0.68, 0.012, 0.012), rope);
+                }
+            }
+        }
         Prop::Fish(n) => {
             for f in body::shape(FISH[n as usize % FISH.len()].0, body::Detail::Near) {
                 let [r, g, b, _] = f.colour;
@@ -368,8 +464,9 @@ mod tests {
         }
         for n in 0..FISH.len() {
             let (middle, all) = size(Prop::Fish(n as u8));
-            assert!((0.9..1.4).contains(&all.z) && middle.z.abs() < 0.2, "{}: {middle} {all}", fish::SPECIES[n].name);
-            assert!(n > 11 || fish::SPECIES[n].name.to_lowercase() == FISH[n].0.title());
+            // A crab is wider than long.
+            assert!((0.9..1.4).contains(&all.max_element()) && middle.z.abs() < 0.2, "{}: {middle} {all}", fish::SPECIES[n].name);
+            assert!((12..19).contains(&n) || fish::SPECIES[n].name.to_lowercase() == FISH[n].0.title());
         }
         let (middle, board) = size(Prop::Target);
         assert!((middle.y - 0.31).abs() < 0.01 && (board.y - 0.62).abs() < 0.03, "{middle} {board}");

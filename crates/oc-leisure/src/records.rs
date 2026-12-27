@@ -1,6 +1,9 @@
 //! What lasts: the rod, the fish in the box, and the best results. This is our part of a saved game.
 
-use crate::fish::{Bait, Catch, RODS, Rod, SPECIES};
+use crate::{
+    fish::{Bait, Catch, RODS, Rod, SPECIES},
+    sea::{HOLD, POTS, Pot},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -19,6 +22,11 @@ pub struct Book {
     pub squid: u32,
     pub bait: Bait,
     pub basket: Vec<Catch>,
+    /// What the trawler's net brought up.
+    pub hold: Vec<Catch>,
+    /// Pots they carry, and those in the water.
+    pub pots: usize,
+    pub set: Vec<Pot>,
     /// The heaviest of each fish, by its name.
     pub heaviest: BTreeMap<String, f32>,
     /// The best results; for golf the fewest strokes. Missing until the first game.
@@ -94,8 +102,13 @@ impl Book {
 
     pub fn read(v: &serde_json::Value) -> Book {
         let mut book: Book = serde_json::from_value(v.clone()).unwrap_or_default();
-        book.basket.retain(|c| c.kind < SPECIES.len() && c.kg.is_finite() && c.kg > 0.0);
-        book.basket.truncate(BOX);
+        for (fish, room) in [(&mut book.basket, BOX), (&mut book.hold, HOLD)] {
+            fish.retain(|c| c.kind < SPECIES.len() && c.kg.is_finite() && c.kg > 0.0);
+            fish.truncate(room);
+        }
+        book.set.retain(|p| p.at.is_finite() && p.since.is_finite());
+        book.set.truncate(POTS);
+        book.pots = book.pots.min(POTS - book.set.len());
         book.gear = book.gear.min(RODS.len() - 1);
         book
     }
@@ -135,13 +148,52 @@ impl Book {
         room
     }
     pub fn worth(&self) -> i64 {
-        self.basket.iter().map(Catch::worth).sum()
+        worth(&self.basket)
     }
+    /// How many meals the fish in the box make.
+    pub fn food(&self) -> u32 {
+        self.basket.iter().map(Catch::meals).sum()
+    }
+    /// Turns fish of the box into meals until there is no more room for any, the cheapest first. Gives how many there are.
+    pub fn cook(&mut self, room: u32) -> u32 {
+        self.basket.sort_by_key(|c| std::cmp::Reverse(c.worth()));
+        let mut meals = 0;
+        while meals < room
+            && let Some(fish) = self.basket.pop()
+        {
+            meals += fish.meals();
+        }
+        meals.min(room)
+    }
+}
+
+pub fn worth(fish: &[Catch]) -> i64 {
+    fish.iter().map(Catch::worth).sum()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fish_become_meals_until_the_fridge_is_full() {
+        let of = |kg| Catch { kind: 4, kg };
+        let mut book = Book { basket: vec![of(9.0), of(0.8), of(2.3)], ..Default::default() };
+        assert_eq!(book.food(), 4 + 1 + 3);
+        // The cheap ones go first, and the big one stays for the buyer.
+        assert_eq!((book.cook(4), book.basket.len()), (4, 1));
+        assert_eq!((book.cook(2), book.basket.len(), book.cook(5)), (2, 0, 0));
+    }
+
+    #[test]
+    fn pots_and_hold_come_back_with_the_game() {
+        let pot = Pot { at: glam::Vec2::new(700.0, 5.0), since: 70.5, bay: true };
+        let book = Book { pots: 1, set: vec![pot; 2], hold: vec![Catch { kind: 0, kg: 0.5 }; 9], ..Default::default() };
+        assert_eq!(Book::read(&book.write()), book);
+        let many = Book { pots: 9, set: vec![pot; 3], hold: vec![Catch { kind: 0, kg: 0.5 }; 90], ..Default::default() };
+        let read = Book::read(&many.write());
+        assert_eq!((read.pots, read.set.len(), read.hold.len()), (1, 3, HOLD));
+    }
 
     #[test]
     fn bait_runs_out_and_orders_change_with_the_day() {

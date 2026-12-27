@@ -1,0 +1,56 @@
+# The trawler's net: let out on the bay, towed, hauled in, and what it brought sold.
+#   node scripts/smoke.mjs --play scripts/play/net.txt --out test-results/net
+title off
+tap backspace
+guard
+unseen
+nocuffs
+weather clear
+hour 13
+
+# ---- aboard at the mole, and out
+place 636 -138 180
+wait 1
+board cormorant_trawler 30
+wait 1
+stars 0
+sail 700 -110 12 5
+sail 800 -60 12 5
+reads 3 LET OUT THE NET
+tap r
+sail 830 -50 5 5
+swing 180 0
+wait 0.3
+shot net-01-it-is-out
+sail 960 0 10 5
+reads 5 HAUL THE NET
+swing 180 0
+wait 0.3
+shot net-02-towed
+sail 960 160 10 5
+swing 120 0
+wait 0.3
+shot net-03-round-the-bend
+sail 880 260 10 5
+sail 800 160 10 5
+shot net-04-many-fish
+tap r
+swing 180 0
+wait 2
+shot net-05-hauled
+wait 4
+reads 5 The net is on deck
+shot net-06-on-deck
+
+# ---- sold
+place 604 76 90
+wait 3
+walk 606.6 76 20
+reads 10 FISH BUYER
+tap e
+wait 0.4
+shot net-07-the-counter
+choose Sell the net
+reads 3 fish · $
+shot net-08-sold
+state

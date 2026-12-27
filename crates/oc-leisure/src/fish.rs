@@ -77,7 +77,7 @@ const fn rare(pier: Option<usize>, s: Species) -> Species {
     Species { rare: true, pier, ..s }
 }
 /// Saved games keep the number of a fish: new ones go to the end.
-pub const SPECIES: [Species; 19] = [
+pub const SPECIES: [Species; 21] = [
     fish("Herring", [5.0, 2.0, 0.0], (6.0, 20.0), (0.2, 0.7), 6.0, 0.12),
     fish("Mackerel", [4.0, 4.0, 0.0], (8.0, 19.0), (0.3, 1.6), 8.0, 0.30),
     fish("Flounder", [3.0, 1.0, 0.0], (10.0, 23.0), (0.4, 2.2), 9.0, 0.25),
@@ -97,6 +97,9 @@ pub const SPECIES: [Species; 19] = [
     rare(None, fish("Golden trout", [0.0, 0.0, 0.5], (5.0, 8.0), (0.5, 2.5), 70.0, 0.46)),
     rare(None, fish("Halibut", [0.0, 0.4, 0.0], (4.0, 10.0), (15.0, 90.0), 8.0, 0.86)),
     rare(None, fish("Swordfish", [0.0, 0.3, 0.0], (12.0, 17.0), (40.0, 160.0), 7.0, 1.0)),
+    // These two never bite: they creep into a pot.
+    fish("Lobster", [0.0; 3], (0.0, 24.0), (0.5, 4.5), 22.0, 0.1),
+    fish("Crab", [0.0; 3], (0.0, 24.0), (0.4, 2.6), 13.0, 0.1),
 ];
 impl Species {
     /// How often it bites there, at that hour and on that bait.
@@ -113,6 +116,9 @@ impl Species {
     }
     /// Where and when, for the book.
     pub fn haunt(&self) -> String {
+        if self.common == [0.0; 3] {
+            return "the bottom of the sea: set a pot, at any hour".into();
+        }
         let place = match self.pier {
             Some(pier) => crate::places::PIERS[pier].name,
             None => match self.common.map(|c| c > 0.0) {
@@ -145,6 +151,10 @@ impl Catch {
     pub fn worth(&self) -> i64 {
         ((self.kg * self.species().price).round() as i64).max(1)
     }
+    /// How many meals it makes at home.
+    pub fn meals(&self) -> u32 {
+        (self.kg.ceil() as u32).clamp(1, 4)
+    }
     /// How hard it pulls, 0 to 1.
     pub fn pull(&self) -> f32 {
         let s = self.species();
@@ -157,6 +167,7 @@ impl Catch {
             "Eel" => 1.9,
             "Garfish" => 1.6,
             "Pike" | "Swordfish" | "Sturgeon" | "Catfish" => 1.2,
+            "Crab" => 0.5,
             _ => 1.0,
         };
         0.45 * self.kg.max(0.1).cbrt() * slim
@@ -285,6 +296,8 @@ pub enum News {
 
 pub const RISE: f32 = 1.1;
 const FLIGHT: f32 = 1.0;
+/// So many metres a throw may fall short to end in water.
+const SHORT: usize = 12;
 /// Time to strike.
 pub const STRIKE: f32 = 0.9;
 
@@ -348,8 +361,14 @@ impl Fishing {
             Stage::Ready => {
                 let power = self.charge.step(keys, RISE, dt)?;
                 self.throw = 5.0 + (self.rod.reach - 5.0) * power;
-                let at = flat(me) + ahead(keys.aim) * self.throw;
-                let Some(level) = water(at) else { return self.lose("There is no open water. Turn and throw again.") };
+                // A throw that would end just behind the far shore falls short of it.
+                let way = ahead(keys.aim);
+                let far = (0..=SHORT).map(|i| self.throw - i as f32).filter(|far| *far >= 4.0);
+                let Some((throw, at, level)) = far.map(|far| (far, flat(me) + way * far)).find_map(|(far, at)| Some((far, at, water(at)?)))
+                else {
+                    return self.lose("There is no open water. Turn and throw again.");
+                };
+                self.throw = throw;
                 self.float = Vec3::new(at.x, level, at.y);
                 self.stage = Stage::Flying(0.0);
                 Some(News::Thrown)
@@ -552,7 +571,8 @@ mod tests {
                 }
             }
         }
-        assert!(seen.iter().all(|n| *n > 10), "{seen:?}");
+        let bite = SPECIES.iter().position(|s| s.name == "Lobster").unwrap();
+        assert!(seen[..bite].iter().all(|n| *n > 10) && seen[bite..] == [0, 0], "{seen:?}");
         assert!(within(23.0, (21.0, 5.0)) && within(3.0, (21.0, 5.0)) && !within(12.0, (21.0, 5.0)));
         let mut game = Fishing::new(Spot { waters: Waters::Harbour, pier: None }, &RODS[0]);
         let press = Keys { main: true, main_now: true, ..Default::default() };
@@ -560,5 +580,14 @@ mod tests {
         game.step(&press, Vec3::ZERO, 12.0, land, DT, &mut Chance(1));
         let news = game.step(&Keys::default(), Vec3::ZERO, 12.0, land, DT, &mut Chance(1));
         assert!(matches!(news, Some(News::Lost(_))) && !game.is_out());
+        // The far shore of the lake is nearer than the best rod throws.
+        let lake = |p: Vec2| (p.y < 38.0).then_some(-0.25);
+        let mut game = Fishing::new(Spot { waters: Waters::Lake, pier: None }, &RODS[2]);
+        let mut chance = Chance(1);
+        for i in 0..40 {
+            let main = i < 33;
+            game.step(&Keys { main, main_now: i == 0, ..Default::default() }, Vec3::ZERO, 12.0, lake, DT, &mut chance);
+        }
+        assert!(game.is_out() && (34.0..38.0).contains(&game.float.z), "{}", game.float);
     }
 }

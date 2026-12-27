@@ -986,6 +986,14 @@ fn a_house_is_lived_in() {
     assert_eq!((health(&g), g.res::<Holdings>().0.meals), (20.0 + house::MEAL, 5));
     assert!(g.app.world().get::<Pastime>(g.me).is_none());
 
+    // Fish they carry can go in, as many meals as there is room for.
+    g.res_mut::<wants::FreshFood>().0 = 9;
+    g.run(0.1);
+    assert!(g.res::<Prompt>().text.contains("PUT YOUR FISH IN · 7 meals"), "{:?}", g.res::<Prompt>());
+    g.press(&[Reload]);
+    assert_eq!(g.app.world_mut().resource_mut::<Messages<wants::StoreFood>>().drain().map(|s| s.room).collect::<Vec<_>>(), [7]);
+    g.res_mut::<wants::FreshFood>().0 = 0;
+
     // Whoever walks off has not drunk their coffee.
     to(&mut g, Does::Coffee);
     g.press(&[Interact]);

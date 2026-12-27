@@ -280,3 +280,5 @@ play/burglary-day.txt 420
 play/burglary-night.txt 180
 play/locks.txt 300
 play/pool.txt 200
+play/pots.txt 400
+play/net.txt 400
