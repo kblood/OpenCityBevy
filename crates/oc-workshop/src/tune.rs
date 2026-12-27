@@ -21,6 +21,8 @@ pub struct Tune {
     pub second: u8,
     pub pattern: u8,
     pub finish: u8,
+    #[serde(default, deserialize_with = "crate::decal::read")]
+    pub decals: crate::decal::Prints,
     pub wheels: u8,
     pub spoiler: u8,
     pub windows: u8,
@@ -46,8 +48,9 @@ pub enum Slot {
     Plate,
     Horn,
     Finish,
+    Decals,
 }
-pub const SLOTS: [Slot; 15] = [
+pub const SLOTS: [Slot; 16] = [
     Slot::Engine,
     Slot::Brakes,
     Slot::Tyres,
@@ -63,6 +66,7 @@ pub const SLOTS: [Slot; 15] = [
     Slot::Plate,
     Slot::Horn,
     Slot::Finish,
+    Slot::Decals,
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,6 +84,7 @@ pub struct Subject {
     pub kind: Kind,
     /// Its colours are not paint: a taxi stays yellow.
     pub livery: bool,
+    pub convertible: bool,
     /// The works gave it a wing.
     pub winged: bool,
 }
@@ -197,6 +202,7 @@ const HORN: [Choice; 6] = [
     choice("Lorry", 50, "Makes people jump"),
     choice("Freighter", 60, "Heard across the bay"),
 ];
+const PRINTS: [Choice; 2] = [choice("None", 0, "Remove the decal"), choice("Decal", crate::decal::PRICE, "One design per panel")];
 const PLATES: [Choice; 1] = [choice("Plates", PLATE_PRICE, "Up to seven letters and numbers")];
 
 impl Slot {
@@ -216,6 +222,7 @@ impl Slot {
             Slot::Windows => "Windows",
             Slot::Plate => "Number plates",
             Slot::Horn => "Horn",
+            Slot::Decals => "Decals",
             Slot::Finish => "Finish",
         }
     }
@@ -235,6 +242,7 @@ impl Slot {
             Slot::Windows => "Darker glass",
             Slot::Plate => "Your own words",
             Slot::Horn => "Sound it here and hear it",
+            Slot::Decals => "Numbers, drawings and your own words",
             Slot::Finish => "How the paint catches the light",
         }
     }
@@ -243,6 +251,7 @@ impl Slot {
         let bike = to.kind == Kind::Bike;
         match self {
             Slot::Suspension | Slot::Armour | Slot::Wheels | Slot::Windows => !bike,
+            Slot::Decals => to.kind == Kind::Car && !to.livery,
             Slot::Pattern | Slot::Finish => !bike && !to.livery,
             Slot::Paint | Slot::Second => !to.livery,
             Slot::Spoiler => to.kind == Kind::Car && !to.winged,
@@ -264,6 +273,7 @@ impl Slot {
             Slot::Windows => &WINDOWS,
             Slot::Plate => &PLATES,
             Slot::Horn => &HORN,
+            Slot::Decals => &PRINTS,
             Slot::Finish => &FINISH,
             Slot::Paint | Slot::Second => &[],
         }
@@ -336,7 +346,7 @@ impl Tune {
             Slot::Windows => &self.windows,
             Slot::Horn => &self.horn,
             Slot::Finish => &self.finish,
-            Slot::Paint | Slot::Plate => return None,
+            Slot::Paint | Slot::Plate | Slot::Decals => return None,
         })
     }
     fn field_mut(&mut self, slot: Slot) -> Option<&mut u8> {
@@ -354,7 +364,7 @@ impl Tune {
             Slot::Windows => &mut self.windows,
             Slot::Horn => &mut self.horn,
             Slot::Finish => &mut self.finish,
-            Slot::Paint | Slot::Plate => return None,
+            Slot::Paint | Slot::Plate | Slot::Decals => return None,
         })
     }
     pub fn is_standard(&self) -> bool {

@@ -7,7 +7,7 @@ use crate::{
 use glam::{Vec2, Vec3};
 use serde_json::json;
 
-const CAR: Subject = Subject { kind: Kind::Car, livery: false, winged: false };
+const CAR: Subject = Subject { kind: Kind::Car, livery: false, convertible: false, winged: false };
 
 // ---- what is for sale, and what it does
 
@@ -177,6 +177,79 @@ fn plates_are_written_letter_by_letter() {
     assert_eq!(p.press(Key::Accept, 0), Did::Fitted { slot: Slot::Plate, price: 0 });
     assert!(p.tune.is_standard());
     assert_eq!((plate(" ab-12 xyz99"), plate("øæå!")), ("AB12 X".to_string(), String::new()));
+}
+
+#[test]
+fn decals_preview_independently_and_charge_once_per_place() {
+    use crate::decal::{Decal, Design, PRICE};
+    let mut p = Page::new(CAR, Tune::default(), 0, "");
+    open(&mut p, Slot::Decals);
+    for place in 0..4 {
+        p.point(place);
+        assert_eq!(p.press(Key::Accept, PRICE), Did::Opened);
+        assert_eq!(p.view(), View::Decal(place));
+        let design = match place {
+            0 | 3 => {
+                p.point(1);
+                p.press(Key::Left, 0);
+                assert_eq!(p.rows(0)[1].right, "< 99 >");
+                if place == 3 {
+                    p.press(Key::Right, 0);
+                }
+                Design::Number(if place == 0 { 99 } else { 0 })
+            }
+            1 => {
+                p.press(Key::Right, 0);
+                p.point(1);
+                p.press(Key::Left, 0);
+                Design::Drawing(11)
+            }
+            _ => {
+                p.press(Key::Left, 0);
+                p.point(1);
+                p.press(Key::Accept, 0);
+                assert!(p.writing());
+                p.type_in("SWELL 7");
+                assert_eq!(p.trying().0.decals[2].unwrap().design.label(), "SWELL 7");
+                p.press(Key::Accept, 0);
+                p.press(Key::Accept, 0);
+                assert!(!p.writing());
+                Design::Text(*b"SWELL 7     ")
+            }
+        };
+        for i in 2..5 {
+            p.point(i);
+            p.press(Key::Right, 0);
+        }
+        let d = Decal { design, colour: 1, size: 2, shift: 2 };
+        assert_eq!(p.trying().0.decals[place], Some(d));
+        assert_eq!(p.tune.decals[place], None);
+        p.point(5);
+        assert_eq!(p.press(Key::Accept, PRICE - 1), Did::Refused);
+        assert_eq!(p.press(Key::Accept, PRICE), Did::Asked);
+        assert_eq!(p.press(Key::Accept, PRICE), Did::Fitted { slot: Slot::Decals, price: PRICE });
+        assert_eq!(p.view(), View::Panels);
+        assert_eq!(p.tune.decals[place], Some(d));
+    }
+    let mut book = Book::default();
+    book.note(12, &p.tune);
+    let mut saved = book.write();
+    assert_eq!(Book::read(Some(&saved)), book);
+    saved["12"]["decals"][1]["design"] = json!({"Drawing":82});
+    let loaded = Book::read(Some(&saved));
+    let decals = loaded.0[&12].decals;
+    assert_eq!(decals[1], None);
+    assert_eq!(decals.iter().flatten().count(), 3);
+    p.point(1);
+    p.press(Key::Accept, 0);
+    p.point(6);
+    assert_eq!(p.press(Key::Accept, 0), Did::Fitted { slot: Slot::Decals, price: 0 });
+    assert_eq!(p.tune.decals, decals);
+    assert!(!Slot::Decals.fits(Subject { livery: true, ..CAR }));
+    let mut open_car = Page::new(Subject { convertible: true, ..CAR }, Tune::default(), 0, "");
+    open(&mut open_car, Slot::Decals);
+    open_car.point(1);
+    assert_eq!(open_car.press(Key::Accept, PRICE), Did::Refused);
 }
 
 // ---- the save

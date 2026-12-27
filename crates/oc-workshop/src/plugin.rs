@@ -134,7 +134,11 @@ fn work(
                 }
                 job.paid = true;
                 commands.entity(job.car).try_insert(Tuned(job.page.tune.clone()));
-                let tool = if matches!(slot, Slot::Paint | Slot::Second | Slot::Pattern | Slot::Finish) { "spray" } else { "wrench" };
+                let tool = if matches!(slot, Slot::Paint | Slot::Second | Slot::Pattern | Slot::Finish | Slot::Decals) {
+                    "spray"
+                } else {
+                    "wrench"
+                };
                 sound.write(PlaySound { name: tool.into(), at: Some(body.at), volume: 1.0, pitch: 1.0 });
             }
         }
@@ -197,7 +201,7 @@ mod tests {
         let vehicle = Vehicle { model: "mote_hatch".into(), shape: 1.0, paint: 0x111111, ..default() };
         let car = app.world_mut().spawn((Body::default(), vehicle)).id();
         app.world_mut().spawn((Player, Seated { car, seat: 0 }));
-        let subject = Subject { kind: Kind::Car, livery: false, winged: false };
+        let subject = Subject { kind: Kind::Car, livery: false, convertible: false, winged: false };
         app.world_mut().write_message(Enter { car, place: "Slant".into(), subject, his: true });
         app.update();
         (app, car)

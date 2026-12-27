@@ -12,6 +12,7 @@ use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_contract::{Vehicle, View};
 use oc_vehicles::{damage::Damage, dent::dent, facts};
 use oc_workshop::{
+    decal::Prints,
     shape::{Face, Fitting, Frame, coat, fittings},
     tune::Tune,
     wants::{Trying, Tuned},
@@ -52,6 +53,8 @@ struct Skin {
     pattern: u8,
     finish: u8,
     fade_from: u32,
+    decals: Prints,
+    ink_soot: u8,
     painted: bool,
 }
 /// What the bolted-on parts depend on.
@@ -79,7 +82,17 @@ impl Outfit {
         let second = tune.second_colour().map(|c| sooty(c, soot / 4.0));
         let pattern = second.map_or(0, |_| tune.pattern);
         let fade_from = if pattern == oc_workshop::tune::FADE { sooty(paint(vehicle, seen), soot / 4.0) } else { 0 };
-        let skin = Skin { dents, second: second.unwrap_or(0), painted: second.is_some(), pattern, finish: tune.finish, fade_from };
+        let ink_soot = if tune.decals.iter().any(Option::is_some) { soot as u8 } else { 0 };
+        let skin = Skin {
+            dents,
+            second: second.unwrap_or(0),
+            painted: second.is_some(),
+            pattern,
+            finish: tune.finish,
+            fade_from,
+            decals: tune.decals,
+            ink_soot,
+        };
         if tune.spoiler == 0 && tune.plate.is_empty() {
             return Outfit { skin, bolts: Bolts::default() };
         }
@@ -91,7 +104,7 @@ impl Outfit {
         !self.decorated() && !self.bolted()
     }
     fn decorated(&self) -> bool {
-        self.skin.painted || self.skin.finish != 0
+        self.skin.painted || self.skin.finish != 0 || self.skin.decals.iter().any(Option::is_some)
     }
     fn bolted(&self) -> bool {
         self.bolts.spoiler > 0 || !self.bolts.plate.is_empty()
@@ -99,6 +112,11 @@ impl Outfit {
     /// Lays a body, or a part that was cut out of one, in its colours. `skin` is the model's place in the fleet.
     pub(crate) fn lay(&self, b: &mut Builder, body: &[[f32; 8]], model: &Model, skin: usize) {
         parcel_van(b, body, &model.id);
+        for (place, decal) in self.skin.decals.iter().enumerate() {
+            if let Some(decal) = decal {
+                stamp(b, body, model, place, *decal, self.skin.ink_soot);
+            }
+        }
         // Bits 7 and 6 select the finish in retro.wesl for the two car paints.
         let polish = match self.skin.finish {
             1 => 128,
@@ -148,6 +166,56 @@ impl Outfit {
             b.quad(f.corners, [Vec2::ZERO; 4], Paint::new(sooty(f.colour, self.bolts.soot as f32 / 4.0), Layer::Plain));
         }
         b.finish()
+    }
+}
+
+/// Origins come from the complete car even when only one torn panel is being drawn.
+/// On a hatchback the rear print faces back, below the window. Left and right doors
+/// read in the same direction to someone standing outside.
+fn stamp(b: &mut Builder, body: &[[f32; 8]], model: &Model, place: usize, decal: oc_workshop::decal::Decal, soot: u8) {
+    use oc_city::lettering::Surface;
+    use oc_workshop::tune::COLOURS;
+    if body.is_empty() || !decal.valid() {
+        return;
+    }
+    let ink = Paint::new(sooty(COLOURS[decal.colour as usize].1, soot as f32 / 4.0), Layer::Plain).code(LINING);
+    let mut stamp_at = |at, right, up, room| {
+        let surface = Surface::new(body, at, right, up, room);
+        decal.print(&surface, room, |tri| b.triangle(tri, [Vec2::ZERO; 3], ink));
+    };
+    let f = frame(model);
+    let [back, front] = f.z;
+    let (width, long, depth) = (f.size.x, front - back, f.belt - f.belly);
+    let shift = decal.shift as f32 - 1.0;
+    let x = shift * width * 0.095;
+    let id = model.id.as_str();
+    let centre = (front + back) * 0.5;
+    let top = |z: f32| model.roof.at(z - centre) - 0.25;
+    match place {
+        0 => {
+            let z = front - long * 0.145;
+            stamp_at(Vec3::new(-x, top(z), z), Vec3::NEG_X, Vec3::Z, Vec2::new(width * 0.58, long * 0.17));
+        }
+        1 if id != "marlow_cabrio" => {
+            let pickup = id == "harrow_pickup";
+            let z = centre + long * if pickup { 0.01 } else { -0.10 };
+            stamp_at(Vec3::new(x, top(z), z), Vec3::X, Vec3::NEG_Z, Vec2::new(width * 0.51, long * if pickup { 0.12 } else { 0.17 }));
+        }
+        2 => {
+            for side in [-1.0, 1.0] {
+                let at = Vec3::new(side * width * 0.31, f.belly + depth * 0.57, centre - shift * long * 0.083);
+                stamp_at(at, Vec3::NEG_Z * side, Vec3::Y, Vec2::new(long * 0.32, depth * 0.66));
+            }
+        }
+        3 if matches!(id, "mote_hatch" | "halden_suv" | "bobbin_city" | "harrow_pickup" | "tarn_offroad") => {
+            let at = Vec3::new(-x, f.belt - depth * 0.18, back + long * 0.12);
+            stamp_at(at, Vec3::NEG_X, Vec3::Y, Vec2::new(width * 0.50, depth * 0.30));
+        }
+        3 => {
+            let z = back + long * 0.098;
+            stamp_at(Vec3::new(x, top(z), z), Vec3::X, Vec3::NEG_Z, Vec2::new(width * 0.55, long * 0.108));
+        }
+        _ => {}
     }
 }
 
@@ -386,6 +454,33 @@ mod tests {
                 assert!((bounds.half_extents.y - 0.33).abs() < 0.005 && bounds.half_extents.x < 0.12);
                 assert!(bounds.center.x.abs() < 1e-3);
             }
+        }
+    }
+
+    #[test]
+    fn brannock_prints_stay_on_their_own_pieces() {
+        use oc_workshop::decal::{DRAWINGS, Decal, Design};
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/vehicles/brannock_muscle.json");
+        let model = Model::read(&path).unwrap();
+        let body = &model.vertices;
+        let half = body.len() / 6 * 3;
+        for place in 0..4 {
+            for n in 0..DRAWINGS.len() {
+                let d = Decal { design: Design::Drawing(n as u8), ..default() };
+                let count = |part: &[[f32; 8]]| {
+                    let mut b = Builder::default();
+                    stamp(&mut b, part, &model, place, d, 0);
+                    b.triangles()
+                };
+                let all = count(body);
+                assert!(all > 0, "{place} / {n}");
+                assert_eq!(all, count(&body[..half]) + count(&body[half..]));
+            }
+        }
+        let mut b = Builder::default();
+        stamp(&mut b, body, &model, 2, Decal::default(), 0);
+        for sign in [-1.0, 1.0] {
+            assert!(b.faces().any(|(t, _, _)| t.iter().all(|p| p.x * sign > 0.6)));
         }
     }
 
