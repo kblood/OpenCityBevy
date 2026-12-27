@@ -1,0 +1,58 @@
+# The four cabinets of the arcade: each is begun, played for a while and left.
+#   node scripts/smoke.mjs --play scripts/play/arcade.txt --out test-results/arcade
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 13
+cash 100
+place 84 63.5 180
+wait 2
+shot arcade-01-four-cabinets
+
+walk 83 59.4 20
+reads 5 HARBOUR RUN
+tap e
+wait 1
+hold d 0.4
+hold a 0.6
+shot arcade-02-harbour-run
+hold space 3
+shot arcade-03-full-speed
+tap e
+wait 0.5
+
+walk 85 59.4 20
+reads 5 ROOFTOPS
+tap e
+wait 1.6
+hold space 0.5
+shot arcade-04-rooftops
+hold space 0.4
+wait 0.7
+hold space 0.4
+shot arcade-05-on-the-roofs
+wait 12
+shot arcade-06-no-roof-left
+tap e
+wait 0.5
+
+walk 87 59.4 20
+reads 5 FIREFLIES
+tap e
+wait 2.5
+hold d 0.3
+hold w 0.2
+tap space
+shot arcade-07-fireflies
+hold a 0.6
+tap space
+wait 3
+shot arcade-08-more-of-them
+tap e
+wait 0.5
+
+walk 81 59.4 20
+reads 5 KEEPER'S LIGHT
+state

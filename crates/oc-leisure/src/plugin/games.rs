@@ -34,8 +34,8 @@ const AGAIN: &str = "{fire}: once more   {interact}: leave";
 /// All that a game may look at in a frame.
 pub(super) struct Now<'a> {
     pub keys: Keys,
-    /// Up or down with the mouse or the right stick, and sideways, as parts of full speed.
-    turn: f32,
+    /// Sideways and up with the keys, the mouse or a stick, as parts of full speed.
+    stick: Vec2,
     me: Entity,
     pub body: &'a Body,
     pub view: &'a View,
@@ -196,9 +196,9 @@ pub(super) fn play(
         step: pressed.step,
         aim: yaw_of(flat(view.forward)),
     };
-    let turn = pressed.step.x + pressed.look.x / dt.max(0.001) * 0.4;
+    let stick = pressed.step + pressed.look * Vec2::new(0.4, -0.4) / dt.max(0.001);
     let mut now =
-        Now { keys, turn, me, body, view: &view, clock: &clock, town: &town, hips: hips.0, aim_now: pressed.now(Action::Aim), dt };
+        Now { keys, stick, me, body, view: &view, clock: &clock, town: &town, hips: hips.0, aim_now: pressed.now(Action::Aim), dt };
 
     let mut show = Playing { on: true, hint: LEAVE.into(), ..default() };
     if let Some((to, up, left)) = &mut s.face {
@@ -208,7 +208,7 @@ pub(super) fn play(
         if *left <= 0.0 || off.length() < 0.02 {
             s.face = None;
         }
-    } else if !matches!(s.game, Game::Arcade(_) | Game::Tennis(_)) {
+    } else if !matches!(s.game, Game::Arcade(..) | Game::Tennis(_)) {
         show.turn.x = -keys.step.x * FINE * dt;
     }
     if let Some((spot, _)) = s.spot {
@@ -228,7 +228,7 @@ pub(super) fn play(
         Game::Hoops(_) => hoops(l, &mut s, &now, &mut show, &mut out),
         Game::Golf(_) => golf(l, &mut s, &now, &mut show, &mut out),
         Game::Range(_) => range(l, &mut s, &now, &mut show, &mut out),
-        Game::Arcade(_) => arcade(l, &mut s, &now, &mut show, &mut out),
+        Game::Arcade(..) => arcade(l, &mut s, &now, &mut show, &mut out),
         Game::Tennis(_) => {
             matched.0 = rival.and_then(|r| tennis::play(l, &mut s, &now, r.1, &mut show, &mut out));
         }
@@ -272,8 +272,8 @@ fn rest(l: &mut Leisure, body: &Body, clock: &Clock) {
             let hub = over(door.centre + Vec2::Y * 0.2, l.floors.golf + build::FELT + 2.05);
             l.show(Prop::Sails, at(hub).with_rotation(Quat::from_rotation_z(golf::sails(clock.seconds))));
         }
-        for c in CABINETS {
-            l.show(Prop::Screen, at(over(c + Vec2::Y * 0.085, l.floors.arcade + 1.36)));
+        for (i, c) in CABINETS.into_iter().enumerate() {
+            l.show(Prop::Screen(i as u8), at(over(c + Vec2::Y * 0.085, l.floors.arcade + 1.36)));
         }
         if !running(l, |g| matches!(g, Game::Hoops(_))) {
             l.show(Prop::Basketball, at(over(hoops::SPOTS[0] + Vec2::new(0.5, -0.3), l.floors.court + hoops::BALL)));
@@ -311,7 +311,7 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
         Game::Hoops(_) => Fun::Hoops,
         Game::Golf(_) => Fun::Golf,
         Game::Range(_) => Fun::Range,
-        Game::Arcade(_) => Fun::Arcade,
+        Game::Arcade(i, _) => Fun::Arcade(*i),
         Game::Pool(_) => Fun::Pool,
         Game::Fish(_) | Game::Pot(_) | Game::Tennis(_) => return,
     };
@@ -770,10 +770,11 @@ fn range(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
 // ---- the cabinet --------------------------------------------------------------------------------------------------------
 
 fn arcade(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &mut Out) {
-    let Game::Arcade(game) = &mut s.game else { return };
-    let best = *s.best.get_or_insert_with(|| l.book.best("arcade").unwrap_or(0));
+    let Game::Arcade(which, game) = &mut s.game else { return };
+    let title = &arcade::TITLES[*which];
+    let best = *s.best.get_or_insert_with(|| l.book.best(title.key).unwrap_or(0));
     let mut news = Vec::new();
-    game.step(now.turn.clamp(-1.0, 1.0), now.keys.main, now.dt, &mut news);
+    game.step(now.stick.clamp(Vec2::NEG_ONE, Vec2::ONE), now.keys.main, now.dt, &mut news);
     if s.tick <= 0.0 || s.painted == 0 {
         s.tick = PAINT;
         s.painted += 1;
@@ -782,23 +783,23 @@ fn arcade(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: 
     }
     for n in news {
         match n {
-            arcade::News::Saved(_) => out.tell("arcade_good", 0.8, 1.0),
-            arcade::News::Ghost => out.tell("arcade_bad", 0.8, 1.0),
-            arcade::News::Wreck => out.tell("arcade_crash", 0.9, 1.0),
+            arcade::News::Good(_) => out.tell("arcade_good", 0.8, 1.0),
+            arcade::News::Bad => out.tell("arcade_bad", 0.8, 1.0),
+            arcade::News::Crash => out.tell("arcade_crash", 0.9, 1.0),
             arcade::News::Level(_) => out.tell("arcade_level", 0.9, 1.0),
             arcade::News::Over(score) => {
                 // The last picture says that it is over.
                 s.tick = 0.0;
-                let prize = (score >= arcade::GOOD).then_some(5);
-                let more = finish(l, "arcade", score, false, prize, now.clock.day, out);
+                let prize = (score >= title.good).then_some(5);
+                let more = finish(l, title.key, score, false, prize, now.clock.day, out);
                 s.result = Some(format!("{score} points.{more}"));
             }
         }
     }
     show.picture.clone_from(&l.picture);
-    show.title = "KEEPER'S LIGHT".into();
-    show.text = "{left}, {right}: turn the beam   {fire}: flare, burns oil".into();
-    // The mouse turns the beam, and shall not leave the player looking elsewhere.
+    show.title = title.name.into();
+    show.text = title.help.into();
+    // The mouse plays, and shall not leave the player looking elsewhere.
     s.face = Some((PI, -0.05, 1.0));
     if s.waited == 0.0 {
         let hands = [Vec3::new(0.18, 1.14, 0.46), Vec3::new(-0.16, 1.07, 0.46)];

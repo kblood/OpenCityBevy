@@ -87,7 +87,8 @@ pub(crate) enum Game {
     Hoops(Hoops),
     Golf(Golf),
     Range(Range),
-    Arcade(Box<arcade::Keeper>),
+    /// Which cabinet, and what runs in it.
+    Arcade(usize, Box<dyn arcade::Cabinet>),
     Tennis(Box<tennis::Set>),
     Pool(Box<pool::Table>),
 }
@@ -436,13 +437,9 @@ fn offer(
     let face = set.as_ref().map(tennis::Set::view);
     let game = set.map_or_else(|| l.fresh(fun), |set| Game::Tennis(Box::new(set)));
     let mut s = Session::new(game, body.at, None);
-    let feet = flat(body.at);
     match fun {
         Fun::Hoops => s.face = Some((crate::yaw_of(flat(hoops::RIM) - hoops::SPOTS[0]), 0.0, 1.2)),
-        Fun::Arcade => {
-            let near = CABINETS.into_iter().min_by(|a, b| a.distance(feet).total_cmp(&b.distance(feet))).unwrap_or(CABINETS[1]);
-            s.spot = Some((near + Vec2::Y * PLAYS, PI));
-        }
+        Fun::Arcade(i) => s.spot = Some((CABINETS[i] + Vec2::Y * PLAYS, PI)),
         Fun::Range => {
             s.spot = Some((Vec2::new(STAND.x, STAND.z), PI));
             s.face = Some((PI, 0.0, 1.5));
@@ -471,7 +468,7 @@ fn begin(pressed: &mut Pressed) {
 fn why(fun: Fun) -> &'static str {
     match fun {
         Fun::Hoops => "Basketball",
-        Fun::Arcade => "Arcade",
+        Fun::Arcade(_) => "Arcade",
         Fun::Range => "Air-gun range",
         Fun::Golf => "Mini golf",
         Fun::Pier(_) => "Bait and a lent rod",
@@ -484,7 +481,7 @@ fn why(fun: Fun) -> &'static str {
 impl Leisure {
     fn price(&self, fun: Fun) -> i64 {
         match fun {
-            Fun::Arcade => COIN,
+            Fun::Arcade(_) => COIN,
             Fun::Range | Fun::Golf => FEE,
             Fun::Pool => STAKE,
             Fun::Pier(_) if !self.book.rod => BAIT,
@@ -495,7 +492,7 @@ impl Leisure {
         match fun {
             // A set of tennis is made where its court is known.
             Fun::Hoops | Fun::Stall | Fun::Tennis(_) => Game::Hoops(Hoops::default()),
-            Fun::Arcade => Game::Arcade(Box::new(arcade::Keeper::new(self.chance.roll().into()))),
+            Fun::Arcade(i) => Game::Arcade(i, (arcade::TITLES[i].new)(self.chance.roll().into())),
             Fun::Range => Game::Range(Range::default()),
             Fun::Golf => Game::Golf(Golf::default()),
             Fun::Pool => {
@@ -510,7 +507,10 @@ impl Leisure {
         let best = |game: &str| self.book.best(game).map_or(String::new(), |b| format!(" · best {b}"));
         match fun {
             Fun::Hoops => format!("{{interact}}  SHOOT TEN BALLS{}", best("hoops")),
-            Fun::Arcade => format!("{{interact}}  KEEPER'S LIGHT · ${COIN}{}", best("arcade")),
+            Fun::Arcade(i) => {
+                let t = &arcade::TITLES[i];
+                format!("{{interact}}  {} · ${COIN}{}", t.name, best(t.key))
+            }
             Fun::Range => format!("{{interact}}  AIR-GUN RANGE · ${FEE}{}", best("range")),
             Fun::Golf => format!("{{interact}}  SIX HOLES · ${FEE}{}", best("golf")),
             Fun::Pier(_) if self.book.basket.len() >= BOX => "{interact}  FISH · the box is full, sell on the quay".into(),
