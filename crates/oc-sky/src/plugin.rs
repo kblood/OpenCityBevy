@@ -42,7 +42,7 @@ use bevy::{
 };
 use oc_contract::{
     Body, Cast, Clock, Crash, Dead, Effect, Filming, Fired, Fx, OnRoad, Pedals, Person, Phase, Player, Restored, SaveParts, Saving, Seated,
-    Town, Vehicle, View, Weather,
+    Town, Unstarted, Vehicle, View, Weather,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -377,7 +377,7 @@ fn wheels(
     view: Res<View>,
     picture: Res<Picture>,
     streets: Res<Streets>,
-    cars: Query<(&Body, &Pedals, &Vehicle), OnRoad>,
+    cars: Query<(&Body, &Pedals, &Vehicle), (OnRoad, Without<Unstarted>)>,
     mut pool: ResMut<Effects>,
     mut wait: Local<f32>,
     mut near: Local<Vec<(f32, Body, Pedals)>>,

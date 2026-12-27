@@ -64,3 +64,7 @@ pub struct Together;
 /// The player asks for that page. **Combat** answers, by way of core; it sends [`Open::Home`] for the clothes.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct AskBoot;
+
+/// The police look for a car and know nobody's clothes. **Core copies it** from the police.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CarOnly(pub bool);

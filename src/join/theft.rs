@@ -34,7 +34,7 @@ impl Plugin for TheftJoin {
             .add_systems(Update, (guards, given, easier, places, lift, pose).chain().in_set(Between::Begin))
             .add_systems(Update, pull_out.in_set(Phase::Think))
             .add_systems(Update, at_the_wheel.after(water::figures).in_set(Phase::Move))
-            .add_systems(Update, (noises, eyes, traced, sold).chain().in_set(Phase::React).run_if(resource_exists::<Town>))
+            .add_systems(Update, (noises, eyes, traced, sold, car_only).chain().in_set(Phase::React).run_if(resource_exists::<Town>))
             .add_systems(Update, board.in_set(Phase::Show).after(leisure::card));
     }
 }
@@ -400,6 +400,10 @@ fn eyes(
         case.crime = true;
         out.crime.write(Crime { kind: CrimeKind::CarTheft, by: me, victim: None, at: my.at });
     }
+}
+
+fn car_only(police: Res<police::CarOnly>, mut wardrobe: ResMut<oc_wardrobe::wants::CarOnly>) {
+    wardrobe.set_if_neq(oc_wardrobe::wants::CarOnly(police.0));
 }
 
 // ---- the tracker and the workshop ---------------------------------------------------------------------------------------

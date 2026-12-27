@@ -465,3 +465,7 @@ pub struct Room {
     /// Just outside each way in.
     pub doors: Vec<Vec3>,
 }
+
+/// They look for the car alone, and nobody has seen who drives. Written by the police every frame.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CarOnly(pub bool);
