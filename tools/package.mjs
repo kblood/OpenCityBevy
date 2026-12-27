@@ -54,6 +54,9 @@ for (const p of meta.packages.filter(p => used.has(p.id) && p.source).sort((a, b
 }
 writeFileSync(join(out, 'THIRD-PARTY.txt'), `The Rust crates in ${program}\n\n${list}\n${[...texts].map(([t, names]) => `${'='.repeat(80)}\n${names.join(', ')}\n${'='.repeat(80)}\n${t}\n`).join('\n')}`);
 
+// What each version brought, for the player.
+writeFileSync(join(out, 'CHANGES.txt'), readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8').replace(/\r/g, '').replace(/\n/g, linux ? '\n' : '\r\n'));
+
 const commit = execFileSync('git', ['rev-parse', '--short=10', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
 writeFileSync(join(out, 'README.txt'), `OpenCityBevy, in development (version ${commit})
 

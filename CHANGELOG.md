@@ -1,0 +1,141 @@
+# What changed in each version
+
+The newest version stands first. Only what a player notices is listed; every single change is in the commit log
+(`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
+[docs/ROADMAP.md](docs/ROADMAP.md).
+
+## 0.5.59 · 27 December 2026
+
+- Tennis: walk up to the court where two people play, and one of them makes room for you. To five points. Run to the ring, swing just
+  before the ball is there, and look where it shall go. The first win of a day pays $15.
+- A pool hall has opened by the arcade. Eight-ball against a rival for $10, and the winner takes $20. The rival gets better the more you
+  win.
+- You and the rival walk round the table to the ball, bend over the cue and strike; nobody is moved in sight.
+
+## 0.5.58 · 27 December 2026
+
+- Spun Gold, the jeweller, can be robbed: break the glass cases by day, or come at night for the safe in the staff room. A guard walks
+  the floor.
+- What you take there are things and not money. Three Rings Pawn buys them, and so the money only comes when you have got away.
+- A stranger's home can be burgled. By day nobody is in until the owner comes home; in the evening they sit at the television. Look in
+  the kitchen, under the mattress and in the wardrobe.
+- Whoever finds you there is startled, and phones the police unless you see to it that they do not.
+
+## 0.5.57 · 27 December 2026
+
+- Wren Corner Market and Quay Credit Bank have a staff room with an alarm, a recorder for the cameras and a safe.
+- Quiet way in: silence the alarm, wipe the recorder and open the safe by ear. Slant Motor Works also sells a drill and charges,
+  which are quicker and louder.
+- Loud way in: hold the keeper at gunpoint, take the bag, and order the safe opened. The keeper walks in front of you to the staff room
+  and opens it.
+- The bank has a guard, who comes to work, walks the floor and usually gives up when a gun is out, but not always.
+- A camera that has seen you gives the police your picture, unless the recorder is wiped.
+- The staff door swings, and falls shut behind whoever went through.
+
+## 0.5.56 · 27 December 2026
+
+- Parked cars are locked, from a plain lock to a coded one with alarm and tracker. The door shows what guards the car.
+- Four ways in: break the window, a flat bar, lock picks or a key reader. Each is a small game of its own, and Slant Motor Works sells
+  the tools. An engine without a key has to be started by hand.
+- People who see you at a lock grow suspicious. A slip, a mask or a run makes it worse, and in the end they call the police.
+- A tracker tells the police where the car is, but not who drives it. Take it out yourself, or have the workshop do it.
+- Practice on different cars makes your hand steadier. A setting makes the small games easier, or leaves them out.
+- A car that has not been started has no radio and no exhaust.
+
+## 0.5.55 · 27 December 2026
+
+- Goods stand on the shelves and are taken by hand: paid for, carried in your pocket, eaten or stolen.
+- Twenty more shops are open, with OPEN signs and their names on the map.
+- Weapons lie on the counter to be looked at before you buy.
+
+## 0.5.54 · 27 December 2026
+
+- Homes you can live in, with front doors to walk through.
+- A hall with room for six cars.
+- Parts for cars: boost, bumpers, bonnets, skirts, exhausts, lights and seats.
+
+## 0.5.53 · 27 December 2026
+
+- The phone looks like a phone: icons, contacts, messages, the time, and it is in your hand.
+- Your own cars share a boot for weapons, rounds and vests. Bought weapons are kept after an arrest.
+- A stolen car can be registered at the workshop.
+- Boats have names you choose, number plates take your own text, and there are more paint schemes.
+- A ring outside the searched area shows where the police may still spot you.
+
+## 0.5.52 · 27 December 2026
+
+- People get in and out of cars, boats and buses step by step instead of jumping into place.
+- Car doors, bumpers, mirrors and windows break where they are hit, and can come off.
+- The bonnet opens and shows what the car can do. The phone has a scanner for price, locks and alarm.
+- Police take cover behind their open car doors from three stars on.
+- On the four big boats you can walk about the deck and go to the helm.
+- The last four vehicles you took wait where you left them.
+- Engine and tyres can be mended beside a petrol pump. Shops take the rest from your account when the cash does not reach.
+- The dead drop the weapon they held.
+
+## 0.5.51 · 26 December 2026
+
+- Fewer long stops in the picture on some Windows PCs, and less work for the graphics card.
+- Police cars no longer block the street or the junction when they park.
+
+## 0.5.50 · 25 December 2026
+
+- A police car that backed off in the wrong lane gets back into its own.
+
+## 0.5.49 · 25 December 2026
+
+- Police notice that you drive a car that was parked.
+- Cars that wait for each other in a junction sort it out faster.
+- A car that the story lends you says GET IN, not STEAL.
+
+## 0.5.48 · 25 December 2026
+
+- Whoever is arrested near the station is walked in through its door.
+- Police cars keep out of junctions and drive in their own lane.
+- The cars that missions need stay until they are wanted.
+- Drawing is quicker on slow machines.
+
+## 0.5.47 · 25 December 2026
+
+- A second try at a mission gives back your car and weapons as they were, and nothing twice.
+- About half the work for the processor in crowded places.
+
+## 0.5.46 · 25 December 2026
+
+- Automatic picture quality, chosen from how fast your machine really is.
+- Drivers come back to their cars, and an empty car in a lane is cleared sooner.
+- The stretcher always has a medic, and the patient has their own face.
+
+## 0.5.45 · 25 December 2026
+
+- Menus and conversations take the row the mouse points at.
+- A mission ends properly when you are arrested, and loading a game clears what belonged to the old one.
+- Pilots can be seen in other people's aircraft.
+
+## 0.5.44 · 24 December 2026
+
+- Arrests run from the first word to the station: kneeling, handcuffs, a fine or a warning.
+- Medics come to somebody who is hurt in handcuffs.
+
+## 0.5.40 to 0.5.42 · 24 December 2026
+
+- Drivers are seen behind the wheel in every kind of vehicle, and any of them can be stolen from every side.
+- Motorcycles and bicycles are steered by their lean.
+- Hints have a second line and stand clear of the dials.
+- Late calls to the police open no second case about somebody who is already caught.
+
+## 0.5.33 to 0.5.39 · 24 December 2026
+
+- The browser version saves at once and says when it is stored.
+- Signs in the wetland village, at the beach kiosk and on cash machines have letters and light up at night.
+- E skips a line while somebody talks, and does nothing else then.
+- Cats come to streets without garden walls.
+
+## 0.5.28 to 0.5.32 · 23 December 2026
+
+- The first builds with a version number, shown in a corner of the title page.
+- The view from the driver's seat has a wheel, hands and instruments that move.
+- The police helicopter has a searchlight.
+- Everything can be played with a gamepad.
+- Saving no longer stops the picture.
+- Traffic gets past an ambulance that stands in its lane.

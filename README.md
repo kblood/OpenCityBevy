@@ -1,8 +1,8 @@
 # OpenCityBevy
 
-An experiment: the open city from [OpenCity](https://github.com/kblood/OpenCity) in Rust with the [Bevy](https://bevyengine.org) engine (0.20.1), in a pixelated low-resolution 3D style. Walk around the city, take a car, a boat or an aircraft, work, shop, fight, and keep away from the police.
+The open-world game [OpenCity](https://github.com/kblood/OpenCity), in Rust with the [Bevy](https://bevyengine.org) engine (0.20.1) and in a pixelated low-resolution 3D style. Walk around the city, take a car, a boat or an aircraft, work, shop, rob, live somewhere, and keep away from the police.
 
-The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity). The game's systems (traffic, people, police, weapons, missions, shops, sound and more) are moved over one by one, a crate each.
+This is the version that is being developed. The web version gets maintenance only, and [OpenCityUnity](https://github.com/kblood/OpenCityUnity) is paused. What changed in each version stands in [CHANGELOG.md](CHANGELOG.md), the plan in [docs/ROADMAP.md](docs/ROADMAP.md), and pictures and descriptions on the [documentation site](https://www.dionysus.dk/webxr/OpenCity/docs/). The game's systems (traffic, people, police, weapons, missions, shops, sound and more) are a crate each.
 
 ## Keys
 
@@ -100,7 +100,7 @@ The story begins on the phone: when it rings, take it out with T and answer. It 
 
 The phone also has a camera: left mouse takes a picture, the wheel zooms, R turns it round, T puts it away. Twenty-four pictures are kept beside the saved games. On Windowsill, the city's own feed, people post what has just happened, and your pictures get hearts. Whoever films a crime tells the police. Photo mode in the pause menu stops the world for a free camera with the hour, tilt, zoom and colours, and saves full-size pictures to the folder `pictures` there.
 
-Nine shops can be bought at their own counters, where the money they earn is also collected. Four homes are for sale too, each with a bed to save the game in, and a broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
+Nine shops can be bought at their own counters, where the money they earn is also collected. Homes are for sale too, from a motel room to a house with four garages, each with a bed to save the game in; five have a front door to walk through and rooms to use. A broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
 Three bus lines, the Hangline (a tram that hangs over Coral Gate Boulevard) and a small ferry on the bay take passengers. Boards at the stops say what comes and when, E gets on or waits, and E again skips to the next stop. The map shows the lines. Whoever would rather drive takes a bus from the depot by Lake Road, or one that stands ready in the street, and starts a shift with E: stop beside the shelter, open and close the doors, keep to the timetable, and go easy on the brakes, or the passengers get off. The phone lists it among the jobs and shows the way. It also calls a taxi, which also drives to your own mark on the map. Others like it drive in the streets, most of them downtown and by the motels and the road to the airfield; the sign on the roof is lit while one is free. Once you own a car, Ivo Dunnet among the contacts brings it to the kerb near you for $60, or leaves it near by where no road goes; not with the police after you, and not on an island.
 
@@ -131,6 +131,10 @@ On the map:
 
 The pause menu lists all keys and buttons under Settings, Mouse and gamepad, Controls, where nearly all can be changed: choose a line and press what it should be on. Clashes are shown, *All back to normal* sets the first keys again, and the choice is kept between games. The settings also have text size, subtitles, contrast, colours for colour-blind players, a calmer camera, less flashing, and run, aim and crouch at one press. Help in the pause menu keeps the hints of the first hours for reading again.
 For fun there is a park on the open ground south of the hospital, with six holes of mini golf, a basketball court and an arcade with a small game of our own. Behind the High Street is an air-gun range. You can fish from the mole, the pontoons and the lake's jetty; the fish buyer on the quay pays for the catch and sells a rod with which you can fish from a boat (`R`). All of them are on the map. `E` begins and ends each, the left mouse button or `Space` does the rest, and your best results are kept.
+
+Goods stand on the shelves of more than forty shops: E takes one, the counter takes the money, and G eats what is in your pocket. Whoever walks out with it unpaid may be seen. Weapons lie on the counter to be looked at.
+
+Parked cars are locked, from a plain lock to a coded one with alarm and tracker. Break the window, or use a flat bar, lock picks or a key reader from Slant Motor Works. The phone scans a car for its price, locks and alarm, and under the bonnet stands what it can do. Wren Corner Market and Quay Credit Bank have a staff room with an alarm, a recorder and a safe: come quietly, or hold the keeper at gunpoint and order it opened.
 
 ## Build and run
 
