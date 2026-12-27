@@ -11,7 +11,8 @@ hour 14
 place 88.97 93 0
 wait 2
 steal parked
-drive 88.97 140 8 near
+hold w 2.5
+hold space 2
 out
 stars 0
 wait 2
@@ -19,7 +20,7 @@ shot 01-left-here
 state
 
 # ---- a boat with a sail, far away from it
-place 649 409 0
+place 643.4 54.6 0
 wait 2
 board tern_sloop 25
 stars 0
@@ -72,7 +73,8 @@ wait 2
 blip lately/0 6
 wait 2
 shot 09-the-car-after-loading
-blip lately/1 12
+place 643.4 54.6 0
+reads 5 board the tern
 wait 2
 shot 10-the-boat-after-loading
 state
