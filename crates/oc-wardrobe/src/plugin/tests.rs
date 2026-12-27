@@ -88,7 +88,7 @@ fn the_boot_of_an_own_car_opens_the_wardrobe_unless_the_police_look() {
     assert!(g.res::<Menu>().owner.is_empty());
     g.0.world_mut().resource_mut::<Wanted>().seen = false;
     g.press(&[Action::Interact]);
-    assert_eq!(g.res::<Menu>().title, "Wardrobe");
+    assert_eq!(g.res::<Menu>().title, "Wardrobe · Police know this look");
     // Whoever is carried off has no page.
     let me = g.1;
     g.0.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::X * 9.0;

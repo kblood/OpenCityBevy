@@ -406,6 +406,32 @@ pub struct HandsOff(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Unseen(pub bool);
 
+/// What the police know of the player's looks, for the box beside the stars. Empty while nobody is after them. Written here; **core**
+/// hands it to the HUD.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Described {
+    pub signs: Vec<Sign>,
+    /// An officer who sees the player would take them for the one they look for.
+    pub known: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sign {
+    pub of: SignOf,
+    pub colour: &'static str,
+    /// It is still so.
+    pub fits: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignOf {
+    Top,
+    Legs,
+    /// The hat, or else the hair.
+    Head,
+    Mask,
+    /// The model of a car, boat or craft.
+    Car(String),
+}
+
 /// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SmokeOut(pub bool);
