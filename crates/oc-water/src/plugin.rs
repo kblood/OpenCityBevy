@@ -284,7 +284,7 @@ fn keep_boats(
     mut bay: ResMut<Bay>,
     player: Query<&Body, With<Player>>,
     others: Query<Has<Dead>, (With<Person>, Without<Player>)>,
-    mut boats: Query<(Entity, &mut Craft, &Vehicle, &Owner, Has<Kept>)>,
+    mut boats: Query<(Entity, &mut Craft, &Vehicle, &Owner, Has<Spared>)>,
     mut make: MessageWriter<MakePerson>,
 ) {
     bay.wait -= clock.dt;

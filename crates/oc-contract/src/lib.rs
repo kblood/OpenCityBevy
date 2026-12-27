@@ -652,7 +652,7 @@ pub enum OffRoad {
 pub struct Stalled;
 /// On one of the last vehicles the player took: whoever clears away what is left behind leaves it there. Written beside the systems.
 #[derive(Component, Clone, Copy, Debug, Default)]
-pub struct Kept;
+pub struct Spared;
 /// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
 pub type OnRoad = Without<OffRoad>;
 

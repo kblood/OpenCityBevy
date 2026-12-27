@@ -96,7 +96,7 @@ fn take(
         }
         let stays = free((&v, owner, off, mine));
         if !stays {
-            commands.entity(one.car).try_remove::<Kept>();
+            commands.entity(one.car).try_remove::<Spared>();
         }
         stays
     });
@@ -106,10 +106,10 @@ fn take(
     }
     lately.0.retain(|o| o.car != car);
     lately.0.push(One { car, asked: None });
-    commands.entity(car).try_insert(Kept);
+    commands.entity(car).try_insert(Spared);
     if lately.0.len() > WAIT {
         let old = lately.0.remove(0);
-        commands.entity(old.car).try_remove::<Kept>();
+        commands.entity(old.car).try_remove::<Spared>();
     }
 }
 
@@ -166,7 +166,7 @@ fn restore(
     }
     for old in lately.0.drain(..) {
         if cars.get(old.car).is_ok_and(|v| v.seats.iter().any(Option::is_some)) {
-            commands.entity(old.car).try_remove::<Kept>();
+            commands.entity(old.car).try_remove::<Spared>();
         } else {
             commands.entity(old.car).try_despawn();
         }
@@ -181,7 +181,7 @@ fn restore(
             Kind::Boat => ("water", Keeper::Nobody, Motion::Guided),
             Kind::Aircraft => ("air", Keeper::Player, Motion::Guided),
         };
-        let entity = commands.spawn(Kept).id();
+        let entity = commands.spawn(Spared).id();
         make.write(MakeCar { entity, owner, model: s.model, paint: s.paint, keeper, at: s.at, yaw: s.yaw, motion });
         lately.0.push(One { car: entity, asked: Some((0, s.shape.clamp(0.3, 1.0))) });
     }
@@ -216,7 +216,7 @@ mod tests {
         let cars: Vec<Entity> = (0..5).map(|i| car(&mut app, i as f32 * 10.0)).collect();
         cars.iter().for_each(|c| drive(&mut app, me, *c));
         assert_eq!(app.world().resource::<Lately>().cars().collect::<Vec<_>>(), cars[1..]);
-        let kept: Vec<bool> = cars.iter().map(|c| app.world().entity(*c).contains::<Kept>()).collect();
+        let kept: Vec<bool> = cars.iter().map(|c| app.world().entity(*c).contains::<Spared>()).collect();
         assert_eq!(kept, [false, true, true, true, true]);
         assert_eq!(app.world().resource::<Blips>().0.len(), WAIT);
         // Taken again, it is the newest.
@@ -227,7 +227,7 @@ mod tests {
         app.world_mut().get_mut::<Vehicle>(cars[3]).unwrap().keeper = Keeper::Story;
         app.update();
         assert_eq!(app.world().resource::<Lately>().cars().collect::<Vec<_>>(), [cars[4], cars[1]]);
-        assert!(!app.world().entity(cars[2]).contains::<Kept>());
+        assert!(!app.world().entity(cars[2]).contains::<Spared>());
     }
 
     #[test]
@@ -243,7 +243,7 @@ mod tests {
         let made: Vec<MakeCar> = app.world_mut().resource_mut::<Messages<MakeCar>>().drain().collect();
         assert_eq!(made.len(), 1);
         assert_eq!((made[0].at.x, made[0].model.as_str(), made[0].owner), (30.0, "mote_hatch", "core"));
-        assert!(app.world().entity(made[0].entity).contains::<Kept>());
+        assert!(app.world().entity(made[0].entity).contains::<Spared>());
         app.world_mut().entity_mut(made[0].entity).insert((Vehicle { shape: 1.0, ..default() }, Body::default(), Owner("core")));
         app.update();
         assert_eq!(app.world().get::<Vehicle>(made[0].entity).unwrap().shape, 0.8);

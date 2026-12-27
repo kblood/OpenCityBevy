@@ -139,10 +139,14 @@ mod tests {
         frames(&mut app, 10);
         app.insert_resource(Wallet { cash: 50, account: 550, ..default() });
         frames(&mut app, 2);
-        app.insert_resource(Wallet { cash: 70, ..default() });
+        app.insert_resource(Wallet { cash: 70, account: 550, ..default() });
         frames(&mut app, 2);
         let t = app.world().resource::<Tally>();
         assert_eq!((t.earned, t.spent), (20, 0));
+        // What a shop takes from the account is spent like cash.
+        app.insert_resource(Wallet { cash: 0, account: 500, ..default() });
+        frames(&mut app, 2);
+        assert_eq!(app.world().resource::<Tally>().spent, 120);
     }
 
     #[test]

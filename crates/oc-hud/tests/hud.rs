@@ -263,7 +263,7 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
                     let gone = ["bar", "prompt", "lines"].contains(&name)
                         || name == "tip" && over
                         || name == "flight" && !flies
-                        || name == "sought" && p.sought_at(&s).is_none();
+                        || name == "sought" && p.sought_at(s).is_none();
                     assert!(gone || !a.meets(&b), "{a:?} on the {name} {b:?} at {w}x{h}: {s:?}");
                 }
             }

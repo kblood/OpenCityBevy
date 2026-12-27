@@ -417,7 +417,7 @@ fn keep_house(
     view: Res<View>,
     game: Res<Game>,
     mut lot: ResMut<Lot>,
-    cars: Query<(Entity, &Body, &Owner, &Vehicle, Has<Kept>), Without<Person>>,
+    cars: Query<(Entity, &Body, &Owner, &Vehicle, Has<Spared>), Without<Person>>,
     people: Query<(Entity, &Body, &Owner, Has<Seated>), (With<Person>, Without<Player>)>,
 ) {
     lot.wait -= clock.dt;

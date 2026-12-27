@@ -447,7 +447,7 @@ pub(super) fn lot(
     mut commands: Commands,
     (mut lot, mut staff, garaged, town, view): (ResMut<Lot>, ResMut<keepers::Staff>, Res<Garaged>, Res<Town>, Res<View>),
     player: Query<&Body, With<Player>>,
-    cars: Query<(Entity, &Body, &Vehicle, &Owner, (Has<Loose>, Has<Kept>), Has<Sold>)>,
+    cars: Query<(Entity, &Body, &Vehicle, &Owner, (Has<Loose>, Has<Spared>), Has<Sold>)>,
     mut make: MessageWriter<MakeCar>,
 ) {
     let Ok(me) = player.single() else { return };

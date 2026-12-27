@@ -1,0 +1,78 @@
+# The last vehicles that were taken wait where they were left, also after loading a game; and the sail of a boat goes up and down.
+#   node scripts/smoke.mjs --play scripts/play/lately.txt --limit 260 --out test-results/lately
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+
+# ---- a car, left in the street
+place 88.97 93 0
+wait 2
+steal parked
+drive 88.97 140 8 near
+out
+stars 0
+wait 2
+shot 01-left-here
+state
+
+# ---- a boat with a sail, far away from it
+place 649 409 0
+wait 2
+board tern_sloop 25
+stars 0
+side 90 16
+wait 1
+shot 02-sail-down
+hold w 0.5
+shot 03-sail-half-up
+hold w 1.5
+shot 04-sail-up
+wait 6
+side 90 16
+shot 05-under-way
+hold s 1.8
+shot 06-sail-down-again
+side off
+wait 1
+stars 0
+
+# ---- far from both, the save, and back
+place 88.97 -300 0
+wait 12
+stars 0
+wait 2
+tap escape
+page 3 paused
+choose map
+wait 1
+shot 07-the-map
+tap escape 2
+page 3 none
+blip lately/0 6
+wait 2
+shot 08-the-car-again
+place 88.97 -300 0
+wait 2
+tap f5
+reads 5 Game saved
+tap escape
+page 3 paused
+choose load game
+page 3 load game
+wait 0.3
+tap enter
+wait 0.3
+tap enter
+reads 8 Loaded
+page 3 none
+wait 2
+blip lately/0 6
+wait 2
+shot 09-the-car-after-loading
+blip lately/1 12
+wait 2
+shot 10-the-boat-after-loading
+state
