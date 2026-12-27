@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::{
+    pickups::Loot,
     throw::Thing,
-    wants::{self, CarAim, GasOut, OutOfReach, TeamSmoke},
+    wants::{self, CarAim, GasOut, OutOfReach, Pickup, TeamSmoke},
 };
 use oc_city::{
     collide::{Kind, Obb, World as Solids},
@@ -132,8 +133,6 @@ fn nobody_throws_when_the_game_begins() {
 
 #[test]
 fn an_arrest_stops_pickups_from_the_first_frame() {
-    use crate::{pickups::Loot, wants::Pickup};
-
     let mut s = Street::new(vec![]);
     let pocket = |cash| (Pickup { loot: Loot::Cash(cash), until: None }, Transform::IDENTITY);
     s.app.world_mut().spawn(pocket(10));
@@ -143,6 +142,104 @@ fn an_arrest_stops_pickups_from_the_first_frame() {
     s.send(Cuffed { who: s.player });
     assert!(s.watch(0.1, |p: &Pay| p.amount).is_empty());
     assert!(s.app.world().get::<Pickup>(cash).is_some());
+}
+
+impl Street {
+    /// Somebody of that role dies there, with this in the hand. Tells what lies about then, but for the boxes at the start.
+    fn falls(&mut self, role: Role, z: f32, weapon: Option<(&str, u32)>) -> Vec<Loot> {
+        let who = self.person(role, z, 0.0);
+        if let Some((weapon, rounds)) = weapon {
+            self.send(GiveWeapon { who, weapon: weapon.into(), rounds });
+        }
+        self.run(0.04);
+        self.send(Hurt { who, by: None, amount: 500.0, how: Harm::Shot, at: Vec3::ZERO, push: Vec3::ZERO });
+        self.run(0.06);
+        self.lying()
+    }
+    fn lying(&mut self) -> Vec<Loot> {
+        let world = self.app.world_mut();
+        world.query::<&Pickup>().iter(world).filter(|p| p.until.is_some()).map(|p| p.loot.clone()).collect()
+    }
+    fn rounds(&self, weapon: &str) -> Option<(u32, u32)> {
+        let arms = &self.app.world().get::<Combatant>(self.player).unwrap().arms;
+        arms.all().iter().find(|c| c.weapon.id == weapon).map(|c| (c.rounds.loaded, c.rounds.spare))
+    }
+    /// The player steps to a gun that lies there with so many rounds in it, and back again. What they are told when they take it.
+    fn steps_over(&mut self, weapon: &str, rounds: u32) -> Vec<String> {
+        let at = Vec3::new(30.0, 0.0, 0.0);
+        let loot = Loot::Weapon(weapon.into(), rounds);
+        let gun = self.app.world_mut().spawn((Pickup { loot, until: None }, Transform::from_translation(at))).id();
+        self.app.world_mut().get_mut::<Body>(self.player).unwrap().at = at;
+        let told = self.watch(0.06, |n: &Notice| n.text.clone());
+        self.app.world_mut().get_mut::<Body>(self.player).unwrap().at = Vec3::ZERO;
+        let lies = self.app.world_mut().get_entity_mut(gun).map(|e| e.despawn()).is_ok();
+        assert_eq!(lies, told.is_empty(), "{weapon} with {rounds}: {told:?}");
+        told
+    }
+}
+
+#[test]
+fn the_dead_drop_the_weapon_in_their_hand_with_the_rounds_in_it() {
+    let gun = |id: &str, n| Loot::Weapon(id.into(), n);
+    let cases = [
+        (Role::Criminal, Some(("smg", 50)), vec![gun("smg", 30)]),
+        (Role::Officer, Some(("shotgun", 4)), vec![gun("shotgun", 4)]),
+        (Role::Civilian, Some(("knife", 0)), vec![gun("knife", 0)]),
+        // Nothing in the hand: as ever.
+        (Role::Criminal, None, vec![Loot::Rounds(0)]),
+        (Role::Officer, None, vec![Loot::Rounds(0)]),
+        (Role::Civilian, None, vec![]),
+    ];
+    for (role, weapon, leaves) in cases {
+        let mut lies = Street::new(vec![]).falls(role, 12.0, weapon);
+        let all = lies.len();
+        lies.retain(|l| !matches!(l, Loot::Cash(_)));
+        assert_eq!((&lies, all), (&leaves, leaves.len() + 1), "{role:?} with {weapon:?}");
+    }
+    for role in [Role::Story, Role::Medic, Role::Firefighter] {
+        assert!(Street::new(vec![]).falls(role, 12.0, Some(("pistol", 12))).is_empty(), "{role:?}");
+    }
+}
+
+/// Or every fight after it would go another way.
+#[test]
+fn a_dropped_weapon_uses_none_of_the_luck() {
+    let next = |weapon| {
+        let mut s = Street::new(vec![]);
+        s.falls(Role::Criminal, 12.0, weapon);
+        s.app.world_mut().resource_mut::<Luck>().0.unit()
+    };
+    assert_eq!(next(Some(("smg", 50))), next(None));
+}
+
+#[test]
+fn a_dropped_weapon_lies_longer_than_money_and_does_not_go_while_it_is_seen() {
+    // The camera is at z = -3 and looks along +z.
+    for (z, seen) in [(12.0, true), (-30.0, false)] {
+        let mut s = Street::new(vec![]);
+        s.falls(Role::Criminal, z, Some(("pistol", 12)));
+        let mut later = |seconds: f64| {
+            s.app.world_mut().resource_mut::<Clock>().seconds += seconds;
+            s.run(0.06);
+            s.lying().len()
+        };
+        assert_eq!([later(30.0), later(80.0), later(15.0)], if seen { [2, 2, 2] } else { [2, 1, 0] }, "seen: {seen}");
+    }
+}
+
+#[test]
+fn a_weapon_from_the_ground_is_carried_or_gives_its_rounds() {
+    let mut s = Street::new(vec![]);
+    assert_eq!(s.steps_over("smg", 7), ["Harrier SMG"]);
+    assert_eq!(s.rounds("smg"), Some((7, 0)));
+    assert_eq!(s.app.world().resource::<Held>().weapon, "", "nothing jumps into the hand");
+    // One like it has only its rounds to give, and an empty one nothing.
+    assert_eq!((s.steps_over("smg", 9).len(), s.steps_over("smg", 0).len()), (1, 0));
+    assert_eq!(s.rounds("smg"), Some((7, 9)));
+    // An empty one that is new comes empty, not with a full magazine.
+    assert_eq!(s.steps_over("rifle", 0), ["Corvid AR"]);
+    assert_eq!(s.rounds("rifle"), Some((0, 0)));
+    assert!(s.steps_over("bat", 0).is_empty(), "there is one already");
 }
 
 #[test]

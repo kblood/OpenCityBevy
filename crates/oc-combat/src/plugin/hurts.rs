@@ -140,6 +140,7 @@ pub fn suffer(
         }
         if dead {
             gone.push(h.who);
+            f.fell_with = f.arms.held().map(|c| (c.weapon.id, c.rounds.loaded));
             f.drop_everything(now);
             f.arms.draw(None, now);
             commands.entity(h.who).try_insert(Dead { since: now, by: h.by });

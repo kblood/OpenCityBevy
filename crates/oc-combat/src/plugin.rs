@@ -181,6 +181,8 @@ pub struct Combatant {
     /// Sits in a car; the weapon that waits until there is room or a hand for it; what the road does to the aim.
     sits: bool,
     stowed: Option<&'static str>,
+    /// What was in the hand at death, and the rounds in it.
+    fell_with: Option<(&'static str, u32)>,
     shake: Shake,
     /// The arm goes back for a throw until then, and when the last one left the hand.
     wind: Option<f64>,
