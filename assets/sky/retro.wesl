@@ -831,7 +831,11 @@ fn eye_at(uv: vec2<f32>, cover: vec2<f32>, lid: vec3<f32>) -> vec4<f32> {
 }
 
 @fragment
-fn fragment(in: Varying) -> @location(0) vec4<f32> {
+fn fragment(raw: Varying) -> @location(0) vec4<f32> {
+    // The workshop sets bit 7 on matt paint and bits 7 and 6 on metallic paint.
+    // Keep the original car code for lamps, glass, snow and the rest of the skin.
+    var in = raw;
+    if (raw.code >= 128u) { in.code = raw.code & 63u; }
     let threshold = bayer(in.clip.xy);
     let to_eye = view.world_position.xyz - in.world;
     let distance = length(to_eye);
@@ -966,16 +970,17 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base = mix(vec3<f32>(0.24, 0.25, 0.27), tip, 0.6 * step(0.955, r));
     } else if (in.code == CAR || in.code == PANE || in.code == COAT) {
         base = texel.rgb;
+        let polish = select(0.16, select(0.0, 0.39, raw.code >= 192u), raw.code >= 128u);
         let a = u32(texel.a * 255.0 + 0.5);
         if (a > 100u && a < 160u) {
             base = texel.rgb * vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
             if (in.code == COAT) { base = texel.rgb * in.colour; }
-            shine = 0.16;
+            shine = polish;
         } else if (a > 190u && a < 210u) {
             // Stripes from the works: a second colour goes over them as over the paint (232 of 255 in the skins).
             if (in.code == COAT) {
                 base = in.colour * 0.91;
-                shine = 0.16;
+                shine = polish;
             }
         } else if (a > 50u && a < 80u) {
             glow = select(0.0, 1.0, (in.tag & TAG_LAMPS) != 0u);

@@ -134,7 +134,7 @@ fn work(
                 }
                 job.paid = true;
                 commands.entity(job.car).try_insert(Tuned(job.page.tune.clone()));
-                let tool = if matches!(slot, Slot::Paint | Slot::Second | Slot::Pattern) { "spray" } else { "wrench" };
+                let tool = if matches!(slot, Slot::Paint | Slot::Second | Slot::Pattern | Slot::Finish) { "spray" } else { "wrench" };
                 sound.write(PlaySound { name: tool.into(), at: Some(body.at), volume: 1.0, pitch: 1.0 });
             }
         }
@@ -213,7 +213,7 @@ mod tests {
     fn he_looks_buys_pays_and_drives_away_with_it() {
         let (mut app, car) = game();
         let menu = app.world().resource::<Menu>();
-        assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows.len()), (OWNER, "Slant", 15));
+        assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows.len()), (OWNER, "Slant", crate::tune::SLOTS.len() + 1));
         assert_eq!(app.world().resource::<Pressed>().focus, Focus::Menu);
         assert!(app.world().resource::<Showroom>().0.is_some_and(|s| s.0 == car));
         press(&mut app, &[Action::Accept, Action::Down]);

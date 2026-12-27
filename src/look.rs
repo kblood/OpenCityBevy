@@ -1055,6 +1055,13 @@ impl Builder {
         self.indices.extend([i, i + 1, i + 2]);
     }
 
+    /// One paint colour at each corner, interpolated over the face.
+    pub fn triangle_colours(&mut self, corners: [Vec3; 3], uvs: [Vec2; 3], paints: [Paint; 3]) {
+        let n = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize_or(Vec3::Y);
+        let ids = [0, 1, 2].map(|i| self.vertex(corners[i], n, uvs[i], paints[i]));
+        self.indices.extend(ids);
+    }
+
     /// A triangle with a normal of its own at each corner.
     pub fn rounded(&mut self, corners: [(Vec3, Vec3, Vec2); 3], paint: Paint) {
         let ids = corners.map(|(p, n, uv)| self.vertex(p, n, uv, paint));

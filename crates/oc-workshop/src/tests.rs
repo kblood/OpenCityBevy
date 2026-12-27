@@ -94,7 +94,7 @@ fn open(page: &mut Page, slot: Slot) {
 #[test]
 fn a_part_is_tried_at_once_and_bought_with_two_presses() {
     let mut p = Page::new(CAR, Tune::default(), 0x123456, "");
-    assert_eq!((p.rows(0).len(), p.rows(0)[6].right.as_str()), (15, "Own colour"));
+    assert_eq!((p.rows(0).len(), p.rows(0)[6].right.as_str()), (SLOTS.len() + 1, "Own colour"));
     assert_eq!(p.press(Key::Accept, 500), Did::Opened);
     assert_eq!(p.view(), View::Choices(Slot::Engine));
     assert_eq!(p.press(Key::Down, 500), Did::Moved);
@@ -246,6 +246,23 @@ fn the_second_colour_covers_its_part_and_loses_nothing() {
             assert!(n.length() < 1e-6 || n.normalize().dot(Vec3::new(t[0][3], t[0][4], t[0][5])) > 0.99, "turned inside out");
         }
     }
+}
+
+#[test]
+fn patterns_conserve_the_skin_and_use_both_colours() {
+    let (body, frame) = body();
+    let area = |t: &[Corner]| facing(t).length() * 0.5;
+    let whole: f32 = body.chunks_exact(3).map(area).sum();
+    for pattern in 3..FADE {
+        let pieces = coat(&body, &frame, pattern);
+        let all: f32 = pieces.iter().map(|(t, _)| area(t)).sum();
+        let other: f32 = pieces.iter().filter(|(_, second)| *second).map(|(t, _)| area(t)).sum();
+        assert!((all - whole).abs() < 0.01 && other > 0.1 && other < whole - 0.1, "{pattern}: {all} / {other}");
+        assert!(pieces.len() < 1500);
+    }
+    let taxi = Subject { livery: true, ..CAR };
+    assert!(!Slot::Finish.fits(taxi) && !Slot::Pattern.fits(taxi));
+    assert_eq!(Tune { finish: 99, pattern: 99, ..Tune::default() }.tidy(), Tune::default());
 }
 
 #[test]

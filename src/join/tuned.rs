@@ -50,6 +50,8 @@ struct Skin {
     dents: u32,
     second: u32,
     pattern: u8,
+    finish: u8,
+    fade_from: u32,
     painted: bool,
 }
 /// What the bolted-on parts depend on.
@@ -75,7 +77,9 @@ impl Outfit {
         let Some(tune) = tune(seen) else { return Outfit { skin: Skin { dents, ..Skin::default() }, ..Outfit::default() } };
         let soot = (damage.map_or(0.0, |d| d.soot()) * 4.0).round();
         let second = tune.second_colour().map(|c| sooty(c, soot / 4.0));
-        let skin = Skin { dents, second: second.unwrap_or(0), painted: second.is_some(), pattern: second.map_or(0, |_| tune.pattern) };
+        let pattern = second.map_or(0, |_| tune.pattern);
+        let fade_from = if pattern == oc_workshop::tune::FADE { sooty(paint(vehicle, seen), soot / 4.0) } else { 0 };
+        let skin = Skin { dents, second: second.unwrap_or(0), painted: second.is_some(), pattern, finish: tune.finish, fade_from };
         if tune.spoiler == 0 && tune.plate.is_empty() {
             return Outfit { skin, bolts: Bolts::default() };
         }
@@ -84,7 +88,10 @@ impl Outfit {
     }
     /// Nothing on it that its model does not have, but for dents.
     pub(crate) fn plain(&self) -> bool {
-        !self.skin.painted && !self.bolted()
+        !self.decorated() && !self.bolted()
+    }
+    fn decorated(&self) -> bool {
+        self.skin.painted || self.skin.finish != 0
     }
     fn bolted(&self) -> bool {
         self.bolts.spoiler > 0 || !self.bolts.plate.is_empty()
@@ -92,7 +99,29 @@ impl Outfit {
     /// Lays a body, or a part that was cut out of one, in its colours. `skin` is the model's place in the fleet.
     pub(crate) fn lay(&self, b: &mut Builder, body: &[[f32; 8]], model: &Model, skin: usize) {
         parcel_van(b, body, &model.id);
-        let first = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
+        // Bits 7 and 6 select the finish in retro.wesl for the two car paints.
+        let polish = match self.skin.finish {
+            1 => 128,
+            2 => 192,
+            _ => 0,
+        };
+        let first = Paint { colour: [255; 3], code: CAR | polish, layer: Layer::Cars as u8 + skin as u8 };
+        let other = Paint { colour: rgb(self.skin.second), code: COAT | polish, ..first };
+        if self.skin.pattern == oc_workshop::tune::FADE {
+            let [rear, front] = model.z;
+            let from = rgb(self.skin.fade_from);
+            for t in body.chunks_exact(3) {
+                let points = [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]));
+                let uv = [0, 1, 2].map(|i| Vec2::new(t[i][6], t[i][7]));
+                let colours = points.map(|p| {
+                    let amount = ((front - p.z) / (front - rear)).clamp(0.0, 1.0);
+                    let colour = std::array::from_fn(|i| (from[i] as f32 * (1.0 - amount) + other.colour[i] as f32 * amount).round() as u8);
+                    Paint { colour, ..other }
+                });
+                b.triangle_colours(points, uv, colours);
+            }
+            return;
+        }
         let mut put = |t: &[[f32; 8]], paint: Paint| {
             let (at, uv) = (|i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]), |i: usize| Vec2::new(t[i][6], t[i][7]));
             b.triangle([at(0), at(1), at(2)], [uv(0), uv(1), uv(2)], paint);
@@ -100,7 +129,6 @@ impl Outfit {
         if !self.skin.painted {
             return body.chunks_exact(3).for_each(|t| put(t, first));
         }
-        let other = Paint { colour: rgb(self.skin.second), code: COAT, ..first };
         for (t, second) in coat(body, &frame(model), self.skin.pattern) {
             put(&t, if second { other } else { first });
         }
@@ -129,7 +157,7 @@ pub(crate) fn parcel_van(b: &mut Builder, body: &[[f32; 8]], model: &str) {
     if model != "carter_van" {
         return;
     }
-    let ink = Paint::new(0x1b3555, Layer::Plain);
+    let ink = Paint::new(0x1b3555, Layer::Plain).code(LINING);
     for side in [-1.0, 1.0] {
         let surface =
             oc_city::lettering::Surface::new(body, Vec3::new(side * 1.01, 1.78, -1.4), Vec3::NEG_Z * side, Vec3::Y, Vec2::new(3.1, 0.3));
@@ -281,7 +309,7 @@ pub(crate) fn dress(
         let outfit = Outfit::of(vehicle, damage, seen);
         if !open && coated.skin != outfit.skin {
             let body = dented(model, damage);
-            let drawn = if outfit.skin.painted || matches!(body, Cow::Owned(_)) {
+            let drawn = if outfit.decorated() || matches!(body, Cow::Owned(_)) {
                 let mut b = Builder::default();
                 outfit.lay(&mut b, &body, model, built.model);
                 shapes::dress(&stage, &mut meshes, b.finish())

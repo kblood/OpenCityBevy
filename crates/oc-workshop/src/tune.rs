@@ -20,6 +20,7 @@ pub struct Tune {
     /// 0 none, else a colour of [`COLOURS`], counted from 1.
     pub second: u8,
     pub pattern: u8,
+    pub finish: u8,
     pub wheels: u8,
     pub spoiler: u8,
     pub windows: u8,
@@ -44,8 +45,9 @@ pub enum Slot {
     Windows,
     Plate,
     Horn,
+    Finish,
 }
-pub const SLOTS: [Slot; 14] = [
+pub const SLOTS: [Slot; 15] = [
     Slot::Engine,
     Slot::Brakes,
     Slot::Tyres,
@@ -60,6 +62,7 @@ pub const SLOTS: [Slot; 14] = [
     Slot::Windows,
     Slot::Plate,
     Slot::Horn,
+    Slot::Finish,
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,10 +155,22 @@ pub const COLOURS: [(&str, u32); 12] = [
     ("Royal", 0x2a4690),
     ("Orchid", 0x8c4a86),
 ];
-const PATTERN: [Choice; 3] = [
+pub const FADE: u8 = 8;
+const PATTERN: [Choice; 9] = [
     choice("Top", 0, "The roof in the second colour"),
     choice("Sills", 40, "The lower half in the second colour"),
     choice("Stripes", 40, "Two stripes from nose to tail"),
+    choice("Two tone", 40, "A clean cut across the waist"),
+    choice("Offset stripe", 40, "A wide stripe and a thin one on the left"),
+    choice("Chequers", 40, "A chequered band on each side"),
+    choice("Flames", 40, "Flames licking back from the nose"),
+    choice("Camouflage", 40, "Broken patches over the whole car"),
+    choice("Fade", 40, "From the first colour at the nose to the second at the tail"),
+];
+const FINISH: [Choice; 3] = [
+    choice("Standard", 0, "Factory polish"),
+    choice("Matt", 60, "A soft finish with no reflections"),
+    choice("Metallic", 90, "A bright glint in the sun"),
 ];
 const WHEELS: [Choice; 7] = [
     choice("Standard", 0, "As it left the works"),
@@ -201,6 +216,7 @@ impl Slot {
             Slot::Windows => "Windows",
             Slot::Plate => "Number plates",
             Slot::Horn => "Horn",
+            Slot::Finish => "Finish",
         }
     }
     pub fn note(self) -> &'static str {
@@ -212,13 +228,14 @@ impl Slot {
             Slot::Armour => "Crashes and shots do less",
             Slot::Smoke => "The colour of a burnout",
             Slot::Paint => "The whole body",
-            Slot::Second => "Roof, sills or stripes: see Pattern",
+            Slot::Second => "Choose a colour, then a pattern",
             Slot::Pattern => "Where the second colour goes",
             Slot::Wheels => "Seven sorts of rims",
             Slot::Spoiler => "Holds the tail down at speed",
             Slot::Windows => "Darker glass",
             Slot::Plate => "Your own words",
             Slot::Horn => "Sound it here and hear it",
+            Slot::Finish => "How the paint catches the light",
         }
     }
     /// Whether it can be fitted to this one.
@@ -226,7 +243,7 @@ impl Slot {
         let bike = to.kind == Kind::Bike;
         match self {
             Slot::Suspension | Slot::Armour | Slot::Wheels | Slot::Windows => !bike,
-            Slot::Pattern => !bike && !to.livery,
+            Slot::Pattern | Slot::Finish => !bike && !to.livery,
             Slot::Paint | Slot::Second => !to.livery,
             Slot::Spoiler => to.kind == Kind::Car && !to.winged,
             _ => true,
@@ -247,6 +264,7 @@ impl Slot {
             Slot::Windows => &WINDOWS,
             Slot::Plate => &PLATES,
             Slot::Horn => &HORN,
+            Slot::Finish => &FINISH,
             Slot::Paint | Slot::Second => &[],
         }
     }
@@ -317,6 +335,7 @@ impl Tune {
             Slot::Spoiler => &self.spoiler,
             Slot::Windows => &self.windows,
             Slot::Horn => &self.horn,
+            Slot::Finish => &self.finish,
             Slot::Paint | Slot::Plate => return None,
         })
     }
@@ -334,6 +353,7 @@ impl Tune {
             Slot::Spoiler => &mut self.spoiler,
             Slot::Windows => &mut self.windows,
             Slot::Horn => &mut self.horn,
+            Slot::Finish => &mut self.finish,
             Slot::Paint | Slot::Plate => return None,
         })
     }
@@ -342,6 +362,12 @@ impl Tune {
     }
     /// A loaded one: nothing that does not exist.
     pub fn tidy(mut self) -> Tune {
+        if self.finish >= Slot::Finish.count() {
+            self.finish = 0;
+        }
+        if self.pattern >= Slot::Pattern.count() {
+            self.pattern = 0;
+        }
         for slot in SLOTS {
             self.set(slot, self.get(slot));
         }
