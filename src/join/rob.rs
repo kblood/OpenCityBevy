@@ -29,7 +29,7 @@ const RANK: u8 = 22;
 /// From here on a back room is looked after.
 const NEAR: f32 = 40.0;
 /// So near one works at a thing, and opens a door.
-const REACH: f32 = 0.95;
+const REACH: f32 = 1.1;
 const AT_DOOR: f32 = 1.25;
 
 const DRILL: i64 = 110;
