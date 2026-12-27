@@ -39,15 +39,31 @@ pub struct Back {
     pub way: &'static [Vec2],
     /// What the safe holds when it is full, and the seconds until it is again.
     pub money: (f32, f32),
+    /// It is goods and not money: a pawnbroker pays for them.
+    pub goods: Option<&'static str>,
+    pub case: Option<Case>,
     pub refill: f32,
 }
+
+/// A glass case on the sales floor, along a wall, with goods in it: quick, and heard by everybody.
+#[derive(Debug)]
+pub struct Case {
+    pub stand: Stand,
+    /// What lies in it, and what a pawnbroker pays for all of it.
+    pub what: &'static str,
+    pub money: (f32, f32),
+}
+/// Its half length along the wall and across, and how high the cloth and the glass are.
+pub const CASE: [f32; 2] = [0.8, 0.28];
+pub const CLOTH: f32 = 0.88;
+pub const GLASS: f32 = 1.04;
 
 /// The camera sees so far, and this much to each side (cosine of 35 degrees).
 pub const CAMERA_SEES: f32 = 12.0;
 pub const CAMERA_WIDE: f32 = 0.82;
 pub const DOOR_HIGH: f32 = 2.1;
 
-pub static BACKS: [Back; 2] = [MARKET, BANK];
+pub static BACKS: [Back; 3] = [MARKET, BANK, JEWELLER];
 const MARKET: Back = Back {
     shop: "market",
     counter: Vec2::new(0.0, 2.641),
@@ -68,6 +84,8 @@ const MARKET: Back = Back {
         Vec2::new(6.9, 16.05),
     ],
     money: (80.0, 100.0),
+    goods: None,
+    case: None,
     refill: 1500.0,
 };
 /// Beside the teller, who has to go round the counter and the ropes.
@@ -92,6 +110,33 @@ const BANK: Back = Back {
         Vec2::new(4.6, 14.05),
     ],
     money: (250.0, 400.0),
+    goods: None,
+    case: None,
+    refill: 3000.0,
+};
+/// The whole width of the shop behind a partition.
+const JEWELLER: Back = Back {
+    shop: "jeweller",
+    counter: Vec2::new(-1.0, 3.885),
+    low: Vec2::new(-3.95, 11.6),
+    high: Vec2::new(4.0, 17.76),
+    door: [2.3, 3.3],
+    till: stand(0.1, 6.95, [0.1, 1.1, 6.0]),
+    safe: stand(-1.8, 16.4, [-1.8, 0.75, 17.1]),
+    recorder: stand(1.6, 16.4, [1.6, 0.95, 17.1]),
+    alarm: stand(0.4, 12.3, [0.4, 1.45, 11.65]),
+    camera: Vec3::new(-1.0, 3.3, 10.4),
+    way: &[
+        Vec2::new(-0.4, 7.5),
+        Vec2::new(2.2, 9.4),
+        Vec2::new(2.8, 11.0),
+        Vec2::new(2.8, 12.7),
+        Vec2::new(0.0, 15.0),
+        Vec2::new(-1.8, 16.4),
+    ],
+    money: (160.0, 280.0),
+    goods: Some("Tray of rings"),
+    case: Some(Case { stand: stand(2.95, 3.6, [3.7, 0.95, 3.6]), what: "Handful of watches", money: (90.0, 170.0) }),
     refill: 3000.0,
 };
 
@@ -151,6 +196,46 @@ impl Back {
             turned.block(self, [0.46, 0.5], [0.46, 0.62], 0.11, 0xc9a94e, floor),
         ]
     }
+    /// What lies in the case, `left` of it from 0 to 1, under its glass or among the pieces of it.
+    pub fn goods(&self, broken: bool, left: f32, floor: f32) -> Vec<Block> {
+        let Some(case) = &self.case else { return Vec::new() };
+        let (h, [long, wide]) = (case.stand.hands, CASE);
+        let mut out = Vec::new();
+        // Along the wall, up, and away from it.
+        let mut put = |a: f32, up: [f32; 2], o: f32, size: [f32; 2], colour: u32| {
+            let centre = self.point(Vec3::new(h.x - o, (up[0] + up[1]) / 2.0, h.z + a), floor);
+            out.push(Block { centre, size: Vec3::new(size[1], up[1] - up[0], size[0]), yaw: 0.0, colour, solid: false });
+        };
+        for i in 0..10 {
+            if (i as f32 + 0.5) / 10.0 > left {
+                continue;
+            }
+            let (a, o) = ((i / 2) as f32 * 0.3 - 0.6, (i % 2) as f32 * 0.24 - 0.12);
+            let (strap, face) = if i % 3 == 1 { (0xb9bcc0, 0xf0ead8) } else { (0xd9a93a, 0x2a2f3a) };
+            put(a, [CLOTH, CLOTH + 0.03], o, [0.05, 0.17], strap);
+            put(a, [CLOTH + 0.03, CLOTH + 0.055], o, [0.09, 0.09], face);
+        }
+        if broken {
+            for i in 0..9 {
+                let (a, o) = (i as f32 * 0.17 - 0.68, ((i * 5) % 7) as f32 * 0.07 - 0.21);
+                put(a, [CLOTH, CLOTH + 0.015], o, [0.05 + (i % 3) as f32 * 0.02, 0.04], 0xcfe6ec);
+            }
+        } else {
+            // The light on the pane.
+            for (a, long) in [(-0.35, 0.05), (-0.24, 0.02), (0.4, 0.04)] {
+                put(a, [GLASS - 0.012, GLASS - 0.006], 0.0, [long, 2.0 * wide - 0.04], 0xe4f3f6);
+            }
+        }
+        for (a, o, size) in [
+            (0.0, wide, [2.0 * long, 0.025]),
+            (0.0, -wide, [2.0 * long, 0.025]),
+            (long, 0.0, [0.025, 2.0 * wide]),
+            (-long, 0.0, [0.025, 2.0 * wide]),
+        ] {
+            put(a, [GLASS - 0.025, GLASS], o, size, 0xc9a94e);
+        }
+        out
+    }
     /// A small lamp on the recorder and one on the alarm box and the camera: green runs, dark does not.
     pub fn lamp(&self, at: Vec3, on: bool, floor: f32) -> Block {
         let colour = if on { 0x5cf07a } else { 0x3a2020 };
@@ -197,6 +282,10 @@ mod tests {
             assert!(!b.holds(b.at(b.till.feet)));
             assert_eq!(b.way.last(), Some(&b.safe.feet), "the way ends where the safe is opened");
             assert!(b.way[0].distance(l) < 2.0);
+            if let Some(c) = &b.case {
+                assert!(!b.holds(b.at(c.stand.feet)) && b.at(c.stand.feet).distance(shop.counter) < 6.0);
+                assert!(b.goods(false, 1.0, 0.0).len() > b.goods(false, 0.0, 0.0).len());
+            }
             // Shut, the leaf fills the doorway; open, it stands beside it.
             let (shut, open) = (b.leaf(0.0, 0.0), b.leaf(1.0, 0.0));
             assert!(shut[0].solid && Vec2::new(shut[0].centre.x, shut[0].centre.z).distance(b.door_at()) < 0.1);

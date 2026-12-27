@@ -19,6 +19,7 @@ pub enum Kind {
     Barber,
     Bank,
     Electronics,
+    Jeweller,
     Dealer,
     TowLot,
     /// Boats and aircraft.
@@ -58,7 +59,7 @@ impl Kind {
             Kind::Diner => (6.0, 23.0),
             Kind::Pizza => (11.0, 24.0),
             Kind::Guns => (9.0, 21.0),
-            Kind::Pawn | Kind::Barber | Kind::Dealer => (9.0, 19.0),
+            Kind::Pawn | Kind::Barber | Kind::Dealer | Kind::Jeweller => (9.0, 19.0),
             Kind::Clothes | Kind::Electronics => (10.0, 20.0),
             Kind::Bank => (9.0, 17.0),
             Kind::Broker => (8.0, 20.0),
@@ -76,6 +77,8 @@ impl Kind {
         let (fill, payout, cooldown, refill) = match self {
             Kind::Bank => (8.0, (180.0, 700.0), 140.0, 3000.0),
             Kind::Guns => (5.0, (220.0, 600.0), 180.0, 2400.0),
+            // The till is the least of it: the goods are in the case and in the safe.
+            Kind::Jeweller => (5.0, (60.0, 120.0), 180.0, 3000.0),
             Kind::Burgers | Kind::Diner | Kind::Pizza => (5.0, (90.0, 320.0), 65.0, 1500.0),
             _ if self.is_stall() => (4.0, (15.0, 70.0), 65.0, 1500.0),
             _ => (5.0, (55.0, 190.0), 65.0, 1500.0),
@@ -130,7 +133,7 @@ pub const REACH: f32 = 1.8;
 
 /// Counters from the city export's anchors (seed 1704). The dealer's and the broker's booths and the tow hut are ours: see `buildings`.
 #[rustfmt::skip]
-pub const SHOPS: [Shop; 46] = [
+pub const SHOPS: [Shop; 47] = [
     shop("market", "Wren Corner Market", Kind::Market, [72.97, 103.341], [72.97, 105.1]),
     shop("armory", "Latch & Lead", Kind::Guns, [102.97, 104.221], [102.97, 106.1]),
     shop("outfitter", "Thread & Tack", Kind::Clothes, [60.92, 104.341], [62.2, 105.6]),
@@ -177,7 +180,8 @@ pub const SHOPS: [Shop; 46] = [
     shop("marsh-hen", "Marsh Hen Plaza", Kind::Market, [-150.91, -246.845], [-149.85, -245.04]),
     shop("seagrape-pharmacy", "Seagrape Pharmacy", Kind::Pharmacy, [-90.559, -351.885], [-90.559, -354.99]),
     shop("marsh-hen-pharmacy", "Marsh Hen Pharmacy", Kind::Pharmacy, [-214.511, -246.345], [-214.511, -243.24]),
-    // Two laundries that went another way.
+    // Three laundries that went another way.
     shop("spin-cycle", "Spin Cycle Arms", Kind::Guns, [-98.93, -351.885], [-98.93, -354.99]),
     shop("rinse-load", "Rinse & Load", Kind::Guns, [-206.14, -246.345], [-206.14, -243.24]),
+    shop("jeweller", "Spun Gold", Kind::Jeweller, [-206.14, -543.505], [-206.14, -540.4]),
 ];

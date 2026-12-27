@@ -63,6 +63,7 @@ pub fn known() -> Known {
             Barber => "A haircut",
             Guns => "A gun shop",
             Pawn => "A pawnbroker",
+            Jeweller => "A jeweller",
             Dealer => "A car to buy",
             Broker => "A boat or a plane",
             TowLot => "The tow lot",

@@ -174,6 +174,17 @@ pub struct LiftSold {
     pub car: Entity,
 }
 
+/// The front door of the stranger's home stands open, or is meant to. **Core writes it**.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ajar(pub bool);
+
+/// What the pawnbroker buys from the player, over what is for sale there. **Core writes it** from the robberies.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Fence(pub Vec<crate::dialog::Row>);
+/// The player let one of the rows of [`Fence`] go. Written here; **core** takes the thing and pays for it.
+#[derive(Message, Clone, Debug)]
+pub struct Fenced(pub String);
+
 /// Something for a fight went over the counter. **Combat** answers, by way of core: with `to_car` it lies in the boot from now on, else
 /// it was given to the player already, and only counts as paid for.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]

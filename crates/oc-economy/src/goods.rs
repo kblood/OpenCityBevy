@@ -169,7 +169,7 @@ pub fn sold_at(kind: Kind) -> &'static [Goods] {
         Kind::Bakery => BAKERY,
         Kind::Greens => GREENS,
         Kind::Bar => BAR,
-        Kind::Clothes | Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
+        Kind::Clothes | Kind::Barber | Kind::Bank | Kind::Electronics | Kind::Jeweller | Kind::Dealer | Kind::TowLot | Kind::Broker => &[],
     }
 }
 

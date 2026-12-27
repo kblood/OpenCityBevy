@@ -6,7 +6,7 @@ use crate::{
     rooms::{Room, side::*},
     shell::Style,
 };
-use oc_economy::backroom::{Back, DOOR_HIGH};
+use oc_economy::backroom::{Back, CASE, CLOTH, DOOR_HIGH, GLASS};
 use oc_sky::art::{Canvas, width};
 
 /// Where a thing stands, across and deep, and which way its front looks.
@@ -180,6 +180,17 @@ impl Kit<'_> {
         self.part(s, [-w + 0.03, w - 0.03], [0.5, 0.92], [-0.27, 0.27], (0xd8e2e4, Skin::Gear), OPEN);
         self.part(s, [-w, w], [0.92, 0.96], [-0.3, 0.3], (trim, Skin::Plain), OPEN | UNDER);
         self.stop(s, [-w, w], [0.0, 0.96], [-0.3, 0.3]);
+    }
+    /// A glass case whose goods and pane the theft system lays out: what is left of it here is the base and the posts.
+    pub fn show_case(&mut self, s: Spot) {
+        let ([w, t], dado, trim) = (CASE, self.style.dado, self.style.trim);
+        self.part(s, [-w, w], [0.0, CLOTH - 0.04], [-t, t], dado, OPEN);
+        self.part(s, [-w, w], [CLOTH - 0.04, CLOTH - 0.01], [-t, t], (trim, Skin::Plain), OPEN | UNDER);
+        self.part(s, [-w + 0.03, w - 0.03], [CLOTH - 0.01, CLOTH], [-t + 0.03, t - 0.03], (0x5a2038, Skin::Plain), TOP);
+        for (r, f) in [(-w, -t), (-w, t), (w, -t), (w, t)] {
+            self.plain(s, [r - 0.012, r + 0.012], [CLOTH - 0.01, GLASS], [f - 0.012, f + 0.012], 0xc9a94e);
+        }
+        self.stop(s, [-w, w], [0.0, GLASS], [-t, t]);
     }
     /// A tall fridge, bright inside.
     pub fn fridge(&mut self, s: Spot, body: u32) {

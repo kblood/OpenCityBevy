@@ -1,0 +1,79 @@
+# A stranger's home by day: they come walking home and in; then a visit while they are out, until they come back.
+#   node scripts/smoke.mjs --play scripts/play/burglary-day.txt --out test-results/burglary-day
+# Look at: the walk along the pavement, the key in the door, nobody from out of thin air; the drawers; the face at the door; hands up.
+title off
+tap backspace 3
+guard
+weather clear
+hour 11
+place 250 256 0
+wait 2
+place 416 -304 0
+wait 1
+face 404 1.5 -291 1
+shot 01-the-house
+wait 60
+shot 02-later
+wait 8
+shot 03-later
+wait 8
+shot 04-later
+wait 8
+shot 05-later
+wait 8
+shot 06-later
+wait 8
+shot 07-later
+wait 8
+shot 08-later
+wait 8
+shot 09-later
+wait 8
+shot 10-later
+# ---- while they are out
+place 250 256 0
+wait 3
+theft pick
+place 404 -293.5 0
+wait 1.5
+walk 404 -292
+reads 3 PICK THE LOCK
+shot 11-the-lock
+tap e
+wait 6
+shot 12-open
+walk 404 -289
+walk 401 -288.6
+reads 3 KITCHEN DRAWERS
+tap e
+hold space 4
+reads 3 savings
+shot 13-kitchen
+walk 404 -287
+walk 407.2 -286.4
+reads 3 SEARCH THE WARDROBE
+tap e
+hold space 4
+reads 3 pawnbroker pays
+shot 14-wardrobe
+walk 407.1 -284.6
+reads 3 UNDER THE MATTRESS
+tap e
+hold space 4
+reads 3 savings
+state
+walk 404.4 -286
+give pistol 24
+face 404 1.4 -291 1
+reads 110 Get out of my house
+shot 15-there-they-are
+arm pistol
+grip aim
+wait 1.5
+shot 16-hands-up
+wait 1
+grip off
+wait 4
+shot 17-the-call
+reads 12 Police?
+state

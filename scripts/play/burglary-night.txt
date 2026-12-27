@@ -1,0 +1,33 @@
+# A stranger's home in the evening: they sit before the television; the door is kicked in, or picked and crept through.
+#   node scripts/smoke.mjs --play scripts/play/burglary-night.txt --out test-results/burglary-night
+# Look at: their back to the door, that they hear neither lock nor soft steps, and turn at the first loud ones.
+title off
+tap backspace 3
+guard
+weather clear
+hour 22
+place 250 256 0
+wait 2
+theft pick
+place 404 -293.5 0
+wait 2
+walk 404 -292
+reads 3 PICK THE LOCK
+tap e
+wait 6
+sneak 404 -289.6
+wait 1
+shot 01-their-back
+sneak 401 -288.6
+reads 3 KITCHEN DRAWERS
+tap e
+hold space 4
+reads 3 savings
+shot 02-not-heard
+run 404 -289.5 4
+reads 6 Get out of my house
+shot 03-heard
+wait 3
+shot 04-the-call
+wait 6
+state

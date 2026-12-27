@@ -39,6 +39,12 @@ const MOST_CHARGES: u8 = 3;
 const DRILLS: f32 = 12.0;
 const PACKS: f32 = 3.0;
 const WIPES: f32 = 4.0;
+const GRABS: f32 = 2.5;
+/// So many stolen things one can carry.
+const MOST_LOOT: usize = 6;
+pub const LADEN: &str = "YOU CAN CARRY NO MORE · A PAWNBROKER BUYS IT";
+/// Seconds until a broken case with a live alarm has told the police, when nobody is there who would.
+const RINGS: f32 = 8.0;
 /// Seconds from the charge to the bang, how much of the money burns, and how near it hurts.
 const FUSE: f32 = 5.0;
 const BURNT: f32 = 0.25;
@@ -53,7 +59,11 @@ impl Plugin for RobJoin {
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
             .add_systems(
                 Update,
-                (load, doors, work, fuses).chain().in_set(Phase::Think).after(oc_theft::plugin::LockWork).run_if(resource_exists::<Town>),
+                (load, doors, work, fuses, fence)
+                    .chain()
+                    .in_set(Phase::Think)
+                    .after(oc_theft::plugin::LockWork)
+                    .run_if(resource_exists::<Town>),
             )
             .add_systems(Update, (camera, told).chain().in_set(Phase::React).run_if(resource_exists::<Town>))
             .add_systems(Update, (draw.run_if(resource_exists::<Town>), save).in_set(Phase::Show).after(theft::board));
@@ -69,6 +79,9 @@ struct Place {
     open: bool,
     alarm_off: bool,
     recorder_off: bool,
+    /// The glass case is broken, and how much of its goods is gone.
+    broken: bool,
+    taken: f32,
     #[serde(skip)]
     now: Now,
 }
@@ -83,13 +96,15 @@ struct Now {
     alone: f32,
     /// Seconds until the charge goes off.
     fuse: Option<f32>,
+    /// Seconds the broken case still rings.
+    rings: f32,
     /// The recorder has the player on it.
     picture: bool,
     /// It was told that there is a picture.
     seen: bool,
     away: f32,
     noise: bool,
-    drawn: Option<[i32; 5]>,
+    drawn: Option<[i32; 7]>,
 }
 impl Place {
     fn money(&self, back: &Back, dice: &mut Dice) -> i64 {
@@ -101,8 +116,16 @@ impl Place {
         if !self.open {
             self.missing = (self.missing - dt / back.refill).max(0.0);
         }
+        if !self.broken {
+            self.taken = (self.taken - dt / back.refill).max(0.0);
+        }
         if self.now.away > TIDIED {
-            *self = Place { missing: self.missing, now: Now { away: self.now.away, drawn: self.now.drawn, ..default() }, ..default() };
+            *self = Place {
+                missing: self.missing,
+                taken: self.taken,
+                now: Now { away: self.now.away, drawn: self.now.drawn, ..default() },
+                ..default()
+            };
         }
     }
 }
@@ -114,6 +137,8 @@ enum Task {
     Pack,
     Alarm,
     Wipe,
+    /// What lies in the broken case.
+    Grab,
 }
 #[derive(Debug)]
 struct Job {
@@ -124,6 +149,14 @@ struct Job {
     noise: f32,
 }
 
+/// Something stolen that a pawnbroker pays for, once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Loot {
+    id: u32,
+    what: String,
+    worth: i64,
+}
+
 /// What the player carries for it, and how each shop stands.
 #[derive(Resource, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -131,6 +164,9 @@ pub struct Robberies {
     drill: bool,
     charges: u8,
     places: Vec<Place>,
+    loot: Vec<Loot>,
+    /// Things stolen so far: each has its number.
+    count: u32,
     #[serde(skip)]
     job: Option<Job>,
     /// The safe whose menu is open.
@@ -161,12 +197,30 @@ impl Robberies {
             _ => {}
         }
     }
+    pub fn laden(&self) -> bool {
+        self.loot.len() >= MOST_LOOT
+    }
+    pub fn keep(&mut self, what: &str, worth: i64) {
+        self.count += 1;
+        self.loot.push(Loot { id: self.count, what: what.into(), worth });
+    }
+    /// Takes a thing away by the id of its row. Nothing is there twice.
+    fn let_go(&mut self, row: &str) -> Option<Loot> {
+        let i = self.loot.iter().position(|l| l.row() == row)?;
+        Some(self.loot.remove(i))
+    }
     fn fill(&mut self) {
         self.places.resize_with(BACKS.len(), default);
     }
     fn stop(&mut self) {
         self.job = None;
         self.choosing = None;
+    }
+}
+
+impl Loot {
+    fn row(&self) -> String {
+        format!("loot-{}", self.id)
     }
 }
 
@@ -180,22 +234,26 @@ pub fn floor(town: &Town, back: &Back) -> f32 {
     town.solids.ground(back.at(back.way[0]), 1.0, 0.0)
 }
 
-/// The keys belong to the running game, after a pause as before it.
-fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut r: ResMut<Robberies>, mut ours: Local<bool>) {
-    if r.job.is_none() && !*ours {
-        return;
-    }
+/// The keys belong to the running work, after a pause as before it. False when somebody else has them now.
+pub fn keep_keys(pressed: &mut Pressed, menu: &Menu, works: bool, ours: &mut bool) -> bool {
     let free = menu.owner.is_empty();
-    match pressed.focus {
-        Focus::Paused => return,
-        Focus::Game | Focus::Play if free => {}
-        _ => r.job = None,
-    }
-    if r.job.is_some() {
+    let stays = match pressed.focus {
+        Focus::Paused => return true,
+        Focus::Game | Focus::Play => free,
+        _ => false,
+    };
+    if works && stays {
         (pressed.focus, *ours) = (Focus::Play, true);
-    } else if std::mem::take(&mut *ours) && pressed.focus == Focus::Play {
+    } else if std::mem::take(ours) && pressed.focus == Focus::Play {
         pressed.focus = if free { Focus::Game } else { Focus::Menu };
         pressed.just.clear();
+    }
+    stays
+}
+fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut r: ResMut<Robberies>, mut ours: Local<bool>) {
+    let works = r.job.is_some();
+    if (works || *ours) && !keep_keys(&mut pressed, &menu, works, &mut ours) {
+        r.job = None;
     }
 }
 
@@ -224,6 +282,8 @@ fn doors(
     (mut pressed, mut prompt): (ResMut<Pressed>, ResMut<Prompt>),
     player: Query<&Body, (With<Player>, Without<Seated>, Without<Dead>)>,
     staff: Query<(&Body, &Person), (Without<Player>, Without<Dead>)>,
+    who: Query<Entity, With<Player>>,
+    mut calls: MessageWriter<economy::Witnessed>,
     mut out: Out,
 ) {
     r.fill();
@@ -237,6 +297,20 @@ fn doors(
         }
         let at = back.door_at();
         let hinge = Vec3::new(at.x, floor(&town, back) + 1.0, at.y);
+        // With nobody there to phone, the alarm does it.
+        if p.now.rings > 0.0 {
+            p.now.rings -= clock.dt;
+            let counter = back.shop().counter;
+            let watched = staff.iter().any(|(b, who)| who.role == Role::Shopkeeper && flat(b.at).distance(counter) < 14.0);
+            if p.now.rings <= 0.0
+                && !p.alarm_off
+                && !watched
+                && let Ok(by) = who.single()
+            {
+                let crime = Crime { kind: CrimeKind::Burglary, by, victim: None, at: Vec3::new(counter.x, hinge.y, counter.y) };
+                calls.write(economy::Witnessed { who: by, crime, calls_in_seconds: 0.0 });
+            }
+        }
         let inside = staff.iter().any(|(b, who)| who.role == Role::Shopkeeper && back.holds(flat(b.at)));
         let staff = staff.iter().any(|(b, who)| matches!(who.role, Role::Shopkeeper | Role::Officer) && flat(b.at).distance(at) < 1.6);
         // It falls shut behind whoever went through, as such doors do, but not on a keeper who was sent in.
@@ -279,7 +353,8 @@ fn work(
     let Ok((me, mut body, act, seated, dead)) = player.single_mut() else { return };
     let calm = seated.is_none() && !dead && !matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::Flinch);
     let my = flat(body.at);
-    let here = BACKS.iter().position(|b| b.holds(my)).filter(|_| calm && !theft.busy());
+    let at_case = |b: &Back| b.case.as_ref().is_some_and(|c| b.at(c.stand.feet).distance(my) < REACH);
+    let here = BACKS.iter().position(|b| b.holds(my) || at_case(b)).filter(|_| calm && !theft.busy());
     let menu_ours = r.choosing.is_some();
     let Some(i) = here.filter(|i| r.job.as_ref().is_none_or(|j| j.place == *i)) else {
         leave(r, &mut pressed, &mut menu, menu_ours);
@@ -299,7 +374,8 @@ fn work(
 
     let mut begin: Option<(Task, Game)> = None;
     if r.job.is_none() && r.choosing.is_none() {
-        let p = &r.places[i];
+        let laden = r.laden();
+        let p = &mut r.places[i];
         let mut asks = |line: &str| {
             prompt.offer(RANK, line);
             pressed.takes(Action::Interact, &prompt, line)
@@ -313,6 +389,8 @@ fn work(
                     pressed.just.clear();
                     return;
                 }
+            } else if p.missing < 1.0 && back.goods.is_some() && laden {
+                prompt.offer(RANK, LADEN);
             } else if p.missing < 1.0 && asks("E  EMPTY THE SAFE") {
                 begin = Some((Task::Pack, Game::Hold { done: 0.0, all: PACKS }));
             }
@@ -320,6 +398,22 @@ fn work(
             begin = Some((Task::Wipe, Game::Hold { done: 0.0, all: WIPES }));
         } else if at(&back.alarm) && !p.alarm_off && asks("E  CUT OFF THE ALARM") {
             begin = Some((Task::Alarm, Game::signs(&mut r.dice, 4)));
+        } else if at_case(back) {
+            if !p.broken {
+                if asks("E  BREAK THE GLASS") {
+                    (p.broken, p.now.rings) = (true, RINGS);
+                    let glass = back.case.as_ref().map_or(body.at, |c| back.point(c.stand.hands, low));
+                    out.play("glass", glass, 1.0, 1.0);
+                    out.crime.write(Crime { kind: CrimeKind::Burglary, by: me, victim: None, at: body.at });
+                    if !p.alarm_off {
+                        out.note("THE ALARM RINGS");
+                    }
+                }
+            } else if p.taken < 1.0 && laden {
+                prompt.offer(RANK, LADEN);
+            } else if p.taken < 1.0 && asks("E  TAKE WHAT IS IN IT") {
+                begin = Some((Task::Grab, Game::Hold { done: 0.0, all: GRABS }));
+            }
         }
     }
 
@@ -383,6 +477,7 @@ fn work(
         Task::Pack => (&back.safe, "THE SAFE"),
         Task::Alarm => (&back.alarm, "THE ALARM"),
         Task::Wipe => (&back.recorder, "THE RECORDER"),
+        Task::Grab => (&back.case.as_ref().expect("somebody is at it").stand, "THE CASE"),
     };
     // Whoever works at something looks at it.
     let turn = (back.yaw(stand) - body.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
@@ -431,9 +526,22 @@ fn work(
                 Task::Pack => {
                     let cash = p.money(back, &mut r.dice);
                     p.missing = 1.0;
-                    out.pay.write(Pay { amount: cash, why: format!("safe · {}", back.shop().name) });
-                    out.note(format!("+{} · The safe of {}", money::dollars(cash), back.shop().name));
+                    if let Some(what) = back.goods {
+                        r.keep(what, cash);
+                        out.note(format!("{} · A pawnbroker pays {}", what.to_uppercase(), money::dollars(cash)));
+                        out.play("click", hands, 0.9, 1.5);
+                        return;
+                    }
+                    out.pay.write(Pay { amount: cash, why: format!("The safe of {}", back.shop().name) });
                     out.play("till", hands, 1.0, 1.0);
+                }
+                Task::Grab => {
+                    let Some(case) = &back.case else { return };
+                    let worth = (r.dice.between(case.money.0, case.money.1) * (1.0 - p.taken)).round() as i64;
+                    p.taken = 1.0;
+                    r.keep(case.what, worth);
+                    out.note(format!("{} · A pawnbroker pays {}", case.what.to_uppercase(), money::dollars(worth)));
+                    out.play("click", hands, 0.9, 1.5);
                 }
                 Task::Alarm => {
                     p.alarm_off = true;
@@ -448,6 +556,34 @@ fn work(
             }
         }
     }
+}
+
+/// The pawnbroker buys what was stolen; the police take it, and so does a death.
+fn fence(
+    mut r: ResMut<Robberies>,
+    mut list: ResMut<economy::Fence>,
+    (mut fenced, mut arrested): (MessageReader<economy::Fenced>, MessageReader<police::Arrested>),
+    player: Query<(Entity, Has<Dead>), With<Player>>,
+    mut out: Out,
+) {
+    for f in fenced.read() {
+        if let Some(l) = r.let_go(&f.0) {
+            out.pay.write(Pay { amount: l.worth, why: format!("Three Rings Pawn · {}", l.what) });
+        }
+    }
+    let Ok((me, dead)) = player.single() else { return };
+    let caught = arrested.read().filter(|a| a.who == me).count() > 0;
+    if (dead || caught) && !r.loot.is_empty() {
+        r.loot.clear();
+        if caught {
+            out.note("THE POLICE TOOK WHAT YOU STOLE");
+        }
+    }
+    let row = |l: &Loot| Row {
+        payout: true,
+        ..Row::new(l.row(), format!("Sell: {}", l.what), l.worth).note("No questions. He remembers whose it was")
+    };
+    list.set_if_neq(economy::Fence(r.loot.iter().map(row).collect()));
 }
 
 /// The hands leave the work, and the keys go back to the game.
@@ -562,15 +698,22 @@ fn draw(town: Res<Town>, mut r: ResMut<Robberies>, mut blocks: MessageWriter<eco
     let now = r.places.iter().map(|p| economy::BackRoom {
         open: p.open || p.missing > 0.95,
         hushed: p.alarm_off,
-        noise: p.now.noise || p.now.fuse.is_some_and(|f| f < 0.1),
+        noise: p.now.noise || p.now.rings > RINGS - 1.0 || p.now.fuse.is_some_and(|f| f < 0.1),
     });
     rooms.set_if_neq(economy::BackRooms(now.collect()));
     let r = r.bypass_change_detection();
     for (back, p) in BACKS.iter().zip(&mut r.places) {
         let on = [!p.alarm_off, !p.recorder_off].map(i32::from);
         let lit = p.now.fuse.is_some_and(|f| f % 0.5 > 0.25);
-        let look =
-            [(p.now.door * 40.0) as i32, (p.now.safe * 40.0) as i32, on[0], on[1], i32::from(lit) + 2 * i32::from(p.now.fuse.is_some())];
+        let look = [
+            (p.now.door * 40.0) as i32,
+            (p.now.safe * 40.0) as i32,
+            on[0],
+            on[1],
+            i32::from(lit) + 2 * i32::from(p.now.fuse.is_some()),
+            i32::from(p.broken),
+            (p.taken * 10.0) as i32,
+        ];
         if p.now.drawn == Some(look) {
             continue;
         }
@@ -581,6 +724,7 @@ fn draw(town: Res<Town>, mut r: ResMut<Robberies>, mut blocks: MessageWriter<eco
         list.push(back.lamp(back.alarm.hands + Vec3::new(0.0, 0.15, 0.09), !p.alarm_off, low));
         list.push(back.lamp(back.recorder.hands + Vec3::new(0.15, -0.09, -0.06), !p.recorder_off, low));
         list.push(back.lamp(back.camera + Vec3::new(0.0, -0.09, -0.08), !p.recorder_off, low));
+        list.extend(back.goods(p.broken, 1.0 - p.taken, low));
         if p.now.fuse.is_some() {
             list.push(back.lamp(back.safe.hands + Vec3::new(0.12, 0.0, -0.1), lit, low));
         }
@@ -618,6 +762,20 @@ mod tests {
         assert!((p.missing - 0.5).abs() < 0.01);
         let half = p.money(back, &mut Dice(1)) as f32;
         assert!(half >= back.money.0 * 0.45 && half <= back.money.1 * 0.55);
+    }
+
+    #[test]
+    fn a_stolen_thing_is_kept_in_a_save_and_sold_once() {
+        let mut r = Robberies::default();
+        r.keep("Tray of rings", 200);
+        r.keep("Handful of watches", 120);
+        let mut r: Robberies = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+        let row = r.loot[0].row();
+        assert_eq!(r.let_go(&row).map(|l| l.worth), Some(200));
+        assert!(r.let_go(&row).is_none() && r.loot.len() == 1);
+        // A new one does not take the number of an old one.
+        r.keep("Tray of rings", 90);
+        assert!(r.loot.iter().all(|l| l.row() != row));
     }
 
     #[test]
