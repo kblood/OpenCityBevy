@@ -424,7 +424,7 @@ pub(crate) fn step_leaving(
         body.velocity = Vec3::ZERO;
         (walker.position, walker.yaw, walker.velocity) = (body.at, body.yaw, Vec2::ZERO);
         // Neither the car they leave nor their own legs move them meanwhile.
-        (knocked.down, knocked.leaving) = (knocked.down.max(0.05), Some(l.car));
+        (knocked.down, knocked.leaving) = ((l.seconds - l.t).max(0.05), Some(l.car));
         if l.t >= l.seconds {
             commands.entity(who).try_remove::<Leaving>();
         }

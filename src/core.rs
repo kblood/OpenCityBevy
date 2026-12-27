@@ -1668,7 +1668,7 @@ mod tests {
             let who = someone(&mut app, Vec3::new(22.6, 0.0, 1.0), 3);
             run(&mut app, 0.1);
             let start = get::<Body>(&app, who).at;
-            let mut follow = |app: &mut App, sits: bool| {
+            let follow = |app: &mut App, sits: bool| {
                 let (mut last, mut most, mut frames, mut between) = (get::<Body>(app, who).at, 0.0_f32, 0, 0);
                 while app.world().get::<Seated>(who).is_some() != sits || frames < 5 || app.world().get::<doors::Leaving>(who).is_some() {
                     run(app, 1.0 / 60.0);
