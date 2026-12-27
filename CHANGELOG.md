@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.61 · 27 December 2026
+
+- The fish buyer sells two better rods, worms and squid. Better rods throw further and hold stronger fish; bait brings them sooner, and the big ones like squid.
+- Nine new kinds to catch, among them a swordfish out on the bay, a sturgeon at the end of the mole by night, and a golden trout in the lake at dawn. Each rare one has its place and its hours.
+- What you catch hangs on the hook where you can look at it, and goes into a catch book with your heaviest of each kind. Whoever fills the book gets $2,000.
+- Every day the buyer looks for one kind of fish and pays well for it.
+- Lobster pots: set them from a pier or a boat, and haul them hours later. A buoy and a mark on the map show where they lie.
+- The trawler has a net. Let it out on the bay, tow it slowly, haul it in, and sell what it brought.
+- Fish can go into your fridge at home, and become meals.
+- "Fishing" on the phone tells what bites now and where, what is wanted today, and how full your pots are.
+- With the best rod a throw no longer ends on the far shore of the lake.
+
 ## 0.5.60 · 27 December 2026
 
 - Diving gear hangs on a board by the harbour: fins, a lamp, a suit with a bottle, and a larger set with two bottles.
