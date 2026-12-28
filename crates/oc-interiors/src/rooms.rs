@@ -1,7 +1,7 @@
 //! Where the rooms are. Measured in the city export of seed 1704; the tests compare them with it. Buildings of one kind are all
 //! alike, so a kind is measured once and set down on every lot.
 
-use crate::{Piece, Skin};
+use crate::{Piece, Skin, lifts};
 use glam::{Vec2, Vec3, Vec4};
 use oc_economy::house::{self, HOUSES};
 
@@ -41,6 +41,12 @@ pub enum Kind {
     Flats,
     /// The entrance hall of an office tower.
     Tower,
+    /// Before the flats of the top storey.
+    Landing,
+    /// The one of them that is for sale.
+    Apartment,
+    /// The hut on a roof where a lift arrives.
+    Roof,
 }
 
 /// One room: a rectangle along the axes of the world, its front with the doors towards +z or -z.
@@ -123,10 +129,13 @@ impl Room {
     pub fn light(&self) -> [Vec4; 3] {
         let [across, deep] = self.lamps();
         let [r, g, b] = self.kind.style().light;
-        let day = if matches!(self.kind, Kind::Garage | Kind::Store) { 0.0 } else { 0.5 };
+        let day = if matches!(self.kind, Kind::Garage | Kind::Store | Kind::Landing | Kind::Roof) { 0.0 } else { 0.5 };
+        // The windows of the flat are in its back wall. A room over the ground says how high its floor is, too.
+        let bright = if self.kind == Kind::Apartment { -self.out } else { self.out };
+        let bright = if self.upstairs() { bright * (1.0 + self.floor) } else { bright };
         [
             Vec4::new(self.low.x, self.low.y, self.high.x, self.high.y),
-            Vec4::new(self.ceiling, across as f32, deep as f32, self.out),
+            Vec4::new(self.ceiling, across as f32, deep as f32, bright),
             Vec4::new(r, g, b, day),
         ]
     }
@@ -135,10 +144,14 @@ impl Room {
 /// A room by the inner faces of its walls: x from and to, z from and to.
 #[allow(clippy::too_many_arguments)]
 fn room(name: &'static str, kind: Kind, x: [f32; 2], z: [f32; 2], out: f32, floor: f32, door: [f32; 2]) -> Room {
-    let ceiling = floor + kind.style().height;
-    let mut r = Room { name, kind, low: Vec2::new(x[0], z[0]), high: Vec2::new(x[1], z[1]), out, floor, ceiling, doors: vec![] };
+    let mut r = empty(name, kind, x, z, out, floor);
     r.door(door);
     r
+}
+/// One without a door, but for that of a lift.
+fn empty(name: &'static str, kind: Kind, x: [f32; 2], z: [f32; 2], out: f32, floor: f32) -> Room {
+    let ceiling = floor + kind.style().height;
+    Room { name, kind, low: Vec2::new(x[0], z[0]), high: Vec2::new(x[1], z[1]), out, floor, ceiling, doors: vec![] }
 }
 impl Room {
     /// Adds a door between two places along x in the world.
@@ -161,8 +174,8 @@ struct Plan {
 impl Plan {
     fn on(&self, name: &'static str, (x, z, out): Lot) -> Room {
         let turn = |at: f32, [a, b]: [f32; 2]| if out > 0.0 { [at + a, at + b] } else { [at - b, at - a] };
-        let mut r = room(name, self.kind, turn(x, self.x), turn(z, self.z), out, self.floor, turn(x, self.doors[0]));
-        for door in &self.doors[1..] {
+        let mut r = empty(name, self.kind, turn(x, self.x), turn(z, self.z), out, self.floor);
+        for door in self.doors {
             r.door(turn(x, *door));
         }
         r
@@ -183,6 +196,11 @@ const PHARMACY: Plan = Plan { kind: Kind::Pharmacy, x: [-3.5, 4.7], z: [-7.83, 9
 const MOTEL: Plan = Plan { kind: Kind::Motel, x: [-27.88, -14.13], z: [9.12, 18.37], floor: PAVED, doors: &[[-21.75, -19.85]] };
 const FLATS: Plan = Plan { kind: Kind::Flats, x: [-5.875, 5.875], z: [-5.87, 2.0], floor: PAVED, doors: &[[-1.22, 1.22]] };
 const TOWER: Plan = Plan { kind: Kind::Tower, x: [-13.85, 9.85], z: [10.15, 24.0], floor: PAVED, doors: &[[-3.12, -0.68]] };
+/// The top storey of a block of flats, and its roof.
+const TOP: f32 = 17.06;
+const LANDING: Plan = Plan { kind: Kind::Landing, x: [-5.875, 3.0], z: [-14.4, -8.4], floor: TOP, doors: &[] };
+const FLATS_ROOF: Plan = Plan { kind: Kind::Roof, x: [-4.5, -2.7], z: [-5.72, -3.87], floor: 20.46, doors: &[[-4.15, -3.05]] };
+const TOWER_ROOF: Plan = Plan { kind: Kind::Roof, x: [-0.9, 0.9], z: [-0.9, 0.95], floor: 107.36, doors: &[[-0.55, 0.55]] };
 
 const STATIONS: [(&str, Lot); 12] = [
     ("corner-1", (-494.13, -562.9, -1.0)),
@@ -282,12 +300,26 @@ pub fn rooms() -> Vec<Room> {
     all.extend(MOTELS.map(|(name, lot)| MOTEL.on(name, lot)));
     all.extend(TOWERS.map(|(name, lot)| TOWER.on(name, lot)));
     let rows = FLAT_ROWS.iter().flat_map(|&(z0, z1, row)| row.iter().flat_map(move |&x| [(x, z0, -1.0), (x, z1, 1.0)]));
-    all.extend(rows.chain(FLATS_ALONE).map(|lot| FLATS.on("Flats", lot)));
+    let flats: Vec<Lot> = rows.chain(FLATS_ALONE).collect();
+    all.extend(flats.iter().map(|lot| FLATS.on("Flats", *lot)));
     // The houses that stand on empty ground.
     all.extend(HOUSES.iter().filter(|h| h.built.is_some()).map(|h| {
         let ((low, high), half) = (h.corners(), house::DOOR.x / 2.0);
         let kind = if h.wide < 8.0 { Kind::Cabin } else { Kind::House };
         room(h.id, kind, [low.x, high.x], [low.y, high.y], h.out, h.floor, [h.front.x - half, h.front.x + half])
     }));
+    // Upstairs, in the order of the entrances below.
+    let flat = house::find(house::ALDER).unwrap();
+    let ((low, high), half) = (flat.corners(), house::DOOR.x / 2.0);
+    let door = [flat.front.x - half, flat.front.x + half];
+    for lot in flats {
+        let mut landing = LANDING.on("Fifth floor", lot);
+        if landing.low.x < flat.front.x && landing.high.x > flat.front.x && landing.distance(flat.front) < 0.5 {
+            landing.door(door);
+        }
+        all.extend([landing, FLATS_ROOF.on("Roof", lot)]);
+    }
+    all.push(room(flat.id, Kind::Apartment, [low.x, high.x], [low.y, high.y], flat.out, flat.floor, door));
+    all.extend(TOWERS.iter().filter(|t| t.0 != lifts::OWN_LIFT).map(|(name, lot)| TOWER_ROOF.on(name, *lot)));
     all
 }

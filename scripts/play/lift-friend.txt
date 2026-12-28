@@ -1,0 +1,47 @@
+# A friend rides along in the lift, is left on the roof, and comes down by themselves.
+#   node scripts/smoke.mjs --play scripts/play/lift-friend.txt --out test-results/lift-friend
+# Look at: both in the cabin, both on the roof, and the friend who steps out of the lift in the hall.
+title off
+guard
+weather clear
+hour 12
+place 344.7 152.0 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Max
+partner near 40
+walk 344.7 158.6 6
+walk 348.0 160.6 6
+partner near 8
+walk 348.29 161.8 5
+reads 5 E  CALL THE LIFT
+tap e
+gate open 6
+walk 348.29 164.5 5
+turn 180 0.1
+reads 5 E  LIFT
+wait 1.5
+tap e
+wait 0.4
+choose Roof
+wait 2
+shot 01-both-inside
+storey 20.46 14
+partner near 1
+gate open 8
+walk 348.29 160.0 6
+partner near 6
+turn 0 0.1
+wait 0.8
+shot 02-both-on-the-roof
+# ---- left behind
+place 344.7 160.0 0
+wait 2
+partner near 60
+wait 1
+turn 45 0.1
+wait 0.5
+shot 03-they-came-down

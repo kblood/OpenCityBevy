@@ -35,7 +35,7 @@ pub(super) fn keys(
         Counter::Respray(car) => seated.is_some_and(|s| s.car == car) && bodies.get(car).is_ok_and(|b| respray::at(flat(b.at)).is_some()),
         Counter::Sell(car) => seated.is_some_and(|s| s.car == car) && bodies.get(car).is_ok_and(|b| driven_in(&dealer::SELL_BAY, b)),
         Counter::Home(i) => seated.is_none() && flat(body.at).distance(rules::HOMES[i].door) < REACH + 1.0,
-        Counter::Thing(i, _) => seated.is_none() && crate::house::HOUSES[i].holds(flat(body.at)),
+        Counter::Thing(i, _) => seated.is_none() && crate::house::HOUSES[i].has(body.at),
         Counter::Roof => estate::on_roof(body),
         Counter::Slots { .. } => true,
     });

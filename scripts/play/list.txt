@@ -310,3 +310,6 @@ play/boat-locker.txt 120
 play/doors-and-seats.txt 120
 play/shops-at-night.txt 160
 play/partner.txt 240
+play/lift-home.txt 170
+play/lift-tower.txt 90
+play/lift-friend.txt 150

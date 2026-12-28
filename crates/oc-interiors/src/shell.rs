@@ -2,6 +2,7 @@
 
 use crate::{
     Piece, Skin,
+    lifts::{DEEP, FRONT},
     rooms::{Kind, Room, side},
 };
 
@@ -57,6 +58,9 @@ impl Kind {
             Kind::Motel => s(3.33, WARM, (0x8c5a45, Boards), (0xd1b98d, Plaster), (0x6a4a35, Boards), 0x46301f, white),
             Kind::Flats => s(4.0, WARM, (0xa59d8c, Checker), (0xc5b591, Plaster), (0x6f7f6d, Tiles), 0x4a5648, white),
             Kind::Tower => s(5.2, WHITE, (0xada79b, Tiles), (0xb8b0a2, Plaster), (0x5e4c3c, Boards), 0x8a7440, white),
+            Kind::Landing => s(2.9, WARM, (0xa59d8c, Checker), (0xc5b591, Plaster), (0x6f7f6d, Tiles), 0x4a5648, white),
+            Kind::Apartment => s(2.9, WARM, (0x9c7a52, Boards), (0xdcd2bc, Plaster), (0x8a9a94, Plaster), 0x55483a, white),
+            Kind::Roof => s(2.45, WHITE, (0x55524c, Plain), (0xa9adae, Plain), (0xa9adae, Plain), 0x6f7476, (0x8f9496, Plain)),
         }
     }
 }
@@ -69,6 +73,10 @@ const DADO: f32 = 1.05;
 
 /// The ceiling, the floor, the walls and the lamps.
 pub fn shell(room: &Room) -> Vec<Piece> {
+    // The hut on a roof is all lift.
+    if room.kind == Kind::Roof {
+        return Vec::new();
+    }
     let style = room.kind.style();
     let (half, deep, top) = (room.half(), room.depth(), room.height());
     let mut all = vec![
@@ -89,7 +97,10 @@ pub fn shell(room: &Room) -> Vec<Piece> {
         for (low, high, (colour, skin), off, edge) in bands {
             all.push(room.piece([-half, low, 0.0], [-half + off, high, deep], colour, skin, side::RIGHT | edge));
             all.push(room.piece([half - off, low, 0.0], [half, high, deep], colour, skin, side::LEFT | edge));
-            all.push(room.piece([-half, low, deep - off], [half, high, deep], colour, skin, side::FRONT | edge));
+            // There the flat has its windows.
+            if room.kind != Kind::Apartment {
+                all.push(room.piece([-half, low, deep - off], [half, high, deep], colour, skin, side::FRONT | edge));
+            }
         }
     }
 
@@ -99,6 +110,9 @@ pub fn shell(room: &Room) -> Vec<Piece> {
         for k in 0..along {
             let x = -half + (i as f32 + 0.5) * half * 2.0 / across as f32;
             let z = (k as f32 + 0.5) * deep / along as f32;
+            if room.cabin().is_some_and(|a| (x - a).abs() < 2.0 && z > deep - DEEP - FRONT - 0.3) {
+                continue;
+            }
             let sides = side::RIGHT | side::LEFT | side::FRONT | side::BACK;
             if bulbs {
                 // A round shade would cost more than it shows at this size.

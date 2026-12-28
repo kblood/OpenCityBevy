@@ -66,7 +66,9 @@ fn build(pieces: &[Piece]) -> Builder {
 
 /// The rooms near the eye, nearest first.
 fn nearest(rooms: &[Room], eye: Vec3) -> Vec<usize> {
-    let far = |r: &Room| r.distance(Vec2::new(eye.x, eye.z)).hypot((eye.y - r.ceiling).max(0.0));
+    // What is upstairs is not seen from the street.
+    let level = |r: &Room| (eye.y - r.ceiling).max(if r.upstairs() { (r.floor - eye.y) * 2.0 } else { 0.0 }).max(0.0);
+    let far = |r: &Room| r.distance(Vec2::new(eye.x, eye.z)).hypot(level(r));
     let mut near: Vec<(f32, usize)> = rooms.iter().enumerate().map(|(i, r)| (far(r), i)).filter(|r| r.0 < NEAR).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter().take(ROOMS).map(|r| r.1).collect()
@@ -86,13 +88,14 @@ fn show(
     mut seen: Query<&mut Visibility>,
     crafts: Query<&oc_air::plugin::Aircraft>,
 ) {
-    let near = nearest(&rooms.0, game.eye_transform().translation);
+    let eye = game.eye_transform().translation;
+    let near = nearest(&rooms.0, eye);
     if let Some(&i) = near.iter().find(|i| built.iter().all(|b| b.0 != **i)) {
         let drawn: Drawn = dress(&stage, &mut meshes, build(&oc_interiors::pieces(&rooms.0[i])).finish());
         built.push((i, commands.spawn((drawn, MeshTag::new(TAG_ROOM), Transform::IDENTITY, Visibility::Visible)).id()));
     }
     // It does not rain in the car or the aircraft either that the player looks out of.
-    let dry = cab::dry(&game).or_else(|| cab::deck::dry(&game, &crafts)).or_else(|| near.first().map(|i| rooms.0[*i].light()[0]));
+    let dry = cab::dry(&game).or_else(|| cab::deck::dry(&game, &crafts)).or_else(|| near.first().map(|i| &rooms.0[*i]).filter(|r| eye.y < r.ceiling + 1.0).map(|r| r.light()[0]));
     indoors.set_if_neq(Indoors(dry.unwrap_or(Vec4::ZERO)));
     if near == *shown {
         return;

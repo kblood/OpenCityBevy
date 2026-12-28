@@ -3185,11 +3185,19 @@ fn act(
         }
         "gate" => {
             // The front door nearest to the player.
-            let open = look.doors.as_ref().and_then(|d| d.open_at(Vec2::new(w.me.at.x, w.me.at.z)));
+            let open = look.doors.as_ref().and_then(|d| d.open_at(w.me.at));
             let is = open.is_some_and(|o| if word(1) == "open" { o > 0.9 } else { o == 0.0 });
             done = if is { Some(true) } else { (t > number(2, 3.0)).then_some(false) };
             if done == Some(false) {
                 println!("the door here is {open:?} open");
+            }
+        }
+        "storey" => {
+            // So high over the ground the player's feet are.
+            let is = (w.me.at.y - number(1, 0.0)).abs() < 1.0;
+            done = if is { Some(true) } else { (t > number(2, 3.0)).then_some(false) };
+            if done == Some(false) {
+                println!("the player is at {:?}", w.me.at);
             }
         }
         "partner" => {

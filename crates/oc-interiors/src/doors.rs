@@ -2,7 +2,10 @@
 //! through what looked like a shut glass door. Those bits are left out of the picture ([`is_drawn`]) and a real door hangs there: it
 //! opens for whoever comes, shuts behind them, and is solid while it is shut.
 
-use crate::rooms::{Kind, Room, rooms};
+use crate::{
+    lifts::{DEEP, FRONT as WALL, GAP, LINTEL},
+    rooms::{Kind, Room, rooms},
+};
 use glam::{Vec2, Vec3};
 use oc_city::collide::{Kind as Stops, Obb};
 use std::{f32::consts::PI, sync::LazyLock};
@@ -15,6 +18,8 @@ pub enum Style {
     Glass,
     /// One of wood.
     Wood,
+    /// Two leaves of steel: they open when the lift is there, and for nobody else.
+    Lift,
 }
 
 /// A door in the world. Its own frame has x to the right of somebody who comes in and z outwards, as [`Room`] has it.
@@ -82,6 +87,11 @@ impl Leaf {
     }
 }
 
+impl Style {
+    fn slides(self) -> bool {
+        matches!(self, Style::Slides | Style::Lift)
+    }
+}
 impl Door {
     /// Across and outwards.
     pub fn from(&self, p: Vec2) -> Vec2 {
@@ -107,7 +117,7 @@ impl Door {
         let p = self.from(at.xz2());
         // Inwards is -z here.
         let deep = -p.y * leaf.way;
-        let swings = self.style != Style::Slides && (-0.45..2.0 * self.half + 0.35).contains(&deep);
+        let swings = !self.style.slides() && (-0.45..2.0 * self.half + 0.35).contains(&deep);
         self.level(at.y) && p.x.abs() < self.half + 0.35 && (p.y.abs() < 0.45 || swings)
     }
     /// Whether the line between two places goes through the opening: the camera that still looks in from outside.
@@ -128,7 +138,7 @@ impl Door {
     }
     /// Width and height of one leaf.
     pub fn size(&self) -> Vec2 {
-        let wide = if self.style == Style::Slides { self.half } else { self.half * 2.0 };
+        let wide = if self.style.slides() { self.half } else { self.half * 2.0 };
         Vec2::new(wide - 0.01, self.high - self.low - 0.03)
     }
     /// Where the foot of each leaf's outer edge is, and its yaw. A leaf goes along +x from there.
@@ -137,7 +147,7 @@ impl Door {
         let turn = if self.out > 0.0 { 0.0 } else { PI };
         let at = |x: f32| Vec3::new(self.middle.x + x * self.out, self.low + 0.015, self.middle.y);
         match self.style {
-            Style::Slides => {
+            Style::Slides | Style::Lift => {
                 let edge = self.half + s * self.slides;
                 vec![(at(-edge), turn), (at(edge), turn + PI)]
             }
@@ -159,6 +169,12 @@ impl Door {
                 put([0.16, w - 0.16], y, 0.07, 0x3d929a, false);
             }
             put([w - 0.13, w - 0.06], [0.97, 1.04], 0.16, 0xc9a94e, false);
+            return all;
+        }
+        if self.style == Style::Lift {
+            put([0.0, w], [0.0, h], 0.04, 0xa9adae, false);
+            put([w * 0.5 - 0.01, w * 0.5 + 0.01], [0.05, h - 0.05], 0.05, 0x7f8486, false);
+            put([w - 0.012, w], [0.0, h], 0.05, 0x55585a, false);
             return all;
         }
         let (stile, foot) = (0.06, 0.24);
@@ -192,7 +208,9 @@ const HOME: u32 = 0x2f7f86;
 fn hangs(kind: Kind) -> Option<(Style, f32, f32, f32, f32)> {
     use Style::*;
     Some(match kind {
-        Kind::Garage | Kind::Cabin | Kind::House => return None,
+        Kind::Garage | Kind::Cabin | Kind::House | Kind::Landing | Kind::Roof => return None,
+        // In the middle of the wall between it and the landing.
+        Kind::Apartment => (Wood, 0.54, 0.1, 2.14, 0.0),
         Kind::Fuel => (Slides, 1.22, 0.265, 2.41, 1.2),
         // The two doors are 2 m apart.
         Kind::Grocer => (Slides, 1.215, 0.215, 2.42, 0.97),
@@ -205,7 +223,7 @@ fn hangs(kind: Kind) -> Option<(Style, f32, f32, f32, f32)> {
     })
 }
 
-/// Every door, always in the same order.
+/// Every door, always in the same order: those of the lifts come last.
 pub fn doors(rooms: &[Room]) -> Vec<Door> {
     let mut all = Vec::new();
     for (i, room) in rooms.iter().enumerate() {
@@ -214,6 +232,11 @@ pub fn doors(rooms: &[Room]) -> Vec<Door> {
             let middle = room.at((a + b) / 2.0, -off);
             all.push(Door { room: i, style, middle, out: room.out, half, low: room.floor, high: room.floor + high, slides });
         }
+    }
+    for (i, room) in rooms.iter().enumerate() {
+        let Some(a) = room.cabin() else { continue };
+        let (middle, low) = (room.at(a, room.depth() - DEEP - WALL / 2.0), room.floor);
+        all.push(Door { room: i, style: Style::Lift, middle, out: room.out, half: GAP, low, high: low + LINTEL, slides: 0.5 });
     }
     all
 }
@@ -224,7 +247,7 @@ pub fn is_drawn(centre: Vec3, size: Vec3, colour: u32) -> bool {
     if !matches!(colour, FRAME | HANDLE | HOME) || centre.y > 3.2 || size.x > 2.45 {
         return false;
     }
-    DOORS.iter().any(|d| {
+    DOORS.iter().filter(|d| d.style != Style::Lift).any(|d| {
         let p = d.from(centre.xz2());
         p.x.abs() + size.x / 2.0 < d.half + 0.012 && p.y.abs() < 0.3 && centre.y + size.y / 2.0 < d.high + 0.12
     })

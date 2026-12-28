@@ -1,0 +1,105 @@
+# Buys the flat on the top storey, takes the lift up, knocks next door, walks through the flat, and goes on to the roof.
+#   node scripts/smoke.mjs --play scripts/play/lift-home.txt --out test-results/lift-home
+# Look at: the lift in the entrance hall, the landing with its doors, the flat with the bay behind its windows, the hut on the roof.
+title off
+guard
+weather clear
+hour 15
+cash 20000
+place 344.7 154.6 0
+wait 2.5
+walk 344.7 155.1 4
+reads 5 for sale, $12,000
+tap e
+wait 0.3
+choose buy it
+reads 2 for $12,000?
+tap enter
+reads 3 YOURS
+shot 00-bought
+wait 1
+place 346.3 159.4 20
+wait 1.5
+shot 01-hall
+walk 348.29 162.0 8
+turn 0 0.1
+wait 0.5
+reads 4 E  CALL THE LIFT
+shot 02-before-the-lift
+tap e
+gate open 6
+walk 348.29 164.3 6
+reads 4 E  LIFT
+turn 180 0.1
+wait 0.6
+shot 03-in-the-lift
+tap e
+wait 0.5
+shot 04-the-list
+choose Fifth
+wait 2
+shot 05-riding
+storey 17.06 12
+gate open 8
+shot 06-it-is-there
+walk 348.29 170.4 6
+turn 90 0.1
+wait 0.6
+shot 07-landing
+walk 345.5 170.0 6
+turn 180 0.1
+wait 0.6
+shot 08-landing-front
+walk 344.5 169.0 6
+walk 344.5 165.6 8
+storey 17.06 1
+wait 0.8
+shot 09-flat
+turn 90 0.1
+wait 0.8
+shot 10-flat-left
+turn -90 0.1
+wait 0.8
+shot 11-flat-right
+walk 341.5 163.8 8
+walk 341.5 159.6 8
+turn 180 0.05
+wait 0.8
+shot 12-the-window
+# ---- something to use up here, and out again
+walk 344.5 163.4 8
+walk 344.5 168.6 8
+wait 1.5
+gate shut 5
+walk 341.9 170.2 6
+turn 90 0.05
+wait 0.4
+shot 13-neighbour
+walk 342.0 173.0 5
+reads 5 E  KNOCK
+tap e
+wait 2.4
+shot 14-somebody-answers
+# ---- on to the roof
+walk 346.6 170.2 6
+walk 348.29 170.4 5
+reads 5 E  CALL THE LIFT
+tap e
+gate open 6
+walk 348.29 172.8 5
+turn 180 0.1
+reads 5 E  LIFT
+tap e
+wait 0.4
+choose Roof
+storey 20.46 10
+gate open 8
+wait 0.5
+shot 15-the-roof
+walk 348.29 159.0 6
+turn 0 0.1
+wait 0.6
+shot 16-the-hut
+turn 150 0.15
+wait 0.6
+shot 17-the-view

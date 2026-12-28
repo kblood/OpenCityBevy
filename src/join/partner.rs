@@ -4,7 +4,7 @@
 //!
 //! Cost: one person who finds their way like an officer; a few searches a second at most, and nothing while they are at home.
 
-use super::rob::clear;
+use super::{lifts::Lifts, rob::clear, rooms::Rooms};
 use crate::doors::Entering;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
@@ -139,6 +139,10 @@ impl Partner {
     /// The friend who is there, for play scripts.
     pub fn who(&self) -> Option<Entity> {
         self.now.as_ref().map(|n| n.who)
+    }
+    /// Whoever comes along with the player right now, and has nothing else to do.
+    pub fn follows(&self) -> Option<Entity> {
+        self.now.as_ref().filter(|n| n.order == Order::Follow && n.down.is_none() && n.foe.is_none()).map(|n| n.who)
     }
     fn bond(&mut self, friend: usize, more: i32) {
         let points = &mut self.bonds[friend].points;
@@ -349,6 +353,7 @@ fn comes(
     cars: Cars,
     (mut make, mut teleport, mut talk): (MessageWriter<MakePerson>, MessageWriter<Teleport>, MessageWriter<Say>),
     mut get_out: MessageWriter<GetOut>,
+    (mut lifts, rooms): (ResMut<Lifts>, Res<Rooms>),
 ) {
     let Ok((me, seated, dead)) = player.single() else { return };
     let p = &mut *p;
@@ -407,6 +412,11 @@ fn comes(
     // They lost each other: they come after, and are there again when the player has stopped somewhere.
     let astray = far > LOST || (body.at.y - me.at.y).abs() > 6.0;
     n.lost = if n.order == Order::Follow && astray && !rides && n.down.is_none() { n.lost + clock.dt } else { 0.0 };
+    if n.lost > 3.0 && !dead && (body.at.y - me.at.y).abs() > 6.0 && lifts.brings(&rooms, n.who, body.at, me.at) {
+        // A minute, if need be: the towers are high.
+        (n.lost, n.walker) = (-25.0, default());
+        return;
+    }
     if n.lost > 4.0
         && speed < 4.0
         && !dead
@@ -499,6 +509,7 @@ fn minds(
     cars: Cars,
     mut commands: Commands,
     mut out: Out,
+    (lifts, rooms): (Res<Lifts>, Res<Rooms>),
 ) {
     let Ok((_, my, my_seat, dead)) = player.single() else { return };
     let p = &mut *p;
@@ -615,7 +626,13 @@ fn minds(
     } else if follows {
         n.seat = 1;
         n.walks = far > if n.walks { KEEPS } else { SETS_OFF };
-        if n.walks {
+        let beside = lifts.beside(&rooms, my.at).filter(|_| (body.at.y - my.at.y).abs() < 2.0);
+        if let Some(spot) = beside {
+            // Into the lift with them.
+            if spot.distance(at) > 0.3 {
+                goal = Some((spot, 2.4));
+            }
+        } else if n.walks {
             let pace = my.velocity.with_y(0.0).length();
             goal = Some((mine, (pace + (far - KEEPS) * 0.6).clamp(1.3, 5.6)));
         }

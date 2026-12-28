@@ -9,6 +9,7 @@ use oc_economy::{
 
 use crate::{
     Piece, Skin,
+    lifts::{self, DEEP, WINDOWS},
     kit::{Kit, Looks::*, Perch, at},
     rooms::{Kind, Room, side::*},
 };
@@ -374,8 +375,6 @@ pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
         Kind::Flats => {
             k.counter([1.0, 4.0], 1.1, [5.05, 5.95]);
             k.letter_boxes(at(-w, 3.4, Right), 6);
-            k.lift(at(-2.6, back, Out));
-            k.lift(at(-4.5, back, Out));
             k.rug(at(0.0, 2.6, Out), 1.0, 2.0, 0x5a6b58, 0xb7a37a);
             k.plant(at(5.4, 1.0, Out));
             k.plant(at(-5.4, 1.0, Out));
@@ -391,8 +390,13 @@ pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
                 k.sofa(at(x, 3.5, In), 1.2, 0x4c6b78, false);
                 k.rug(at(x, 4.9, Out), 1.9, 0.8, 0x6a3f3f, 0xb79a5c);
             }
-            for x in [-9.2, -7.0, -4.8, 7.0] {
-                k.lift(at(x, back, Out));
+            // One of them goes, and the two beside it are in the same wall.
+            let wall = if room.cabin().is_some() { room.depth() - DEEP - lifts::FRONT } else { back };
+            for (x, d) in [(-9.2, wall), (-4.8, wall), (7.0, back)] {
+                k.lift(at(x, d, Out));
+            }
+            if room.cabin().is_none() {
+                k.lift(at(-7.0, back, Out));
             }
             for (x, d) in [(-11.2, 1.0), (11.2, 1.0), (-11.2, 5.9), (11.2, 5.9), (-3.4, 9.0), (3.4, 9.0)] {
                 k.plant(at(x, d, Out));
@@ -402,6 +406,47 @@ pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
             k.poster(at(-w, 4.0, Right), 2.0, 0x8fb0c0, 0xd9b95e);
             k.poster(at(w, 4.0, Left), 2.0, 0xc9a27a, 0x3f5f86);
         }
+        Kind::Landing => {
+            // The flat at the front is the only one with a real door, and only in one house.
+            for d in lifts::neighbours(room) {
+                let s = at(d.across, d.deep, d.looks);
+                if d.real {
+                    k.sign(at(d.across - 0.88, d.deep, d.looks), 1.6, d.number, 0.03, 0x4a5648, CREAM);
+                    k.part(s, [-0.4, 0.4], [0.0, 0.015], [0.2, 0.7], (0x5a4430, Skin::Plain), TOP);
+                } else {
+                    k.flat_door(s, d.number);
+                }
+            }
+            k.plant(at(3.9, back - 0.4, Out));
+            k.bench(at(-1.2, 0.05, In), 1.3, 0x6f5a45);
+            k.clock(at(-1.2, 0.05, In), 2.2);
+            k.poster(at(w, 4.4, Left), 1.7, 0x7fc0c8, 0xe8a23c);
+            k.sign(at(0.0, back, Out), 2.3, "5", 0.05, 0x4a5648, CREAM);
+        }
+        Kind::Apartment => {
+            let Some(h) = house::find(room.name) else { return (kit.all, kit.seats) };
+            home(k, h, 0x3f6a72, 0xc9b48a);
+            k.rug(at(0.0, back - 1.75, Out), 1.7, 0.95, 0x3f6a72, CREAM);
+            k.table(at(2.0, 4.7, Out), 0.45, 0.75, WOOD);
+            for (x, looks) in [(1.28, Right), (2.72, Left)] {
+                k.chair(at(x, 4.7, looks), WOOD);
+            }
+            k.shelf(at(-w, 5.3, Right), 1.4, 1.9, Skin::Goods);
+            k.settee(at(-w + 0.6, 7.6, Right), 0.7, 0x9a5a3a);
+            k.table(at(-w + 1.8, 7.6, Out), 0.3, 0.45, 0xd8d4c8);
+            k.poster(at(-w, 7.6, Right), 1.8, 0xe8a23c, 0x8a2f33);
+            k.poster(at(w, 7.7, Left), 1.7, 0x7fc0c8, 0x4f7a55);
+            k.clock(at(1.4, 0.05, In), 2.2);
+            k.plant(at(3.2, back - 0.35, Out));
+            k.plant(at(1.0, 0.4, Out));
+            // Drawn aside: from up here one sees the bay.
+            for ([from, to], _) in WINDOWS {
+                for x in [from - 0.12, to + 0.12] {
+                    k.curtains(at(x, back, Out), 0.36, CREAM);
+                }
+            }
+        }
+        Kind::Roof => {}
         Kind::Garage => {
             // A car stands here, so the floor stays free.
             k.stock([-3.11, -2.61], [0.0, 2.0], [7.87, 11.87], Skin::Goods, RIGHT);
@@ -520,7 +565,7 @@ fn home(k: &mut Kit, h: &House, cloth: u32, kitchen: u32) {
         let looks = looks(t.faces);
         let s = at(t.at.x, t.at.y, looks);
         match t.does {
-            Does::Bed => k.bed(s, cloth, -t.at.x),
+            Does::Bed => k.bed(s, cloth, if looks == In { t.at.x } else { -t.at.x }),
             Does::Wardrobe => k.wardrobe(s, 0x7a5a3c),
             Does::Fridge => k.icebox(s, 0xe2e2da),
             Does::Coffee => k.kitchen(s, kitchen),

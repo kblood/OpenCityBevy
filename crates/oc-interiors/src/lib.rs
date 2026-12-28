@@ -9,6 +9,7 @@
 pub mod doors;
 pub mod fittings;
 pub mod kit;
+pub mod lifts;
 pub mod rooms;
 pub mod shell;
 #[cfg(test)]
@@ -78,6 +79,8 @@ impl Piece {
 pub fn pieces(room: &Room) -> Vec<Piece> {
     let mut all = shell::shell(room);
     all.extend(fittings::fittings(room));
+    all.extend(lifts::cabin(room));
+    all.extend(lifts::walls(room));
     all
 }
 

@@ -267,7 +267,7 @@ fn rain_at(seed: vec3<f32>, corner: vec2<f32>, rank: f32) -> vec3<f32> {
     let to = at - eye;
     let far = length(to);
     // It never falls in a room. From inside one, it falls right before the window; under any other roof, not close by.
-    let indoors = all(at.xz > look.room.xy) && all(at.xz < look.room.zw) && at.y < 8.0;
+    let indoors = all(at.xz > look.room.xy) && all(at.xz < look.room.zw) && at.y < eye.y + 5.0;
     let looks_out = all(eye.xz > look.room.xy) && all(eye.xz < look.room.zw);
     if (rank >= amount || indoors || (look.drift.z > 0.5 && far < 9.0 && !looks_out)) { return eye - vec3<f32>(0.0, 500.0, 0.0); }
     if (snows) {
