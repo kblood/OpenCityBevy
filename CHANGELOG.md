@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.73 · 28 December 2026
+
+People remember you.
+
+- The driver whose car you got going may stop when you stand there with a wreck, and drive you to a workshop.
+- Whoever lost a race against you at the lights may ask for another one, and knows your quick way now.
+- A fare may forget a bag in your taxi. Ring them and bring it back, or keep it and meet its owner again.
+- Used cars have a past. Read the short list of damage, take one for a trial drive, and choose between a cheap car with a bent frame, which pulls to one side, and a dearer one that runs straight. The bonnet card shows a bent frame.
+- A new errand for Juno, The Last Metres: swim beside Mr Pim to the ninth buoy, make no waves, and give him a hand only if he asks.
+- The car radio tells what a witness saw of you. Change what they saw, and the description no longer fits.
+- Drive a stranded musician to the ferry, fast with the risk of dents or slowly round. If you miss it, look for another skipper.
+
 ## 0.5.72 · 28 December 2026
 
 - Lifts. Call one with E in the entrance hall of the flats and the office towers, step in, and choose a floor. Your friend steps in with you, or comes up after you.
