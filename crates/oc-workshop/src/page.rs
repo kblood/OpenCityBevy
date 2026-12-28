@@ -2,14 +2,17 @@
 //! on the car at once; it is his after two presses.
 
 use crate::decal::{DRAWINGS, Decal, Design, LENGTH, PLACES, PRICE, SIZES};
-use crate::tune::{COLOURS, Choice, PLATE, PLATE_PRICE, SLOTS, Slot, Subject, Tune, colour_index};
+use crate::tune::{COLOURS, Choice, NAME, NAME_PRICE, PLATE, PLATE_PRICE, SLOTS, Slot, Subject, Tune, colour_index};
 use oc_city::lettering::EditLine;
+
+const _: () = assert!(NAME == LENGTH, "a name is written on the same line as the text of a decal");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     Slots,
     Choices(Slot),
     Plate,
+    Name,
     Panels,
     Decal(usize),
     Line(usize),
@@ -55,6 +58,8 @@ const DONE: &str = "Drive on";
 const BACK: &str = "Back";
 /// A plate to begin with.
 const BLANK: &str = "MINE 01";
+/// A name to begin with.
+const FIRM: &str = "AND SONS";
 
 #[derive(Clone, Debug)]
 pub struct Page {
@@ -111,6 +116,7 @@ impl Page {
             View::Slots => "Workshop",
             View::Choices(slot) => slot.name(),
             View::Plate => Slot::Plate.name(),
+            View::Name => Slot::Name.name(),
             View::Panels => Slot::Decals.name(),
             View::Decal(place) => PLACES[place],
             View::Line(_) => "Decal text",
@@ -125,7 +131,7 @@ impl Page {
             View::Plate => PLATE + 1,
             View::Panels => PLACES.len(),
             View::Decal(_) => 7,
-            View::Line(_) => LENGTH + 1,
+            View::Line(_) | View::Name => LENGTH + 1,
         }
     }
     fn fitted(&self, slot: Slot) -> Option<usize> {
@@ -139,6 +145,7 @@ impl Page {
         match self.view {
             View::Plate => self.index < PLATE || self.index == PLATE && self.letters.typing && !self.confirming,
             View::Line(_) => self.index <= LENGTH,
+            View::Name => self.index < NAME || self.index == NAME && self.line.typing && !self.confirming,
             _ => false,
         }
     }
@@ -154,6 +161,10 @@ impl Page {
     }
     fn plate_price(&self) -> i64 {
         if self.text().is_empty() { 0 } else { PLATE_PRICE }
+    }
+
+    fn name_price(&self) -> i64 {
+        if self.line.text().is_empty() { 0 } else { NAME_PRICE }
     }
 
     fn design_rows(&self, place: usize, cash: i64) -> Vec<Row> {
@@ -213,6 +224,12 @@ impl Page {
                 let order = Row { text: "Use text".into(), greyed: text.is_empty(), right: text };
                 letter_rows(&self.line.letters, order)
             }
+            View::Name => {
+                let price = self.name_price();
+                let text = if price == 0 { "Paint it over".into() } else { format!("Paint \"{}\"", self.line.text()) };
+                let order = Row { text, right: dollars(price), greyed: price > cash };
+                letter_rows(&self.line.letters, order)
+            }
             View::Plate => {
                 let price = self.plate_price();
                 let text = if price == 0 { "Take the plates off".into() } else { format!("Make \"{}\"", self.text()) };
@@ -229,6 +246,8 @@ impl Page {
             Slot::Decals => format!("{} fitted", self.tune.decals.iter().flatten().count()),
             Slot::Plate if self.tune.plate.is_empty() => "None".into(),
             Slot::Plate => self.tune.plate.clone(),
+            Slot::Name if self.tune.name.is_empty() => "None".into(),
+            Slot::Name => self.tune.name.clone(),
             Slot::Paint => colour_index(self.paint).map_or("Own colour", |i| COLOURS[i].0).into(),
             _ => slot.choices().get(self.tune.get(slot) as usize).map_or(String::new(), |c| c.name.into()),
         }
@@ -253,7 +272,8 @@ impl Page {
             View::Decal(_) => format!("Left and right change the design · ${PRICE}"),
             View::Line(_) => format!("Type or use arrows   {}", self.line.text()),
             View::Plate if self.index < PLATE => "Type or use the arrows to change letters".into(),
-            View::Plate => String::new(),
+            View::Name if self.index < NAME => "Type or use the arrows to change letters".into(),
+            View::Plate | View::Name => String::new(),
         }
     }
 
@@ -287,6 +307,10 @@ impl Page {
                 tune.plate = self.text();
                 (tune, paint, Some(Slot::Plate))
             }
+            View::Name => {
+                tune.name = self.line.text();
+                (tune, paint, Some(Slot::Name))
+            }
         }
     }
 
@@ -308,6 +332,7 @@ impl Page {
             View::Slots => return Did::Shut,
             View::Choices(slot) => slot,
             View::Plate => Slot::Plate,
+            View::Name => Slot::Name,
             View::Panels => Slot::Decals,
             View::Decal(place) => {
                 self.show(View::Panels, place);
@@ -364,7 +389,7 @@ impl Page {
                 self.letters.step(self.index, key == Key::Right);
                 Did::Moved
             }
-            Key::Left | Key::Right if matches!(self.view, View::Line(_)) && self.index < LENGTH => {
+            Key::Left | Key::Right if matches!(self.view, View::Line(_) | View::Name) && self.index < LENGTH => {
                 self.line.step(self.index, key == Key::Right);
                 Did::Moved
             }
@@ -391,6 +416,9 @@ impl Page {
                     let text = if self.tune.plate.is_empty() { BLANK } else { self.tune.plate.as_str() };
                     self.letters = EditLine::new(text);
                     self.show(View::Plate, 0);
+                } else if slot == Slot::Name {
+                    self.line = EditLine::new(if self.tune.name.is_empty() { FIRM } else { self.tune.name.as_str() });
+                    self.show(View::Name, 0);
                 } else {
                     let index = self.fitted(slot).unwrap_or(0);
                     self.show(View::Choices(slot), index);
@@ -447,6 +475,11 @@ impl Page {
                 return Did::Opened;
             }
             View::Plate => (Slot::Plate, self.plate_price(), self.text() == self.tune.plate, "plates"),
+            View::Name if self.index < NAME => {
+                self.show(View::Name, if self.line.typing { NAME } else { self.index + 1 });
+                return Did::Opened;
+            }
+            View::Name => (Slot::Name, self.name_price(), self.line.text() == self.tune.name, "A name"),
             View::Choices(slot) => {
                 let c = slot.choices()[self.index];
                 (slot, c.price, self.fitted(slot) == Some(self.index), c.name)
@@ -469,7 +502,7 @@ impl Page {
         }
         (self.tune, self.paint, _) = self.trying();
         self.confirming = false;
-        self.letters.typing = false;
+        (self.letters.typing, self.line.typing) = (false, false);
         if let View::Decal(place) = self.view {
             self.show(View::Panels, place);
         }

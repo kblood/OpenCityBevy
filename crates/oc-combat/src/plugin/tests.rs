@@ -486,7 +486,7 @@ fn the_boot_takes_a_weapon_and_keeps_it_through_an_arrest_and_a_save() {
     let mut s = Street::new(vec![]);
     s.send(GiveWeapon { who: s.player, weapon: "shotgun".into(), rounds: 8 });
     s.run(0.1);
-    s.send(wants::OpenBoot);
+    s.send(wants::OpenBoot::Car);
     s.run(0.04);
     let row = |s: &Street, text: &str| s.app.world().resource::<Menu>().rows.iter().position(|r| r.text.starts_with(text));
     let name = crate::weapons::find("shotgun").unwrap().name;
@@ -505,7 +505,7 @@ fn the_boot_takes_a_weapon_and_keeps_it_through_an_arrest_and_a_save() {
     s.run(0.1);
     s.send(Restored);
     s.run(0.1);
-    s.send(wants::OpenBoot);
+    s.send(wants::OpenBoot::Car);
     s.run(0.04);
     assert!(row(&s, &format!("Take {name}")).is_some());
 }

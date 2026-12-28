@@ -6,7 +6,7 @@ use crate::{
     garage::{BAY_WIDTH, DEPTH, GARAGES, Garage, TOW_SPOT, WALL},
     house::HOUSES,
     places::{Bay, turned},
-    respray,
+    respray::{self, Works},
 };
 use glam::{Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -104,6 +104,28 @@ fn lines(bay: Bay, ground: f32) -> Vec<Block> {
     f.blocks
 }
 
+/// A workshop with its shutter down, a door beside it, a board for its name and an apron with the bay. They work before the house.
+fn workshop(w: &Works, ground: f32) -> Vec<Block> {
+    let Some((front, walls)) = w.built else { return lines(w.bay, ground) };
+    let mut f = Frame::new(front, ground, w.bay.yaw);
+    f.put([-3.6, 0.0, 0.0], [3.6, 3.8, 7.0], walls);
+    f.put([-3.75, 3.8, -0.15], [3.75, 4.0, 7.15], ROOF);
+    f.put([-3.6, 0.0, -0.03], [3.6, 0.35, 0.0], ROOF);
+    f.put([-3.0, 0.0, -0.05], [0.9, 2.75, 0.0], SHUTTER);
+    for i in 1..9 {
+        let y = i as f32 * 0.3;
+        f.put([-3.0, y, -0.07], [0.9, y + 0.06, -0.05], ROOF);
+    }
+    f.put([1.7, 0.0, -0.05], [2.7, 2.1, 0.0], WINDOW);
+    f.put([-2.6, 3.02, -0.1], [2.6, 3.62, 0.0], BAND);
+    f.put([-3.6, 0.0, -9.2], [3.6, 0.012, 0.0], FLOOR);
+    let mut bay = lines(w.bay, ground);
+    // Over the apron.
+    bay.iter_mut().for_each(|b| b.centre.y += 0.012);
+    f.blocks.extend(bay);
+    f.blocks
+}
+
 /// Everything but the shutters, by key. `ground` gives the height of the ground.
 pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
     let mut out: Vec<_> = GARAGES.iter().map(|g| (format!("garage/{}", g.id), garage(g, ground(g.point(0.0, 1.0))))).collect();
@@ -124,7 +146,7 @@ pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
     out.push(("tow-lot".into(), tow));
     let front = Vec2::new(586.0, 62.0);
     out.push(("broker".into(), booth(front, ground(front), -FRAC_PI_2, 2.6, 3.2)));
-    out.push(("respray".into(), lines(respray::BAY, ground(respray::BAY.at))));
+    out.extend(respray::all().iter().map(|w| (w.key.into(), workshop(w, ground(w.bay.at)))));
     out
 }
 
@@ -134,6 +156,7 @@ pub fn kept_clear() -> Vec<(Vec2, f32)> {
     out.extend((0..7).map(|i| (Vec2::new(212.719 + 6.0 * i as f32, 126.2), 5.0)));
     out.extend(GARAGES.iter().map(|g| (g.point(0.0, -5.2), 6.5)));
     out.extend(HOUSES.iter().filter(|h| h.built.is_some()).map(|h| (h.at(0.0, -3.0), 4.0)));
+    out.extend(respray::all().iter().filter(|w| w.built.is_some()).map(|w| (w.bay.at, 6.5)));
     // The way from the tow lot to the street.
     out.push((TOW_SPOT.at + crate::places::heading(PI) * 16.0, 6.5));
     out

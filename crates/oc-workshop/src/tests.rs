@@ -7,7 +7,7 @@ use crate::{
 use glam::{Vec2, Vec3};
 use serde_json::json;
 
-const CAR: Subject = Subject { kind: Kind::Car, livery: false, convertible: false, winged: false };
+const CAR: Subject = Subject { kind: Kind::Car, livery: false, convertible: false, winged: false, sides: false };
 
 // ---- what is for sale, and what it does
 
@@ -21,7 +21,7 @@ fn everything_has_a_price_and_the_whole_car_costs_three_thousand() {
         assert!(choices.iter().all(|c| (0..=480).contains(&c.price)), "{slot:?}");
         assert!(dearest(slot) >= 30, "{slot:?} is not given away");
         // What the works fitted costs nothing, so that everything can be taken off again.
-        if !matches!(slot, Slot::Paint | Slot::Plate) {
+        if !matches!(slot, Slot::Paint | Slot::Plate | Slot::Name) {
             assert_eq!(choices[0].price, 0, "{slot:?}");
         }
     }
@@ -68,7 +68,8 @@ fn a_dearer_boost_gives_more_of_it() {
 #[test]
 fn not_everything_fits_everywhere() {
     let count = |to: Subject| SLOTS.iter().filter(|s| s.fits(to)).count();
-    assert_eq!(count(CAR), SLOTS.len());
+    assert_eq!(count(Subject { sides: true, ..CAR }), SLOTS.len());
+    assert_eq!(count(CAR), SLOTS.len() - 1, "a name goes on a van");
     let bike = Subject { kind: Kind::Bike, ..CAR };
     assert!([Slot::Armour, Slot::Wheels, Slot::Windows, Slot::Spoiler, Slot::Pattern].iter().all(|s| !s.fits(bike)));
     assert!([Slot::Engine, Slot::Brakes, Slot::Paint, Slot::Plate, Slot::Horn].iter().all(|s| s.fits(bike)));
@@ -103,7 +104,7 @@ fn open(page: &mut Page, slot: Slot) {
 #[test]
 fn a_part_is_tried_at_once_and_bought_with_two_presses() {
     let mut p = Page::new(CAR, Tune::default(), 0x123456, "");
-    assert_eq!((p.rows(0).len(), p.rows(0)[6].right.as_str()), (SLOTS.len() + 1, "Own colour"));
+    assert_eq!((p.rows(0).len(), p.rows(0)[6].right.as_str()), (SLOTS.len(), "Own colour"));
     assert_eq!(p.press(Key::Accept, 500), Did::Opened);
     assert_eq!(p.view(), View::Choices(Slot::Engine));
     assert_eq!(p.press(Key::Down, 500), Did::Moved);
@@ -186,6 +187,33 @@ fn plates_are_written_letter_by_letter() {
     assert_eq!(p.press(Key::Accept, 0), Did::Fitted { slot: Slot::Plate, price: 0 });
     assert!(p.tune.is_standard());
     assert_eq!((plate(" ab-12 xyz99"), plate("øæå!")), ("AB12 X".to_string(), String::new()));
+}
+
+#[test]
+fn a_van_bears_a_name_of_ones_own() {
+    let van = Subject { kind: Kind::Lorry, sides: true, ..CAR };
+    let mut p = Page::new(van, Tune::default(), 0, "");
+    open(&mut p, Slot::Name);
+    assert_eq!((p.view(), p.trying().0.name.as_str()), (View::Name, "AND SONS"));
+    p.type_in("salt and sons co");
+    assert_eq!(p.trying().0.name, "SALT AND SON");
+    assert_eq!((p.press(Key::Accept, 60), p.press(Key::Accept, 60)), (Did::Asked, Did::Fitted { slot: Slot::Name, price: NAME_PRICE }));
+    assert_eq!(p.press(Key::Accept, 60), Did::Refused);
+    assert_eq!(p.tune.name, "SALT AND SON");
+    let mut book = Book::default();
+    book.note(1, &p.tune);
+    assert_eq!(Book::read(Some(&book.write())), book);
+    assert_eq!(Tune { name: "much too long a name".into(), ..Tune::default() }.tidy().name, "MUCH TOO LON");
+    // All gaps: it is painted over, for nothing.
+    p.point(0);
+    p.type_in(" ");
+    for i in 1..NAME {
+        p.point(i);
+        p.type_in(" ");
+    }
+    p.point(NAME);
+    assert_eq!(p.press(Key::Accept, 0), Did::Fitted { slot: Slot::Name, price: 0 });
+    assert!(p.tune.is_standard());
 }
 
 #[test]

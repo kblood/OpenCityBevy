@@ -39,6 +39,10 @@ pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SAIL";
 pub const HELM_HINT: &str = "F  TAKE THE HELM";
 pub const DECK_HINT: &str = "F  TAKE THE HELM · E  GO ASHORE";
 pub const SIDE_HINT: &str = "F  TAKE THE HELM · E  JUMP IN";
+/// Any of these on the player's own boat, where a locker is too.
+pub fn on_own_deck(line: &str) -> String {
+    format!("{} · {{reload}}  LOCKER", line.replace("TAKE THE HELM", "HELM").replace("GO ASHORE", "ASHORE"))
+}
 /// Before it is really short of air, a find (24, 25) or a shark (23) may be read first.
 const AIR_HINT: &str = "SPACE  COME UP FOR AIR";
 const GASPS: u8 = 35;
@@ -78,6 +82,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<cleft::Doors>()
             .init_resource::<cleft::Sounds>()
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
+            .add_message::<AskLocker>()
             .add_systems(
                 Update,
                 (
@@ -497,7 +502,7 @@ fn prompts(
     (sea, dive): (Res<Sea>, Res<Dive>),
     mut commands: Commands,
     (wanted, lawful): (Option<Res<Wanted>>, Query<(), With<Lawful>>),
-    mut get_in: MessageWriter<GetIn>,
+    (mut get_in, mut locker): (MessageWriter<GetIn>, MessageWriter<AskLocker>),
 ) {
     let Ok((who, body, seated, swimmer)) = me.single() else { return };
     // Whoever is being arrested boards nothing: the same keys break them free.
@@ -536,7 +541,7 @@ fn prompts(
         aboard::roomy(m) && b.1.down == 0.0 && aboard::on_board(m, b.1.boat.turned().inverse() * (body.at - b.1.boat.at))
     };
     let deck = boats.iter().find(on).filter(|b| seated.is_none() && swimmer.is_none() && b.2.seats[0].is_none());
-    if let Some((car, craft, _)) = deck {
+    if let Some(deck @ (car, craft, _)) = deck {
         let m = &yard.0[craft.kind].model;
         let here = craft.boat.turned().inverse() * (body.at - craft.boat.at);
         let calm = craft.boat.velocity.length() < boat::BOARDS;
@@ -545,8 +550,15 @@ fn prompts(
         let line = if land.is_some() { DECK_HINT } else { SIDE_HINT };
         let off = land.or_else(|| aboard::overboard(&craft.boat, m, here));
         let line = if off.is_some() { line } else { HELM_HINT };
+        // Weapons and clothes lie in a locker, as in the boot of a car.
+        let line = if deck.2.keeper == Keeper::Player { on_own_deck(line) } else { line.into() };
+        let line = line.as_str();
         prompt.offer(RANK, line);
-        let helm = |f: &str| "TAKE THE HELM".starts_with(f);
+        if deck.2.keeper == Keeper::Player && menu.owner.is_empty() && pressed.takes(Action::Reload, &prompt, line) {
+            locker.write(AskLocker);
+            return;
+        }
+        let helm = |f: &str| "TAKE THE HELM".starts_with(f) || f == "HELM";
         if pressed.now(Action::EnterCar) && prompt.read_f().is_none_or(helm) {
             pressed.just.retain(|a| *a != Action::EnterCar);
             get_in.write(GetIn { who, car, seat: 0, force: true });

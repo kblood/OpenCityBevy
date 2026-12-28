@@ -180,7 +180,10 @@ fn places(folder: &Path) -> Vec<(&'static str, Vec3)> {
     put("a door of a home", HOMES.iter().map(|h| h.door).collect());
     put("before a garage", GARAGES.iter().flat_map(|g| [2.0, 4.0, 6.0].map(|out| g.point(0.0, -out))).collect());
     put("a car to sell", (0..dealer::STANDS.len()).map(|i| dealer::stand(i).0).collect());
-    put("a bay of the trade", vec![TOW_SPOT.at, dealer::SELL_BAY.at, dealer::DELIVERY.at, dealer::AFTER_SALE, respray::BAY.at]);
+    put("a bay of the trade", vec![TOW_SPOT.at, dealer::SELL_BAY.at, dealer::DELIVERY.at, dealer::AFTER_SALE]);
+    // In it, and on the way out to the street.
+    let ways = respray::all().map(|w| [0.0, 2.5, 5.0].map(|out| w.bay.at - Vec2::new(w.bay.yaw.sin(), w.bay.yaw.cos()) * out));
+    put("the bay of a workshop", ways.into_iter().take(1).map(|w| w[0]).chain(ways.into_iter().skip(1).flatten()).collect());
     put("a cash machine", oc_cash::places::MACHINES.iter().map(|m| m.stand()).collect());
     put("a pump", oc_fuel::stations::STATIONS.iter().flat_map(|s| (0..6).map(move |i| s.pump(i)).chain([s.middle()])).collect());
     // Finds, courses and jumps: the run up to the lip and where one comes down.

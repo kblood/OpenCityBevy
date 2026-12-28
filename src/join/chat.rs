@@ -80,6 +80,7 @@ pub fn known() -> Known {
     let plain = |text: &str| Tip { text: text.into(), at: None };
     let more = [
         Tip { text: "They respray cars, no questions, and the police lose interest. I'll mark it.".into(), at: Some(respray::BAY.at) },
+        Tip { text: "Slant is not the only one with a spray gun. There is a workshop in Midrise, one in the Corridor and one out in the Suburbs.".into(), at: None },
         plain("Parked cars: the quiet ones have no alarm. So I'm told. By a friend."),
         plain("If the police lose sight of you, stay out of it until they give up. I read that."),
         plain("Put on other clothes and nobody knows you. My uncle has done it for years."),
@@ -99,7 +100,7 @@ mod tests {
     #[test]
     fn people_know_the_city() {
         let known = known();
-        assert_eq!(known.tips.len(), LAYOUTS.len() + 6);
+        assert_eq!(known.tips.len(), LAYOUTS.len() + 7);
         // Each tip fits the small picture's note.
         for t in &known.tips {
             assert!(t.text.len() < 130, "{t:?}");

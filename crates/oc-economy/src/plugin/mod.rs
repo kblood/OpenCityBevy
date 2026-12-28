@@ -334,7 +334,9 @@ fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants
             mark(shop.id, shop.counter, BlipIcon::Shop);
         }
     }
-    mark("respray", respray::BAY.at, BlipIcon::Shop);
+    for works in respray::all() {
+        mark(works.key, works.bay.at, BlipIcon::Shop);
+    }
     for g in GARAGES.iter().filter(|g| !g.with_home) {
         mark(g.id, g.door, BlipIcon::Garage);
     }

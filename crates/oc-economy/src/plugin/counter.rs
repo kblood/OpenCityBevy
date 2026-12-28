@@ -32,7 +32,7 @@ pub(super) fn keys(
     }
     let here = player.single().ok().filter(|p| !p.5).is_some_and(|(_, body, .., seated, _)| match what {
         Counter::Shop(i) => seated.is_none() && flat(body.at).distance(SHOPS[i].counter) < REACH + 1.0,
-        Counter::Respray(car) => seated.is_some_and(|s| s.car == car) && bodies.get(car).is_ok_and(|b| driven_in(&respray::BAY, b)),
+        Counter::Respray(car) => seated.is_some_and(|s| s.car == car) && bodies.get(car).is_ok_and(|b| respray::at(flat(b.at)).is_some()),
         Counter::Sell(car) => seated.is_some_and(|s| s.car == car) && bodies.get(car).is_ok_and(|b| driven_in(&dealer::SELL_BAY, b)),
         Counter::Home(i) => seated.is_none() && flat(body.at).distance(rules::HOMES[i].door) < REACH + 1.0,
         Counter::Thing(i, _) => seated.is_none() && crate::house::HOUSES[i].holds(flat(body.at)),

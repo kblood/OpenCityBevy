@@ -398,6 +398,10 @@ mod tests {
         for hint in [oc_water::plugin::RIDE_HINT, oc_water::plugin::SHEET_HINT, oc_water::plugin::DECK_HINT, oc_water::plugin::SIDE_HINT] {
             assert!(oc_hud::canvas::width(hint) <= room, "{hint}: {} of {room}", oc_hud::canvas::width(hint));
         }
+        for hint in [oc_water::plugin::DECK_HINT, oc_water::plugin::SIDE_HINT] {
+            let own = oc_water::plugin::on_own_deck(hint).replace("{reload}", "R");
+            assert!(oc_hud::canvas::width(&own) <= room, "{own}: {} of {room}", oc_hud::canvas::width(&own));
+        }
     }
 
     #[test]

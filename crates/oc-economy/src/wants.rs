@@ -160,7 +160,7 @@ pub struct Ring {
     pub by: Option<Entity>,
 }
 
-/// More that Slant Motor Works sells to whoever stands on its lift, below its own, and whether the car there has a tracker in it that
+/// More that the workshops sell to whoever stands in their bay, below their own, and whether the car there has a tracker in it that
 /// tells where it is: with one it can be neither registered nor sold. **Core writes it** from the theft system.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Lift {

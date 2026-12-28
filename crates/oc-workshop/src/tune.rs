@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 /// Letters on a plate.
 pub const PLATE: usize = 7;
+/// Letters of a name on the sides.
+pub const NAME: usize = 12;
 /// What a plate can say: the first is a gap.
 pub use oc_city::lettering::LETTERS;
 
@@ -39,6 +41,8 @@ pub struct Tune {
     pub interior: u8,
     /// Empty without plates of his own.
     pub plate: String,
+    /// His own name on both sides of a van or a lorry, or empty.
+    pub name: String,
 }
 
 fn read_finish<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
@@ -75,9 +79,10 @@ pub enum Slot {
     Exhaust,
     Glow,
     Interior,
+    Name,
 }
 /// In the order of the page: how it drives, its colours, its body, and the rest.
-pub const SLOTS: [Slot; 23] = [
+pub const SLOTS: [Slot; 24] = [
     Slot::Engine,
     Slot::Boost,
     Slot::Brakes,
@@ -89,6 +94,7 @@ pub const SLOTS: [Slot; 23] = [
     Slot::Second,
     Slot::Pattern,
     Slot::Decals,
+    Slot::Name,
     Slot::Bumpers,
     Slot::Bonnet,
     Slot::Skirts,
@@ -121,6 +127,8 @@ pub struct Subject {
     pub convertible: bool,
     /// The works gave it a wing.
     pub winged: bool,
+    /// It has sides that a name can stand on.
+    pub sides: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,6 +144,7 @@ const fn choice(name: &'static str, price: i64, note: &'static str) -> Choice {
 const PAINT_PRICE: i64 = 120;
 const SECOND_PRICE: i64 = 80;
 pub const PLATE_PRICE: i64 = 50;
+pub const NAME_PRICE: i64 = 60;
 
 const ENGINE: [Choice; 4] = [
     choice("Standard", 0, "As it left the works"),
@@ -180,7 +189,8 @@ const SMOKE: [Choice; 8] = [
 const SMOKES: [u32; 7] = [0xf2f2ee, 0xc23a34, 0x3a68c4, 0x3f9a4e, 0xe0a03a, 0x8a4ab8, 0x26262a];
 
 /// Colours for the body and for the second coat.
-pub const COLOURS: [(&str, u32); 12] = [
+/// A save counts them: new ones go to the end.
+pub const COLOURS: [(&str, u32); 24] = [
     ("Chalk", 0xe6e2d6),
     ("Graphite", 0x3a3d42),
     ("Midnight", 0x17191e),
@@ -193,6 +203,18 @@ pub const COLOURS: [(&str, u32); 12] = [
     ("Lagoon", 0x2c8a96),
     ("Royal", 0x2a4690),
     ("Orchid", 0x8c4a86),
+    ("Vanilla", 0xe6d6a4),
+    ("Sand", 0xb8a078),
+    ("Cocoa", 0x4e3629),
+    ("Burgundy", 0x5a1a26),
+    ("Coral", 0xd9694f),
+    ("Tangerine", 0xd8641e),
+    ("Blush", 0xd8a0a6),
+    ("Olive", 0x5e6136),
+    ("Mint", 0x9ccab0),
+    ("Sky", 0x7fb2d2),
+    ("Steel", 0x7d8791),
+    ("Violet", 0x4f3a86),
 ];
 pub const FADE: u8 = 8;
 const PATTERN: [Choice; 9] = [
@@ -289,6 +311,8 @@ const HIDES: [u32; 6] = [0x1c1c1f, 0x8c2420, 0x9a6a3c, 0xd8cfb8, 0x2c4478, 0x3c5
 const PRINTS: [Choice; 2] = [choice("None", 0, "Remove the decal"), choice("Decal", crate::decal::PRICE, "One design per panel")];
 const PLATES: [Choice; 1] = [choice("Plates", PLATE_PRICE, "Up to seven letters and numbers")];
 
+const NAMES: [Choice; 1] = [choice("Name", NAME_PRICE, "Up to twelve letters and numbers on both sides")];
+
 impl Slot {
     pub fn name(self) -> &'static str {
         match self {
@@ -315,6 +339,7 @@ impl Slot {
             Slot::Exhaust => "Exhaust",
             Slot::Glow => "Light under the car",
             Slot::Interior => "Seats",
+            Slot::Name => "Name on the sides",
         }
     }
     pub fn note(self) -> &'static str {
@@ -342,6 +367,7 @@ impl Slot {
             Slot::Exhaust => "Bright pipes",
             Slot::Glow => "Colours the road at night",
             Slot::Interior => "What you sit on",
+            Slot::Name => "Whose van it is, for all to read",
         }
     }
     /// Whether it can be fitted to this one.
@@ -353,6 +379,7 @@ impl Slot {
             Slot::Decals => to.kind == Kind::Car && !to.livery,
             Slot::Pattern | Slot::Finish => !bike && !to.livery,
             Slot::Paint | Slot::Second => !to.livery,
+            Slot::Name => to.sides,
             Slot::Spoiler => to.kind == Kind::Car && !to.winged,
             _ => true,
         }
@@ -381,6 +408,7 @@ impl Slot {
             Slot::Exhaust => &EXHAUST,
             Slot::Glow => &GLOW,
             Slot::Interior => &INTERIOR,
+            Slot::Name => &NAMES,
             Slot::Paint | Slot::Second => &[],
         }
     }
@@ -459,7 +487,7 @@ impl Tune {
             Slot::Exhaust => &self.exhaust,
             Slot::Glow => &self.glow,
             Slot::Interior => &self.interior,
-            Slot::Paint | Slot::Plate | Slot::Decals => return None,
+            Slot::Paint | Slot::Plate | Slot::Name | Slot::Decals => return None,
         })
     }
     fn field_mut(&mut self, slot: Slot) -> Option<&mut u8> {
@@ -484,7 +512,7 @@ impl Tune {
             Slot::Exhaust => &mut self.exhaust,
             Slot::Glow => &mut self.glow,
             Slot::Interior => &mut self.interior,
-            Slot::Paint | Slot::Plate | Slot::Decals => return None,
+            Slot::Paint | Slot::Plate | Slot::Name | Slot::Decals => return None,
         })
     }
     pub fn is_standard(&self) -> bool {
@@ -502,6 +530,7 @@ impl Tune {
             self.set(slot, self.get(slot));
         }
         self.plate = plate(&self.plate);
+        self.name = inscription(&self.name, NAME);
         self
     }
 
@@ -559,8 +588,11 @@ impl Tune {
 
 /// What the stamping machine makes of a text: capitals and numbers, seven at most, no gaps at the ends.
 pub fn plate(text: &str) -> String {
+    inscription(text, PLATE)
+}
+fn inscription(text: &str, most: usize) -> String {
     let letters = text.chars().map(|c| c.to_ascii_uppercase()).filter(|c| LETTERS.contains(*c));
-    letters.take(PLATE).collect::<String>().trim().to_string()
+    letters.take(most).collect::<String>().trim().to_string()
 }
 /// The place of a colour in [`COLOURS`].
 pub fn colour_index(paint: u32) -> Option<usize> {

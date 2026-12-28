@@ -63,7 +63,9 @@ fn hints() -> Vec<Hint> {
         whole(&[CAR], format!("E  SELL · {}", shop.name));
         whole(&[CAR], format!("{} · Closed · opens 08:00", shop.name));
     }
-    whole(&[CAR], format!("E  {}", oc_economy::respray::NAME));
+    for works in oc_economy::respray::all() {
+        whole(&[CAR], format!("E  {}", works.name));
+    }
     for text in [
         "Ambulance run waits until you lose the police",
         "E  START AMBULANCE RUN",

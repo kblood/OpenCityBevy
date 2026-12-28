@@ -1,9 +1,47 @@
-//! Slant Motor Works: a repair, or a respray with the repair in it.
+//! The workshops, Slant Motor Works and three more: a repair, or a respray with the repair in it.
 
-use crate::{dialog::Row, places::Bay};
+use crate::{
+    dialog::Row,
+    places::{Bay, heading},
+};
+use glam::Vec2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
+/// The first one, which the missions know.
 pub const NAME: &str = "Slant Motor Works";
 pub const BAY: Bay = Bay::new(220.719, 122.6, 3.6, 2.4, 0.0);
+
+#[derive(Clone, Copy, Debug)]
+pub struct Works {
+    /// Of its mark on the map.
+    pub key: &'static str,
+    pub name: &'static str,
+    /// Where a car stands to be worked on.
+    pub bay: Bay,
+    /// The middle of the front and the colour of the walls, where the city has no house for it. `bay.yaw` looks inwards.
+    pub built: Option<(Vec2, u32)>,
+}
+/// From the front of a house to the middle of the bay before it.
+const BEFORE: f32 = 6.0;
+fn works(key: &'static str, name: &'static str, x: f32, z: f32, yaw: f32, walls: u32) -> Works {
+    let front = Vec2::new(x, z);
+    let at = front - heading(yaw) * BEFORE;
+    Works { key, name, bay: Bay { at, half: Vec2::new(2.6, 2.8), yaw }, built: Some((front, walls)) }
+}
+/// All of them, one in each part of the city.
+pub fn all() -> [Works; 4] {
+    [
+        Works { key: "respray", name: NAME, bay: BAY, built: None },
+        works("respray-midrise", "Plumb Line Motors", -150.0, 20.0, 0.0, 0x9a5a44),
+        works("respray-corridor", "Second Gear Garage", -100.0, -464.0, PI, 0x4f7472),
+        works("respray-suburbs", "Mudguard & Co", 288.0, -52.0, FRAC_PI_2, 0xa89668),
+    ]
+}
+/// The workshop in whose bay this is.
+pub fn at(p: Vec2) -> Option<Works> {
+    all().into_iter().find(|w| w.bay.holds(p))
+}
+
 pub const REPAIR: i64 = 90;
 pub const RESPRAY: i64 = 120;
 

@@ -1,0 +1,85 @@
+# The three workshops outside the centre, a van and a lorry with a name of one's own, and new colours.
+#   node scripts/smoke.mjs --play scripts/play/workshops.txt --out test-results/workshops
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 3000
+
+place -156 5 25
+wait 2
+shot 01-plumb-line
+steal carter_van
+park -150 14 180
+wait 1.5
+reads 5 Tuning
+shot 02-the-van-in-the-bay
+choose tuning
+reads 3 Engine
+choose name on the sides
+wait 1
+shot 03-a-name-to-begin-with
+choose paint
+tap enter
+reads 3 Fitted
+tap backspace
+choose paint
+choose burgundy
+tap enter
+reads 3 Fitted
+tap backspace
+tap left 3
+wait 1.5
+shot 04-from-the-side
+choose drive on
+wait 0.5
+out
+wait 1.5
+beside right carter_van
+wait 0.5
+shot 05-beside-it
+state
+
+place -94 -449 200
+wait 2
+shot 06-second-gear
+# A lorry from the edge of the land, where nobody sees who takes it.
+place -890 -115 270
+set car -896 -115 180 tolvan_box 3d6fb0
+wait 1
+steal tolvan_box
+park -100 -458 0
+wait 1.5
+reads 5 Tuning
+choose tuning
+reads 3 Engine
+choose name on the sides
+choose paint
+tap enter
+reads 3 Fitted
+tap backspace
+choose paint
+choose sky
+tap enter
+reads 3 Fitted
+tap backspace
+tap left 2
+wait 1.5
+shot 07-a-lorry
+choose drive on
+wait 0.5
+state
+
+place 273 -46 110
+wait 2
+shot 08-mudguard
+steal linden_saloon
+park 282 -52 270
+wait 1.5
+reads 5 Tuning
+choose respray slate
+tap enter
+wait 1
+shot 09-resprayed
+state

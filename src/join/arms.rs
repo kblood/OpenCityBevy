@@ -21,6 +21,7 @@ use oc_hud::{view::WheelShown, wants as hud};
 use oc_sound::wants::Hum;
 use oc_vehicles::wants as vehicles;
 use oc_wardrobe::wants::{AskBoot, Together};
+use oc_water::wants::AskLocker;
 
 /// The dots on the way of a throw, and the ring where it comes down.
 const WAY: u32 = 0xff_f0b8;
@@ -35,7 +36,7 @@ impl Plugin for ArmsJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (blasts, flying, burning, parts, own_cars, boot, cabinet, sold, clothes, room, looked).in_set(Between::Begin),
+            (blasts, flying, burning, parts, own_cars, boot, locker, cabinet, sold, clothes, room, looked).in_set(Between::Begin),
         )
         .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
         .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
@@ -83,7 +84,10 @@ fn own_cars(mut commands: Commands, bought: Query<Entity, Added<Yours>>, mut sol
     }
 }
 fn boot(mut asked: MessageReader<AskBoot>, mut open: MessageWriter<combat::OpenBoot>) {
-    open.write_batch(asked.read().map(|_| combat::OpenBoot));
+    open.write_batch(asked.read().map(|_| combat::OpenBoot::Car));
+}
+fn locker(mut asked: MessageReader<AskLocker>, mut open: MessageWriter<combat::OpenBoot>) {
+    open.write_batch(asked.read().map(|_| combat::OpenBoot::Boat));
 }
 fn cabinet(mut asked: MessageReader<economy::Cabinet>, mut open: MessageWriter<combat::OpenCabinet>) {
     open.write_batch(asked.read().map(|_| combat::OpenCabinet));

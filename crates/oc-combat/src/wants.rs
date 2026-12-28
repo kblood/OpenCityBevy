@@ -234,9 +234,13 @@ pub struct GasOut(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lenient(pub bool);
 
-/// Opens the page of the boot of an own car. **Core sends it** when the player asks at the open boot; answered here.
-#[derive(Message, Clone, Copy, Debug)]
-pub struct OpenBoot;
+/// Opens the page of the boot of an own car, or of the locker of an own boat, which hold the same. **Core sends it** when the player
+/// asks at the open boot or on the deck; answered here.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenBoot {
+    Car,
+    Boat,
+}
 /// Opens the cabinet at home, which is another store like the boot. **Core sends it**; answered here.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct OpenCabinet;

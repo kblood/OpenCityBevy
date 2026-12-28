@@ -3219,13 +3219,15 @@ fn act(
                 let at = Vec3::new(number(2, 0.0), SEA, number(3, 0.0));
                 let yaw = number(4, 0.0).to_radians();
                 let mut new = || commands.spawn_empty().id();
-                let (entity, crew) = (new(), [new(), new(), new(), new()]);
+                // With `empty` nobody sits in it, and the player can take the helm.
+                let crew: Vec<Entity> = (0..if word(5) == "empty" { 0 } else { 4 }).map(|_| new()).collect();
+                let entity = new();
                 let (owner, model) = ("script", word(1).into());
                 send.car.write(MakeCar { entity, owner, model, paint: 0xc8482e, keeper: Keeper::Player, at, yaw, motion: Motion::Free });
-                for (seed, entity) in (11..).zip(crew) {
+                play.made.push(entity);
+                for (seed, entity) in (11..).zip(crew.iter().copied()) {
                     send.person.write(MakePerson { entity, owner, role: Role::Civilian, seed, at, yaw });
                 }
-                play.made.push(entity);
                 play.made.extend(crew);
             } else if let Some((car, crew)) = play.made.split_first() {
                 let sits = |who: Entity| w.people.iter().any(|p| p.id == who && p.seated.is_some());
@@ -3236,7 +3238,7 @@ fn act(
                     // There are not four seats in every boat.
                     play.say(now, format!("{} with {} aboard", word(1), crew.len() - left.len()));
                     left.iter().for_each(|c| commands.entity(c.1).try_despawn());
-                    done = Some(left.len() < crew.len());
+                    done = Some(crew.is_empty() || left.len() < crew.len());
                 }
             }
         }

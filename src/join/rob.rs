@@ -179,7 +179,7 @@ pub struct Robberies {
     fresh: bool,
 }
 impl Robberies {
-    /// What Slant Motor Works sells for it.
+    /// What the workshops sell for it.
     pub fn for_sale(&self) -> [Row; 2] {
         [
             Row::new("rob-drill", "Safe drill", DRILL)
@@ -435,7 +435,7 @@ fn work(
             out.sound.write(PlaySound { name: "menu-move".into(), at: None, volume: 0.5, pitch: 1.0 });
         }
         let refused = rows[menu.chosen].greyed;
-        menu.note = if refused { "Slant Motor Works sells them".into() } else { String::new() };
+        menu.note = if refused { "The workshops sell them".into() } else { String::new() };
         menu.rows = rows;
         if !pressed.now(Action::Accept) {
             return;

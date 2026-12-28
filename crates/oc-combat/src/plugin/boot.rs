@@ -18,6 +18,20 @@ pub struct Trunk {
     open: Option<(Vec3, usize)>,
     /// It is the page of the cabinet.
     home: bool,
+    /// Of the locker of a boat.
+    afloat: bool,
+}
+const CARS: &str = "The boot · the same in all your cars";
+const BOATS: &str = "The locker · the same as in your cars";
+const HOMES: &str = "The cabinet · the same in all your homes";
+impl Trunk {
+    fn title(&self) -> &'static str {
+        match (self.home, self.afloat) {
+            (true, _) => HOMES,
+            (_, true) => BOATS,
+            _ => CARS,
+        }
+    }
 }
 /// The cabinet has no clothes: the wardrobe is beside it.
 fn list(store: &Boot, home: bool, p: (&Arms, f32), no_clothes: Option<&'static str>) -> Vec<Line> {
@@ -29,9 +43,9 @@ fn list(store: &Boot, home: bool, p: (&Arms, f32), no_clothes: Option<&'static s
 fn click(name: &str) -> PlaySound {
     PlaySound { name: name.into(), at: None, volume: 0.6, pitch: 1.0 }
 }
-fn draw(lines: &[Line], row: usize, home: bool, menu: &mut Menu) {
+fn draw(lines: &[Line], row: usize, title: &str, menu: &mut Menu) {
     menu.owner = US.into();
-    menu.title = if home { "The cabinet · the same in all your homes" } else { "The boot · the same in all your cars" }.into();
+    menu.title = title.into();
     menu.rows = lines.iter().map(|l| MenuRow { text: l.text.clone(), right: l.right.clone(), greyed: l.no.is_some() }).collect();
     menu.chosen = row;
     menu.note = lines.get(row).and_then(|l| l.no).unwrap_or("What lies here is not lost when you are arrested").into();
@@ -47,7 +61,8 @@ pub fn page(
 ) {
     let trunk = &mut *trunk;
     let home = at_home.read().count() > 0;
-    let asked = asked.read().count() > 0 || home;
+    let page = asked.read().last().copied();
+    let asked = page.is_some() || home;
     let Some(mut p) = folk.iter_mut().find(|p| p.player) else { return };
     let fit = p.seated.is_none() && p.dead.is_none() && !matches!(*p.act, Act::HandsUp | Act::Cuffed | Act::Limp);
     let seen = wanted.is_some_and(|w| w.stars > 0 && w.seen);
@@ -55,16 +70,18 @@ pub fn page(
     if trunk.open.is_none() {
         if asked && fit && menu.owner.is_empty() && pressed.focus == Focus::Game {
             (trunk.open, trunk.home) = (Some((p.body.at, 0)), home);
+            trunk.afloat = page == Some(OpenBoot::Boat);
+            let title = trunk.title();
             pressed.focus = Focus::Menu;
             // The press that opened it chooses nothing.
             pressed.just.clear();
             let store = if home { &trunk.cabinet } else { &trunk.boot };
-            draw(&list(store, home, (&p.fight.arms, p.health.armour), no_clothes), 0, home, &mut menu);
+            draw(&list(store, home, (&p.fight.arms, p.health.armour), no_clothes), 0, title, &mut menu);
             sound.write(click("pickup"));
         }
         return;
     }
-    let home = trunk.home;
+    let (home, title) = (trunk.home, trunk.title());
     let store = if home { &mut trunk.cabinet } else { &mut trunk.boot };
     let Some((at, row)) = &mut trunk.open else { return };
     let ours = menu.owner == US;
@@ -94,7 +111,7 @@ pub fn page(
         let lines = list(store, home, (&p.fight.arms, p.health.armour), no_clothes);
         *row = (*row).min(lines.len() - 1);
         if !leave {
-            draw(&lines, *row, home, &mut menu);
+            draw(&lines, *row, title, &mut menu);
         }
     }
     if leave {

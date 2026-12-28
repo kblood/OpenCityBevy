@@ -1,6 +1,6 @@
 {
 "schema": "opencity-bevy.signs.v1",
-"note": "The lettering of places outside the city's own houses: the bar and the bait shop of Stiltwater (oc-wilds), the beach kiosk (oc-citylife) and the cash machines (oc-cash). The boards they hang on are built there. All names are made up.",
+"note": "The lettering of places outside the city's own houses: the bar and the bait shop of Stiltwater (oc-wilds), the beach kiosk (oc-citylife), the cash machines (oc-cash) and the workshops (oc-economy). The boards they hang on are built there. All names are made up.",
 "fields": ["text", "x", "y", "z", "width", "height", "yaw", "colour", "back", "neon", "lit", "open", "close"],
 "signs": [
 ["THE DRY PLANK",265.5,2.65,-810.83,5.0,0.72,3.142,"f6cc90","4c241c",0,1,0,24],
@@ -17,6 +17,9 @@
 ["CASH",-92.39,1.76,-115.045,0.78,0.2,3.142,"f2c14e","24282c",0,1,0,24],
 ["CASH",-251.48,1.76,-406.145,0.78,0.2,3.142,"f2c14e","24282c",0,1,0,24],
 ["CASH",-540.32,1.76,-43.095,0.78,0.2,0,"f2c14e","24282c",0,1,0,24],
-["CASH",-368.97,1.76,-260.305,0.78,0.2,3.142,"f2c14e","24282c",0,1,0,24]
+["CASH",-368.97,1.76,-260.305,0.78,0.2,3.142,"f2c14e","24282c",0,1,0,24],
+["PLUMB LINE MOTORS",-150.0,3.4,19.87,4.8,0.4,3.142,"f2c14e","24282c",0,1,0,24],
+["SECOND GEAR GARAGE",-100.0,3.4,-463.87,4.8,0.4,0.0,"f2c14e","24282c",0,1,0,24],
+["MUDGUARD & CO",287.87,3.4,-52.0,4.8,0.4,4.712,"f2c14e","24282c",0,1,0,24]
 ]
 }

@@ -19,7 +19,7 @@ use oc_transit::{ferry, lines, tram};
 use std::collections::BTreeMap;
 
 /// Those that are always the same.
-const PLAIN: [(&str, &str); 51] = [
+const PLAIN: [(&str, &str); 50] = [
     ("air.bay", "Helicopter by the bay"),
     ("air.dock", "Seaplane dock"),
     ("air.field", "Airfield"),
@@ -28,7 +28,6 @@ const PLAIN: [(&str, &str); 51] = [
     ("birds.parrot", "The parrot"),
     ("birds.watcher", "Marten, birdwatcher"),
     ("economy/raid", "Your shop is being robbed"),
-    ("economy/respray", respray::NAME),
     ("farm/goal", "Farm work"),
     ("farm/home", oc_farm::places::NAME),
     ("finds.gate", "Next gate"),
@@ -141,7 +140,8 @@ fn place(key: &str, blip: &Blip) -> Option<String> {
     }
     if let Some(id) = after("economy/") {
         let garage = || GARAGES.iter().find(|g| g.id == id).map(|g| g.name);
-        return shop(id).or_else(garage).map(Into::into);
+        let works = || respray::all().into_iter().find(|w| w.key == id).map(|w| w.name);
+        return shop(id).or_else(garage).or_else(works).map(Into::into);
     }
     if let Some(id) = after("citylife/") {
         let event = || oc_citylife::places::venues().into_iter().find(|v| v.id == id)?.event.map(|e| e.name);
@@ -224,7 +224,9 @@ mod tests {
         for h in &HOMES {
             assert_eq!(told(&format!("economy/home/{}", h.id)).as_deref(), Some(h.name));
         }
-        assert_eq!(told("economy/respray").as_deref(), Some(respray::NAME));
+        for w in respray::all() {
+            assert_eq!(told(&format!("economy/{}", w.key)).as_deref(), Some(w.name));
+        }
     }
 
     #[test]

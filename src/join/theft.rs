@@ -453,7 +453,7 @@ fn tools() -> [(&'static str, Tool, i64, &'static str); 3] {
     ]
 }
 
-/// What Slant Motor Works sells under the counter.
+/// What the workshops sell under the counter.
 fn lift(
     (theft, gear): (Res<Theft>, Res<rob::Robberies>),
     off: Res<NoGuards>,

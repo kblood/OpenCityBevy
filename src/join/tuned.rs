@@ -37,6 +37,10 @@ pub fn hide(seen: Seen) -> Option<u32> {
 pub fn printed(seen: Seen) -> bool {
     tune(seen).is_some_and(|t| t.decals.iter().any(Option::is_some))
 }
+/// The name that its owner had painted on its sides.
+pub fn named(seen: Seen<'_>) -> Option<&str> {
+    tune(seen).map(|t| t.name.as_str()).filter(|n| !n.is_empty())
+}
 pub fn paint(vehicle: &Vehicle, seen: Seen) -> u32 {
     seen.1.map_or(vehicle.paint, |t| t.paint)
 }

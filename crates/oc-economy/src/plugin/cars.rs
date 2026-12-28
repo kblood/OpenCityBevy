@@ -63,7 +63,7 @@ pub(super) fn on_the_lift(v: &Vehicle, mine: Option<&Mine>, garaged: &Garaged, w
     };
     respray::Car { shape: v.shape, paint: v.paint, stars: wanted.stars, seen: wanted.seen, papers }
 }
-/// What Slant Motor Works has to offer for it.
+/// What a workshop has to offer for it.
 pub(super) fn lift_rows(car: &respray::Car, lift: &wants::Lift) -> Vec<crate::dialog::Row> {
     let mut rows = respray::rows(car);
     if lift.tracked
@@ -117,13 +117,14 @@ pub(super) fn bays(
     let (at, speed, dt) = (flat(body.at), flat(body.velocity).length(), clock.dt);
     let free = desk.open.is_none() && !desk.just_shut && menu.owner.is_empty() && pressed.focus == Focus::Game;
 
-    let arrived = visits.respray.tick(driven_in(&respray::BAY, body), speed, dt);
-    if visits.respray.at_rest() && free {
-        let line = format!("E  {}", respray::NAME);
+    let works = respray::at(at);
+    let arrived = visits.respray.tick(works.is_some(), speed, dt);
+    if let Some(works) = works.filter(|_| visits.respray.at_rest() && free) {
+        let line = format!("E  {}", works.name);
         prompt.offer(counter::RANK, line.as_str());
         if arrived || pressed.takes(Action::Interact, &prompt, &line) {
             let rows = lift_rows(&on_the_lift(vehicle, mine, &garaged, &wanted), &lift);
-            desk.show(Counter::Respray(car), Dialog::new(respray::NAME, rows), &mut menu, &mut pressed);
+            desk.show(Counter::Respray(car), Dialog::new(works.name, rows), &mut menu, &mut pressed);
             return;
         }
     }
@@ -214,6 +215,7 @@ pub(super) fn deal(
         Counter::Respray(car) => {
             let Ok((body, mut v, mine)) = cars.get_mut(car) else { return };
             let facts = on_the_lift(&v, mine, &garaged, &wanted);
+            let name = respray::at(flat(body.at)).map_or(respray::NAME, |w| w.name);
             match check(lift_rows(&facts, &lift)) {
                 Err(why) => dialog.say(why),
                 Ok(row) if lift.rows.iter().any(|r| r.id == row.id) => {
@@ -225,7 +227,7 @@ pub(super) fn deal(
                 }
                 Ok(row) if row.id == respray::TUNING => {
                     desk.shut(&mut menu, &mut pressed);
-                    tuning.write(wants::Workshop { car, place: respray::NAME });
+                    tuning.write(wants::Workshop { car, place: name });
                 }
                 Ok(row) if row.id == respray::REGISTER => {
                     if !wallet.spend(row.price) {
@@ -257,8 +259,8 @@ pub(super) fn deal(
                     }
                     let text = match (paint, lost) {
                         (_, true) => "RESPRAYED · Police lost you".into(),
-                        (Some(_), _) => format!("RESPRAYED · {}", respray::NAME),
-                        (None, _) => format!("REPAIRED · {}", respray::NAME),
+                        (Some(_), _) => format!("RESPRAYED · {name}"),
+                        (None, _) => format!("REPAIRED · {name}"),
                     };
                     out.answer(text, true);
                     out.play(if paint.is_some() { "spray" } else { "wrench" }, body.at);

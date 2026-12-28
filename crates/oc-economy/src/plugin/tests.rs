@@ -573,6 +573,24 @@ fn a_car_he_was_given_waits_where_he_left_it() {
 }
 
 #[test]
+fn every_workshop_works_under_its_own_name() {
+    use Action::*;
+    let mut g = Game::new("works", counter_of("dealer"));
+    let car = g.stranger("linden_saloon", Vec2::new(228.0, 250.0));
+    g.res_mut::<Wallet>().cash = 1_000;
+    for (i, works) in respray::all().iter().enumerate() {
+        g.drive(car, works.bay.at);
+        assert_eq!(g.res::<Menu>().title, works.name);
+        // The next colour each time.
+        g.press(&vec![Down; i + 1]);
+        g.press(&[Accept, Accept]);
+        assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().paint, respray::PAINTS[i].1, "{}", works.name);
+        assert!(g.res::<Blips>().0.contains_key(&format!("economy/{}", works.key)));
+        g.drive(car, Vec2::new(228.0, 250.0));
+    }
+}
+
+#[test]
 fn a_stolen_car_sells_for_half_and_a_respray_loses_the_police() {
     use Action::*;
     let mut g = Game::new("sell", counter_of("dealer"));

@@ -53,6 +53,9 @@ static PLATES: LazyLock<Vec<Plate>> = LazyLock::new(|| {
         put("a cash machine", screen.centre, screen.size, screen.yaw, true);
         oc_cash::places::blocks(m).iter().for_each(|b| put("a cash machine", b.centre, b.size, b.yaw, false));
     }
+    for b in oc_economy::buildings::all(ground).iter().flat_map(|b| &b.1) {
+        put("a workshop", b.centre, b.size, b.yaw, false);
+    }
     let rides = oc_transit::tram::blocks().into_iter().chain(oc_transit::ferry::blocks()).chain(oc_transit::depot::blocks());
     for s in rides.flat_map(|b| b.1) {
         put("a ride", s.at, s.size, 0.0, s.lit);

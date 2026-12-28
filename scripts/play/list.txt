@@ -303,3 +303,5 @@ play/phone-rings.txt 150
 play/tools-in-hand.txt 150
 play/boat-views.txt 200
 play/race-start.txt 200
+play/workshops.txt 200
+play/boat-locker.txt 120

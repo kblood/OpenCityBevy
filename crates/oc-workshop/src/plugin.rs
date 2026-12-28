@@ -134,7 +134,7 @@ fn work(
                 }
                 job.paid = true;
                 commands.entity(job.car).try_insert(Tuned(job.page.tune.clone()));
-                let tool = if matches!(slot, Slot::Paint | Slot::Second | Slot::Pattern | Slot::Finish | Slot::Decals) {
+                let tool = if matches!(slot, Slot::Paint | Slot::Second | Slot::Pattern | Slot::Finish | Slot::Decals | Slot::Name) {
                     "spray"
                 } else {
                     "wrench"
@@ -201,7 +201,7 @@ mod tests {
         let vehicle = Vehicle { model: "mote_hatch".into(), shape: 1.0, paint: 0x111111, ..default() };
         let car = app.world_mut().spawn((Body::default(), vehicle)).id();
         app.world_mut().spawn((Player, Seated { car, seat: 0 }));
-        let subject = Subject { kind: Kind::Car, livery: false, convertible: false, winged: false };
+        let subject = Subject { kind: Kind::Car, livery: false, convertible: false, winged: false, sides: false };
         app.world_mut().write_message(Enter { car, place: "Slant".into(), subject, his: true });
         app.update();
         (app, car)
@@ -217,7 +217,7 @@ mod tests {
     fn he_looks_buys_pays_and_drives_away_with_it() {
         let (mut app, car) = game();
         let menu = app.world().resource::<Menu>();
-        assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows.len()), (OWNER, "Slant", crate::tune::SLOTS.len() + 1));
+        assert_eq!((menu.owner.as_str(), menu.title.as_str(), menu.rows.len()), (OWNER, "Slant", crate::tune::SLOTS.len()));
         assert_eq!(app.world().resource::<Pressed>().focus, Focus::Menu);
         assert!(app.world().resource::<Showroom>().0.is_some_and(|s| s.0 == car));
         press(&mut app, &[Action::Accept, Action::Down]);

@@ -694,6 +694,16 @@ fn on_a_big_boat_one_walks_about_before_one_takes_the_helm_and_goes_ashore_by_th
     let line = app.world().resource::<Prompt>().line();
     assert!(line.contains("TAKE THE HELM") && line.contains("GO ASHORE"), "{line}");
 
+    // On one's own there is a locker too.
+    let keeper = app.world().get::<Vehicle>(car).unwrap().keeper;
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Player;
+    run(&mut app, 1);
+    let line = app.world().resource::<Prompt>().line();
+    assert!(line.contains("HELM · ") && line.ends_with("LOCKER"), "{line}");
+    press(&mut app, Action::Reload);
+    assert_eq!(app.world().resource::<Messages<AskLocker>>().len(), 1);
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = keeper;
+
     // From the other end of the deck to the helm.
     app.world_mut().get_mut::<Body>(me).unwrap().at = app.world().get::<Craft>(car).unwrap().boat.place(Vec3::new(0.3, m.deck_y, -3.4));
     run(&mut app, 1);

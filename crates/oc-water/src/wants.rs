@@ -400,3 +400,8 @@ mod game {
         }
     }
 }
+
+/// The player asks for the locker of their own boat. **Core answers** with the page of what they keep in the boots of their cars.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Message, Clone, Copy, Debug)]
+pub struct AskLocker;
