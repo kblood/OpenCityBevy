@@ -921,7 +921,7 @@ impl Material for SkyMaterial {
             && let Some(target) = descriptor.fragment.as_mut().and_then(|f| f.targets.first_mut()?.as_mut())
         {
             // Alpha says what a pixel is, for the lines and for photos: it stays at 255.
-            let alpha = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+            let alpha = BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
             target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
         }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[

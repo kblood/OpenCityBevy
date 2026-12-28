@@ -143,7 +143,7 @@ fn look(showing: Res<Showing>, clock: Res<Clock>, mut lens: ResMut<camera::Lens>
     if let Some(p) = &showing.picture {
         let (yaw, pitch) = angles((p.look - p.eye).normalize_or(Vec3::Z));
         *ours = true;
-        lens.0 = Some(camera::LensAt { eye: p.eye, yaw, pitch, tilt: 0.0, fov: p.fov, hour: Some(clock.hour), filter: 0 });
+        lens.0 = Some(camera::LensAt { eye: p.eye, yaw, pitch, tilt: 0.0, fov: p.fov, hour: Some(clock.hour), filter: 0, sharp: None });
     } else if std::mem::take(&mut *ours) {
         lens.0 = None;
     }

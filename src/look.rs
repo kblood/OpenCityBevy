@@ -348,9 +348,9 @@ impl Material for Retro {
             if let Some(fragment) = descriptor.fragment.as_mut() {
                 fragment.shader_defs.extend(own);
                 if let Some(Some(target)) = fragment.targets.first_mut() {
-                    // Alpha stays at 255, as everywhere in the picture.
+                    // Alpha stays what it is: 255, or how far away it is behind this.
                     let alpha =
-                        BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+                        BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
                     target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
                 }
             }
@@ -365,11 +365,34 @@ impl Material for Retro {
     }
 }
 
-/// The small picture with dark lines drawn round what is in it, laid on the window in place of the plain sprite.
+/// What is sharp in photo mode and in the close pictures of a sequence; what lies before and behind it is blurred. Nothing is while
+/// somebody plays.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Blur(pub Option<Sharp>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sharp {
+    /// Metres from the eye; `None` is whatever stands in the middle of the picture.
+    pub at: Option<f32>,
+    /// The radius of a point far behind that, as a part of the picture's height.
+    pub wide: f32,
+}
+impl Blur {
+    /// `focus` of `assets/sky/lines.wesl`, for a picture so many pixels high.
+    pub fn focus(&self, height: u32, lines: bool) -> Vec4 {
+        let (at, wide) = self.0.map_or((0.0, 0.0), |s| (s.at.unwrap_or(0.0), s.wide * height as f32));
+        Vec4::new(at, wide, f32::from(u8::from(lines)), 0.0)
+    }
+}
+
+/// The small picture with dark lines drawn round what is in it, or blurred where it is not sharp, laid on the window in place of the
+/// plain sprite.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct Lines {
     #[texture(0)]
     pub scene: Handle<Image>,
+    /// See [`Blur::focus`].
+    #[uniform(1)]
+    pub focus: Vec4,
 }
 impl Material2d for Lines {
     fn fragment_shader() -> ShaderRef {
@@ -377,14 +400,72 @@ impl Material2d for Lines {
     }
 }
 
-/// The lines of `assets/sky/lines.wesl` in a picture taken of the scene itself: the phone's camera and photo mode keep that one, and
-/// the shader draws on the window only. Without outlines alpha is 255 everywhere, and nothing changes.
-pub fn draw_lines(dots: &mut [u8], width: usize) {
-    const NOTHING: u8 = 255;
-    let ids: Vec<u8> = dots.chunks_exact(4).map(|d| d[3]).collect();
-    if width == 0 || !ids.len().is_multiple_of(width) || ids.iter().all(|id| *id == NOTHING) {
+const NOTHING: u8 = 255;
+const NEVER: f32 = 1e6;
+const TAPS: usize = 64;
+
+/// What `assets/sky/lines.wesl` makes of a picture, for one taken of the scene itself: the phone's camera and photo mode keep that one,
+/// and the shader draws on the window only.
+pub fn draw_plate(dots: &mut [u8], width: usize, focus: Vec4) {
+    if width == 0 || !dots.len().is_multiple_of(4 * width) || dots.is_empty() {
         return;
     }
+    let clear = blur(dots, width, focus);
+    if focus.z > 0.5 {
+        draw_lines(dots, width, &clear);
+    }
+}
+
+/// Blurs it, and tells how much of a line is left at each pixel; nothing when all of them are.
+fn blur(dots: &mut [u8], width: usize, focus: Vec4) -> Vec<f32> {
+    let metres = |id: u8| match id {
+        0 | NOTHING => NEVER,
+        id if focus.z > 0.5 => ((f32::from(id & 31) + 0.5) / 3.7).exp2(),
+        id => 0.25 * ((f32::from(id) - 0.5) / 18.0).exp2(),
+    };
+    let far: [f32; 256] = std::array::from_fn(|id| metres(id as u8));
+    let light: [f32; 256] = std::array::from_fn(|c| Srgba::gamma_function(c as f32 / 255.0));
+    let (last, low) = (width as i32 - 1, (dots.len() / 4 / width) as i32 - 1);
+    let index = |x: i32, y: i32| (y.clamp(0, low) * width as i32 + x.clamp(0, last)) as usize;
+    let at = if focus.x > 0.0 {
+        focus.x
+    } else {
+        let middle = |i: i32| index((last + 1) / 2 + (i % 3 - 1) * 2, (low + 1) / 2 + (i / 3 - 1) * 2);
+        (0..9).map(|i| far[dots[middle(i) * 4 + 3] as usize]).fold(NEVER, f32::min)
+    };
+    let wide = focus.y * (12.0 / at).min(1.0);
+    if wide < 0.4 {
+        return vec![];
+    }
+    let radius: [f32; 256] = std::array::from_fn(|id| ((1.0 - at / far[id]).abs() * 1.08 - 0.08).clamp(0.0, 1.5) * wide);
+    let taps: [(i32, i32, f32); TAPS] = std::array::from_fn(|i| {
+        let (out, round) = (((i as f32 + 0.5) / TAPS as f32).sqrt() * 1.5 * wide, i as f32 * 2.399_963);
+        ((round.cos() * out + 0.5).floor() as i32, (round.sin() * out + 0.5).floor() as i32, out)
+    });
+    let was = dots.to_vec();
+    let of = |i: usize| (Vec3::from_array([0, 1, 2].map(|c| light[was[i * 4 + c] as usize])), was[i * 4 + 3] as usize);
+    let mut clear = Vec::with_capacity(was.len() / 4);
+    for (i, dot) in dots.chunks_exact_mut(4).enumerate() {
+        let ((mut sum, own), mut weight) = (of(i), 1.0);
+        let (x, y) = ((i % width) as i32, (i / width) as i32);
+        for (dx, dy, out) in taps {
+            let (colour, id) = of(index(x + dx, y + dy));
+            let reach = if far[id] > far[own] * 1.05 { radius[id].min(radius[own]) } else { radius[id] };
+            let part = (reach - out + 0.5).clamp(0.0, 1.0);
+            sum += colour * part;
+            weight += part;
+        }
+        for (c, sum) in dot.iter_mut().zip((sum / weight).to_array()) {
+            *c = (Srgba::gamma_function_inverse(sum) * 255.0).round() as u8;
+        }
+        let t = ((radius[own] - 0.5) / 1.5).clamp(0.0, 1.0);
+        clear.push(1.0 - t * t * (3.0 - 2.0 * t));
+    }
+    clear
+}
+
+fn draw_lines(dots: &mut [u8], width: usize, clear: &[f32]) {
+    let ids: Vec<u8> = dots.chunks_exact(4).map(|d| d[3]).collect();
     let (last, height) = (width - 1, ids.len() / width);
     let deep = |id: u8| if id == 0 { 31 } else { i32::from(id & 31) };
     for (i, dot) in dots.chunks_exact_mut(4).enumerate() {
@@ -406,7 +487,7 @@ pub fn draw_lines(dots: &mut [u8], width: usize) {
         }
         if line > 0.0 {
             let far = ((here as f32 - 17.0) / 6.0).clamp(0.0, 1.0);
-            let left = 1.0 - 0.78 * line * (1.0 - far * far * (3.0 - 2.0 * far));
+            let left = 1.0 - 0.78 * line * (1.0 - far * far * (3.0 - 2.0 * far)) * clear.get(i).unwrap_or(&1.0);
             for c in &mut dot[..3] {
                 let light = Srgba::gamma_function(f32::from(*c) / 255.0) * left;
                 *c = (Srgba::gamma_function_inverse(light) * 255.0).round() as u8;
@@ -1454,11 +1535,11 @@ mod tests {
         const FAR_WALL: u8 = 2 * 32 + 24;
         let taken = |ids: &[u8]| {
             let mut dots: Vec<u8> = ids.iter().flat_map(|id| [200, 200, 200, *id]).collect();
-            draw_lines(&mut dots, ids.len());
+            draw_plate(&mut dots, ids.len(), Blur::default().focus(1, true));
             assert!(dots.chunks_exact(4).zip(ids).all(|(d, id)| d[3] == *id && d[0] == d[1] && d[1] == d[2]));
             dots.chunks_exact(4).map(|d| d[0]).collect::<Vec<_>>()
         };
-        assert_eq!(taken(&[255, 255, 255, 255]), [200; 4], "without outlines it stays as it is");
+        assert_eq!(taken(&[255, 255, 255, 255]), [200; 4], "lamps and rain have none");
         let edge = taken(&[SKY, WALL, WALL, WALL]);
         assert!(edge[0] == 200 && (95..105).contains(&edge[1]) && edge[2..] == [200, 200], "{edge:?}");
         let corner = taken(&[WALL, WALL, SIDE, SIDE]);
@@ -1468,6 +1549,57 @@ mod tests {
         let shader = include_str!("../assets/sky/lines.wesl");
         for same in ["0.78 * line * (1.0 - smoothstep(17.0, 23.0, f32(here)))", "step >= 2", "max(line, 0.6)", "NOTHING: i32 = 255"] {
             assert!(shader.contains(same), "{same}");
+        }
+    }
+
+    /// Somebody at 2 m before a wall at 50 m, and a post at half a metre: a row of pixels, light on dark.
+    #[test]
+    fn a_photo_is_blurred_as_the_window_is() {
+        let id = |metres: f32| 1 + ((metres * 4.0).log2() * 18.0) as u8;
+        let picture = |ids: &[(usize, f32, u8)]| -> Vec<u8> {
+            let row: Vec<u8> = ids.iter().flat_map(|(n, far, c)| [*c, *c, *c, id(*far)].repeat(*n)).collect();
+            row.repeat(41)
+        };
+        let row = |dots: &[u8], width: usize| dots.chunks_exact(4).skip(20 * width).take(width).map(|d| d[0]).collect::<Vec<_>>();
+        let sharp = |at, wide| Blur(Some(Sharp { at, wide })).focus(100, false);
+        // The wall has a white stripe; the person in the middle is dark.
+        let scene = picture(&[(10, 50.0, 0), (1, 50.0, 255), (9, 50.0, 0), (21, 2.0, 60), (20, 50.0, 255)]);
+        let mut same = scene.clone();
+        draw_plate(&mut same, 61, Blur::default().focus(100, false));
+        assert_eq!(same, scene, "nothing is blurred while nobody asks for it");
+        for at in [None, Some(2.0)] {
+            let mut dots = scene.clone();
+            draw_plate(&mut dots, 61, sharp(at, 0.04));
+            let seen = row(&dots, 61);
+            assert!(seen[10] < 200 && seen[8] > 20 && seen[12] > 20, "the stripe is wide and pale: {seen:?}");
+            assert!(seen[20..41].iter().all(|c| *c == 60), "whoever is sharp keeps their edge, and no wall runs over them: {seen:?}");
+            assert!(dots.chunks_exact(4).zip(scene.chunks_exact(4)).all(|(a, b)| a[3] == b[3]));
+        }
+        // Before what is sharp things are blurred too, and those run over it.
+        let mut dots = picture(&[(30, 2.0, 0), (5, 0.5, 255), (26, 2.0, 0)]);
+        draw_plate(&mut dots, 61, sharp(Some(2.0), 0.04));
+        assert!(row(&dots, 61)[28] > 20, "{:?}", row(&dots, 61));
+        // The wall itself is too far away for a lens to blur the sky behind it much, and with the sky in the middle all is sharp.
+        let far = picture(&[(30, 400.0, 0), (1, 400.0, 255), (30, 400.0, 0)]);
+        let mut dots = far.clone();
+        draw_plate(&mut dots, 61, sharp(None, 0.04));
+        assert_eq!(dots, far);
+
+        let shader = include_str!("../assets/sky/lines.wesl");
+        for same in [
+            "abs(1.0 - sharp.x / far) * 1.08 - 0.08, 0.0, 1.5) * sharp.y",
+            "min(1.0, 12.0 / at)",
+            "far > here * 1.05",
+            "clamp(reach - out + 0.5, 0.0, 1.0)",
+            "exp2((f32(id & 31) + 0.5) / 3.7)",
+            "0.25 * exp2((f32(id) - 0.5) / 18.0)",
+            "TAPS: i32 = 64",
+            "sharp.y >= 0.4",
+        ] {
+            assert!(shader.contains(same), "{same}");
+        }
+        for shader in [RETRO, include_str!("../assets/sky/sky.wesl"), include_str!("../assets/water/water.wesl")] {
+            assert!(shader.contains("(1.0 + floor(clamp(log2(max(distance, 0.25) * 4.0) * 18.0, 0.0, 253.0))) / 255.0"));
         }
     }
 

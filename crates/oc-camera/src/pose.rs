@@ -105,16 +105,27 @@ pub struct Rig {
     pub fov: f32,
     pub hour: f32,
     pub filter: usize,
+    /// A number of [`BLURS`].
+    pub blur: usize,
+    /// Metres; `None` is what stands in the middle of the picture.
+    pub focus: Option<f32>,
 }
+
+/// How much what is not sharp is blurred: the radius of a point far away, as a part of the picture's height.
+pub const BLURS: [(&str, f32); 4] = [("none", 0.0), ("soft", 0.009), ("medium", 0.016), ("strong", 0.028)];
+/// The nearest and the farthest place that can be sharp by hand.
+const FOCUS: (f32, f32) = (0.6, 80.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dial {
     Hour,
     Tilt,
     Zoom,
+    Blur,
+    Focus,
     Colours,
 }
-pub const DIALS: [Dial; 4] = [Dial::Hour, Dial::Tilt, Dial::Zoom, Dial::Colours];
+pub const DIALS: [Dial; 6] = [Dial::Hour, Dial::Tilt, Dial::Zoom, Dial::Blur, Dial::Focus, Dial::Colours];
 
 /// The free camera, with the way back to where it began.
 #[derive(Clone, Debug)]
@@ -127,7 +138,7 @@ pub struct Free {
 impl Free {
     pub fn new(eye: Vec3, forward: Vec3, fov: f32, hour: f32) -> Free {
         let (yaw, pitch) = angles(forward);
-        let now = Rig { eye, yaw, pitch, tilt: 0.0, fov: fov.clamp(FOV.0, FOV.1), hour, filter: 0 };
+        let now = Rig { eye, yaw, pitch, tilt: 0.0, fov: fov.clamp(FOV.0, FOV.1), hour, filter: 0, blur: 0, focus: None };
         Free { now, start: now, dial: 0 }
     }
 
@@ -184,6 +195,14 @@ impl Free {
                 }
             }
             Dial::Zoom => r.fov = (r.fov * 0.9f32.powf(by)).clamp(FOV.0, FOV.1),
+            Dial::Blur => r.blur = (r.blur + if by > 0.0 { 1 } else { BLURS.len() - 1 }) % BLURS.len(),
+            // Down from the nearest place it is again whatever stands in the middle, and up from there it begins with that place.
+            Dial::Focus => {
+                let to = r.focus.map_or(FOCUS.0, |at| at * 1.12f32.powf(by));
+                r.focus = (to >= FOCUS.0 && (by > 0.0 || r.focus.is_some())).then_some(to.min(FOCUS.1));
+                // Whoever turns it wants to see it.
+                r.blur = r.blur.max(1);
+            }
             Dial::Colours => {
                 let step = if by > 0.0 { 1 } else { FILTERS.len() - 1 };
                 r.filter = (r.filter + step) % FILTERS.len();
@@ -193,7 +212,7 @@ impl Free {
 
     /// Whether the chosen dial turns on while its key is held.
     pub fn smooth(&self) -> bool {
-        DIALS[self.dial] != Dial::Colours
+        !matches!(DIALS[self.dial], Dial::Colours | Dial::Blur)
     }
 
     pub fn choose(&mut self, by: i32) {
@@ -201,7 +220,7 @@ impl Free {
     }
 
     /// Name and value of each dial.
-    pub fn dials(&self) -> [(&'static str, String); 4] {
+    pub fn dials(&self) -> [(&'static str, String); 6] {
         let r = &self.now;
         let minutes = (r.hour * 60.0).round() as u32 % (24 * 60);
         let tilt = r.tilt.round() as i32;
@@ -209,6 +228,8 @@ impl Free {
             ("Hour", format!("{:02}:{:02}", minutes / 60, minutes % 60)),
             ("Tilt", if tilt == 0 { "level".into() } else { format!("{}° {}", tilt.abs(), if tilt > 0 { "right" } else { "left" }) }),
             ("Zoom", format!("{:.1}x", 30f32.to_radians().tan() / (r.fov.to_radians() * 0.5).tan())),
+            ("Blur", BLURS[r.blur].0.into()),
+            ("Sharp", r.focus.map_or("in the middle".into(), |at| format!("at {at:.1} m"))),
             ("Colours", FILTERS[r.filter].into()),
         ]
     }
@@ -286,13 +307,21 @@ mod tests {
         f.turn(100.0);
         f.choose(1);
         f.turn(-1.0);
-        let shown: Vec<String> = f.dials().into_iter().map(|d| d.1).collect();
-        assert_eq!(shown, ["23:00", "15° right", "5.5x", "Blueprint"]);
         assert!(!f.smooth());
-        f.choose(-3);
+        f.choose(1);
+        (0..5).for_each(|_| f.turn(1.0));
+        f.choose(1);
+        f.turn(-1.0);
+        let shown: Vec<String> = f.dials().into_iter().map(|d| d.1).collect();
+        assert_eq!(shown, ["23:00", "15° right", "5.5x", "strong", "at 0.9 m", "Blueprint"]);
+        assert!(!f.smooth());
+        f.choose(-1);
+        (0..9).for_each(|_| f.turn(-1.0));
+        assert_eq!(f.now.focus, None, "back to what stands in the middle");
+        f.choose(-4);
         assert_eq!((f.dial, f.now.fov), (0, 12.0));
         f.choose(-1);
-        assert_eq!(f.dial, 3);
+        assert_eq!(f.dial, 5);
     }
 
     #[test]

@@ -831,6 +831,12 @@ fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: 
     return smoothstep(patches * 0.6, patches * 0.6 + 0.4, lies) * smoothstep(0.35, 0.75, n.y) * open;
 }
 
+// How far something is, in the 8 bits of alpha that are free while the plate blurs what is not sharp (`metres` in lines.wesl): steps of
+// a twenty-fifth, from a quarter of a metre.
+fn far_id(distance: f32) -> f32 {
+    return (1.0 + floor(clamp(log2(max(distance, 0.25) * 4.0) * 18.0, 0.0, 253.0))) / 255.0;
+}
+
 // What the line drawer (assets/sky/lines.wesl) wants to know of a pixel: which way its face looks and how far it is, in 8 bits.
 fn edge_id(n: vec3<f32>, distance: f32, thing: bool, leaf: bool) -> f32 {
     var kind = 1u;
@@ -1386,6 +1392,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     fog *= 1.0 - 0.28 * smoothstep(8.0, 60.0, in.world.y) * (1.0 - fog);
     let out = finish(mix(c, far_air(eye), mix(fog, fog * fog, glow)), threshold);
     if (BLENDED) { return vec4<f32>(out.rgb, hides); }
+    if (look.wet.w > 1.5) { return vec4<f32>(out.rgb, far_id(distance)); }
     if (look.wet.w > 0.5) {
         let thing = (in.tag & TAG_TINT) != 0u || in.code == CAR || in.code == COAT || in.code == PANE;
         return vec4<f32>(out.rgb, edge_id(n, distance, thing, in.layer == LEAF));

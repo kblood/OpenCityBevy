@@ -158,6 +158,8 @@ pub struct Picture {
     pub quality: u8,
     /// Every shader leaves in alpha what the line drawer (`assets/sky/lines.wesl`) needs.
     pub outline: bool,
+    /// They leave there how far each pixel is, for the plate to blur what is not sharp.
+    pub depth: bool,
 }
 impl Picture {
     /// Where the fog begins and ends for an eye at this height. Low quality has it nearer, and with it less of the city.
@@ -174,15 +176,15 @@ impl Picture {
     pub fn blends(&self) -> bool {
         self.quality > 0 && !self.outline
     }
-    /// Quality and outlines, in the two places of the block that are free.
+    /// Quality and what stands in alpha, in the two places of the block that are free.
     pub fn mark(&self, rows: &mut [Vec4; BLOCK]) {
         rows[8].w = self.quality.min(2) as f32;
-        rows[15].w = self.outline as u8 as f32;
+        rows[15].w = if self.outline { 1.0 } else { f32::from(u8::from(self.depth) * 2) };
     }
 }
 impl Default for Picture {
     fn default() -> Picture {
-        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true, quality: 1, outline: false }
+        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true, quality: 1, outline: false, depth: false }
     }
 }
 

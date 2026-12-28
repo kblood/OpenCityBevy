@@ -219,8 +219,8 @@ impl Material for WaterMaterial {
         if sheer != Sheer::Dots
             && let Some(target) = descriptor.fragment.as_mut().and_then(|f| f.targets.first_mut()?.as_mut())
         {
-            // Alpha stays at 255, as everywhere in the picture.
-            let alpha = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+            // Alpha stays what it is: 255, or how far away it is behind this.
+            let alpha = BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
             target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
         }
         if sheer == Sheer::Water

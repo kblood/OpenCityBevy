@@ -204,7 +204,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Sights>().init_resource::<Wildlife>().init_resource::<Lens>();
         app.add_message::<Take>().add_message::<Snapped>().add_systems(Update, pictures);
-        let phone = LensAt { eye: Vec3::new(1.0, 1.6, 2.0), yaw: 0.0, pitch: 0.0, tilt: 0.0, fov: 0.8, hour: None, filter: 0 };
+        let phone = LensAt { eye: Vec3::new(1.0, 1.6, 2.0), yaw: 0.0, pitch: 0.0, tilt: 0.0, fov: 0.8, hour: None, filter: 0, sharp: None };
         for (lens, counts, why) in [
             (Some(LensAt { hour: Some(12.0), ..phone }), 0, "photo mode"),
             (None, 0, "a stranger's phone"),

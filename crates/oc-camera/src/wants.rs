@@ -113,6 +113,9 @@ pub struct LensAt {
     pub hour: Option<f32>,
     /// A number of [`crate::pose::FILTERS`].
     pub filter: u8,
+    /// What is sharp when not all of it is: the metres, or `None` for the middle of the picture, and the radius of a point far away, as a
+    /// part of the picture's height.
+    pub sharp: Option<(Option<f32>, f32)>,
 }
 
 /// Photo mode, chosen in the pause menu: the keys while the world stands still. **Written by the HUD**, through core.

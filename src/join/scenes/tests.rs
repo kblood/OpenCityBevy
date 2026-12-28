@@ -90,6 +90,18 @@ fn the_camera_ends_where_the_player_looks_from() {
 }
 
 #[test]
+fn a_close_picture_is_sharp_at_whom_it_shows() {
+    let with = |metres: f32, lens: f32, home: f32| {
+        let picture = Picture { eye: Vec3::Y * 1.4, look: Vec3::new(0.0, 1.4, metres), lens: lens.to_radians(), home, ..default() };
+        sharp(&picture, &[])
+    };
+    let near = with(2.5, 35.0, 0.0).unwrap();
+    assert!(near.at == Some(2.5) && (0.022..=0.025).contains(&near.wide), "{near:?}");
+    assert!(with(5.0, 35.0, 0.0).unwrap().wide < near.wide && with(2.5, 60.0, 0.0).unwrap().wide < near.wide);
+    assert_eq!([with(30.0, 45.0, 0.0), with(2.5, 35.0, 1.0)], [None; 2], "neither a street nor what the player sees");
+}
+
+#[test]
 fn clothes_change_what_the_file_names_and_no_more() {
     assert_eq!(dressed(7, &Made::default()), None);
     let own = Looks::new(Figure::Civilian, 7);

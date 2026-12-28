@@ -1,0 +1,104 @@
+# What is blurred in photo mode (none, strong, and sharp far off) and in the close pictures of the sequences.
+#   node scripts/smoke.mjs --play scripts/play/look-focus.txt --out test-results/look-focus
+title off
+tap backspace
+guard
+weather clear
+hour 13
+place 250 256 0
+wait 5
+tap escape
+wait 0.4
+tap down 2
+tap enter
+wait 0.5
+hold a 0.1
+shot 01-all-sharp
+tap down 3
+tap right
+wait 0.2
+shot 02-soft
+tap right 2
+wait 0.2
+shot 03-strong
+tap down
+tap right 2
+wait 0.2
+shot 04-sharp-close-by
+hold right 4
+wait 0.2
+shot 05-sharp-far-off
+tap space
+wait 2
+shot 06-saved
+tap escape
+wait 0.4
+tap escape
+wait 0.5
+shot 07-sharp-while-playing
+# The sea and a boat, by the marina.
+place 610 64 90
+wait 3
+tap escape
+wait 0.4
+tap down 2
+tap enter
+wait 0.5
+shot 07-by-the-water
+tap down 3
+tap right 3
+wait 0.2
+shot 07-sky-in-the-middle
+# Three and a half metres: the player, before the sea.
+tap down
+tap right 17
+wait 0.2
+shot 07-water-behind
+lines on
+wait 0.3
+shot 07-with-lines
+lines off
+tap h
+wait 0.3
+shot 07-no-hud
+tap space
+wait 2
+tap escape
+wait 0.4
+tap escape
+wait 0.5
+films on
+place 13.7 178 0
+wait 2
+film nineteen-minutes
+until film 10
+wait 3
+shot 08-film
+wait 3
+shot 09-film
+wait 3
+shot 10-film
+wait 3
+shot 11-film
+until nofilm 30
+wait 0.5
+shot 12-sharp-again
+place 101 137 0
+wait 1
+film full-house
+until film 10
+wait 3
+shot 13-film
+wait 5
+shot 14-film
+until nofilm 20
+film lamps
+until film 10
+wait 3
+shot 15-film
+wait 3
+shot 16-film
+wait 3
+shot 17-film
+until nofilm 30
+state

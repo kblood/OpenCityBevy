@@ -123,7 +123,17 @@ shot 20-tilted
 tap down
 hold right 0.8
 shot 21-nearer
+# Blurred before and behind what is in the middle, and then sharp far off.
 tap down
+tap right 3
+shot 21-strong-blur
+tap down
+hold right 1.5
+shot 21-sharp-far-off
+# All sharp again, and on to the colours.
+tap up
+tap right
+tap down 2
 tap right
 shot 22-postcard
 tap right 4
