@@ -23,7 +23,7 @@
         "Juno: You stay beside him. No waves. No helping. If he asks for a hand, he gets one.",
         "Juno: You can swim, or take my jet ski. The ski is faster. That's what's wrong with it."
       ] },
-    { "goal": "follow", "who": "pim", "to": [609.0, -240.0], "radius": 9.0, "text": "Go down to the water with Mr Pim.",
+    { "goal": "follow", "who": "pim", "to": [645.0, -240.0], "radius": 9.0, "text": "Go down to the water with Mr Pim.",
       "says": [
         "Mr Pim: Good morning. I've had a light breakfast and I've written to my sister.",
         "Remy: Only to the buoy, Mr Pim.",

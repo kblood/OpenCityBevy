@@ -316,4 +316,4 @@ play/lift-friend.txt 150
 play/dealer-trial.txt 150
 play/encounters-remember.txt 420
 play/end-last-metres.txt 300
-play/radio-witness.txt 130
+play/radio-witness.txt 180

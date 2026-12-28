@@ -12,7 +12,9 @@ cash 500
 place 200 245 -90
 wait 1
 encounter again
-reads 60 RIDE ALONG TO
+reads 60 Get in, I owe
+meet-event 30 3
+reads 8 RIDE ALONG TO
 shot 01-again
 tap e
 until car 14

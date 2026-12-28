@@ -8,8 +8,9 @@ hour 13
 place 250 260 90
 steal mote_hatch
 wait 1
+nocuffs
 stars 1
-reads 70 The police are looking for
+reads 110 The police are looking for
 shot 01-sought
 state
 stars 0

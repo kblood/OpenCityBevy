@@ -14,7 +14,7 @@ use crate::{
     director::Director,
     memory::Memory,
     place::{self, BY_CAR, CLEAR, ON_FOOT},
-    plays::ROLL,
+    plays::{self, ROLL},
     set::{self, CARS, PEOPLE},
     show::{Does, Lay, Order, Pose, Press, Scene, Seat, Show, Sign, Who, Wrong},
     tale::{ALL, Needs, Tale},
@@ -299,6 +299,10 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
             g.why.parts += 1;
             continue;
         };
+        if tale == Tale::Again && !set.cars.first().is_some_and(|c| plays::comes(ways, (c.at, c.yaw), me.hero.at)) {
+            g.why.parts += 1;
+            continue;
+        }
         if !free(st, &set) || tale == Tale::Stranded && !rolls(st, &set) {
             g.why.taken += 1;
             continue;

@@ -17,6 +17,8 @@ shot 02-the-key
 hold w 1.5
 wait 0.5
 shot 03-out
+park 250 260 90
+wait 1
 park 214 272 0
 wait 0.5
 out

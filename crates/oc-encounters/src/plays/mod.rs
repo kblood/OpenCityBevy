@@ -18,7 +18,7 @@ pub(crate) use {road::stake, trade::FOUND};
 use crate::{
     show::{Beat, Does, Drives, Scene, Seat, Show, Sign},
     tale::Tale,
-    ways::length,
+    ways::{Ways, length},
 };
 use glam::Vec2;
 
@@ -123,15 +123,24 @@ fn held_up(s: &Scene, who: usize) -> bool {
 /// The first car takes the road to this place.
 fn drive_to(w: &mut Show, s: &Scene, to: Vec2, pace: f32) -> bool {
     let car = s.car(0);
-    let Some(from) = s.ways.lane(car.at, Some(car.yaw)) else { return false };
-    // Either side of the street will do: the one that is reached first.
-    let sides = std::iter::once(None).chain((0..4).map(|quarter| Some(quarter as f32 * std::f32::consts::FRAC_PI_2)));
-    let lines = sides.filter_map(|yaw| s.ways.lane(to, yaw).filter(|on| on.at.distance(to) < 45.0));
-    let line = lines.filter_map(|on| s.ways.road(from, on)).min_by(|a, b| length(a).total_cmp(&length(b)));
-    let Some(line) = line else { return false };
+    let Some(line) = route(s.ways, (car.at, car.yaw), to) else { return false };
     w.road(line);
     w.drives[0] = Drives::Line { pace, stop: true };
     true
+}
+
+/// The shortest way there for a car.
+fn route(ways: &Ways, (at, yaw): (Vec2, f32), to: Vec2) -> Option<Vec<Vec2>> {
+    let from = ways.lane(at, Some(yaw))?;
+    // Either side of the street will do: the one that is reached first.
+    let sides = std::iter::once(None).chain((0..4).map(|quarter| Some(quarter as f32 * std::f32::consts::FRAC_PI_2)));
+    let ends = sides.filter_map(|yaw| ways.lane(to, yaw).filter(|on| on.at.distance(to) < 45.0));
+    ends.filter_map(|on| ways.road(from, on)).min_by(|a, b| length(a).total_cmp(&length(b)))
+}
+
+/// Whether a car gets to the player before they give up waiting, and without a detour through streets so far away that nothing moves.
+pub fn comes(ways: &Ways, car: (Vec2, f32), to: Vec2) -> bool {
+    route(ways, car, to).is_some_and(|line| length(&line) < 300.0 && line.iter().all(|p| p.distance(to) < 135.0))
 }
 
 /// The first car drives off into the town, whoever sits in it.

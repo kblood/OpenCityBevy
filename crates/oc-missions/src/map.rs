@@ -433,6 +433,10 @@ impl Map {
 
     /// Whether a person can stand here, with free ground all the way from a pavement or a lane.
     pub fn on_foot(&self, solids: &World, p: Vec2) -> Result<(), String> {
+        // On the beach one walks straight down from the grass, into the water to the knees.
+        let grass = oc_city::collide::stay_in_world(p, 0.35);
+        let sand = p.x > grass.x && crate::sea::bottom(p) > -2.4;
+        let p = if sand { grass } else { p };
         let floor = solids.ground(p, 1.0, 0.0);
         if floor < -0.5 || oc_city::collide::stay_in_world(p, 0.35).distance(p) > 0.01 {
             return Err("in the water or outside the city".into());
