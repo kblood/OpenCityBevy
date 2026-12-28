@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.75 · 28 December 2026
+
+Two for one job.
+
+- Rob a shop together. Your friend keeps a gun on the keeper, who then phones nobody and reaches for nothing, while you see to the till and the safe.
+- Share what you took. "Split the money" on the phone gives your friend half. Send them home without it and they stay away until you have paid.
+- "Draw them off" when the police are after you: your friend takes a car and drives away with the horn on, and the search goes with them. They may be caught. Then you can bail them out.
+- A friend carries some of the loot: four more things than you can carry alone.
+- Sit down on a bench or a chair and your friend sits down beside you. Time together makes you closer.
+- Friends come out on the pontoons and the jetty and get into your boat. They ride on motorcycles and in small planes too.
+- A close friend shoots, drives and keeps watch better, and gets away from the police more often.
+
 ## 0.5.74 · 28 December 2026
 
 More to do with a friend.
