@@ -4,6 +4,14 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.66 · 28 December 2026
+
+- A wall too high to climb is caught at the top of a jump: you hang by the hands, go aside along the edge, pull yourself up, or let go. Low walls are taken faster at a run.
+- Whoever runs off a roof rolls on landing and gets hurt less.
+- Into a saddle and down again, out of a plane, and over the side of a Hangline car: each is climbed and seen, for everybody.
+- From one boat to another beside it you step over both sides and walk to the helm. A skipper whose boat is taken gets up, goes to the side and jumps in.
+- The stretcher rolls out of the rear doors of the ambulance and down, the medics lift the patient over, and it goes in again the same way.
+
 ## 0.5.65 · 28 December 2026
 
 - A mug along the long table, between the table games and the pool hall: push yours as near to the far edge as you dare. The card player pushes against you, and the first with three points wins and drinks.
