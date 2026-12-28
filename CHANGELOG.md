@@ -4,6 +4,13 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.64 · 28 December 2026
+
+- Play against somebody: the regular on the basketball court shoots by turns with you, and a golfer beside the greenkeeper's desk plays the six holes of the mini golf with you, stroke by stroke.
+- Balls into crates, south of the mini golf: a lamp burns over one of five crates, and the ball must go into that one. You have 45 seconds.
+- A swim round the lilies of the lake, against the clock: six marks, with bronze, silver and gold.
+- A dive against the clock in the harbour: five red cases stand on the bed beside the pontoon with the diving gear. Touch them all and come up at the ring.
+
 ## 0.5.63 · 28 December 2026
 
 - Three tables beside the arcade, and somebody to play against: four in a row and pairs for nothing, with $5 for the first win of the day in each, and the highest card for $5 where the winner takes $10. They play better the more you win.
