@@ -119,7 +119,18 @@ fn robbery(s: &mut Stickup, seed: u32, seconds: f32, sees: Sees) -> Vec<(f32, Ev
     let till = Kind::Market.till();
     (0..(seconds / sees.dt) as i32).flat_map(|i| s.tick(sees, till, seed).into_iter().map(move |e| (i as f32 * sees.dt, e))).collect()
 }
-const AT_COUNTER: Sees = Sees { aimed: true, distance: 1.0, alive: true, grab: false, hushed: false, dt: 0.05 };
+const AT_COUNTER: Sees = Sees { aimed: true, distance: 1.0, alive: true, grab: false, hushed: false, kept: false, dt: 0.05 };
+/// With somebody else's gun on them they phone only once that is gone too.
+#[test]
+fn a_keeper_who_is_covered_waits_with_the_call() {
+    let (mut s, seed) = (Stickup::default(), keeper(Temper::Meek));
+    robbery(&mut s, seed, 8.0, AT_COUNTER);
+    assert!(robbery(&mut s, seed, 90.0, Sees { kept: true, ..GONE }).is_empty());
+    assert!(robbery(&mut s, seed, 12.0, GONE).iter().any(|e| e.1 == Event::Call));
+    // And nobody reaches for a shotgun between two guns.
+    let events = robbery(&mut Stickup::default(), keeper(Temper::Bold), 8.0, Sees { kept: true, ..AT_COUNTER });
+    assert!(events.iter().all(|e| !matches!(e.1, Event::Draws)));
+}
 const GONE: Sees = Sees { aimed: false, distance: 30.0, ..AT_COUNTER };
 
 #[test]

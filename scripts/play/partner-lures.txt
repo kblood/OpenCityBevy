@@ -1,0 +1,42 @@
+# The friend drives off with the police behind them, and the player walks away.
+#   node scripts/smoke.mjs --play scripts/play/partner-lures.txt --out test-results/partner-lures
+# Look at: the row on the phone, the car that drives off with its horn on, the circle on the map that goes with it.
+title off
+guard
+nocuffs
+weather clear
+hour 12
+place 100.97 136 180
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 40
+unseen
+stars 2
+wait 0.5
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+shot 01-draw-them-off
+choose Draw them off
+partner lures 1
+partner wheel 25
+partner watch 1
+shot 02-off-they-go
+reads 6 Catch me
+partner gone 60
+partner lures 1
+shot 03-the-search-moves
+state
+reads 45 me
+state
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+shot 04-afterwards
+stars 0

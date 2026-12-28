@@ -1,0 +1,36 @@
+# The player sits down on a bench, the friend sits down beside them, and both get up again.
+#   node scripts/smoke.mjs --play scripts/play/partner-bench.txt --out test-results/partner-bench
+# Look at: two on one bench, neither inside the other nor in the wood.
+title off
+guard
+unseen
+weather clear
+hour 11
+put 144.0 0.16 39.5 90
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Robin
+partner near 45
+put 144.0 0.16 39.5 90
+wait 1.2
+reads 4 SIT DOWN
+tap e
+sits yes
+partner sits 12
+wait 0.8
+shot 01-two-on-a-bench
+reads 6 Nobody behind us
+wait 1
+partner watch 1
+shot 02-from-the-side
+wait 38
+reads 6 sleep better
+hold w 0.7
+sits no
+wait 1
+partner walks 1
+partner near 3
+shot 03-up-again

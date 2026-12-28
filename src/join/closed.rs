@@ -139,6 +139,7 @@ struct Out<'w> {
     notice: MessageWriter<'w, Notice>,
     sound: MessageWriter<'w, PlaySound>,
     pay: MessageWriter<'w, Pay>,
+    takings: MessageWriter<'w, economy::Takings>,
     crime: MessageWriter<'w, Crime>,
 }
 type Hero = (Entity, &'static mut Body, &'static Act, Has<Seated>, Has<Dead>);
@@ -267,6 +268,7 @@ fn work(
                     let Some(shop) = shops_in(&rooms.0[i]).next() else { return };
                     let (low, high) = shop.kind.till().payout;
                     let amount = (s.dice.between(low, high) * LEFT).round() as i64;
+                    out.takings.write(economy::Takings(amount));
                     out.pay.write(Pay { amount, why: format!("The till of {}", shop.name) });
                     play("till", 0.9, 1.0);
                 }

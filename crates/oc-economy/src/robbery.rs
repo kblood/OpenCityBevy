@@ -44,6 +44,8 @@ pub struct Sees {
     pub grab: bool,
     /// The alarm under the counter is cut off.
     pub hushed: bool,
+    /// Somebody else holds a gun on them all the while.
+    pub kept: bool,
     pub dt: f32,
 }
 
@@ -125,7 +127,7 @@ impl Stickup {
         let there = 1.0 - self.missing;
         let bounty = |seed: u32, share: f32| ((between(seed, 0, 2, till.payout.0, till.payout.1) * share * there).round() as i64).max(1);
         if self.state == State::Shaken || self.paid {
-            self.rest -= sees.dt;
+            self.rest -= if sees.kept { 0.0 } else { sees.dt };
             if self.rest <= 0.0 && self.call.is_none() && sees.alive {
                 *self = self.again();
                 return out;
@@ -152,7 +154,7 @@ impl Stickup {
                 out.push(Event::Call);
             }
         }
-        let gone = sees.distance > GONE;
+        let gone = sees.distance > GONE && !sees.kept;
         match self.state {
             State::Calm => {
                 self.aimed = if sees.aimed { self.aimed + sees.dt } else { 0.0 };
@@ -168,7 +170,7 @@ impl Stickup {
                 self.since += sees.dt;
                 if gone {
                     self.empty(till, 0.0);
-                } else if temper(self.seed) == Temper::Bold && self.since >= between(self.seed, 0, 4, 1.6, 3.2) {
+                } else if temper(self.seed) == Temper::Bold && !sees.kept && self.since >= between(self.seed, 0, 4, 1.6, 3.2) {
                     (self.state, self.shot) = (State::Fights, 0.5);
                     out.push(Event::Draws);
                 } else {

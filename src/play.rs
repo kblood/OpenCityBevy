@@ -73,7 +73,8 @@
 //! - `partner drives|after|wheel|fights|ducks [seconds]`: waits until they drive the player, sit at the wheel of another car near the
 //!   player, sit at the wheel of a car that stands, have a foe, or are down behind cover; `partner to x z`: the player's mark on the
 //!   map; `partner guilty`: whoever stands nearest to the player becomes a criminal,
-//!   `partner aims s`: looks at them; `partner watch s`: looks at the friend
+//!   `partner aims s`: looks at them; `partner covers|lures|sits [seconds]`: waits until they hold a keeper at gunpoint, lead the
+//!   police away, or sit beside the player; `partner watch s`: looks at the friend
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `angle seconds [fish]`: with the rod in the hands: throws, strikes and reels until a fish hangs on the hook, or this one
@@ -3260,6 +3261,9 @@ fn act(
                     "wheel" => rides.is_some() && look.partner.as_ref().is_some_and(|p| rides.is_some_and(|c| p.drives(c))),
                     "after" => rides.is_some() && rides != mine && at.is_some_and(|a| a.distance(w.me.at) < 45.0),
                     "fights" => look.partner.as_ref().is_some_and(|p| p.fights()),
+                    "covers" => look.partner.as_ref().is_some_and(|p| p.covers()),
+                    "lures" => look.partner.as_ref().is_some_and(|p| p.lures()),
+                    "sits" => look.sitting.as_ref().is_some_and(|s| s.together()),
                     "ducks" => them.is_some_and(|p| *p.3 == Act::Cover),
                     _ => friend.is_none(),
                 };

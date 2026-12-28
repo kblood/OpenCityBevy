@@ -155,6 +155,13 @@ pub struct BackRoom {
     /// Somebody drills there, or worse.
     pub noise: bool,
 }
+/// Somebody who is with the player holds a gun on this keeper: they keep their hands up, do as told, and phone nobody. **Core writes it.**
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Covered(pub Option<Entity>);
+/// So much was robbed or had for what was stolen, and is in the wallet already. Written here for the tills, by **core** for the rest;
+/// whoever helped wants their part of it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Takings(pub i64);
 /// The keeper of this shop has opened the safe for a gun. Written here, **core** hands it on.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SafeOpened(pub &'static str);

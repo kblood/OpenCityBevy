@@ -43,8 +43,9 @@ const NUMBERS: u8 = 3;
 const BOLTS: usize = 5;
 const WIPES: f32 = 4.0;
 const GRABS: f32 = 2.5;
-/// So many stolen things one can carry.
+/// So many stolen things one can carry, and so many more a friend takes.
 const MOST_LOOT: usize = 6;
+const FRIEND_TAKES: usize = 4;
 pub const LADEN: &str = "YOU CAN CARRY NO MORE · A PAWNBROKER BUYS IT";
 /// Seconds until a broken case with a live alarm has told the police, when nobody is there who would.
 const RINGS: f32 = 8.0;
@@ -175,6 +176,9 @@ pub struct Robberies {
     /// The safe whose menu is open.
     #[serde(skip)]
     choosing: Option<usize>,
+    /// A friend is there who carries some of it.
+    #[serde(skip)]
+    helped: bool,
     #[serde(skip)]
     dice: Dice,
     /// The last press must end before a new one counts.
@@ -204,7 +208,16 @@ impl Robberies {
         self.job.is_some() || self.choosing.is_some()
     }
     pub fn laden(&self) -> bool {
-        self.loot.len() >= MOST_LOOT
+        self.loot.len() >= MOST_LOOT + if self.helped { FRIEND_TAKES } else { 0 }
+    }
+    /// Whether a friend is there to carry; `lost` when they are gone with what they had. Tells whether that was anything.
+    pub fn helped(&mut self, by: bool, lost: bool) -> bool {
+        self.helped = by;
+        let had = lost && self.loot.len() > MOST_LOOT;
+        if had {
+            self.loot.truncate(MOST_LOOT);
+        }
+        had
     }
     pub fn keep(&mut self, what: &str, worth: i64) {
         self.count += 1;
@@ -270,6 +283,7 @@ struct Out<'w> {
     notice: MessageWriter<'w, Notice>,
     sound: MessageWriter<'w, PlaySound>,
     pay: MessageWriter<'w, Pay>,
+    takings: MessageWriter<'w, economy::Takings>,
     crime: MessageWriter<'w, Crime>,
 }
 impl Out<'_> {
@@ -549,6 +563,7 @@ fn work(
                         out.play("click", hands, 0.9, 1.5);
                         return;
                     }
+                    out.takings.write(economy::Takings(cash));
                     out.pay.write(Pay { amount: cash, why: format!("The safe of {}", back.shop().name) });
                     out.play("till", hands, 1.0, 1.0);
                 }
@@ -585,6 +600,7 @@ fn fence(
 ) {
     for f in fenced.read() {
         if let Some(l) = r.let_go(&f.0) {
+            out.takings.write(economy::Takings(l.worth));
             out.pay.write(Pay { amount: l.worth, why: format!("Three Rings Pawn · {}", l.what) });
         }
     }

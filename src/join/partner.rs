@@ -4,15 +4,20 @@
 //!
 //! Cost: one person who finds their way like an officer; a few searches a second at most, and nothing while they are at home.
 
+mod jobs;
+mod piers;
 mod wheel;
 
-use super::{lifts::Lifts, rob::clear, rooms::Rooms};
+use super::{lifts::Lifts, rob::clear, rooms::Rooms, sitting::Sitting};
 use crate::doors::Entering;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_combat::driveby::Seat;
 use oc_contract::*;
-use oc_economy::places::{facing, flat};
+use oc_economy::{
+    money::dollars,
+    places::{facing, flat},
+};
 use oc_missions::wants::{AppOpened, PhoneApp, PhoneApps, Step};
 use oc_police::{Plan, nav};
 use oc_theft::{Dice, wants::Working};
@@ -76,11 +81,37 @@ struct Friend {
     eyes: f32,
     /// Health they can take.
     full: f32,
+    /// On a bench: when they sit down, after a while, and at the end.
+    says: [&'static str; 3],
 }
 const FRIENDS: [Friend; 3] = [
-    Friend { name: "Max", seed: 40_011, about: "Shoots straight.", skill: 0.75, eyes: 35.0, full: 120.0 },
-    Friend { name: "Robin", seed: 40_122, about: "Sees trouble before it sees you.", skill: 0.5, eyes: 75.0, full: 110.0 },
-    Friend { name: "Kim", seed: 40_233, about: "Takes a lot before going down.", skill: 0.55, eyes: 35.0, full: 200.0 },
+    Friend {
+        name: "Max",
+        seed: 40_011,
+        about: "Shoots straight.",
+        skill: 0.75,
+        eyes: 35.0,
+        full: 120.0,
+        says: ["Feet up. Finally.", "I used to fix clocks, you know.", "We should do this more often."],
+    },
+    Friend {
+        name: "Robin",
+        seed: 40_122,
+        about: "Sees trouble before it sees you.",
+        skill: 0.5,
+        eyes: 75.0,
+        full: 110.0,
+        says: ["Nobody behind us. I checked.", "That pigeon has been here since noon.", "I sleep better since I know you."],
+    },
+    Friend {
+        name: "Kim",
+        seed: 40_233,
+        about: "Takes a lot before going down.",
+        skill: 0.55,
+        eyes: 35.0,
+        full: 200.0,
+        says: ["Good bench. Holds me.", "My mother thinks I sell carpets.", "You are all right, you."],
+    },
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,6 +121,8 @@ enum Order {
     Wait,
     /// On the way home.
     Leave,
+    /// Off with a car, and the police after them.
+    Lure,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -99,6 +132,12 @@ struct Bond {
     points: i32,
     /// Hours of the game until they come again.
     away: f64,
+    /// Their half of the money, which they never saw.
+    owed: i64,
+    /// They sit at the station until somebody pays that, or until they come out by themselves.
+    bail: i64,
+    /// The last day the two sat together, counted from 1.
+    day: u32,
 }
 
 #[derive(Resource, Default)]
@@ -109,6 +148,11 @@ pub struct Partner {
     coming: Option<usize>,
     chosen: usize,
     dice: Dice,
+    /// They lead the police round far away.
+    dance: Option<jobs::Dance>,
+    /// They were taken away with what they carried; and who that was.
+    lost: bool,
+    last: usize,
 }
 struct Now {
     who: Entity,
@@ -138,6 +182,11 @@ struct Now {
     cover: (Option<Vec2>, f64),
     /// No car to come after in was found before that.
     looked: f64,
+    /// The keeper they hold at gunpoint.
+    keeps: Option<Entity>,
+    /// What the two have taken and not shared.
+    take: i64,
+    lure: jobs::Lure,
 }
 impl Now {
     fn new(who: Entity, friend: usize, now: f64) -> Now {
@@ -162,6 +211,9 @@ impl Now {
             holds: false,
             cover: (None, 0.0),
             looked: 0.0,
+            keeps: None,
+            take: 0,
+            lure: default(),
         }
     }
 }
@@ -177,6 +229,17 @@ impl Partner {
     /// Whether they are after somebody.
     pub fn fights(&self) -> bool {
         self.now.as_ref().is_some_and(|n| n.foe.is_some())
+    }
+    /// Whether they hold a keeper at gunpoint.
+    pub fn covers(&self) -> bool {
+        self.now.as_ref().is_some_and(|n| n.keeps.is_some())
+    }
+    /// Whether they lead the police round somewhere else.
+    pub fn lures(&self) -> bool {
+        self.dance.is_some() || self.now.as_ref().is_some_and(|n| n.order == Order::Lure)
+    }
+    fn chosen_friend(&self) -> usize {
+        self.now.as_ref().map_or(self.last, |n| n.friend)
     }
     /// Whether they sit at the wheel of this car, or are to.
     pub fn drives(&self, car: Entity) -> bool {
@@ -197,7 +260,10 @@ impl Plugin for PartnerJoin {
         app.init_resource::<Partner>()
             .add_systems(
                 Update,
-                (load, menu, comes, grudges, points_out, minds, wheel::drives, looks_out)
+                (
+                    (load, menu, comes, grudges, points_out).chain(),
+                    (jobs::takings, jobs::covers, minds, jobs::lures, wheel::drives, looks_out, jobs::sits_with).chain(),
+                )
                     .chain()
                     .in_set(Phase::Think)
                     .run_if(resource_exists::<Town>),
@@ -244,7 +310,7 @@ fn mark(
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Pick {
     Ring(usize),
     Order(Order),
@@ -252,14 +318,24 @@ enum Pick {
     Drive(bool),
     Fetch,
     Hold(bool),
+    /// Their half of what the two took: now, or by a messenger later.
+    Split,
+    Settle(usize),
+    Bail(usize),
+    /// The police are to follow them.
+    Lure,
 }
 
 /// What the cars around allow. `drive` is the car they could drive, or why they cannot.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Offer {
     drive: Option<Result<Entity, &'static str>>,
     /// They sit at a wheel somewhere else.
     away: bool,
+    /// What the player can pay with.
+    cash: i64,
+    /// The police are after the player: whether there is a car to lead them away with.
+    lure: Option<bool>,
 }
 
 fn rows(p: &Partner, story: bool, hour: f64, offer: Offer) -> Vec<(Pick, MenuRow, String)> {
@@ -285,14 +361,40 @@ fn rows(p: &Partner, story: bool, hour: f64, offer: Offer) -> Vec<(Pick, MenuRow
         let (text, note) =
             if n.holds { ("Shoot if you must", "They hold their fire now.") } else { ("Hold your fire", "They only take cover.") };
         rows.push(row(Pick::Hold(!n.holds), text.into(), String::new(), None, note));
-        rows.push(row(Pick::Order(Order::Leave), "Go home".into(), String::new(), None, "Thanks for the help."));
+        if n.take > 1 {
+            let share = jobs::half(n.take);
+            let why = (offer.cash < share).then_some("You don't have that much on you.");
+            rows.push(row(Pick::Split, "Split the money".into(), dollars(share), why, "Their half of what the two of you took."));
+        }
+        if let Some(car) = offer.lure {
+            let why = (!car).then_some("There is no car for them here.");
+            rows.push(row(
+                Pick::Lure,
+                "Draw them off".into(),
+                String::new(),
+                why,
+                "Drives away with the police behind. May end in a cell.",
+            ));
+        }
+        let note = if n.take > 1 { "Without their half. They won't like it." } else { "Thanks for the help." };
+        rows.push(row(Pick::Order(Order::Leave), "Go home".into(), String::new(), None, note));
         return rows;
     }
     let one = |(i, f): (usize, &Friend)| {
         let bond = &p.bonds[i];
+        let poor = |much: i64| (offer.cash < much).then_some("You don't have that much on you.");
+        if bond.bail > 0 && bond.away > hour {
+            let note = "Out at once. Otherwise they sit for two days.";
+            return row(Pick::Bail(i), format!("Bail {} out", f.name), dollars(bond.bail), poor(bond.bail), note);
+        }
+        if bond.owed > 0 {
+            let note = "They come again when they have their half.";
+            return row(Pick::Settle(i), format!("Pay {}", f.name), dollars(bond.owed), poor(bond.owed), note);
+        }
         let why = match () {
             _ if story => Some("Not while you are on a job."),
             _ if p.coming.is_some() || p.now.is_some() => Some("Somebody is on the way."),
+            _ if p.dance.is_some() => Some("Busy with the police."),
             _ if bond.away > hour => Some("In hospital. Try tomorrow."),
             _ => None,
         };
@@ -317,6 +419,7 @@ struct Desk<'w, 's> {
     say: MessageWriter<'w, Say>,
     sound: MessageWriter<'w, PlaySound>,
     get_out: MessageWriter<'w, GetOut>,
+    pay: MessageWriter<'w, Pay>,
 }
 impl Desk<'_, '_> {
     fn click(&mut self, name: &str) {
@@ -334,6 +437,7 @@ fn menu(
     player: Query<(Entity, &Body, Option<&Seated>, Has<Dead>), With<Player>>,
     folk: Query<(&Body, Option<&Seated>), Without<Player>>,
     cars: Cars,
+    (kept, wallet): (Query<(&Owner, &Motion), With<Vehicle>>, Res<Wallet>),
 ) {
     let from_phone = desk.opened.read().filter(|o| o.id == APP).count() > 0;
     let Ok((my_id, me, my_seat, dead)) = player.single() else { return };
@@ -360,7 +464,14 @@ fn menu(
         desk.pressed.focus = Focus::Menu;
         desk.pressed.just.clear();
     }
-    let offer = offer(&p, me, my_seat, &folk, &cars);
+    let mut offer = Offer { cash: wallet.cash, ..offer(&p, me, my_seat, &folk, &cars) };
+    if wanted.stars > 0
+        && let Some(n) = p.now.as_ref().filter(|n| n.down.is_none() && n.order != Order::Lure)
+        && let Ok((b, seat)) = folk.get(n.who)
+        && !(my_seat.is_some() && seat.map(|s| s.car) == my_seat.map(|s| s.car))
+    {
+        offer.lure = Some(n.wheel.is_some() || seat.is_none() && a_car(&kept, &cars, b.at).is_some());
+    }
     let rows = rows(&p, !step.mission.is_empty(), hours(&clock), offer);
     let mut chosen = if ours { desk.menu.chosen.min(rows.len() - 1) } else { p.chosen };
     let by = usize::from(desk.pressed.now(Action::Down)) + (rows.len() - 1) * usize::from(desk.pressed.now(Action::Up));
@@ -382,6 +493,7 @@ fn menu(
                     say(&mut desk.say, i, "Stay where you are. I'll come to you.");
                 }
                 Pick::Order(o) => {
+                    let unhappy = o == Order::Leave && unpaid(&mut p, 6);
                     if let Some(n) = &mut p.now {
                         (n.order, n.walks) = (o, true);
                         if let Some(w) = &mut n.wheel {
@@ -390,7 +502,8 @@ fn menu(
                         let text = match o {
                             Order::Follow => "Right behind you.",
                             Order::Wait => "I'll be here.",
-                            Order::Leave => "Ring me when you need me.",
+                            Order::Leave if unhappy => "And my half? We talk when I've seen it.",
+                            Order::Leave | Order::Lure => "Ring me when you need me.",
                         };
                         say(&mut desk.say, n.friend, text);
                     }
@@ -423,6 +536,42 @@ fn menu(
                         say(&mut desk.say, n.friend, "On my way. Get to the street.");
                     }
                 }
+                Pick::Split => {
+                    let share = p.now.as_mut().map_or(0, |n| jobs::half(std::mem::take(&mut n.take)));
+                    let friend = p.chosen_friend();
+                    desk.pay.write(Pay { amount: -share, why: format!("{}'s half", FRIENDS[friend].name) });
+                    p.bond(friend, jobs::thanks(share));
+                    say(&mut desk.say, friend, "Fair is fair. Any time.");
+                }
+                Pick::Settle(i) => {
+                    let share = std::mem::take(&mut p.bonds[i].owed);
+                    desk.pay.write(Pay { amount: -share, why: format!("{}'s half", FRIENDS[i].name) });
+                    p.bond(i, 4);
+                    say(&mut desk.say, i, "Took you long enough. We're good.");
+                }
+                Pick::Bail(i) => {
+                    let bail = std::mem::take(&mut p.bonds[i].bail);
+                    desk.pay.write(Pay { amount: -bail, why: format!("Bail for {}", FRIENDS[i].name) });
+                    p.bonds[i].away = 0.0;
+                    p.bond(i, 6);
+                    say(&mut desk.say, i, "You came for me. I won't forget that.");
+                }
+                Pick::Lure => {
+                    let near = |n: &Now| folk.get(n.who).ok().and_then(|f| a_car(&kept, &cars, f.0.at));
+                    if let Some(n) = &mut p.now {
+                        if n.wheel.is_none()
+                            && let Some(car) = near(n)
+                        {
+                            n.wheel = Some(Wheel::new(car, true, clock.seconds));
+                        }
+                        if let Some(w) = &mut n.wheel {
+                            (w.fetch, w.came, w.over) = (false, false, false);
+                        }
+                        (n.order, n.asked, n.foe) = (Order::Lure, 0.0, None);
+                        n.lure = jobs::Lure::new(clock.seconds);
+                        say(&mut desk.say, n.friend, "Get your head down. I'll take them for a drive.");
+                    }
+                }
                 Pick::Hold(holds) => {
                     if let Some(n) = &mut p.now {
                         n.holds = holds;
@@ -445,7 +594,7 @@ fn menu(
 
 /// Which car the friend could drive now: the one the player sits in, or the last one they drove.
 fn offer(p: &Partner, me: &Body, my_seat: Option<&Seated>, folk: &Query<(&Body, Option<&Seated>), Without<Player>>, cars: &Cars) -> Offer {
-    let Some(n) = &p.now else { return Offer { drive: None, away: false } };
+    let Some(n) = &p.now else { return Offer::default() };
     let theirs = folk.get(n.who).ok();
     let at_wheel = theirs.and_then(|f| f.1).filter(|s| s.seat == 0 && n.wheel.as_ref().is_some_and(|w| w.car == s.car));
     let away = my_seat.is_none() && at_wheel.is_some() && theirs.is_some_and(|f| f.0.at.distance(me.at) > 10.0);
@@ -462,7 +611,16 @@ fn offer(p: &Partner, me: &Body, my_seat: Option<&Seated>, folk: &Query<(&Body, 
             Some(Ok(car))
         }
     });
-    Offer { drive, away }
+    Offer { drive, away, ..default() }
+}
+
+/// They go without their half, and remember it. Whether there was any.
+fn unpaid(p: &mut Partner, worse: i32) -> bool {
+    let Some(n) = p.now.as_mut().filter(|n| n.take > 1) else { return false };
+    let (friend, share) = (n.friend, jobs::half(std::mem::take(&mut n.take)));
+    p.bonds[friend].owed += share;
+    p.bond(friend, -worse);
+    true
 }
 
 // ---- coming and going ---------------------------------------------------------------------------------------------------
@@ -475,14 +633,17 @@ fn seen(town: &Town, view: &View, at: Vec3) -> bool {
 
 /// A place near the player that nobody sees, from which one can walk to them. One try at a time.
 fn place(town: &Town, view: &View, me: Vec3, cars: &[Plan], dice: &mut Dice) -> Option<Vec3> {
-    let (angle, far) = (dice.between(0.0, std::f32::consts::TAU), dice.between(COMES[0], COMES[1]));
-    let p = flat(me) + Vec2::from_angle(angle) * far;
     let world: &Solids = &town.solids;
-    let at = Vec3::new(p.x, world.ground(p, me.y + 1.0, me.y), p.y);
-    if (at.y - me.y).abs() > 1.5 || !nav::stands(world, at.y, p, cars) || seen(town, view, at) {
+    // To somebody on a jetty they come from the shore behind it.
+    let pier = piers::Pier::to(flat(me));
+    let (from, least) = pier.map_or((me, COMES[0]), |a| (Vec3::new(a.root.x, world.ground(a.root, 1.0, 0.0), a.root.y), 1.0));
+    let (angle, far) = (dice.between(0.0, std::f32::consts::TAU), dice.between(least, COMES[1]));
+    let p = flat(from) + Vec2::from_angle(angle) * far;
+    let at = Vec3::new(p.x, world.ground(p, from.y + 1.0, 0.0), p.y);
+    if p.distance(flat(me)) < COMES[0] || (at.y - from.y).abs() > 1.5 || !nav::stands(world, at.y, p, cars) || seen(town, view, at) {
         return None;
     }
-    let way = nav::find(world, me, p, cars);
+    let way = nav::find(world, from, p, cars);
     way.last().is_some_and(|q| q.distance(p) < 1.0).then_some(at)
 }
 
@@ -523,7 +684,12 @@ fn comes(
         }
         return;
     }
+    if p.now.as_ref().is_some_and(|n| n.order != Order::Leave) && !step.mission.is_empty() {
+        // Nobody can help it that work comes in between.
+        unpaid(p, 0);
+    }
     let Some(n) = &mut p.now else { return };
+    p.last = n.friend;
     let (body, owner, gone, rides) = match folk.get(n.who) {
         Ok(f) => f,
         Err(_) => {
@@ -542,6 +708,7 @@ fn comes(
         let friend = n.friend;
         p.bonds[friend].away = hours(&clock) + 24.0;
         p.bond(friend, -3);
+        p.lost = true;
         commands.entity(p.now.take().expect("they were there").who).try_insert(Owner("core"));
         return;
     }
@@ -737,13 +904,13 @@ fn minds(
     mut commands: Commands,
     mut out: Out,
     (lifts, rooms): (Res<Lifts>, Res<Rooms>),
-    kept: Query<(&Owner, &Motion), With<Vehicle>>,
+    (kept, sitting): (Query<(&Owner, &Motion), With<Vehicle>>, Res<Sitting>),
 ) {
     let Ok((_, my, my_seat, dead)) = player.single() else { return };
     let p = &mut *p;
     let Some(n) = &mut p.now else { return };
     let now = clock.seconds;
-    let foe = n.foe.filter(|f| now < f.1).and_then(|(f, _)| {
+    let foe = n.foe.filter(|f| now < f.1 && n.order != Order::Lure).and_then(|(f, _)| {
         let (b, act, .., gone, _) = folk.get(f).ok()?;
         let over = gone || matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp) || b.at.distance(my.at) > 60.0;
         (!over).then_some(b.at + Vec3::Y * 1.2)
@@ -752,6 +919,7 @@ fn minds(
         // They came through it together.
         p.bonds[n.friend].points = (p.bonds[n.friend].points + 1).min(100);
     }
+    let keeps = n.keeps.and_then(|k| folk.get(k).ok()).map(|k| k.0.at + Vec3::Y * 1.3);
     let Ok((body, mut act, mut walk, mut health, seated, gone, enters)) = folk.get_mut(n.who) else { return };
     if gone || enters || matches!(*act, Act::GetIn | Act::GetOut) {
         return;
@@ -793,6 +961,7 @@ fn minds(
             let friend = n.friend;
             p.bonds[friend].away = hours(&clock) + 24.0;
             p.bond(friend, -5);
+            p.lost = true;
             commands.entity(p.now.take().expect("they lie there").who).despawn();
         }
         return;
@@ -803,10 +972,11 @@ fn minds(
     }
 
     // ---- the gun
-    if foe.is_some() && !n.armed {
+    let armed = foe.is_some() || keeps.is_some();
+    if armed && !n.armed {
         n.armed = true;
         out.give.write(GiveWeapon { who: n.who, weapon: GUN.into(), rounds: 72 });
-    } else if foe.is_none() && std::mem::take(&mut n.armed) {
+    } else if !armed && std::mem::take(&mut n.armed) {
         out.take.write(TakeWeapon { who: n.who, weapon: GUN });
     }
 
@@ -854,6 +1024,10 @@ fn minds(
     }
     if std::mem::take(&mut n.rode) {
         (n.walker, n.asked) = (default(), 0.0);
+    }
+
+    if sitting.has(n.who) {
+        return;
     }
 
     // ---- to the car
@@ -928,6 +1102,16 @@ fn minds(
 
     // ---- whoever attacks
     let (mut pose, mut face) = (Act::Move, None);
+    if let Some(chest) = keeps.filter(|_| foe.is_none()) {
+        // The gun on the keeper, from where they see them.
+        let eye = body.at + Vec3::Y * 1.5;
+        if chest.distance(eye) < 9.0 && clear(&town, eye, chest) {
+            (goal, face) = (None, Some(facing(at, flat(chest))));
+            pose = Act::Aim(((chest.y - eye.y) / chest.distance(eye).max(0.5)).asin());
+        } else {
+            goal = Some((flat(chest), 3.2));
+        }
+    }
     if foe.is_none() || wheel.is_some() || ride.is_some() {
         n.cover = (None, 0.0);
     } else if let Some(chest) = foe.filter(|_| now - n.cover.1 > 1.5) {
@@ -977,7 +1161,11 @@ fn minds(
     *walk = match goal {
         Some((to, speed)) => {
             let near = plans(&cars, body.at);
-            let way = n.walker.way(&town.solids, &near, body.at, to, now, clock.dt, &mut 1);
+            let way = match piers::next(at, to) {
+                piers::Next::Land(to) => n.walker.way(&town.solids, &near, body.at, to, now, clock.dt, &mut 1),
+                piers::Next::Straight(to) if to.distance(at) < 0.15 => Vec2::ZERO,
+                piers::Next::Straight(to) => (to - at).normalize_or_zero(),
+            };
             Walk { way, speed: if way == Vec2::ZERO { 0.0 } else { speed }, face, jump: false }
         }
         None => Walk { way: Vec2::ZERO, speed: 0.0, face: face.or((far < 6.0).then(|| facing(at, mine))), jump: false },
@@ -995,12 +1183,14 @@ fn looks_out(
     if working.title.is_empty() {
         return;
     }
+    // Whoever knows the player well keeps their eyes open wider.
+    let better = p.now.as_ref().map_or(0.0, |n| p.bonds[n.friend].points.max(0) as f32 * 0.4);
     let Some(n) = &mut p.now else { return };
     let Ok(body) = folk.get(n.who) else { return };
     if n.down.is_some() || n.order == Order::Leave || n.foe.is_some() || clock.seconds - n.warned < WARNS {
         return;
     }
-    let (eye, sees) = (body.at + Vec3::Y * 1.6, FRIENDS[n.friend].eyes);
+    let (eye, sees) = (body.at + Vec3::Y * 1.6, FRIENDS[n.friend].eyes + better);
     let comes = |b: &Body| b.at.distance(body.at) < sees && clear(&town, eye, b.at + Vec3::Y * 1.4);
     if officers.iter().any(|(b, who)| who.role == Role::Officer && comes(b)) {
         n.warned = clock.seconds;
@@ -1020,7 +1210,7 @@ fn load(mut commands: Commands, mut restored: MessageReader<Restored>, parts: Re
     {
         commands.entity(n.who).despawn();
     }
-    p.coming = None;
+    (p.coming, p.dance, p.lost) = (None, None, false);
     p.bonds = parts.0.get(OWNER).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
 }
 fn save(mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>, p: Res<Partner>) {
@@ -1035,7 +1225,7 @@ fn save(mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>, p: Res<
 mod tests {
     use super::*;
 
-    const NONE: Offer = Offer { drive: None, away: false };
+    const NONE: Offer = Offer { drive: None, away: false, cash: 0, lure: None };
 
     /// They have a mind of their own about whom to shoot.
     #[test]
@@ -1063,11 +1253,11 @@ mod tests {
         let mut p = Partner { now: Some(Now::new(Entity::PLACEHOLDER, 0, 0.0)), ..default() };
         let has = |p: &Partner, o: Offer, pick: Pick| rows(p, false, 0.0, o).iter().any(|r| r.0 == pick && !r.1.greyed);
         assert!(!has(&p, NONE, Pick::Drive(true)));
-        assert!(!has(&p, Offer { drive: Some(Err("no")), away: false }, Pick::Drive(true)));
-        assert!(has(&p, Offer { drive: Some(Ok(Entity::PLACEHOLDER)), away: false }, Pick::Drive(true)));
+        assert!(!has(&p, Offer { drive: Some(Err("no")), ..NONE }, Pick::Drive(true)));
+        assert!(has(&p, Offer { drive: Some(Ok(Entity::PLACEHOLDER)), ..NONE }, Pick::Drive(true)));
         p.now.as_mut().unwrap().wheel = Some(Wheel::new(Entity::PLACEHOLDER, false, 0.0));
         assert!(has(&p, NONE, Pick::Drive(false)) && !has(&p, NONE, Pick::Fetch));
-        assert!(has(&p, Offer { drive: None, away: true }, Pick::Fetch));
+        assert!(has(&p, Offer { away: true, ..NONE }, Pick::Fetch));
     }
 
     #[test]

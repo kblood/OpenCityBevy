@@ -194,6 +194,7 @@ pub(super) fn drives(
     mut told: Told,
 ) {
     let Ok((me, my, my_seat, dead, enters)) = player.single() else { return };
+    let better = p.now.as_ref().map_or(0.0, |n| p.bonds[n.friend].points.max(0) as f32 * 0.002);
     let Some(n) = &mut p.now else { return };
     let (who, name, fights) = (n.friend, FRIENDS[n.friend].name, n.foe.is_some());
     let (order, down) = (n.order, n.down.is_some());
@@ -241,9 +242,10 @@ pub(super) fn drives(
 
     // ---- where to
     let map: &Map = &streets.map;
-    let rush = wanted.stars > 0 || fights;
+    let lures = order == Order::Lure;
+    let rush = wanted.stars > 0 || fights || lures;
     let seen_there = |q: Vec2| seen(&town, &view, Vec3::new(q.x, my.at.y, q.y));
-    let mut pace = if rush { (w.limit * 1.6).max(22.0) } else { w.limit * 0.95 };
+    let mut pace = if rush { (w.limit * 1.6).max(22.0) } else { w.limit * (0.95 + better) };
     let mut stop = true;
     // Where somebody else has the place, one stops behind them.
     w.still = if speed.abs() < 0.3 { w.still + clock.dt } else { 0.0 };
@@ -301,6 +303,19 @@ pub(super) fn drives(
             say(&mut told.say, who, "Here we are.");
         }
         !(w.stands && there(w))
+    } else if lures {
+        // Anywhere, as long as it is away and heard.
+        if (w.goal != Goal::Around || w.driver.left(pose.at) < 70.0 || fresh)
+            && let Some(a) = from()
+        {
+            w.limit = map.lanes[a.lane].limit;
+            w.takes(Goal::Around, map.onward(a, AROUND), pose.at, now);
+        }
+        if now > w.honks + 1.6 {
+            w.honks = now + 0.7;
+        }
+        stop = false;
+        w.goal == Goal::Around
     } else if my_seat.is_none() && (w.fetch || w.own && order == Order::Follow && far > 25.0) {
         // To the kerb nearest to the player.
         let moved = !matches!(w.goal, Goal::Fetch(to) if to.distance(mine) < 25.0);

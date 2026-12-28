@@ -307,6 +307,17 @@ impl Level {
         true
     }
 
+    /// They go after somebody else, whom they take for the suspect. The trail of the player gets no warmer for it.
+    pub fn lured(&mut self, at: Vec3, now: f64) -> bool {
+        if self.stars() == 0 || self.identified() {
+            return false;
+        }
+        let cooling = self.cooling;
+        self.lead_to(at, None, now);
+        (self.cooling, self.on_scene) = (cooling, true);
+        true
+    }
+
     /// A car reached the reported place.
     pub fn on_scene(&mut self) {
         self.on_scene = true;
@@ -433,6 +444,19 @@ mod tests {
         // Somebody sees both.
         l.identify(&new, now);
         assert!(l.fits(&new) && !l.faceless(&new));
+    }
+
+    #[test]
+    fn whoever_is_led_astray_looks_there_and_forgets_the_player_sooner() {
+        let mut l = Level::default();
+        assert!(!l.lured(Vec3::ZERO, 0.0), "nobody looks for anybody");
+        l.at_least(2, Vec3::ZERO, 0.0);
+        l.identify(&at(0.0), 0.0);
+        assert!(!l.lured(Vec3::X * 900.0, 0.1), "they see the player");
+        let now = run(&mut l, 0.1, 5.0, &at(0.0));
+        assert!(l.lured(Vec3::X * 900.0, now) && !l.in_area(Vec3::ZERO));
+        run(&mut l, now, 5.0, &at(0.0));
+        assert!(l.cooling() > 0.0);
     }
 
     #[test]

@@ -370,6 +370,7 @@ pub struct News<'w, 's> {
     clear: MessageReader<'w, 's, ClearStars>,
     set: MessageReader<'w, 's, SetStars>,
     traced: MessageReader<'w, 's, wants::Traced>,
+    decoy: MessageReader<'w, 's, wants::Decoy>,
     pictured: MessageReader<'w, 's, wants::Pictured>,
     bodies: Query<'w, 's, &'static Body, With<Vehicle>>,
     fired: MessageReader<'w, 's, Fired>,
@@ -528,6 +529,11 @@ pub fn hear(
         }
         if p.busted.is_none() {
             p.level.traced(look, body.at, t.driven, now);
+        }
+    }
+    for d in news.decoy.read() {
+        if p.busted.is_none() {
+            p.level.lured(d.0, now);
         }
     }
     for set in news.set.read() {

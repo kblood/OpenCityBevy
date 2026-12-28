@@ -1,0 +1,63 @@
+# The friend gets on the back of a motorcycle, into a boat at the jetty and into a small plane, and off again.
+#   node scripts/smoke.mjs --play scripts/play/partner-seats.txt --out test-results/partner-seats
+# Look at: where they sit, and that they climb in and do not appear there.
+title off
+guard
+unseen
+nocuffs
+weather clear
+hour 13
+place -826 49 -135
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 40
+board plover_plane 30
+partner rides 20
+wait 0.8
+wait 1.5
+shot 01-in-a-plane
+turn 90 0.1
+wait 0.2
+shot 01b-from-the-side
+tap f
+wait 2
+partner walks 8
+# ---- the motorcycle
+place 100.97 136 180
+partner near 45
+set car 104 131 180 basalt_roadster
+wait 1
+board basalt_roadster 20
+partner rides 20
+wait 0.8
+shot 02-on-a-motorcycle
+turn 90 0.1
+wait 0.2
+shot 02b-from-the-side
+hold w 1.2
+shot 03-they-ride
+wait 0.5
+partner rides 1
+hold space 2.5
+tap f
+wait 1.5
+partner walks 8
+# ---- the boat
+place 626.4 55 0
+partner near 50
+board skerry_speedboat 30
+partner rides 25
+wait 0.8
+shot 04-in-a-boat
+turn 180 0.1
+wait 0.2
+shot 04b-from-the-front
+tap f
+wait 4
+partner walks 10
+partner near 15
+shot 05-back-on-the-jetty

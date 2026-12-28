@@ -219,6 +219,7 @@ pub(super) fn stickups(
     (mut crimes, mut calls): (MessageWriter<Crime>, MessageWriter<wants::Witnessed>),
     (mut give, mut attack): (MessageWriter<GiveWeapon>, MessageWriter<Attack>),
     (mut say, rooms, mut opened): (MessageWriter<Say>, Res<wants::BackRooms>, MessageWriter<wants::SafeOpened>),
+    (covered, mut takings): (Res<wants::Covered>, MessageWriter<wants::Takings>),
     mut out: Out,
 ) {
     let Ok((me, body, _, _, seated, down)) = player.single() else { return };
@@ -261,7 +262,8 @@ pub(super) fn stickups(
         let back = backroom::of(shop.id);
         let room = back.and_then(|b| backroom::BACKS.iter().position(|x| std::ptr::eq(x, b))).and_then(|k| rooms.0.get(k)).copied();
         let room = room.unwrap_or_default();
-        let held_up = aimed || threat && !dead && eyes.distance(chest) < 6.0;
+        let kept = covered.0 == Some(keeper) && !dead;
+        let held_up = aimed || kept || threat && !dead && eyes.distance(chest) < 6.0;
         if back.is_some() && aimed && !room.open && post.stickup.state == State::Shaken && post.errand.is_none() {
             prompt.offer(counter::RANK + 2, SAFE);
             if pressed.takes(Action::Interact, &prompt, SAFE) {
@@ -274,7 +276,8 @@ pub(super) fn stickups(
         let mut line = |text: &str| {
             say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
         };
-        for event in post.stickup.tick(Sees { aimed, distance: beside, alive: !dead, grab, hushed: room.hushed, dt: clock.dt }, till, mind)
+        for event in
+            post.stickup.tick(Sees { aimed, distance: beside, alive: !dead, grab, hushed: room.hushed, kept, dt: clock.dt }, till, mind)
         {
             match event {
                 Event::Started => {
@@ -286,6 +289,7 @@ pub(super) fn stickups(
                 }
                 Event::Paid(cash) => {
                     wallet.cash = money::pay(wallet.cash, cash);
+                    takings.write(wants::Takings(cash));
                     out.note(format!("+{} · {}", money::dollars(cash), shop.name), false);
                     out.play("till", keeper_body.at);
                 }
@@ -352,6 +356,7 @@ pub(super) fn stickups(
         let pose = match post.stickup.state {
             State::Robbed => Act::HandsUp,
             State::Fights => Act::Aim(rise),
+            State::Shaken if kept => Act::HandsUp,
             State::Shaken if beside < 16.0 => Act::Cower,
             State::Shaken => Act::CallPhone,
             State::Calm if scared => Act::Cower,

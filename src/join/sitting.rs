@@ -3,7 +3,7 @@
 //!
 //! Cost: one look through the list of seats in a frame, and only while the player stands or walks.
 
-use super::{rooms::Rooms, solids::Hidden};
+use super::{partner::Partner, rooms::Rooms, solids::Hidden};
 use crate::collide::World;
 use bevy::prelude::*;
 use oc_contract::*;
@@ -31,7 +31,11 @@ impl Plugin for SittingJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Sitting>().add_systems(
             Update,
-            (places.in_set(Phase::Think), offers.in_set(Phase::Think).after(places), sits.after(Phase::Think).before(Phase::Move))
+            (
+                places.in_set(Phase::Think),
+                (offers, joins).chain().in_set(Phase::Think).after(places),
+                (sits, friend_sits).chain().after(Phase::Think).before(Phase::Move),
+            )
                 .run_if(resource_exists::<Town>),
         );
     }
@@ -72,8 +76,20 @@ struct Now {
 pub struct Sitting {
     all: Vec<Place>,
     now: Option<Now>,
+    /// The friend who comes along, beside the player.
+    friend: Option<(Entity, Now)>,
+    /// No seat for them was found before that.
+    looked: f64,
 }
 impl Sitting {
+    /// Whether this friend is on the way to a seat, on it, or getting up from it.
+    pub fn has(&self, friend: Entity) -> bool {
+        self.friend.is_some_and(|f| f.0 == friend)
+    }
+    /// Both of them sit.
+    pub fn together(&self) -> bool {
+        self.sits() && self.friend.is_some_and(|f| f.1.step == Step::Sits)
+    }
     pub fn sits(&self) -> bool {
         self.now.is_some_and(|n| n.step == Step::Sits)
     }
@@ -129,6 +145,16 @@ fn stand(place: &Place, me: Vec2, solids: &World) -> Option<Vec3> {
     all.iter().filter_map(free).min_by(|a, b| flat(*a).distance_squared(me).total_cmp(&flat(*b).distance_squared(me)))
 }
 
+/// Somebody is where one would sit.
+fn on(b: &Body, seat: Vec3) -> bool {
+    flat(b.at).distance_squared(flat(seat)) < 0.25 && (b.at.y - seat.y).abs() < 1.0
+}
+/// Where one stands before this seat, if it is there and nobody has it.
+fn free(p: &Place, me: Vec2, town: &Town, hidden: &Hidden, taken: &dyn Fn(Vec3) -> bool) -> Option<Vec3> {
+    let there = p.bench.is_none_or(|b| !hidden.has(Hidden::key(b)) && town.solids.ground(flat(p.at), p.at.y + 1.2, 0.0) > p.at.y + 0.3);
+    stand(p, me, &town.solids).filter(|_| there && !taken(p.at))
+}
+
 type Hero = (&'static Body, &'static Act, Has<Seated>, Has<Dead>);
 
 fn offers(
@@ -161,13 +187,8 @@ fn offers(
     };
     let mut near: Vec<&Place> = sitting.all.iter().filter(|p| (p.at.y - body.at.y).abs() < 0.6 && far(p) < REACH).collect();
     near.sort_by(|a, b| far(a).total_cmp(&far(b)));
-    let found = near.into_iter().find_map(|p| {
-        let seat = flat(p.at);
-        let there = p.bench.is_none_or(|b| !hidden.has(Hidden::key(b)) && town.solids.ground(seat, p.at.y + 1.2, 0.0) > p.at.y + 0.3);
-        let free = folk.iter().all(|b| flat(b.at).distance_squared(seat) > 0.25 || (b.at.y - p.at.y).abs() > 1.0);
-        let stand = stand(p, me, &town.solids).filter(|_| there && free)?;
-        Some((*p, stand))
-    });
+    let taken = |seat: Vec3| folk.iter().any(|b| on(b, seat));
+    let found = near.into_iter().find_map(|p| Some((*p, free(p, me, &town, &hidden, &taken)?)));
     let Some((place, stand)) = found else { return };
     let stool = place.up > STOOL.0 && flat(place.at).distance(me) < STOOL.1;
     prompt.offer(if stool { STOOL.2 } else { RANK }, LINE);
@@ -187,9 +208,10 @@ fn turned(from: f32, to: f32) -> f32 {
     (to - from + TAU * 1.5).rem_euclid(TAU) - PI
 }
 
+type SitterItem<'w> = (Entity, Mut<'w, Body>, Mut<'w, Motion>, Mut<'w, Walk>, Mut<'w, Act>, bool, bool);
 type Sitter = (Entity, &'static mut Body, &'static mut Motion, &'static mut Walk, &'static mut Act, Has<Seated>, Has<Dead>);
 
-/// Brings them there, lowers them and lets them up again. Core has already set its own wish for this frame.
+/// Brings the player there, lowers them and lets them up again. Core has already set its own wish for this frame.
 fn sits(
     mut commands: Commands,
     (clock, pressed): (Res<Clock>, Res<Pressed>),
@@ -197,44 +219,90 @@ fn sits(
     mut hero: Query<Sitter, With<Player>>,
 ) {
     let Some(mut now) = sitting.now else { return };
-    let Ok((me, mut body, mut motion, mut walk, mut act, seated, dead)) = hero.single_mut() else { return };
-    let place = now.place;
-    now.time += clock.dt;
+    let Ok(mut who) = hero.single_mut() else { return };
     let pushes = pressed.focus == Focus::Game && pressed.step.length() > 0.4;
     now.still |= !pushes;
-    let leaves = pushes && now.still;
+    let leaves = pushes && now.still || now.step != Step::Goes && pressed.now(Action::Jump);
+    sitting.now = step(&mut commands, now, clock.dt, leaves, &mut who);
+}
+
+/// A friend who comes along sits down near the player.
+fn joins(
+    (town, hidden, clock, partner): (Res<Town>, Res<Hidden>, Res<Clock>, Option<Res<Partner>>),
+    mut sitting: ResMut<Sitting>,
+    folk: Query<(Entity, &Body), (With<Person>, Without<Player>, Without<Seated>)>,
+) {
+    let Some(mine) = sitting.now.filter(|n| n.step == Step::Sits && sitting.friend.is_none() && clock.seconds > sitting.looked) else {
+        return;
+    };
+    let Some((who, body)) = partner.and_then(|p| p.follows()).and_then(|f| folk.get(f).ok()) else { return };
+    sitting.looked = clock.seconds + 1.0;
+    let seat = mine.place;
+    let far = |p: &Place| flat(p.at).distance(flat(seat.at));
+    if body.at.distance(seat.at) > 5.0 || (body.at.y - mine.stand.y).abs() > 0.6 {
+        return;
+    }
+    let mut near: Vec<&Place> =
+        sitting.all.iter().filter(|p| **p != seat && (p.at.y - seat.at.y).abs() < 0.6 && (0.4..4.0).contains(&far(p))).collect();
+    near.sort_by(|a, b| far(a).total_cmp(&far(b)));
+    let taken = |seat: Vec3| folk.iter().any(|(e, b)| e != who && on(b, seat));
+    // They walk straight there, so nothing may be in the way.
+    let clear = |to: Vec3| {
+        let (from, way) = (body.at + Vec3::Y * 0.4, (to - body.at).with_y(0.0));
+        way.length() < 0.3 || town.solids.sweep(from, way.normalize(), way.length(), 0.25) > way.length() - 0.05
+    };
+    let found = near.into_iter().find_map(|p| Some((*p, free(p, flat(body.at), &town, &hidden, &taken).filter(|s| clear(*s))?)));
+    if let Some((place, stand)) = found {
+        sitting.friend = Some((who, Now { place, stand, step: Step::Goes, time: -2.0, still: true }));
+    }
+}
+
+/// They get up when the player does, and when they have something else to do.
+fn friend_sits(
+    mut commands: Commands,
+    (clock, partner): (Res<Clock>, Option<Res<Partner>>),
+    mut sitting: ResMut<Sitting>,
+    mut folk: Query<Sitter, (With<Person>, Without<Player>)>,
+) {
+    let Some((who, now)) = sitting.friend else { return };
+    let stays = sitting.sits() && partner.is_some_and(|p| p.follows() == Some(who));
+    sitting.friend = folk.get_mut(who).ok().and_then(|mut f| step(&mut commands, now, clock.dt, !stays, &mut f)).map(|now| (who, now));
+}
+
+/// One frame of somebody who goes to a seat, sits or gets up. Nothing when that is over.
+fn step(commands: &mut Commands, mut now: Now, dt: f32, leaves: bool, who: &mut SitterItem) -> Option<Now> {
+    let (me, body, motion, walk, act, seated, dead) = who;
+    let place = now.place;
+    now.time += dt;
     if now.step == Step::Goes {
         let way = flat(now.stand) - flat(body.at);
         let far = way.length();
-        if leaves || seated || dead || *act != Act::Move || now.time > GIVES_UP {
-            sitting.now = None;
-            return;
+        if leaves || *seated || *dead || **act != Act::Move || now.time > GIVES_UP {
+            return None;
         }
         let look = if far > 0.35 { way.x.atan2(way.y) } else { place.yaw };
         let speed = if far > 0.05 { (far * 5.0).clamp(0.3, 1.6) } else { 0.0 };
-        *walk = Walk { way: way.normalize_or_zero(), speed, face: Some(look), jump: false };
+        **walk = Walk { way: way.normalize_or_zero(), speed, face: Some(look), jump: false };
         if far < 0.12 && turned(body.yaw, place.yaw).abs() < 0.4 {
             (now.step, now.time, now.stand) = (Step::Lowers, 0.0, body.at);
-            *motion = Motion::Guided;
-            *act = Act::Sit;
-            commands.entity(me).try_insert(pose(place.up));
+            **motion = Motion::Guided;
+            **act = Act::Sit;
+            commands.entity(*me).try_insert(pose(place.up));
         }
-        sitting.now = Some(now);
-        return;
+        return Some(now);
     }
     // Shot, run over, arrested, or taken somewhere else: that is not ours any more.
     let far = body.at.distance(now.stand).min(body.at.distance(place.at));
-    if seated || dead || *motion != Motion::Guided || far > 1.0 {
-        commands.entity(me).try_remove::<Posed>();
-        if *act == Act::Sit {
-            *act = Act::Move;
+    if *seated || *dead || **motion != Motion::Guided || far > 1.0 {
+        commands.entity(*me).try_remove::<Posed>();
+        if **act == Act::Sit {
+            **act = Act::Move;
         }
         motion.set_if_neq(Motion::Free);
-        sitting.now = None;
-        return;
+        return None;
     }
-    *walk = Walk::default();
-    if now.step != Step::Rises && (leaves || pressed.now(Action::Jump) || *act != Act::Sit) {
+    **walk = Walk::default();
+    if now.step != Step::Rises && (leaves || **act != Act::Sit) {
         // Half down is half up.
         let done = if now.step == Step::Lowers { (now.time / TAKES).min(1.0) } else { 1.0 };
         (now.step, now.time) = (Step::Rises, (1.0 - done) * TAKES);
@@ -247,25 +315,24 @@ fn sits(
     };
     let s = down * down * (3.0 - 2.0 * down);
     body.at = now.stand.lerp(place.at, s);
-    body.yaw += turned(body.yaw, place.yaw) * (clock.dt * 10.0).min(1.0);
+    body.yaw += turned(body.yaw, place.yaw) * (dt * 10.0).min(1.0);
     body.velocity = Vec3::ZERO;
     match now.step {
         Step::Lowers if t >= 1.0 => (now.step, now.time) = (Step::Sits, 0.0),
         Step::Rises => {
             // The legs stretch while they come forward.
-            commands.entity(me).try_remove::<Posed>();
-            if *act == Act::Sit {
-                *act = Act::Move;
+            commands.entity(*me).try_remove::<Posed>();
+            if **act == Act::Sit {
+                **act = Act::Move;
             }
             if t >= 1.0 {
-                *motion = Motion::Free;
-                sitting.now = None;
-                return;
+                **motion = Motion::Free;
+                return None;
             }
         }
         _ => {}
     }
-    sitting.now = Some(now);
+    Some(now)
 }
 
 #[cfg(test)]
@@ -280,7 +347,7 @@ mod tests {
         let solids = World::from_boxes(vec![Obb::new(Vec3::Y * 0.425, Vec3::new(1.8, 0.85, 0.6), 0.0, 0.0, Kind::Solid)]);
         app.insert_resource(Town { city: default(), solids: std::sync::Arc::new(solids), folder: default() })
             .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
-            .insert_resource(Sitting { all: vec![bench], now: None })
+            .insert_resource(Sitting { all: vec![bench], ..default() })
             .init_resource::<Hidden>()
             .init_resource::<Held>()
             .init_resource::<Menu>()

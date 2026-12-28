@@ -29,6 +29,11 @@ pub struct Traced {
     pub driven: bool,
 }
 
+/// Somebody leads them a dance here, so that they look here and not for the player. **Core writes it** from the friend who comes along,
+/// **this crate answers**, unless an officer has the player in sight.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Decoy(pub Vec3);
+
 /// What the player looks like at this moment, for descriptions. **The wardrobe writes it**, by way of core. Nothing means that nobody
 /// goes by clothes.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

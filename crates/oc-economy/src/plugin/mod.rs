@@ -89,6 +89,8 @@ impl Plugin for EconomyPlugin {
             .init_resource::<wants::Ajar>()
             .init_resource::<wants::Lift>()
             .init_resource::<wants::BackRooms>()
+            .init_resource::<wants::Covered>()
+            .add_message::<wants::Takings>()
             .add_message::<wants::SafeOpened>()
             .init_resource::<wants::Rebate>()
             .init_resource::<Desk>()
