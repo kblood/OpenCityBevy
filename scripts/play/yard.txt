@@ -1,0 +1,58 @@
+# The driving yard south of the city: the cones, a run at the slow lane, and a cone knocked over in the parking test.
+#   node scripts/smoke.mjs --play scripts/play/yard.txt --out test-results/yard
+title off
+tap backspace
+guard
+weather clear
+hour 14
+
+place 152 517 0
+wait 4
+shot yard-01-the-yard
+set car 162 522.8 0 mote_hatch
+wait 1
+walk 159.5 521 20
+board mote_hatch 20
+stars 0
+wait 2
+reads 10 THE SLOW LANE
+shot yard-02-at-the-lane
+tap e
+wait 0.5
+reads 5 INTO THE LANE
+steer 161.2 531 1.6
+shot yard-03-down-the-lane
+steer 160.8 535 1.6
+steer 161.2 539 1.6
+steer 162 543 1.6
+steer 162.8 547 1.6
+shot yard-04-between-the-cones
+steer 163.2 551 1.6
+steer 162.8 555 1.6
+steer 162 562.5 1.6
+hold space 1
+shot yard-05-what-came-of-it
+state
+
+# The parking test, straight into its first cone.
+park 152 522.8 0
+wait 1
+reads 10 PARKING TEST
+tap e
+wait 0.5
+reads 5 WEAVE ROUND CONE 1
+hold w 2.6
+shot yard-06-a-cone-goes
+hold space 1.5
+shot yard-07-and-lies-there
+state
+
+# And the three lines.
+park 142 522.8 0
+wait 1
+reads 10 STOP AT THE LINES
+tap e
+wait 0.5
+reads 5 LINE 1
+shot yard-08-the-first-line
+state

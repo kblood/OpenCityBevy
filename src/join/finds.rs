@@ -21,6 +21,7 @@ use oc_finds::{
     crickets::{CART_AT, CRICKETS},
     ramps::{self, Part, RAMPS},
     wants::{Beside, CRICKETS as MOST, Facts, GATES, Given, Launch, Pace, Scene},
+    yard,
 };
 use oc_missions::plugin::Desk;
 use oc_sky::wants::Beacons;
@@ -41,7 +42,7 @@ impl Plugin for FindsJoin {
                     beside.after(super::air::camera).in_set(Phase::Move),
                 ),
             )
-            .add_systems(Update, (timber, crickets, gates).in_set(Phase::Show).run_if(drawn));
+            .add_systems(Update, (timber, crickets, gates, cones).in_set(Phase::Show).run_if(drawn));
     }
 }
 
@@ -83,13 +84,14 @@ fn missions(desk: Option<Res<Desk>>, pressed: Res<Pressed>, mut facts: ResMut<Fa
 fn solids(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut built: Local<bool>) {
     let (Some(mut town), Some(mut game)) = (town, game) else { return };
     if !std::mem::replace(&mut *built, true) {
-        edit(&mut town, &mut game, |world| world.add(ramps::solids()));
+        edit(&mut town, &mut game, |world| world.add(ramps::solids().chain(yard::parts().iter().filter_map(Part::obb))));
     }
 }
 
 /// The ramps' lamps and the lantern on the cart are seen from far away.
 fn lamps(mut beacons: ResMut<Beacons>) {
     beacons.0.extend(RAMPS.iter().flat_map(|r| r.lamps()).map(|at| (at, ramps::AMBER)));
+    beacons.0.extend(yard::parts().iter().filter(|p| p.lamp).map(|p| (p.centre, ramps::AMBER)));
     beacons.0.extend(ramps::cart().iter().filter(|p| p.lamp).map(|p| (p.centre, ramps::AMBER)));
 }
 
@@ -152,7 +154,8 @@ fn timber(mut commands: Commands, stage: Res<Stage>, mut meshes: ResMut<Assets<M
         return;
     }
     let ramps = RAMPS.iter().map(|r| (r.place(-r.length() / 2.0, 0.0), r.parts()));
-    for (centre, parts) in ramps.chain([(Vec2::new(CART_AT.x, CART_AT.z), ramps::cart())]) {
+    let others = [(Vec2::new(CART_AT.x, CART_AT.z), ramps::cart()), (Vec2::new(yard::AT.x, yard::AT.z), yard::parts())];
+    for (centre, parts) in ramps.chain(others) {
         let patch = Patch { centre, detail: false, gone: false };
         commands.spawn((dress(&stage, &mut meshes, build(&parts)), MeshTag::new(0), Transform::IDENTITY, Visibility::Hidden, patch));
     }
@@ -296,6 +299,53 @@ fn gates(
             (place, TAG_TINT | g.colour & 0xff_ffff)
         });
         put(&mut drawn, *e, new);
+    }
+}
+
+/// A cone 0.7 m high round its foot, orange with two white bands.
+fn cone() -> (Mesh, Aabb) {
+    let mut out = Builder::default();
+    let [orange, white, dark] = [0xe0_5a22, 0xf0_ece0, 0x2c_2a28].map(|hex| Paint::new(hex, Layer::Plain));
+    out.block(Vec3::Y * 0.02, Vec3::new(0.38, 0.04, 0.38), dark);
+    for (i, paint) in [orange, white, orange, white, orange].into_iter().enumerate() {
+        let wide = 0.27 - 0.045 * i as f32;
+        for turn in [0.0, std::f32::consts::FRAC_PI_4] {
+            let half = Vec3::new(wide, 0.132, wide) / 2.0;
+            out.cuboid(Vec3::Y * (0.105 + 0.13 * i as f32), half, Mat3::from_rotation_y(turn), 0x3f, paint, paint);
+        }
+    }
+    out.finish()
+}
+
+/// They fall and roll rather than lie there at once.
+fn cones(
+    mut commands: Commands,
+    (stage, scene, clock): (Res<Stage>, Res<Scene>, Res<Clock>),
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut made: Local<Vec<Entity>>,
+    mut drawn: Query<Pooled>,
+) {
+    if made.is_empty() {
+        if !scene.cones.is_empty() {
+            *made = pool(&mut commands, dress(&stage, &mut meshes, cone()), scene.cones.len());
+        }
+        return;
+    }
+    let part = 1.0 - (-9.0 * clock.dt).exp();
+    for (i, e) in made.iter().enumerate() {
+        let to = scene.cones.get(i).map(|(at, fell)| match fell {
+            None => Transform::from_translation(*at),
+            Some(way) => Transform::from_translation(*at + Vec3::Y * 0.15)
+                .with_rotation(Quat::from_rotation_y(*way) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        });
+        let was = drawn.get(*e).ok().filter(|d| *d.2 == Visibility::Visible).map(|d| *d.0);
+        let new = to.map(|to| match was {
+            Some(was) if was.translation.distance_squared(to.translation) > 1e-5 => {
+                Transform { translation: was.translation.lerp(to.translation, part), rotation: was.rotation.slerp(to.rotation, part), ..to }
+            }
+            _ => to,
+        });
+        put(&mut drawn, *e, new.map(|at| (at, TAG_TINT | 0xff_ffff)));
     }
 }
 

@@ -12,6 +12,8 @@ pub enum Fun {
     /// One of the [`CABINETS`].
     Arcade(usize),
     Range,
+    /// The boards of the range in the order of their lamps.
+    Lights,
     Golf,
     /// A place among [`PIERS`].
     Pier(usize),
@@ -22,6 +24,8 @@ pub enum Fun {
     /// The pool table.
     Pool,
     Darts,
+    /// One of the [`TABLES`].
+    Table(usize),
 }
 
 /// A place to fish from: where one stands, about how high, and which way the water is.
@@ -54,6 +58,8 @@ pub const PLAYS: f32 = 0.76;
 /// Where to talk to the keepers, who stand behind counters.
 pub const GOLF_DESK: Vec2 = Vec2::new(51.0, 66.6);
 pub const RANGE_DESK: Vec2 = Vec2::new(70.0, 215.6);
+/// Where the lights of the range begin.
+pub const LIGHTS_DESK: Vec2 = Vec2::new(crate::lights::STAND.x, RANGE_DESK.y);
 pub const STALL: Vec2 = Vec2::new(606.9, 76.0);
 pub const COURT: Vec2 = Vec2::new(112.0, 44.0);
 
@@ -63,6 +69,15 @@ const ROUND: f32 = 2.9;
 /// The middle of the dartboard on the hall's west wall, over its floor, and the line one throws from, seen from the table.
 pub const BOARD: Vec3 = Vec3::new(POOL.x - 4.08, 1.73, POOL.y + 2.15);
 pub const OCHE: Vec2 = Vec2::new(-1.7, 2.15);
+/// The tables for four in a row, pairs and the highest card, their middle one's place, and how high they are.
+pub const TABLES_AT: Vec2 = Vec2::new(90.2, 67.6);
+pub const TABLES: [Vec2; 3] = [Vec2::new(87.6, 67.6), TABLES_AT, Vec2::new(92.8, 67.6)];
+pub const TOP: f32 = 1.02;
+/// Where the player and whoever plays against them stand, seen from a table.
+pub const PLAYER: Vec2 = Vec2::new(0.0, 0.74);
+pub const THEY: Vec2 = Vec2::new(0.0, -0.74);
+/// Who plays there, among [`KEEPERS`].
+pub const HOST: usize = 4;
 /// Who plays pool against the player, among [`KEEPERS`].
 pub const RIVAL: usize = 3;
 
@@ -74,14 +89,14 @@ pub struct Keeper {
     pub name: &'static str,
     pub greets: &'static str,
 }
-pub const KEEPERS: [Keeper; 4] = [
+pub const KEEPERS: [Keeper; 5] = [
     Keeper { at: Vec2::new(51.0, 64.2), yaw: 0.0, seed: 90_211, name: "Greenkeeper", greets: "Six holes, par fifteen. Mind the mill." },
     Keeper {
         at: Vec2::new(73.4, 214.6),
         yaw: -FRAC_PI_2,
         seed: 90_422,
         name: "Range master",
-        greets: "Three rounds of eight. Point it north and nowhere else.",
+        greets: "Three rounds of eight, or follow the lights for nothing. Point it north.",
     },
     Keeper {
         at: Vec2::new(609.6, 76.0),
@@ -96,6 +111,13 @@ pub const KEEPERS: [Keeper; 4] = [
         seed: 90_844,
         name: "Pool player",
         greets: "Pool for ten, darts for five. The winner takes it all.",
+    },
+    Keeper {
+        at: Vec2::new(90.2, 66.86),
+        yaw: 0.0,
+        seed: 91_055,
+        name: "Card player",
+        greets: "Discs, pairs or the highest card? Pick a table.",
     },
 ];
 
@@ -117,10 +139,14 @@ pub fn near(at: Vec3) -> Option<(Fun, f32)> {
         offer(Fun::Arcade(i), c + Vec2::Y * PLAYS, 1.0);
     }
     offer(Fun::Range, RANGE_DESK, 2.2);
+    offer(Fun::Lights, LIGHTS_DESK, 1.7);
     offer(Fun::Golf, GOLF_DESK, 2.0);
     offer(Fun::Stall, STALL, 1.8);
     offer(Fun::Pool, POOL, ROUND);
     offer(Fun::Darts, POOL + OCHE, 1.1);
+    for (i, t) in TABLES.into_iter().enumerate() {
+        offer(Fun::Table(i), t + PLAYER, 0.95);
+    }
     for (i, pier) in PIERS.iter().enumerate().filter(|q| (q.1.at.y - at.y).abs() < 1.2 && at.x < STAGES) {
         offer(Fun::Pier(i), Vec2::new(pier.at.x, pier.at.z), 1.7);
     }
@@ -134,6 +160,7 @@ pub fn marks() -> Vec<(String, Vec3)> {
         ("leisure/golf".to_owned(), ground(GOLF_DESK)),
         ("leisure/arcade".to_owned(), ground(ARCADE)),
         ("leisure/pool".to_owned(), ground(POOL)),
+        ("leisure/tables".to_owned(), ground(TABLES_AT)),
         ("leisure/court".to_owned(), ground(COURT)),
         ("leisure/range".to_owned(), ground(RANGE_DESK)),
         ("leisure/stall".to_owned(), ground(STALL)),
@@ -168,6 +195,7 @@ pub fn lamps() -> Vec<(Vec3, f32)> {
         at(COURT.x + 8.2, 5.0, COURT.y, 13.0),
         at(ARCADE.x, 2.9, ARCADE.y + 1.2, 9.0),
         at(POOL.x, 3.0, POOL.y, 9.0),
+        at(TABLES_AT.x, 2.7, TABLES_AT.y, 8.0),
         at(r.x, 2.8, r.z + 1.0, 9.0),
         at(r.x - 9.5, 4.5, r.z - 16.0, 13.0),
         at(r.x + 9.5, 4.5, r.z - 16.0, 13.0),
@@ -182,7 +210,13 @@ mod tests {
     #[test]
     fn every_place_answers_where_its_player_stands() {
         let feet = |p: Vec2| Vec3::new(p.x, 0.16, p.y);
-        for (p, fun) in [(GOLF_DESK, Fun::Golf), (RANGE_DESK, Fun::Range), (STALL, Fun::Stall), (hoops::SPOTS[0], Fun::Hoops)] {
+        for (p, fun) in [
+            (GOLF_DESK, Fun::Golf),
+            (RANGE_DESK, Fun::Range),
+            (LIGHTS_DESK, Fun::Lights),
+            (STALL, Fun::Stall),
+            (hoops::SPOTS[0], Fun::Hoops),
+        ] {
             assert_eq!(near(feet(p)).map(|n| n.0), Some(fun));
         }
         assert_eq!(near(feet(CABINETS[2] + Vec2::Y * PLAYS)).map(|n| n.0), Some(Fun::Arcade(2)));
@@ -191,6 +225,7 @@ mod tests {
         }
         assert_eq!(near(feet(POOL + Vec2::Y * 2.0)).map(|n| n.0), Some(Fun::Pool));
         assert_eq!(near(feet(POOL + OCHE)).map(|n| n.0), Some(Fun::Darts));
+        assert_eq!(near(feet(TABLES[1] + PLAYER)).map(|n| n.0), Some(Fun::Table(1)));
         assert_eq!(near(Vec3::new(79.0, 0.16, 90.0)), None);
         assert_eq!(near(PIERS[0].at - Vec3::Y * 3.0), None, "not from the water below");
         // The hospital's door, the cash machines and the race over the square have their own ground.

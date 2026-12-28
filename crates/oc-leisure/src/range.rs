@@ -89,6 +89,36 @@ pub fn resting() -> [Board; BOARDS] {
     std::array::from_fn(|i| Board::new(STAND.x - 5.0 + 2.5 * i as f32, STAND.z - [15.0, 18.0, 13.5, 18.0, 15.0][i]))
 }
 
+/// What a pellet meets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Met {
+    /// Which one, where, and how far from its middle.
+    Board(usize, Vec3, f32),
+    Earth(Vec3),
+    Nothing,
+}
+pub fn meet(boards: &[Board], eye: Vec3, way: Vec3) -> Met {
+    if way.z > -0.1 {
+        return Met::Nothing;
+    }
+    let on = |z: f32| eye + way * ((z - eye.z) / way.z);
+    // The nearest board that stands.
+    let mut hit: Option<(usize, f32)> = None;
+    for (i, b) in boards.iter().enumerate().filter(|b| b.1.up > 0.6) {
+        let off = on(b.at.z) - b.at;
+        let far = off.x.hypot(off.y);
+        if far < RINGS[2].0 && hit.is_none_or(|h| boards[h.0].at.z < b.at.z) {
+            hit = Some((i, far));
+        }
+    }
+    let earth = on(BACK);
+    match hit {
+        Some((i, far)) => Met::Board(i, on(boards[i].at.z), far),
+        None if (0.0..4.5).contains(&earth.y) => Met::Earth(earth),
+        None => Met::Nothing,
+    }
+}
+
 impl Range {
     pub fn total(&self) -> u32 {
         self.points.iter().sum()
@@ -179,30 +209,14 @@ impl Range {
     }
 
     fn shoot(&mut self, eye: Vec3, way: Vec3, news: &mut Vec<News>) {
-        if way.z > -0.1 {
-            return;
-        }
-        let on = |z: f32| eye + way * ((z - eye.z) / way.z);
-        // The nearest board that the pellet meets.
-        let mut hit: Option<(usize, f32)> = None;
-        for (i, b) in self.boards.iter().enumerate().filter(|b| b.1.up > 0.6) {
-            let off = on(b.at.z) - b.at;
-            let far = off.x.hypot(off.y);
-            if far < RINGS[2].0 && hit.is_none_or(|h| self.boards[h.0].at.z < b.at.z) {
-                hit = Some((i, far));
-            }
-        }
-        let Some((i, far)) = hit else {
-            let at = on(BACK);
-            if at.y > 0.0 && at.y < 4.5 {
-                news.push(News::Dust(at));
-            }
-            return;
+        let (i, at, far) = match meet(&self.boards, eye, way) {
+            Met::Board(i, at, far) => (i, at, far),
+            Met::Earth(at) => return news.push(News::Dust(at)),
+            Met::Nothing => return,
         };
         let points = RINGS.iter().find(|r| far < r.0).map_or(0, |r| r.1);
         self.points[self.round] += points;
         let b = &mut self.boards[i];
-        let at = on(b.at.z);
         b.hole = Some((at.x - b.at.x, at.y - b.at.y));
         if self.round == 1 {
             b.wants_up = false;

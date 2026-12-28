@@ -352,3 +352,47 @@ fn a_cricket_is_left_when_the_key_was_for_something_else() {
         assert_eq!(get::<Book>(&app).has(0), shown);
     }
 }
+
+#[test]
+fn the_yard_pays_once_a_day_and_its_cones_fall() {
+    use crate::yard::{AT, HALF, PAYS, STARTS, place, yaw};
+    let start = place(STARTS[2]);
+    let (mut app, me) = app(start);
+    let all = get::<Scene>(&app).cones.len();
+    assert!(all > 30 && get::<Blips>(&app).0.contains_key("finds.yard0"));
+    let car = seat(&mut app, me, start, yaw());
+    run(&mut app, 0.1);
+    assert_eq!(prompt(&app), "E  THE SLOW LANE");
+    // Down the lane at a metre and a half a second; the first time pays, the second does not.
+    for paid in [1, 1] {
+        tap(&mut app);
+        run(&mut app, 0.01);
+        assert!(prompt(&app).contains("INTO THE LANE"), "{}", prompt(&app));
+        for i in 0..38 * 20 {
+            let z = STARTS[2].y - i as f32 / 20.0;
+            let x = -10.0 + 1.2 * ((14.0 - z) / 32.0 * std::f32::consts::TAU).sin() * f32::from(z < 14.0);
+            let at = place(Vec2::new(x, z));
+            put(&mut app, car, at);
+            put(&mut app, me, at);
+            app.world_mut().get_mut::<Body>(car).unwrap().velocity = (place(-Vec2::Y) - AT) * 1.5;
+            run(&mut app, 0.03);
+        }
+        assert_eq!((get::<Heard>(&app).pays.len(), get::<Heard>(&app).pays[0]), (paid, PAYS[2]), "{:?}", get::<Heard>(&app).notes);
+        put(&mut app, car, start);
+        run(&mut app, 0.1);
+        assert!(prompt(&app).starts_with("E  THE SLOW LANE · BEST 2"), "{}", prompt(&app));
+    }
+    // Askew on a cone.
+    put(&mut app, car, place(Vec2::new(0.0, -1.5)));
+    run(&mut app, 0.1);
+    let fell = |app: &App| get::<Scene>(app).cones.iter().filter(|c| c.1.is_some()).count();
+    assert_eq!((fell(&app), get::<Scene>(&app).cones.len()), (1, all));
+    // Far away they are gone, and stand again afterwards.
+    put(&mut app, me, AT + Vec3::X * 400.0);
+    run(&mut app, 0.1);
+    assert!(get::<Scene>(&app).cones.is_empty());
+    put(&mut app, me, AT + Vec3::X * HALF.x);
+    put(&mut app, car, AT + Vec3::X * 40.0);
+    run(&mut app, 0.1);
+    assert_eq!((fell(&app), get::<Scene>(&app).cones.len()), (0, all));
+}

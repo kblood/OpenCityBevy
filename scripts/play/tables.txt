@@ -1,0 +1,76 @@
+# The three tables beside the arcade: four in a row, pairs and the highest card; the card player walks from one to the next.
+#   node scripts/smoke.mjs --play scripts/play/tables.txt --out test-results/tables
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 90 73 180
+wait 6
+shot tables-01-under-the-roof
+walk 87.6 68.5
+wait 1
+reads 20 FOUR IN A ROW
+tap e
+wait 4
+shot tables-02-four-in-a-row
+tap fire
+wait 0.3
+shot tables-03-it-falls
+wait 1.6
+shot tables-04-they-choose
+wait 2
+hold d 0.3
+tap fire
+wait 4
+hold a 0.5
+tap fire
+wait 4
+shot tables-05-some-turns-later
+state
+tap e
+wait 1
+walk 90.2 68.5
+wait 1
+turn 180 0
+reads 20 PAIRS
+tap e
+wait 4
+shot tables-06-pairs
+tap fire
+wait 0.8
+hold d 0.3
+wait 0.2
+shot tables-07-one-is-open
+tap fire
+wait 0.9
+shot tables-08-two-are-open
+wait 5
+shot tables-09-they-turn-some
+state
+tap e
+wait 1
+walk 92.8 68.5
+wait 1
+turn 180 0
+reads 20 HIGHEST CARD
+tap e
+wait 4
+shot tables-10-the-highest-card
+tap fire
+wait 1
+shot tables-11-one-is-drawn
+wait 1.3
+shot tables-12-both-are
+wait 5
+tap fire
+wait 4
+shot tables-13-further-on
+tap e
+wait 2
+turn 150 0.1
+wait 1
+shot tables-14-left
+state

@@ -28,6 +28,8 @@ pub enum Prop {
     Target,
     /// Where a pellet hit.
     Hole,
+    /// The lamp over a board, 0.2 m wide round its middle: dark, lit, right or wrong.
+    Lamp(crate::lights::Lamp),
     /// The four sails of the mill, turning about z; one is 1.95 m long and hangs down.
     Sails,
     /// The shining screen of a cabinet by its number, 0.62 by 0.42 m; it looks along +z.
@@ -51,6 +53,10 @@ pub enum Prop {
     /// A dartboard round its middle, which looks along +z; and a dart along +z, its tip at the origin.
     DartBoard,
     Dart,
+    /// A disc for four in a row, 0.07 m wide, flat against z: the player's is 0. And a card by its number of 52, lying round the
+    /// origin with its face up, read from +z.
+    Disc(u8),
+    Card(u8),
     /// What marks a pot in the water, a metre of stick and flag over the waterline; and a pot, 0.7 m wide, standing on its origin.
     Buoy,
     Pot,

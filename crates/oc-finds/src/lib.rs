@@ -12,6 +12,7 @@ pub mod reach;
 pub mod trials;
 #[cfg(feature = "game")]
 pub mod wants;
+pub mod yard;
 
 #[cfg(test)]
 mod tests;

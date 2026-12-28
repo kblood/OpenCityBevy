@@ -6,7 +6,8 @@ use crate::{
     fish::{HIGH, SLACK, Stage},
     golf::HOLES,
     hoops::{BALLS, RIM},
-    range::{PELLETS, ROUNDS},
+    lights::Lamp,
+    range::{BOARDS, PELLETS, ROUNDS},
     turn_to,
     wants::{Camera, Grip, Picture},
     yaw_of,
@@ -35,7 +36,7 @@ const AGAIN: &str = "{fire}: once more   {interact}: leave";
 pub(super) struct Now<'a> {
     pub keys: Keys,
     /// Sideways and up with the keys, the mouse or a stick, as parts of full speed.
-    stick: Vec2,
+    pub stick: Vec2,
     me: Entity,
     pub body: &'a Body,
     pub view: &'a View,
@@ -157,12 +158,14 @@ pub(super) fn play(
     let rival = match &s.game {
         Game::Tennis(set) => set.rival(&courts),
         Game::Pool(_) | Game::Darts(_) => l.posts[places::RIVAL].who(),
+        Game::Table(_) => l.posts[places::HOST].who(),
         _ => None,
     };
     let rival = rival.and_then(|e| Some((e, people.get(e).ok()?)));
-    let alone = matches!(s.game, Game::Tennis(_) | Game::Pool(_) | Game::Darts(_)) && rival.is_none();
+    let alone = matches!(s.game, Game::Tennis(_) | Game::Pool(_) | Game::Darts(_) | Game::Table(_)) && rival.is_none();
     if alone {
-        let stake = match s.game {
+        let stake = match &s.game {
+            Game::Table(t) if t.which == 2 => FEE,
             Game::Pool(_) => STAKE,
             Game::Darts(_) => FEE,
             _ => 0,
@@ -217,7 +220,7 @@ pub(super) fn play(
         if *left <= 0.0 || off.length() < 0.02 {
             s.face = None;
         }
-    } else if !matches!(s.game, Game::Arcade(..) | Game::Tennis(_)) {
+    } else if !matches!(s.game, Game::Arcade(..) | Game::Tennis(_) | Game::Table(_)) {
         show.turn.x = -keys.step.x * FINE * dt;
     }
     if let Some((spot, _)) = s.spot {
@@ -237,16 +240,21 @@ pub(super) fn play(
         Game::Hoops(_) => hoops(l, &mut s, &now, &mut show, &mut out),
         Game::Golf(_) => golf(l, &mut s, &now, &mut show, &mut out),
         Game::Range(_) => range(l, &mut s, &now, &mut show, &mut out),
+        Game::Lights(_) => follow(l, &mut s, &now, &mut show, &mut out),
         Game::Arcade(..) => arcade(l, &mut s, &now, &mut show, &mut out),
         Game::Tennis(_) => {
             matched.0 = rival.and_then(|r| tennis::play(l, &mut s, &now, r.1, &mut show, &mut out));
         }
-        Game::Pool(_) | Game::Darts(_) => {
-            let play = if matches!(s.game, Game::Pool(_)) { pool::play } else { darts::play };
+        Game::Pool(_) | Game::Darts(_) | Game::Table(_) => {
+            let (keeper, play) = match s.game {
+                Game::Pool(_) => (places::RIVAL, pool::play as fn(&mut _, &mut _, &_, &_, &mut _, &mut _) -> _),
+                Game::Darts(_) => (places::RIVAL, darts::play as _),
+                _ => (places::HOST, tables::play as _),
+            };
             if let Some((who, body)) = rival
                 && let Some((goal, hands)) = play(l, &mut s, &now, body, &mut show, &mut out)
             {
-                l.rival = Some(goal);
+                l.rival = Some((keeper, goal));
                 beside = Some((who, hands));
             }
         }
@@ -292,17 +300,25 @@ fn rest(l: &mut Leisure, body: &Body, clock: &Clock) {
     if p.distance(places::POOL) < 45.0 && !running(l, |g| matches!(g, Game::Pool(_))) {
         l.racked();
     }
+    if p.distance(places::TABLES_AT) < 30.0 {
+        let busy = l.session.as_ref().and_then(|s| if let Game::Table(t) = &s.game { Some(t.which) } else { None });
+        tables::idle(l, busy);
+    }
     if p.distance(places::POOL) < 45.0 {
         let hangs = at(places::BOARD + Vec3::Y * l.floors.pool);
         l.show(Prop::DartBoard, hangs.with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
     }
-    if p.distance(Vec2::new(STAND.x, STAND.z)) < SEEN && !running(l, |g| matches!(g, Game::Range(_))) {
-        boards(l, &range::resting());
+    if p.distance(Vec2::new(STAND.x, STAND.z)) < SEEN && !running(l, |g| matches!(g, Game::Range(_) | Game::Lights(_))) {
+        boards(l, &range::resting(), [Lamp::Off; BOARDS]);
     }
 }
 
-fn boards(l: &mut Leisure, all: &[range::Board]) {
+fn boards(l: &mut Leisure, all: &[range::Board], lamps: [Lamp; BOARDS]) {
     let floor = Vec3::Y * l.floors.range;
+    // The lamps hang still over the places where the boards rest.
+    for (b, lamp) in range::resting().iter().zip(lamps) {
+        l.show(Prop::Lamp(lamp), at(b.at + floor + Vec3::Y * 0.6));
+    }
     for b in all {
         // It falls back, away from the shooter.
         let foot = b.at + floor - Vec3::Y * 0.31;
@@ -325,9 +341,11 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
         Game::Hoops(_) => Fun::Hoops,
         Game::Golf(_) => Fun::Golf,
         Game::Range(_) => Fun::Range,
+        Game::Lights(_) => Fun::Lights,
         Game::Arcade(i, _) => Fun::Arcade(*i),
         Game::Pool(_) => Fun::Pool,
         Game::Darts(_) => Fun::Darts,
+        Game::Table(t) => Fun::Table(t.which),
         Game::Fish(_) | Game::Pot(_) | Game::Tennis(_) => return,
     };
     let price = l.price(fun);
@@ -730,11 +748,7 @@ fn range(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
     let mut word = None;
     for n in news {
         match n {
-            range::News::Shot => {
-                s.since = 0.0;
-                show.turn.y += 0.008;
-                out.play("air_rifle", now.body.at + Vec3::Y * 1.4, 1.0, 1.0);
-            }
+            range::News::Shot => shot(&mut s.since, now, show, out),
             range::News::Hit(p, points) => {
                 out.play("plate", p + floor, 1.0, 0.9 + points as f32 * 0.02);
                 word = Some(if points == 10 { "Ten! Right in the middle.".to_owned() } else { format!("{points}.") });
@@ -767,6 +781,19 @@ fn range(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
     if game.pause <= 0.0 && !game.over {
         show.bar = Some(("TIME", game.left / seconds, game.left > 6.0));
     }
+    let all = game.boards;
+    sights(s, now, show);
+    boards(l, &all, [Lamp::Off; BOARDS]);
+}
+
+fn shot(since: &mut f32, now: &Now, show: &mut Playing, out: &mut Out) {
+    *since = 0.0;
+    show.turn.y += 0.008;
+    out.play("air_rifle", now.body.at + Vec3::Y * 1.4, 1.0, 1.0);
+}
+
+/// Over the sights of the air gun, which wanders.
+fn sights(s: &mut Session, now: &Now, show: &mut Playing) {
     show.cross = true;
     show.tool = "rifle";
     let sway = wander(s.time) * if now.keys.steady { 0.3 } else { 1.0 };
@@ -781,8 +808,46 @@ fn range(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
     if let Some(spot) = &mut s.spot {
         spot.1 = yaw;
     }
-    let all = game.boards;
-    boards(l, &all);
+}
+
+/// The boards in the order of their lamps.
+fn follow(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &mut Out) {
+    let Game::Lights(game) = &mut s.game else { return };
+    let floor = Vec3::Y * l.floors.range;
+    let mut news = Vec::new();
+    game.step(now.keys.main_now, now.view.eye - floor, now.view.forward, now.dt, &mut l.chance, &mut news);
+    for n in news {
+        match n {
+            lights::News::Lit(_) => out.tell("arcade_good", 0.4, 0.9),
+            lights::News::Go => out.tell("whistle", 0.35, 1.1),
+            lights::News::Shot => shot(&mut s.since, now, show, out),
+            lights::News::Hit(p) => out.play("plate", p + floor, 1.0, 1.1),
+            lights::News::Wrong(p) => {
+                out.play("plate", p + floor, 1.0, 0.8);
+                out.tell("arcade_bad", 0.6, 1.0);
+            }
+            lights::News::Dust(p) => {
+                out.effect.write(Effect { kind: Fx::Dust, at: p + floor, way: Vec3::Z, size: 0.4 });
+            }
+            lights::News::Round(_) => out.tell("arcade_level", 0.6, 1.0),
+            lights::News::Over(total) => {
+                let more = finish(l, "lights", total, false, lights::prize(total), now.clock.day, out);
+                s.result = Some(match total {
+                    lights::ALL => format!("Every board in its order!{more}"),
+                    _ => format!("{total} of {} boards.{more}", lights::ALL),
+                });
+            }
+        }
+    }
+    show.title = format!("Follow the lights · round {} of {}", game.round + 1, lights::ROUNDS.len());
+    show.text = match game.left() {
+        None => "Remember which lamps light, and in which order.".into(),
+        Some(_) => format!("Hit the boards in the same order: {} of {}. {{aim}}: steady", game.hit, game.order.len()),
+    };
+    show.bar = game.left().map(|left| ("TIME", left, left > 0.25));
+    let (all, lamps) = (game.boards, game.lamps());
+    sights(s, now, show);
+    boards(l, &all, lamps);
 }
 
 // ---- the cabinet --------------------------------------------------------------------------------------------------------

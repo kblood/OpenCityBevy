@@ -77,6 +77,19 @@ tap fire 3
 shot leisure-13-three-pellets
 tap e
 wait 0.5
+walk 67 215.8 10
+turn 180 0
+reads 10 FOLLOW THE LIGHTS
+tap e
+wait 1.9
+shot leisure-13b-a-lamp-lights
+wait 3.5
+shot leisure-13c-now-shoot
+tap fire
+wait 0.2
+shot leisure-13d-hit-or-not
+tap e
+wait 0.5
 
 # ---- the park by night
 hour 23

@@ -13,6 +13,7 @@ mod keepers;
 mod pool;
 mod sea;
 mod stall;
+mod tables;
 mod tennis;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,7 @@ use crate::{
     flat,
     golf::{self, Golf},
     hoops::{self, Hoops},
+    lights::{self, Lights},
     places::{self, CABINETS, Fun, PIERS, PLAYS},
     range::{self, Range, STAND},
     records::{BOX, Book, ORDER, Order},
@@ -48,7 +50,7 @@ pub const FEE: i64 = 5;
 pub const STAKE: i64 = 10;
 /// Within this of the park or the range its moving things are shown.
 const SEEN: f32 = 150.0;
-pub const MOST_PROPS: usize = 48;
+pub const MOST_PROPS: usize = 96;
 
 pub struct LeisurePlugin;
 impl Plugin for LeisurePlugin {
@@ -88,11 +90,13 @@ pub(crate) enum Game {
     Hoops(Hoops),
     Golf(Golf),
     Range(Range),
+    Lights(Lights),
     /// Which cabinet, and what runs in it.
     Arcade(usize, Box<dyn arcade::Cabinet>),
     Tennis(Box<tennis::Set>),
     Pool(Box<pool::Table>),
     Darts(Box<darts::Match>),
+    Table(Box<tables::Seat>),
 }
 
 /// A game that runs.
@@ -172,6 +176,7 @@ struct Floors {
     arcade: f32,
     court: f32,
     pool: f32,
+    tables: f32,
     range: f32,
 }
 
@@ -184,8 +189,8 @@ pub struct Leisure {
     /// Everything of ours that moves or shines, as of this frame.
     scene: Vec<(Prop, Transform)>,
     posts: [keepers::Post; places::KEEPERS.len()],
-    /// Where the rival at pool goes, while they play.
-    rival: Option<pool::Goal>,
+    /// Which of the keepers plays against the player, and where they go for it.
+    rival: Option<(usize, pool::Goal)>,
     /// The fish buyer's menu is open, with its last word.
     desk: Option<stall::Desk>,
     /// The page on the phone.
@@ -312,6 +317,7 @@ fn settle(mut l: ResMut<Leisure>, town: Res<Town>, mut blocks: MessageWriter<Blo
         arcade: floor(places::ARCADE),
         court: floor(places::COURT),
         pool: floor(places::POOL),
+        tables: floor(places::TABLES_AT),
         range: floor(Vec2::new(STAND.x, STAND.z)),
     };
     l.session = None;
@@ -446,6 +452,10 @@ fn offer(
             s.spot = Some((Vec2::new(STAND.x, STAND.z), PI));
             s.face = Some((PI, 0.0, 1.5));
         }
+        Fun::Lights => {
+            s.spot = Some((Vec2::new(lights::STAND.x, lights::STAND.z), PI));
+            s.face = Some((crate::yaw_of(Vec2::new(STAND.x - lights::STAND.x, -16.0)), 0.0, 1.5));
+        }
         Fun::Golf => {
             s.face = Some(games::TEE_VIEW);
             out.teleport.write(games::to_tee(me, 0, l.floors.golf));
@@ -457,6 +467,10 @@ fn offer(
         Fun::Tennis(_) => s.face = face,
         Fun::Pool => s.face = Some(pool::VIEW),
         Fun::Darts => s.face = Some(l.first_look()),
+        Fun::Table(i) => {
+            s.spot = Some((places::TABLES[i] + places::PLAYER, PI));
+            s.face = Some(tables::view(i));
+        }
         Fun::Stall => {}
     }
     l.session = Some(s);
@@ -472,13 +486,14 @@ fn why(fun: Fun) -> &'static str {
     match fun {
         Fun::Hoops => "Basketball",
         Fun::Arcade(_) => "Arcade",
-        Fun::Range => "Air-gun range",
+        Fun::Range | Fun::Lights => "Air-gun range",
         Fun::Golf => "Mini golf",
         Fun::Pier(_) => "Bait and a lent rod",
         Fun::Stall => "Fish",
         Fun::Tennis(_) => "Tennis",
         Fun::Pool => "Pool",
         Fun::Darts => "Darts",
+        Fun::Table(_) => "The highest card",
     }
 }
 
@@ -486,7 +501,7 @@ impl Leisure {
     fn price(&self, fun: Fun) -> i64 {
         match fun {
             Fun::Arcade(_) => COIN,
-            Fun::Range | Fun::Golf | Fun::Darts => FEE,
+            Fun::Range | Fun::Golf | Fun::Darts | Fun::Table(2) => FEE,
             Fun::Pool => STAKE,
             Fun::Pier(_) if !self.book.rod => BAIT,
             _ => 0,
@@ -498,12 +513,17 @@ impl Leisure {
             Fun::Hoops | Fun::Stall | Fun::Tennis(_) => Game::Hoops(Hoops::default()),
             Fun::Arcade(i) => Game::Arcade(i, (arcade::TITLES[i].new)(self.chance.roll().into())),
             Fun::Range => Game::Range(Range::default()),
+            Fun::Lights => Game::Lights(Lights::new(&mut self.chance)),
             Fun::Golf => Game::Golf(Golf::default()),
             Fun::Pool => {
                 let skill = self.skill();
                 Game::Pool(Box::new(pool::Table::new(&mut self.chance, skill)))
             }
             Fun::Darts => Game::Darts(Box::new(darts::Match::new(self.darts_skill()))),
+            Fun::Table(i) => {
+                let wins = self.book.best(tables::GAMES[i].0).unwrap_or(0);
+                Game::Table(Box::new(tables::Seat::new(i, wins, &mut self.chance)))
+            }
             Fun::Pier(i) => Game::Fish(Fishing::new(Spot { waters: PIERS[i].waters, pier: Some(i) }, self.book.tackle())),
         }
     }
@@ -517,6 +537,7 @@ impl Leisure {
                 format!("{{interact}}  {} · ${COIN}{}", t.name, best(t.key))
             }
             Fun::Range => format!("{{interact}}  AIR-GUN RANGE · ${FEE}{}", best("range")),
+            Fun::Lights => format!("{{interact}}  FOLLOW THE LIGHTS{}", best("lights")),
             Fun::Golf => format!("{{interact}}  SIX HOLES · ${FEE}{}", best("golf")),
             Fun::Pier(_) if self.book.basket.len() >= BOX => "{interact}  FISH · the box is full, sell on the quay".into(),
             Fun::Pier(_) if self.book.rod => "{interact}  FISH".into(),
@@ -529,6 +550,12 @@ impl Leisure {
             Fun::Darts => {
                 let won = self.book.best("darts").map_or(String::new(), |n| format!(" · {n} won"));
                 format!("{{interact}}  DARTS FOR ${FEE}{won}")
+            }
+            Fun::Table(i) => {
+                let (key, name) = tables::GAMES[i];
+                let won = self.book.best(key).map_or(String::new(), |n| format!(" · {n} won"));
+                let price = if i == 2 { format!(" FOR ${FEE}") } else { String::new() };
+                format!("{{interact}}  {name}{price}{won}")
             }
             Fun::Tennis(_) => {
                 let won = self.book.best("tennis").map_or(String::new(), |n| format!(" · {n} won"));
