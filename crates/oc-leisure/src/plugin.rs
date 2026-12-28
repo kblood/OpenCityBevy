@@ -7,9 +7,11 @@
 //! [`MOST_PROPS`] things are drawn, and the cabinet's picture is painted thirty times a second only while it is played.
 
 mod app;
+mod courier;
 mod darts;
 mod games;
 mod keepers;
+mod mugs;
 mod pool;
 mod sea;
 mod stall;
@@ -19,7 +21,7 @@ mod tennis;
 mod tests;
 
 use crate::{
-    Chance, ahead, arcade, build,
+    Chance, ahead, arcade, build, courier as parcels,
     fish::{self, Bait, Fishing, RODS, SPECIES, Spot, Waters},
     flat,
     golf::{self, Golf},
@@ -30,7 +32,7 @@ use crate::{
     records::{BOX, Book, ORDER, Order},
     tennis as rules,
     toss::{self, Toss},
-    wants::{AppShut, Blocks, Courts, Hips, Laden, Lamps, MarkMap, Match, OnPhone, OpenApp, Partner, Picture, Playing, Prop},
+    wants::{self, AppShut, Blocks, Courts, Hips, Laden, Lamps, MarkMap, Match, OnPhone, OpenApp, Partner, Picture, Playing, Prop},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -60,6 +62,10 @@ impl Plugin for LeisurePlugin {
             .add_message::<OpenApp>()
             .add_message::<AppShut>()
             .add_message::<MarkMap>()
+            .add_message::<wants::Parcel>()
+            .init_resource::<wants::Doors>()
+            .init_resource::<wants::Arms>()
+            .init_resource::<wants::Errand>()
             .init_resource::<OnPhone>()
             .init_resource::<Lamps>()
             .init_resource::<Playing>()
@@ -72,7 +78,7 @@ impl Plugin for LeisurePlugin {
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
             .add_systems(
                 Update,
-                (settle, keepers::work, app::serve, offer, sea::tow, stall::serve, games::play, sea::show)
+                (settle, keepers::work, app::serve, courier::run, offer, sea::tow, stall::serve, games::play, mugs::drink, sea::show)
                     .chain()
                     .in_set(Phase::Think)
                     .run_if(resource_exists::<Town>),
@@ -100,6 +106,7 @@ pub(crate) enum Game {
     Pool(Box<pool::Table>),
     Darts(Box<darts::Match>),
     Table(Box<tables::Seat>),
+    Mugs(Box<mugs::Bench>),
 }
 
 /// A game that runs.
@@ -211,6 +218,11 @@ pub struct Leisure {
     posed: Option<Act>,
     /// The cabinet's last picture.
     picture: Option<Picture>,
+    /// A drink that somebody owes the player: what it does for their health.
+    drink: f32,
+    /// The parcel on its way, and the shop the last one went to.
+    pub(crate) run: Option<parcels::Run>,
+    sent: String,
 }
 impl Default for Leisure {
     fn default() -> Self {
@@ -229,6 +241,9 @@ impl Default for Leisure {
             shown: false,
             posed: None,
             picture: None,
+            drink: 0.0,
+            run: None,
+            sent: String::new(),
         }
     }
 }
@@ -346,7 +361,8 @@ fn offer(
     boats: Boats,
     mut out: Out,
 ) {
-    if l.session.is_some()
+    if !l.offered.is_empty()
+        || l.session.is_some()
         || l.desk.is_some()
         || l.app.is_some()
         || pressed.focus != Focus::Game
@@ -484,6 +500,10 @@ fn offer(
             s.spot = Some((places::TABLES[i] + places::PLAYER, PI));
             s.face = Some(tables::view(i));
         }
+        Fun::Mugs => {
+            s.spot = Some((places::MUGS + Vec2::Y * places::MUGS_END, PI));
+            s.face = Some(mugs::view(false));
+        }
         Fun::Stall => {}
     }
     l.session = Some(s);
@@ -508,6 +528,7 @@ fn why(fun: Fun) -> &'static str {
         Fun::Pool => "Pool",
         Fun::Darts => "Darts",
         Fun::Table(_) => "The highest card",
+        Fun::Mugs => "Mug on the table",
     }
 }
 
@@ -541,6 +562,7 @@ impl Leisure {
                 let wins = self.book.best(tables::GAMES[i].0).unwrap_or(0);
                 Game::Table(Box::new(tables::Seat::new(i, wins, &mut self.chance)))
             }
+            Fun::Mugs => Game::Mugs(Box::new(mugs::Bench::new(0.1 + 0.8 * self.wins("mugs")))),
             Fun::Pier(i) => Game::Fish(Fishing::new(Spot { waters: PIERS[i].waters, pier: Some(i) }, self.book.tackle())),
         }
     }
@@ -562,6 +584,7 @@ impl Leisure {
             Fun::Lights => format!("{{interact}}  FOLLOW THE LIGHTS{}", best("lights")),
             Fun::HoopsDuel => format!("{{interact}}  SHOOT AGAINST THEM{}", won("hoops-duel")),
             Fun::GolfDuel => format!("{{interact}}  GOLF AGAINST THEM FOR ${FEE}{}", won("golf-duel")),
+            Fun::Mugs => format!("{{interact}}  MUG ON THE TABLE{}", won("mugs")),
             Fun::Toss => format!("{{interact}}  BALLS INTO CRATES{}", best("toss")),
             Fun::Golf => format!("{{interact}}  SIX HOLES · ${FEE}{}", best("golf")),
             Fun::Pier(_) if self.book.basket.len() >= BOX => "{interact}  FISH · the box is full, sell on the quay".into(),
@@ -695,13 +718,13 @@ fn save(
     mut parts: ResMut<SaveParts>,
 ) {
     if setback.read().count() > 0 {
-        (l.session, l.towed) = (None, None);
+        (l.session, l.towed, l.run) = (None, None, None);
     }
     if saving.read().count() > 0 {
         parts.0.insert(OWNER.into(), l.book.write());
     }
     if restored.read().count() > 0 {
         l.book = parts.0.get(OWNER).map(Book::read).unwrap_or_default();
-        (l.session, l.towed) = (None, None);
+        (l.session, l.towed, l.run) = (None, None, None);
     }
 }

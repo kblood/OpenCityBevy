@@ -82,6 +82,8 @@ play/dash.txt 200
 play/bus-driver-seen.txt 300
 play/transit-rides.txt 270
 play/leisure.txt 200
+play/courier.txt 200
+play/mugs.txt 200
 play/leisure-fishing.txt 200
 play/angling.txt 400
 play/leisure-boat.txt 200

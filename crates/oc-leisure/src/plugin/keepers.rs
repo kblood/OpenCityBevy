@@ -40,7 +40,7 @@ impl Leisure {
             Fun::Range | Fun::Lights => self.posts[1].works,
             Fun::Stall => self.posts[2].works,
             Fun::Pool | Fun::Darts => self.posts[RIVAL].works,
-            Fun::Table(_) => self.posts[HOST].works,
+            Fun::Table(_) | Fun::Mugs => self.posts[HOST].works,
             Fun::HoopsDuel => self.posts[SHOOTER].works,
             Fun::GolfDuel => self.posts[PUTTER].works,
             Fun::Toss | Fun::Hoops | Fun::Arcade(_) | Fun::Pier(_) | Fun::Tennis(_) => true,

@@ -1,0 +1,44 @@
+# A parcel from the courier's desk beside the court: into the boot of a car, a drive, and over the counter of a shop.
+#   node scripts/smoke.mjs --play scripts/play/courier.txt --out test-results/courier
+title off
+tap backspace
+guard
+weather clear
+hour 13
+
+set car 128 62 0 sedan
+place 124 66 180
+wait 6
+shot courier-01-the-desk
+walk 124 61.4 15
+wait 1
+reads 20 TAKE A PARCEL
+tap e
+wait 1.5
+shot courier-02-in-my-arms
+state
+beside back
+wait 1
+reads 10 OPEN THE BOOT
+tap e
+wait 1
+reads 10 IN THE BOOT
+shot courier-03-at-the-boot
+tap e
+wait 1
+shot courier-04-in-the-boot
+# The money that lies in this car comes first.
+reads 10 TAKE THE CASH
+tap e
+wait 1
+reads 10 TAKE THE COURIER PARCEL
+tap e
+wait 1
+blip leisure/parcel 1.2
+wait 4
+shot courier-05-in-the-shop
+reads 20 HAND OVER THE PARCEL
+tap e
+wait 1.5
+shot courier-06-paid
+state

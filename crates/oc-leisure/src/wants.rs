@@ -59,6 +59,8 @@ pub enum Prop {
     /// origin with its face up, read from +z.
     Disc(u8),
     Card(u8),
+    /// A mug standing on its origin, its handle to +x: the player's is 0.
+    Mug(u8),
     /// What marks a pot in the water, a metre of stick and flag over the waterline; and a pot, 0.7 m wide, standing on its origin.
     Buoy,
     Pot,
@@ -78,6 +80,22 @@ pub struct AppShut;
 /// Set the player's own mark on the map here. **Core** passes it on.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct MarkMap(pub Vec2);
+
+/// The shops that take a parcel now and for some time yet, see [`crate::courier::OPEN`]. **Core** writes them.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Doors(pub Vec<crate::courier::Door>);
+/// The courier's parcel. **Core** puts it into the player's arms as a box of the hideouts, or takes it out of them.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parcel {
+    New,
+    Handed,
+}
+/// What is in the player's arms: nothing, or something, and whether that is our parcel. **Core** writes it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Arms(pub Option<bool>);
+/// A parcel is on its way: text, 0 to 1, and whether there is time enough. **The HUD** shows it as one of its bars.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Errand(pub Option<(String, f32, bool)>);
 
 /// The player's arms are full already: a box of goods, somebody they drag. **Core** writes it; no game begins meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

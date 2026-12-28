@@ -32,6 +32,8 @@ pub enum Fun {
     Darts,
     /// One of the [`TABLES`].
     Table(usize),
+    /// A mug along the long table.
+    Mugs,
 }
 
 /// A place to fish from: where one stands, about how high, and which way the water is.
@@ -82,6 +84,9 @@ pub const TOP: f32 = 1.02;
 /// Where the player and whoever plays against them stand, seen from a table.
 pub const PLAYER: Vec2 = Vec2::new(0.0, 0.74);
 pub const THEY: Vec2 = Vec2::new(0.0, -0.74);
+/// The long table for the mugs, and how far from its middle both stand, the player to the south.
+pub const MUGS: Vec2 = Vec2::new(96.6, 67.7);
+pub const MUGS_END: f32 = 1.5;
 /// Who plays there, among [`KEEPERS`].
 pub const HOST: usize = 4;
 /// Who plays pool against the player, among [`KEEPERS`].
@@ -90,6 +95,9 @@ pub const RIVAL: usize = 3;
 /// Who shoots baskets and who putts against the player, among [`KEEPERS`].
 pub const SHOOTER: usize = 5;
 pub const PUTTER: usize = 6;
+/// Who hands out parcels, among [`KEEPERS`], and where to talk to them.
+pub const COURIER: usize = 7;
+pub const COURIER_DESK: Vec2 = Vec2::new(124.0, 61.0);
 
 /// Somebody who works here: where, looking which way, and the seed of their looks.
 pub struct Keeper {
@@ -99,7 +107,7 @@ pub struct Keeper {
     pub name: &'static str,
     pub greets: &'static str,
 }
-pub const KEEPERS: [Keeper; 7] = [
+pub const KEEPERS: [Keeper; 8] = [
     Keeper { at: Vec2::new(51.0, 64.2), yaw: 0.0, seed: 90_211, name: "Greenkeeper", greets: "Six holes, par fifteen. Mind the mill." },
     Keeper {
         at: Vec2::new(73.4, 214.6),
@@ -122,13 +130,7 @@ pub const KEEPERS: [Keeper; 7] = [
         name: "Pool player",
         greets: "Pool for ten, darts for five. The winner takes it all.",
     },
-    Keeper {
-        at: Vec2::new(90.2, 66.86),
-        yaw: 0.0,
-        seed: 91_055,
-        name: "Card player",
-        greets: "Discs, pairs or the highest card? Pick a table.",
-    },
+    Keeper { at: Vec2::new(90.2, 66.86), yaw: 0.0, seed: 91_055, name: "Card player", greets: "Discs, cards or a mug? Pick a table." },
     Keeper {
         at: Vec2::new(117.4, 46.2),
         yaw: PI,
@@ -143,6 +145,7 @@ pub const KEEPERS: [Keeper; 7] = [
         name: "Golf player",
         greets: "Six holes for five dollars each. The fewest strokes take it.",
     },
+    Keeper { at: Vec2::new(124.0, 58.6), yaw: 0.0, seed: 91_688, name: "Dispatcher", greets: "Shops wait for parcels. Be quick." },
 ];
 
 /// East of this the pontoons end at the ferry's stages, where the use key is for the ferry.
@@ -174,6 +177,7 @@ pub fn near(at: Vec3) -> Option<(Fun, f32)> {
     for (i, t) in TABLES.into_iter().enumerate() {
         offer(Fun::Table(i), t + PLAYER, 0.95);
     }
+    offer(Fun::Mugs, MUGS + Vec2::Y * MUGS_END, 0.95);
     for (i, pier) in PIERS.iter().enumerate().filter(|q| (q.1.at.y - at.y).abs() < 1.2 && at.x < STAGES) {
         offer(Fun::Pier(i), Vec2::new(pier.at.x, pier.at.z), 1.7);
     }
@@ -188,6 +192,7 @@ pub fn marks() -> Vec<(String, Vec3)> {
         ("leisure/arcade".to_owned(), ground(ARCADE)),
         ("leisure/pool".to_owned(), ground(POOL)),
         ("leisure/tables".to_owned(), ground(TABLES_AT)),
+        ("leisure/courier".to_owned(), ground(COURIER_DESK)),
         ("leisure/court".to_owned(), ground(COURT)),
         ("leisure/range".to_owned(), ground(RANGE_DESK)),
         ("leisure/toss".to_owned(), ground(toss::STAND)),
@@ -258,6 +263,7 @@ mod tests {
         assert_eq!(near(feet(POOL + Vec2::Y * 2.0)).map(|n| n.0), Some(Fun::Pool));
         assert_eq!(near(feet(POOL + OCHE)).map(|n| n.0), Some(Fun::Darts));
         assert_eq!(near(feet(TABLES[1] + PLAYER)).map(|n| n.0), Some(Fun::Table(1)));
+        assert_eq!(near(feet(MUGS + Vec2::Y * MUGS_END)).map(|n| n.0), Some(Fun::Mugs));
         assert_eq!(near(Vec3::new(79.0, 0.16, 90.0)), None);
         assert_eq!(near(PIERS[0].at - Vec3::Y * 3.0), None, "not from the water below");
         // The hospital's door, the cash machines and the race over the square have their own ground.
