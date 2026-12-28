@@ -16,7 +16,7 @@ use oc_theft::{
     Dice,
     games::{Ease, Game, Keys, Word},
     plugin::{LockWork, Theft},
-    wants::{Easier, Rehearsal, Working},
+    wants::{Easier, Gear, Rehearsal, Working},
 };
 use serde::{Deserialize, Serialize};
 
@@ -411,7 +411,8 @@ fn work(
     match word {
         Word::Works => {
             let hint = format!("{} · {{interact}}: leave it", game.hint());
-            *working = Working { title: title.into(), hint, parts: game.picture(), ..default() };
+            let gear = (task == Task::Pick).then_some(Gear::Pick);
+            *working = Working { title: title.into(), hint, parts: game.picture(), gear, ..default() };
         }
         Word::Slip | Word::Twist => {
             now.fresh = false;

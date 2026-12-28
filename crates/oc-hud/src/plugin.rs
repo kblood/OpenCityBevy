@@ -66,6 +66,7 @@ impl Plugin for HudPlugin {
             .init_resource::<SaveBook>()
             .init_resource::<Suspicion>()
             .init_resource::<Sought>()
+            .init_resource::<Calling>()
             .init_resource::<Bars>()
             .init_resource::<FuelGauge>()
             .init_resource::<BoostGauge>()
@@ -1242,6 +1243,7 @@ struct Around<'w, 's> {
     mirror: Res<'w, Mirror>,
     suspicion: Res<'w, Suspicion>,
     sought: Res<'w, Sought>,
+    calling: Res<'w, Calling>,
     ways: Ways<'w, 's>,
     bars: Res<'w, Bars>,
     fuel: Res<'w, FuelGauge>,
@@ -1757,7 +1759,11 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         stars,
         money: hud.feed.money(),
         gun,
-        sought: SoughtShown { signs: if wanted.stars > 0 { game.sought.signs.clone() } else { Vec::new() }, known: game.sought.known },
+        sought: SoughtShown {
+            signs: if wanted.stars > 0 { game.sought.signs.clone() } else { Vec::new() },
+            known: game.sought.known,
+            call: game.calling.0.clone().map(|who| (who, bindings.label("phone", side).to_string())),
+        },
         goal,
         notice,
         aim,

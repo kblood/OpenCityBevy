@@ -1,0 +1,35 @@
+# The lorries of the shops have the shop's name on their sides, dented too, and none when somebody else painted them.
+#   node scripts/smoke.mjs --play scripts/play/lorry-names.txt --out test-results/lorry-names
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place -890 -115 90
+wait 2
+set car -902 -115 0 dray_box e0ddd0
+set car -902 -125 0 tolvan_box 3d6fb0
+set car -902 -105 0 tolvan_box d9a02c
+wait 1
+face -902 2 -115 11
+wait 0.5
+shot 01-dray
+face -902 2 -125 11
+wait 0.5
+shot 02-tolvan
+face -902 2 -105 11
+wait 0.5
+shot 03-tolvan
+place -914 -115 90
+wait 0.5
+face -902 2 -115 11
+shot 04-other-side
+sweep
+set car -902 -115 0 dray_box 101010
+wait 1
+face -902 2 -115 11
+wait 0.5
+shot 05-nobodys
+state

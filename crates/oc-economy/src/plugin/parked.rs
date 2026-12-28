@@ -25,8 +25,9 @@ pub struct Parked {
     /// Its place among [`SLOTS`].
     pub slot: usize,
 }
-#[derive(Component)]
-pub(super) struct Blare {
+/// It is hooting and flashing.
+#[derive(Component, Default)]
+pub struct Blare {
     from: f64,
     until: f64,
     driven: bool,

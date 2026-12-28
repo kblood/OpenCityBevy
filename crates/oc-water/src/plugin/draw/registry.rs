@@ -42,16 +42,16 @@ fn print(shape: &mut Shape, surface: &Surface, size: Vec2, stern: bool, name: &s
         }
     };
     let half = size * 0.5;
-    surface.rect(-half, half, 0.004, |t| draw(t, ground));
+    surface.rect(-half, half, 0.018, |t| draw(t, ground));
     // A little rake to the name. The port below is smaller, upright and in a second ink.
     let offset = if stern { 0.17 * size.y } else { 0.0 };
     let room = Vec2::new(size.x * 0.88, size.y * if stern { 0.48 } else { 0.78 });
     line(name, room, |lo, hi| {
         let by = Vec2::new((lo.y + hi.y) * 0.07, offset);
-        surface.rect(lo + by, hi + by, 0.009, |t| draw(t, ink));
+        surface.rect(lo + by, hi + by, 0.034, |t| draw(t, ink));
     });
     if stern {
-        surface.write("PORT WREN", size * Vec2::new(0.73, 0.27), Vec2::Y * (-0.265 * size.y), 0.009, |t| draw(t, accent));
+        surface.write("PORT WREN", size * Vec2::new(0.73, 0.27), Vec2::Y * (-0.265 * size.y), 0.034, |t| draw(t, accent));
     }
 }
 

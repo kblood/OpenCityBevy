@@ -1,0 +1,44 @@
+# One hull after the other from the side and from behind: only the name of its owner stands on it, none from its maker's picture.
+#   node scripts/smoke.mjs --play scripts/play/boat-hulls.txt --out test-results/boat-hulls
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place 644 55 0
+wait 1
+boat cormorant_trawler 658 80 0
+side 90 9
+wait 1
+shot 01-trawler
+side 180 9
+wait 0.6
+shot 02-trawler-stern
+boat skerry_speedboat 658 80 0
+side 90 5
+wait 0.8
+shot 03-speedboat
+boat gannet_jetski 658 80 0
+side 90 3
+wait 0.8
+shot 04-jetski
+boat heron_cruiser 658 80 0
+side 90 6
+wait 0.8
+shot 05-cruiser
+boat otter_rowboat 658 80 0
+side 90 4
+wait 0.8
+shot 06-rowboat
+boat reed_airboat 658 80 0
+side 90 5
+wait 0.8
+shot 07-airboat
+boat tern_sloop 658 80 0
+side 90 7
+wait 0.8
+shot 08-sloop
+side off
+state

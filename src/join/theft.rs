@@ -1,14 +1,14 @@
 //! Joins the theft of cars: which cars are guarded and how, the hands at their locks, what the street hears and sees of it, the
 //! workshop that sells the tools, and the tracker that tells the police.
 
-use super::{leisure, rob, water};
+use super::{leisure, rob, tools, water};
 use crate::{core::Between, doors::Entering};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_combat::wants::HandsFull;
 use oc_contract::*;
 use oc_economy::{
     dialog::Row,
-    plugin::{Mine, Parked},
+    plugin::{Blare, Mine, Parked},
     wants as economy,
 };
 use oc_figures::wants as figures;
@@ -34,7 +34,7 @@ impl Plugin for TheftJoin {
             .add_systems(Update, (guards, given, easier, places, lift, pose).chain().in_set(Between::Begin))
             .add_systems(Update, pull_out.in_set(Phase::Think))
             .add_systems(Update, at_the_wheel.after(water::figures).in_set(Phase::Move))
-            .add_systems(Update, (noises, eyes, traced, sold, car_only).chain().in_set(Phase::React).run_if(resource_exists::<Town>))
+            .add_systems(Update, (spent, noises, eyes, traced, sold, car_only).chain().in_set(Phase::React).run_if(resource_exists::<Town>))
             .add_systems(Update, board.in_set(Phase::Show).after(leisure::card));
     }
 }
@@ -116,13 +116,15 @@ type Me = (Entity, Option<&'static figures::Holds>, Has<HandsFull>, Has<Swimmer>
 fn grip(w: &Working, now: f64) -> figures::Holds {
     // Whoever feels for a lock never holds quite still.
     let stir = (now as f32 * 9.0).sin() * 0.012;
-    let (left, right) = match w.tool {
-        Some(Tool::Blow) => (Vec3::new(0.2, 1.02, 0.3), Vec3::new(-0.2, 1.2 + 0.4 * w.raised, 0.42 - 0.34 * w.raised)),
-        Some(Tool::Bar) => (Vec3::new(0.1, 1.12 + stir, 0.42), Vec3::new(-0.06, 1.3 + 2.0 * stir, 0.4)),
-        Some(Tool::Reader) => (Vec3::new(0.12, 1.1, 0.36), Vec3::new(-0.08, 1.04 + stir, 0.42)),
-        _ => (Vec3::new(0.09, 1.0, 0.42), Vec3::new(-0.05, 0.98 + stir, 0.42)),
-    };
-    figures::Holds { hands: [left, right], fists: w.tool != Some(Tool::Reader), bent: w.tool == Some(Tool::Pick) }
+    match tools::gear(w) {
+        Some(gear) => tools::grip(gear, stir),
+        None if w.tool == Some(Tool::Blow) => figures::Holds {
+            hands: [Vec3::new(0.2, 1.02, 0.3), Vec3::new(-0.2, 1.2 + 0.4 * w.raised, 0.42 - 0.34 * w.raised)],
+            fists: true,
+            bent: false,
+        },
+        None => tools::grip(Gear::Pick, stir),
+    }
 }
 
 /// Weapons stay away while the hands are at a lock, and the hands are where the lock is.
@@ -136,7 +138,7 @@ fn pose(
     let new = match working.place {
         Some(Place::Door) => Some(grip(&working, clock.seconds)),
         _ if pulls.pulls.is_some() || working.place.is_none() && !working.title.is_empty() => {
-            Some(grip(&Working { tool: Some(Tool::Pick), ..default() }, clock.seconds))
+            Some(grip(&Working { gear: working.gear, ..default() }, clock.seconds))
         }
         _ => None,
     };
@@ -263,6 +265,13 @@ impl Out<'_> {
     }
     fn note(&mut self, text: &str) {
         self.notice.write(Notice { text: text.into(), big: false, answer: true });
+    }
+}
+
+/// An alarm goes off once, whatever set it off: after a crash there is none left for the lock to wake.
+fn spent(mut cars: Query<&mut Guarded, Added<Blare>>) {
+    for mut g in &mut cars {
+        g.0.alarm = false;
     }
 }
 
@@ -537,5 +546,23 @@ fn pull_out(
     }
     if case.pulls != now {
         case.pulls = now;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_alarm_that_a_crash_set_off_is_not_there_for_the_lock() {
+        let mut app = App::new();
+        app.add_systems(Update, spent);
+        let mut armed = Guard::of("sedan", 1, false);
+        armed.alarm = true;
+        let [quiet, loud] = [0, 1].map(|_| app.world_mut().spawn(Guarded(armed)).id());
+        app.world_mut().entity_mut(loud).insert(Blare::default());
+        app.update();
+        let alarm = |car| app.world().get::<Guarded>(car).unwrap().0.alarm;
+        assert!(alarm(quiet) && !alarm(loud));
     }
 }

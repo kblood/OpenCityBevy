@@ -68,6 +68,10 @@ pub struct Ring {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Noticed(pub f32);
 
+/// Who rings the player now, until they answer or it stops. Written by this crate each frame. **Core** hands it to the HUD.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Calling(pub Option<String>);
+
 /// The story sends the police's helicopter to where the player is, as long as the goal lasts that says so. Written by this crate each
 /// frame. **The police answer** from three stars on. When this ends, because the goal is done, lost or given up, it flies home.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

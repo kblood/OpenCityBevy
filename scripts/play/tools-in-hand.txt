@@ -1,0 +1,65 @@
+# What the player works with is in their hands: the drill at the safe, the picks at a stranger's door, the bar and the reader at a car.
+#   node scripts/smoke.mjs --play scripts/play/tools-in-hand.txt --out test-results/tools-in-hand
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place 69.87 112.6 0
+wait 1.5
+tap e
+wait 1
+walk 69.87 114.6
+rob gear
+walk 66.07 116.5
+wait 0.5
+tap e
+until menu 5
+choose Drill
+wait 1
+shot 01-drill
+turn 330 0.1
+wait 0.3
+shot 02-drill
+tap e
+wait 1
+stars 0
+theft pick
+place 404 -293.5 0
+wait 1.5
+walk 404 -292
+tap e
+turn 60 0.1
+wait 0.6
+shot 03-picks
+place -898 -115 -90
+stars 0
+wait 2
+theft bar
+set car -900 -115 0 mote_hatch
+wait 1
+theft lock mote_hatch 1
+beside left mote_hatch
+wait 0.4
+tap f
+turn 170 0.1
+wait 0.7
+shot 04-bar
+until car 20
+wait 5
+tap f
+until foot 8
+sweep
+theft reader
+set car -900 -115 0 skarv_gt
+wait 1
+theft lock skarv_gt 1
+beside left skarv_gt
+wait 0.4
+tap f
+turn 170 0.1
+wait 0.7
+shot 05-reader
+state

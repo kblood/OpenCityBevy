@@ -1,0 +1,18 @@
+# Somebody rings: the phone comes up in the corner with who it is and the key that answers.
+#   node scripts/smoke.mjs --play scripts/play/phone-rings.txt --out test-results/phone-rings
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place -890 -115 90
+reads 90 calls · T
+wait 0.4
+shot 01-rings
+tap t
+until menu 4
+wait 0.6
+shot 02-answered
+state

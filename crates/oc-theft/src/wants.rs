@@ -25,6 +25,19 @@ pub enum Place {
     Wheel,
 }
 
+/// What is in the hands of whoever works at something, for the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Gear {
+    Bar,
+    Pick,
+    Reader,
+    Cutters,
+    Drill,
+}
+impl Gear {
+    pub const ALL: [Gear; 5] = [Gear::Bar, Gear::Pick, Gear::Reader, Gear::Cutters, Gear::Drill];
+}
+
 /// What the player is at. Written by this crate every frame.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Working {
@@ -33,6 +46,8 @@ pub struct Working {
     pub place: Option<Place>,
     /// How far the arm is raised for the blow, 0 to 1.
     pub raised: f32,
+    /// What they work with at something that is no car. **Core** writes it from the robberies.
+    pub gear: Option<Gear>,
     /// The board for the HUD: empty means none.
     pub title: String,
     pub hint: String,

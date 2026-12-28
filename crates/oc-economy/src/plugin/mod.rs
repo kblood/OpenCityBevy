@@ -14,7 +14,7 @@ mod tests;
 pub use cars::{offer, papers};
 pub use estate::Holdings;
 pub use living::Living;
-pub use parked::Parked;
+pub use parked::{Blare, Parked};
 pub use pockets::Pockets;
 pub use saving::Disk;
 

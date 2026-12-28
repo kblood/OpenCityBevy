@@ -65,6 +65,7 @@ impl Plugin for MissionsPlugin {
             .add_message::<HideoutNews>()
             .init_resource::<Hideouts>()
             .init_resource::<Noticed>()
+            .init_resource::<Calling>()
             .init_resource::<AirUnit>()
             .init_resource::<Unarmed>()
             .init_resource::<Caught>()

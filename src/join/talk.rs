@@ -240,6 +240,13 @@ pub fn shots(mut shot: MessageReader<combat::ShotCar>, mut hit: MessageWriter<ve
     }
 }
 
+/// The phone rings on the screen too.
+pub fn calling(from: Res<missions::Calling>, mut to: ResMut<hud::Calling>) {
+    if from.0 != to.0 {
+        to.0.clone_from(&from.0);
+    }
+}
+
 /// No traffic comes through a race.
 pub fn race_street(race: Res<missions::RaceStreet>, mut closed: ResMut<traffic::ClosedStreet>) {
     closed.set_if_neq(traffic::ClosedStreet(race.0));

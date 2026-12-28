@@ -32,6 +32,7 @@ pub mod fight;
 #[cfg(test)]
 mod fill;
 pub mod finds;
+pub mod firms;
 pub mod fuel;
 pub mod gators;
 pub mod guard;
@@ -64,6 +65,7 @@ pub mod talk;
 pub mod tally;
 pub mod taxi;
 pub mod theft;
+pub mod tools;
 pub mod transit;
 pub mod tuned;
 pub mod turf;
@@ -94,7 +96,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
-        app.add_plugins((theft::TheftJoin, rob::RobJoin, guard::GuardJoin, burgle::BurgleJoin));
+        app.add_plugins((theft::TheftJoin, rob::RobJoin, guard::GuardJoin, burgle::BurgleJoin, tools::ToolsJoin, firms::FirmsJoin));
         app.add_plugins(beasts::BeastsJoin);
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);
@@ -171,7 +173,7 @@ impl Plugin for JoinPlugin {
             .add_message::<bevy::input::gamepad::GamepadRumbleRequest>()
             .add_systems(Update, rumble::rumble.in_set(Phase::Show).run_if(resource_exists::<Game>))
             .add_systems(Update, (talk::field_of_view, talk::chosen_views).in_set(Between::Begin).run_if(resource_exists::<Game>))
-            .add_systems(Update, (tally::record, marks::names).in_set(Phase::Show))
+            .add_systems(Update, (tally::record, marks::names, talk::calling).in_set(Phase::Show))
             .add_systems(Startup, air::lamps)
             .init_resource::<rooms::Rooms>()
             .init_resource::<solids::Hidden>()
