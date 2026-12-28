@@ -4,6 +4,12 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.70 · 28 December 2026
+
+- The shops, flats, towers and homes have real front doors. Glass doors slide aside, others swing, for you and for everybody else, and they shut again. A shut door stops looks and bullets.
+- Sit down with E on benches in the streets, the zoo and along the sea, and on the chairs, stools, booths and sofas indoors. Get up with E, with a jump, or by walking off. From a stool at the diner's counter you can order.
+- In photo mode you choose how blurred the background is and what is sharp. Close pictures in the story sequences blur their background by themselves, but not on Low.
+
 ## 0.5.69 · 28 December 2026
 
 - One can tell that a car is locked: you pull at the handle, it gives a clunk, and LOCKED stands there with the kind of lock. An open door says so too, and fewer are left open.
