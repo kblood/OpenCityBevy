@@ -4,6 +4,13 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.72 · 28 December 2026
+
+- Lifts. Call one with E in the entrance hall of the flats and the office towers, step in, and choose a floor. Your friend steps in with you, or comes up after you.
+- The flat at Alder Apartments is on the fifth floor now, with a landing, a view, and its own front door. You buy it at the door in the street as before.
+- Knock at the neighbours' doors. Somebody may answer, but nobody opens.
+- The roofs of those houses and towers can be reached by lift, and one can walk about up there.
+
 ## 0.5.71 · 28 December 2026
 
 - A friend can come along. Ring Max, Robin or Kim under Friends on your phone. They walk up to you, follow you indoors, take a free seat in whatever you drive, fight back when somebody attacks the two of you, and keep a look-out while you work at a lock. Look at them and press E, or use the phone, to have them wait, come along or go home. When they are down you can help them up.
