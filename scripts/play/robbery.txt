@@ -28,7 +28,7 @@ wait 0.2
 tap e
 wait 1
 shot 05-the-alarm
-wait 6
+wait 7
 walk 68.67 116.8
 wait 0.2
 tap e
@@ -44,7 +44,10 @@ shot 08-the-list
 tap enter
 wait 1
 shot 09-the-dial
-wait 9
+reads 15 now the bolts
+wait 2
+shot 09-the-bolts
+reads 15 the safe is open
 shot 10-open
 tap e
 wait 1

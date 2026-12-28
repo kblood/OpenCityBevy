@@ -44,7 +44,9 @@ pub struct Working {
     /// The hands are busy with a lock, so not free for a weapon.
     pub tool: Option<Tool>,
     pub place: Option<Place>,
-    /// How far the arm is raised for the blow, 0 to 1.
+    /// They are working right now, and not only waiting there: whoever looks sees it.
+    pub at_it: bool,
+    /// How far the arm is raised for the blow or the hand pulls at the handle, 0 to 1.
     pub raised: f32,
     /// What they work with at something that is no car. **Core** writes it from the robberies.
     pub gear: Option<Gear>,
@@ -69,13 +71,10 @@ pub enum What {
     Smashed,
     /// The door is open, and all is well.
     Opened,
-    /// A tool gave nothing but a click.
-    Slipped,
-    Snapped,
+    /// The handle was pulled, and the door is locked.
+    Tried,
     /// The engine runs.
-    Started {
-        forced: bool,
-    },
+    Started { forced: bool },
     /// The engine coughs under the loud way.
     Coughs,
     /// The player steps back from the door.
@@ -100,6 +99,6 @@ pub struct Traced {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Easier(pub crate::games::Ease);
 
-/// The hands of a play script: it plays by itself, with this tool if there is one. Never in the game.
+/// The hands of a play script: it plays by itself, with this tool. Never in the game.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rehearsal(pub Option<Tool>);

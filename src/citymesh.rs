@@ -649,6 +649,108 @@ pub fn bake_roofs(city: &City, more: &[Obb], size: usize) -> Vec<u8> {
     out
 }
 
+/// Puts beside each roof of [`bake_roofs`] how much of the sky one sees from the ground there: 255 in the open, about half at the foot of
+/// a wall, little in an alley. Light that comes from the whole sky is weaker by that.
+pub fn with_air(city: &City, roofs: &[u8], size: usize) -> Vec<u8> {
+    /// Metres a step of a height.
+    const STEP: f32 = 0.4;
+    /// Metres from a place at which a house beside it is looked for.
+    const LOOKS: [f32; 8] = [1.4, 2.8, 4.2, 6.2, 9.0, 13.0, 19.0, 28.0];
+    // Every second texel is enough: what is drawn from it is soft.
+    let half = size / 2;
+    let scale = half as f32 / BAKE;
+    // What stands on the ground, or on something that does; and what hangs over the street.
+    let mut heights = vec![0u8; half * half];
+    let mut hangs = vec![0u8; half * half];
+    let boxes = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| !is_glass(b));
+    let mut boxes: Vec<(f32, f32, Vec<Vec2>)> = boxes
+        .filter_map(|b| {
+            let b = Obb::new(b.centre.into(), b.size.into(), b.yaw, b.pitch, collide::Kind::Solid);
+            let (x, y, z) = (b.axes.x_axis * b.half.x, b.axes.y_axis * b.half.y, b.axes.z_axis * b.half.z);
+            let (top, foot) = (b.top(), 2.0 * b.centre.y - b.top());
+            if top < 1.5 || b.half.x.min(b.half.z) < 0.15 {
+                return None;
+            }
+            let mut points: Vec<Vec2> = (0..8)
+                .map(|i| {
+                    let sign = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+                    (b.centre + x * sign(1) + y * sign(2) + z * sign(4)).xz() * scale + half as f32 / 2.0
+                })
+                .collect();
+            Some((foot, top, hull(&mut points)))
+        })
+        .collect();
+    boxes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (foot, top, poly) in &boxes {
+        let from = ((foot - 1.0) / STEP).clamp(0.0, 255.0) as u8;
+        let to = (top / STEP).min(255.0) as u8;
+        fill(poly, &mut heights, half, 0, |v| *v = if *v >= from { (*v).max(to) } else { *v });
+        if (1.5..9.0).contains(foot) {
+            fill(poly, &mut hangs, half, 0, |v| *v = 255);
+        }
+    }
+    let solid = |i: usize| heights[i] as f32 * STEP > 1.2;
+    let ways: Vec<(f32, isize, isize)> = (0..12)
+        .flat_map(|i| {
+            let (sin, cos) = (i as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+            LOOKS.map(|far| (far, (sin * far * scale).round() as isize, (cos * far * scale).round() as isize))
+        })
+        .collect();
+    let mut air = vec![255u8; half * half];
+    let rows = half.div_ceil(6);
+    oc_platform::thread::scope(|s| {
+        for (part, band) in air.chunks_mut(rows * half).enumerate() {
+            let (heights, hangs, ways) = (&heights, &hangs, &ways);
+            s.spawn(move || {
+                for (k, out) in band.iter_mut().enumerate() {
+                    let i = part * rows * half + k;
+                    if solid(i) {
+                        continue;
+                    }
+                    let (x, y) = ((i % half) as isize, (i / half) as isize);
+                    let mut sky = 0.0;
+                    for way in ways.chunks_exact(LOOKS.len()) {
+                        let mut steep = 0f32;
+                        for (far, dx, dy) in way {
+                            let (x, y) = (x + dx, y + dy);
+                            if x < 0 || y < 0 || x >= half as isize || y >= half as isize {
+                                break;
+                            }
+                            steep = steep.max(heights[y as usize * half + x as usize] as f32 * STEP / far);
+                        }
+                        sky += 1.0 / (1.0 + steep * steep);
+                    }
+                    let open = if hangs[i] > 0 { 0.55 } else { 1.0 };
+                    *out = (sky / 12.0 * open * 255.0) as u8;
+                }
+            });
+        }
+    });
+    // Inside a house it is what it is before its walls, or a dark seam would run along them.
+    let seen = air.clone();
+    for y in 1..half - 1 {
+        for x in 1..half - 1 {
+            let i = y * half + x;
+            if solid(i) {
+                let near = [i - half - 1, i - half, i - half + 1, i - 1, i + 1, i + half - 1, i + half, i + half + 1];
+                let (sum, count) = near.iter().filter(|j| !solid(**j)).fold((0, 0), |(s, n), j| (s + seen[*j] as u32, n + 1));
+                air[i] = sum.checked_div(count).unwrap_or(128) as u8;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(size * size * 2);
+    for (i, roof) in roofs.iter().enumerate() {
+        // Between the middles of four texels.
+        let at = |k: usize| ((k as f32 - 0.5) / 2.0).clamp(0.0, half as f32 - 1.001);
+        let (x, y) = (at(i % size), at(i / size));
+        let (u, v, j) = (x.fract(), y.fract(), y as usize * half + x as usize);
+        let of = |j: usize| air[j] as f32;
+        let both = (of(j) * (1.0 - u) + of(j + 1) * u) * (1.0 - v) + (of(j + half) * (1.0 - u) + of(j + half + 1) * u) * v;
+        out.extend([*roof, both as u8]);
+    }
+    out
+}
+
 /// One, two or four bytes a texel.
 pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
     let extent = Extent3d { width: size as u32, height: size as u32, depth_or_array_layers: 1 };
@@ -749,6 +851,30 @@ mod tests {
         assert_eq!((at(60.0, 0.0), at(80.0, 0.0)), (0.0, 0.0));
         assert_eq!(at(0.0, -60.0), 51.0, "a tower's roof is as high as the map goes");
         assert!(include_str!("../assets/sky/retro.wesl").contains("const ROOF_TOP: f32 = 51.0;"));
+    }
+
+    /// Two houses with an alley of 4 m between them, and a roof on posts.
+    #[test]
+    fn less_of_the_sky_gets_into_an_alley() {
+        let solid =
+            |centre: [f32; 3], size: [f32; 3]| BoxRow { centre, size, yaw: 0.0, pitch: 0.0, colour: 0x808080, flags: 1, facade: -1 };
+        let mut tile = empty();
+        tile.boxes = vec![
+            solid([-14.0, 8.0, 0.0], [24.0, 16.0, 60.0]),
+            solid([14.0, 8.0, 0.0], [24.0, 16.0, 60.0]),
+            solid([0.0, 5.0, 200.0], [20.0, 0.4, 20.0]),
+        ];
+        let city = City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        const SIZE: usize = 2048;
+        let out = with_air(&city, &vec![7; SIZE * SIZE], SIZE);
+        let texel = |v: f32| ((v / BAKE + 0.5) * SIZE as f32) as usize;
+        let at = |x: f32, z: f32| out[2 * (texel(z) * SIZE + texel(x)) + 1] as f32 / 255.0;
+        assert!(out.len() == 2 * SIZE * SIZE && out[0] == 7);
+        assert!(at(0.0, 0.0) < 0.3, "in the alley {}", at(0.0, 0.0));
+        assert!((0.4..0.8).contains(&at(28.0, 0.0)), "before a wall {}", at(28.0, 0.0));
+        assert!(at(300.0, 300.0) > 0.98, "in the open {}", at(300.0, 300.0));
+        assert!((at(25.0, 0.0) - at(28.0, 0.0)).abs() < 0.2, "a dark seam inside the wall {}", at(25.0, 0.0));
+        assert!(at(0.0, 200.0) < 0.7 && at(0.0, 215.0) > 0.9, "under the roof {}, beside it {}", at(0.0, 200.0), at(0.0, 215.0));
     }
 
     #[test]

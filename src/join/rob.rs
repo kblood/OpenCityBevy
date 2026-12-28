@@ -38,6 +38,9 @@ const MOST_CHARGES: u8 = 3;
 /// Seconds of work: through the door of a safe, into the bag, over the tape.
 const DRILLS: f32 = 12.0;
 const PACKS: f32 = 3.0;
+/// By ear: so many numbers to feel for on the dial, and then so many bolts to draw in their order.
+const NUMBERS: u8 = 3;
+const BOLTS: usize = 5;
 const WIPES: f32 = 4.0;
 const GRABS: f32 = 2.5;
 /// So many stolen things one can carry.
@@ -448,7 +451,7 @@ fn work(
         leave(r, &mut pressed, &mut menu, true);
         out.crime.write(Crime { kind: CrimeKind::Burglary, by: me, victim: None, at: body.at });
         match chosen {
-            0 => begin = Some((Task::Dial, Game::pick(&mut r.dice, 2))),
+            0 => begin = Some((Task::Dial, Game::pick(&mut r.dice, NUMBERS))),
             1 => begin = Some((Task::Drill, Game::Hold { done: 0.0, all: DRILLS })),
             _ => {
                 r.charges -= 1;
@@ -472,6 +475,7 @@ fn work(
         return;
     }
     let (stand, title) = match job.task {
+        Task::Dial if matches!(job.game, Game::Signs { .. }) => (&back.safe, "THE BOLTS"),
         Task::Dial => (&back.safe, "THE DIAL"),
         Task::Drill => (&back.safe, "DRILL"),
         Task::Pack => (&back.safe, "THE SAFE"),
@@ -514,6 +518,11 @@ fn work(
         Word::Slip | Word::Twist => {
             r.fresh = false;
             out.play("click", hands, 0.7, 0.5);
+        }
+        Word::Done if job.task == Task::Dial && matches!(job.game, Game::Pick { .. }) => {
+            job.game = Game::signs(&mut r.dice, BOLTS);
+            out.play("click", hands, 1.0, 0.8);
+            out.note("THE NUMBERS ARE RIGHT · NOW THE BOLTS");
         }
         Word::Done => {
             let task = job.task;

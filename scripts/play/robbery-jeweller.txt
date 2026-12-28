@@ -58,7 +58,7 @@ shot 09-the-safe
 tap e
 until menu 5
 tap enter
-wait 10
+reads 25 the safe is open
 shot 10-open
 tap e
 wait 0.3

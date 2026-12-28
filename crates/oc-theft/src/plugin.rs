@@ -13,14 +13,16 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 
-/// Our key among the owners, menus and saves.
+/// Our key among the saves.
 pub const OWNER: &str = "theft";
 /// Under the ways out of a burning car, over the counters.
 const RANK: u8 = 24;
 const START: &str = "E  START WITHOUT A KEY";
 const LEAVE: &str = "{interact}: leave it";
-/// Seconds a pull at the tracker's wires takes.
+/// Seconds between two coughs of an engine that is forced.
 const COUGH: f32 = 1.6;
+/// Seconds of a pull at the handle, before one knows that it is locked and does something about it.
+const PULLS: f32 = 0.9;
 
 /// The work at a car's lock. Whoever else fills [`Working`] does it after this.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,9 +50,6 @@ impl Plugin for TheftPlugin {
 pub struct Theft {
     pub kit: Kit,
     job: Option<Job>,
-    dice: Dice,
-    /// The car whose choice of tools is open.
-    choosing: Option<Entity>,
     /// The last press must end before a new one counts.
     fresh: bool,
     /// The player left the board at this wheel and asks for it again.
@@ -66,10 +65,14 @@ impl Theft {
 struct Job {
     car: Entity,
     place: Place,
+    /// What works quietly here. At the wheel it is the hands.
     tool: Option<Tool>,
-    game: Game,
-    title: String,
-    /// Until the engine coughs again.
+    work: Game,
+    blow: Game,
+    /// Seconds with the hand on the handle.
+    pulled: f32,
+    /// Everybody hears it, and until the engine coughs again.
+    loud: bool,
     cough: f32,
 }
 
@@ -98,38 +101,21 @@ type Hero = (Entity, &'static Act, Option<&'static Seated>, Has<Dead>);
 struct Out<'w> {
     done: MessageWriter<'w, Done>,
     notice: MessageWriter<'w, Notice>,
-    sound: MessageWriter<'w, PlaySound>,
 }
 impl Out<'_> {
     fn did(&mut self, at: &At, what: What, alarm: bool) {
         self.done.write(Done { car: at.car, at: at.at, what, alarm });
-    }
-    fn tell(&mut self, name: &str, pitch: f32) {
-        self.sound.write(PlaySound { name: name.into(), at: None, volume: 0.5, pitch });
     }
     fn note(&mut self, text: impl Into<String>) {
         self.notice.write(Notice { text: text.into(), big: false, answer: true });
     }
 }
 
-fn rows(kit: &Kit, grade: u8) -> Vec<(Tool, MenuRow)> {
-    let row = |tool: Tool| {
-        let right = match tool {
-            Tool::Blow => "loud".into(),
-            Tool::Pick if kit.picks > 0 => format!("{} left", kit.picks),
-            _ if kit.has(tool) => "quiet".into(),
-            _ => "you have none".into(),
-        };
-        (tool, MenuRow { text: tool.name().into(), right, greyed: !kit.has(tool) })
-    };
-    Tool::ALL.into_iter().filter(|t| t.fits(grade)).map(row).collect()
-}
-
 fn work(
     mut commands: Commands,
     mut theft: ResMut<Theft>,
     (hands, clock, easier, script): (Res<AtLock>, Res<Clock>, Res<Easier>, Res<Rehearsal>),
-    (mut pressed, mut menu, mut prompt): (ResMut<Pressed>, ResMut<Menu>, ResMut<Prompt>),
+    (mut pressed, menu, mut prompt): (ResMut<Pressed>, Res<Menu>, ResMut<Prompt>),
     mut working: ResMut<Working>,
     player: Query<Hero, With<Player>>,
     mut cars: Query<(&mut Guarded, &Vehicle, Has<Unstarted>)>,
@@ -140,82 +126,37 @@ fn work(
     let at = hands.0.filter(|_| calm);
     let car = at.and_then(|at| Some((at, cars.get_mut(at.car).ok()?)));
     let Some((at, (mut guard, vehicle, dead))) = car else {
-        drop_it(t, &mut pressed, &mut menu, &mut working);
+        drop_it(t, &mut pressed, &menu, &mut working);
         t.left = None;
         return;
     };
     let guard = &mut guard.bypass_change_detection().0;
     if t.job.as_ref().is_some_and(|j| j.car != at.car || j.place != at.place) || pressed.focus == Focus::Paused {
         if pressed.focus != Focus::Paused {
-            drop_it(t, &mut pressed, &mut menu, &mut working);
+            drop_it(t, &mut pressed, &menu, &mut working);
         }
         return;
     }
-    if t.dice.0 == 0 {
-        t.dice = Dice((clock.seconds * 1000.0) as u32 ^ vehicle.paint);
-    }
-    let title = || oc_name(&vehicle.model);
-    let hold_down = [Action::Jump, Action::Fire, Action::Handbrake].iter().any(|a| pressed.is(*a));
-    t.fresh |= !hold_down;
+    let works = [Action::Jump, Action::Handbrake].iter().any(|a| pressed.is(*a));
+    let strikes = pressed.is(Action::Fire);
+    t.fresh |= !works && !strikes;
 
     if t.job.is_none() {
-        match at.place {
+        let (tool, all, loud) = match at.place {
             Place::Door if !guard.locked => return,
             Place::Door => {
-                let list = rows(&t.kit, guard.grade);
-                if t.choosing != Some(at.car) {
-                    if !menu.owner.is_empty() && menu.owner != OWNER {
-                        return;
-                    }
-                    t.choosing = Some(at.car);
-                    *menu = Menu { owner: OWNER.into(), beside: true, ..default() };
-                    menu.chosen = list.iter().position(|r| !r.1.greyed).unwrap_or(0);
-                    pressed.focus = Focus::Menu;
-                    pressed.just.clear();
-                }
-                if menu.owner != OWNER || pressed.now(Action::Back) {
-                    drop_it(t, &mut pressed, &mut menu, &mut working);
-                    out.did(&at, What::LeftIt, false);
+                if !menu.owner.is_empty() {
                     return;
                 }
-                (menu.title, menu.note) = (title(), guard.tells());
-                let n = list.len();
-                let step = usize::from(pressed.now(Action::Down)) + (n - 1) * usize::from(pressed.now(Action::Up));
-                menu.chosen = (menu.chosen.min(n - 1) + step) % n;
-                if step > 0 {
-                    out.tell("menu-move", 1.0);
-                }
-                let scripted = script.0.and_then(|s| list.iter().position(|r| r.0 == s && !r.1.greyed));
-                let take = scripted.or(pressed.now(Action::Accept).then_some(menu.chosen));
-                let chosen = take.map(|i| (list[i].0, list[i].1.greyed));
-                menu.rows = list.into_iter().map(|r| r.1).collect();
-                match chosen {
-                    None => return,
-                    Some((_, true)) => {
-                        menu.note = "Slant Motor Works sells them".into();
-                        out.tell("menu-denied", 1.0);
-                        return;
-                    }
-                    Some((tool, _)) => {
-                        let game = match tool {
-                            Tool::Blow => Game::Blow { up: 0.0 },
-                            Tool::Bar => Game::bar(&mut t.dice),
-                            Tool::Pick => Game::pick(&mut t.dice, guard.grade),
-                            Tool::Reader => Game::wave(&mut t.dice, guard.grade),
-                        };
-                        begin(t, &at, Some(tool), game, title(), easier.0);
-                        *menu = Menu::default();
-                        (pressed.focus, t.choosing) = (Focus::Play, None);
-                        pressed.just.clear();
-                    }
-                }
+                let tool = guard.best(&t.kit);
+                (tool, tool.map_or(0.0, |tool| guard.door(tool)), false)
             }
             Place::Wheel => {
                 if !dead {
                     return;
                 }
-                let signs = guard.signs(t.kit.reader);
-                if signs == 0 {
+                let (all, loud) = guard.start(t.kit.reader);
+                if all <= 0.0 {
                     commands.entity(at.car).try_remove::<Unstarted>();
                     out.did(&at, What::Started { forced: false }, false);
                     return;
@@ -230,124 +171,129 @@ fn work(
                 if pressed.focus != Focus::Game {
                     return;
                 }
-                let coded = guard.grade >= 3 && !t.kit.reader;
-                if coded {
-                    // The loud way wakes all there is.
-                    if std::mem::take(&mut guard.alarm) {
-                        out.did(&at, What::Coughs, true);
-                    }
-                    guard.tracker.stir(guard.grade, clock.seconds);
-                }
-                let game = if coded { Game::force(&mut t.dice, guard.grade) } else { Game::signs(&mut t.dice, signs) };
-                begin(t, &at, None, game, "NO KEY".into(), easier.0);
-                pressed.focus = Focus::Play;
-                pressed.just.clear();
+                (None, all, loud)
             }
-        }
+        };
+        let (work, blow) = (Game::Hold { done: 0.0, all }, Game::Blow { up: 0.0 });
+        t.job = Some(Job { car: at.car, place: at.place, tool, work, blow, pulled: 0.0, loud, cough: 0.0 });
+        t.fresh = false;
+        pressed.focus = Focus::Play;
+        pressed.just.clear();
         return;
     }
 
     let Some(job) = &mut t.job else { return };
-    if pressed.now(Action::Interact) || pressed.now(Action::EnterCar) {
-        let wheel = job.place == Place::Wheel;
-        drop_it(t, &mut pressed, &mut menu, &mut working);
-        t.left = wheel.then_some(at.car);
-        if !wheel {
+    let door = job.place == Place::Door;
+    if pressed.now(Action::Interact) || pressed.now(Action::EnterCar) || pressed.now(Action::Back) {
+        drop_it(t, &mut pressed, &menu, &mut working);
+        t.left = (!door).then_some(at.car);
+        if door {
             out.did(&at, What::LeftIt, false);
         }
         return;
     }
-    let keys = match script.0 {
-        Some(_) => job.game.answer(),
-        None => Keys { x: pressed.step.x, y: pressed.step.y, hold: hold_down && t.fresh },
-    };
-    let wide = t.kit.hand() * if easier.0 == Ease::Wide { 2.0 } else { 1.0 };
-    let word = job.game.step(keys, clock.dt, wide, &mut t.dice);
-    let forced = matches!(job.game, Game::Force { .. });
-    job.cough -= clock.dt;
-    if forced && job.cough <= 0.0 {
-        job.cough = COUGH;
-        out.did(&at, What::Coughs, false);
+    if door && job.pulled < PULLS {
+        let before = job.pulled;
+        job.pulled += clock.dt;
+        if before < PULLS / 2.0 && job.pulled >= PULLS / 2.0 {
+            guard.tried = true;
+            out.did(&at, What::Tried, false);
+        }
+        // Twice at the handle, as one does.
+        let raised = (job.pulled / PULLS * std::f32::consts::TAU).sin().abs();
+        let title = if job.pulled < PULLS / 2.0 { oc_name(&vehicle.model) } else { guard.locked_how() };
+        *working = Working { place: Some(Place::Door), raised, title, ..default() };
+        return;
     }
-    let raised = if let Game::Blow { up } = job.game { (up / RAISED).min(1.0) } else { 0.0 };
-    let (tool, place) = (job.tool, job.place);
-    match word {
-        Word::Works => {}
-        Word::Slip if place == Place::Door => {
-            t.fresh = false;
-            let alarm = guard.slip();
-            out.did(&at, What::Slipped, alarm);
-            out.note(if alarm { "THE ALARM!" } else { "IT SLIPPED" });
+
+    let blows = door && (strikes && t.fresh || script.0 == Some(Tool::Blow));
+    let quiet = !door || job.tool.is_some();
+    let busy = quiet && !blows && (works && t.fresh || script.0.is_some_and(|s| s != Tool::Blow));
+    let struck = door && {
+        let keys = if script.0 == Some(Tool::Blow) { job.blow.answer() } else { Keys { hold: blows, ..default() } };
+        job.blow.step(keys, clock.dt, 1.0, &mut Dice(1)) == Word::Done
+    };
+    if struck {
+        drop_it(t, &mut pressed, &menu, &mut working);
+        // The key that struck may still be down: it must not shoot.
+        pressed.down.clear();
+        let alarm = guard.smash();
+        out.did(&at, What::Smashed, alarm);
+        return;
+    }
+    let hand = t.kit.hand() * if easier.0 == Ease::None { 1.0 } else { 2.0 };
+    if busy && job.loud {
+        // The loud way wakes all there is.
+        guard.tracker.stir(guard.grade, clock.seconds);
+        job.cough -= clock.dt;
+        if job.cough <= 0.0 {
+            job.cough = COUGH;
+            out.did(&at, What::Coughs, std::mem::take(&mut guard.alarm));
         }
-        Word::Slip => out.tell("menu-denied", 0.8),
-        Word::Twist => {
-            let broke = t.kit.twist();
-            out.did(&at, if broke { What::Snapped } else { What::Slipped }, false);
-            out.note(if broke { "THE PICK BROKE" } else { "TOO HARD" });
-            if t.kit.picks == 0 {
-                drop_it(t, &mut pressed, &mut menu, &mut working);
-                return;
+    }
+    let done = quiet && job.work.step(Keys { hold: busy, ..default() }, clock.dt * hand, 1.0, &mut Dice(1)) == Word::Done;
+    if done {
+        let (tool, loud) = (job.tool, job.loud);
+        drop_it(t, &mut pressed, &menu, &mut working);
+        pressed.down.clear();
+        if let (true, Some(tool)) = (door, tool) {
+            let alarm = guard.hears(tool);
+            (guard.locked, guard.alarm) = (false, guard.alarm && !alarm);
+            out.did(&at, What::Opened, alarm);
+            if alarm {
+                out.note("THE ALARM!");
             }
-        }
-        Word::Done => {
-            drop_it(t, &mut pressed, &mut menu, &mut working);
-            // The key that struck is still down: it must not shoot.
-            pressed.down.clear();
-            match place {
-                Place::Door if tool == Some(Tool::Blow) => {
-                    let alarm = guard.smash();
-                    out.did(&at, What::Smashed, alarm);
-                }
-                Place::Door => {
-                    (guard.locked, guard.slips) = (false, 0);
-                    out.did(&at, What::Opened, false);
-                }
-                Place::Wheel => {
-                    commands.entity(at.car).try_remove::<Unstarted>();
-                    guard.key = true;
-                    guard.tracker.stir(guard.grade, clock.seconds);
-                    out.did(&at, What::Started { forced }, false);
-                    if !guard.broken
-                        && !forced
-                        && let Some(said) = t.kit.practise(vehicle.seed())
-                    {
-                        out.note(said);
-                    }
-                    if let Tracker::Wakes(wakes) = guard.tracker {
-                        out.note(format!("THE TRACKER WAKES IN {:.0} S", wakes - clock.seconds));
-                    }
-                }
+            if tool == Tool::Pick && t.kit.twist() {
+                out.note("THE PICK BROKE");
             }
             return;
         }
+        commands.entity(at.car).try_remove::<Unstarted>();
+        guard.key = true;
+        guard.tracker.stir(guard.grade, clock.seconds);
+        out.did(&at, What::Started { forced: loud }, false);
+        if !guard.broken
+            && !loud
+            && let Some(said) = t.kit.practise(vehicle.seed())
+        {
+            out.note(said);
+        }
+        if let Tracker::Wakes(wakes) = guard.tracker {
+            out.note(format!("THE TRACKER WAKES IN {:.0} S", wakes - clock.seconds));
+        }
+        return;
     }
-    let job = t.job.as_ref().expect("still at it");
+    let raised = if let Game::Blow { up } = job.blow { (up / RAISED).min(1.0) } else { 0.0 };
+    let tool = if raised > 0.0 { Some(Tool::Blow) } else { job.tool };
+    let title = match (door, job.tool) {
+        (true, _) => guard.locked_how(),
+        _ => "NO KEY".into(),
+    };
+    let mut hint = String::new();
+    if door {
+        if let Some(tool) = job.tool {
+            let wakes = if guard.hears(tool) { ", wakes the alarm" } else { "" };
+            hint = format!("{{jump}}: {}{wakes} · ", tool.name().to_lowercase());
+        }
+        hint += "{fire}: break the window";
+    } else {
+        hint = format!("Hold {{jump}}: start it{}", if job.loud { ", loudly" } else { "" });
+    }
     *working = Working {
         tool,
-        place: Some(place),
+        place: Some(job.place),
+        at_it: busy || raised > 0.0,
         raised,
-        title: job.title.clone(),
-        hint: format!("{} · {LEAVE}", job.game.hint()),
-        parts: job.game.picture(),
+        title,
+        hint: if door { format!("Hold {hint} · {LEAVE}") } else { format!("{hint} · {LEAVE}") },
+        parts: if raised > 0.0 || !quiet { job.blow.picture() } else { job.work.picture() },
         gear: None,
     };
 }
 
-fn begin(t: &mut Theft, at: &At, tool: Option<Tool>, game: Game, title: String, ease: Ease) {
-    let game = if ease == Ease::Hold { game.held() } else { game };
-    let title = tool.map_or(title, |tool| tool.name().to_uppercase());
-    t.job = Some(Job { car: at.car, place: at.place, tool, game, title, cough: 0.0 });
-    t.fresh = false;
-}
-
 /// The hands leave the lock. The keys go back to the game.
-fn drop_it(t: &mut Theft, pressed: &mut Pressed, menu: &mut ResMut<Menu>, working: &mut ResMut<Working>) {
-    let mut had = t.job.take().is_some();
-    if t.choosing.take().is_some() && menu.owner == OWNER {
-        **menu = Menu::default();
-        had = true;
-    }
-    if had && matches!(pressed.focus, Focus::Play | Focus::Menu) && menu.owner.is_empty() {
+fn drop_it(t: &mut Theft, pressed: &mut Pressed, menu: &Menu, working: &mut ResMut<Working>) {
+    if t.job.take().is_some() && pressed.focus == Focus::Play && menu.owner.is_empty() {
         pressed.focus = Focus::Game;
         pressed.just.clear();
     }

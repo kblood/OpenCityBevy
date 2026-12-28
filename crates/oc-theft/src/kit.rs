@@ -29,14 +29,6 @@ impl Tool {
             Tool::Reader => "Key reader",
         }
     }
-    /// Whether it does anything to a lock of this grade.
-    pub fn fits(self, grade: u8) -> bool {
-        match self {
-            Tool::Blow => true,
-            Tool::Bar | Tool::Pick => grade <= 2,
-            Tool::Reader => grade >= 3,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -44,7 +36,7 @@ impl Tool {
 pub struct Kit {
     pub bar: bool,
     pub picks: u8,
-    /// Hard twists that the pick in use has had.
+    /// Hard twists that the pick in use has had, and cars it opened.
     pub bent: u8,
     pub reader: bool,
     /// The cars opened and started without a key or a blow.
@@ -77,7 +69,7 @@ impl Kit {
             Tool::Blow => {}
         }
     }
-    /// The pick was twisted too hard. Whether it broke.
+    /// The pick was twisted too hard, or has opened a car. Whether it broke.
     pub fn twist(&mut self) -> bool {
         self.bent += 1;
         let broke = self.bent >= 2;
@@ -86,7 +78,7 @@ impl Kit {
         }
         broke
     }
-    /// How much wider the hand hits than on the first day.
+    /// How much wider the hand hits, and how much faster it works, than on the first day.
     pub fn hand(&self) -> f32 {
         1.0 + 0.1 * STEPS.iter().filter(|s| self.practised.len() >= **s).count() as f32
     }

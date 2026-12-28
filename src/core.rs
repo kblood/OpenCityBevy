@@ -1843,6 +1843,31 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_who_locked_the_door_keeps_the_car_until_the_window_is_gone() {
+        use oc_theft::wants::{Guarded, NoGuards};
+        let mut app = plain(vec![]);
+        app.insert_resource(NoGuards(false));
+        let me = me(&app);
+        let car = car(&mut app, "traffic", Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Guided);
+        let driver = someone(&mut app, Vec3::new(-2.6, 0.0, 0.0), 5);
+        send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
+        run(&mut app, 0.1);
+        let mut v = app.world_mut().get_mut::<Vehicle>(car).unwrap();
+        v.paint = (0..99).find(|p| crate::doors::bolts(&v.model, v.own ^ p)).unwrap();
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 3.0);
+        // The player stands at the door, and nothing else has changed.
+        assert_eq!(get::<Vehicle>(&app, car).seats[0], Some(driver));
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("traffic", Motion::Guided));
+        assert!(get::<crate::doors::Entering>(&app, me).at_lock().is_some() && get::<Guarded>(&app, car).0.held());
+        assert!(!get::<Guarded>(&app, car).0.smash(), "with somebody in it no alarm is on");
+        app.world_mut().get_mut::<Guarded>(car).unwrap().0.smash();
+        run(&mut app, 5.0);
+        assert_eq!((get::<Vehicle>(&app, car).seats[0], get::<Owner>(&app, car).0), (Some(me), CORE));
+        assert!(app.world().get::<Seated>(driver).is_none());
+    }
+
+    #[test]
     fn the_player_indicates_and_the_lamp_goes_out_after_the_turn() {
         let mut app = plain(vec![]);
         let car = car(&mut app, CORE, Vec3::new(2.6, 0.0, 0.0), 0.0, Motion::Still);

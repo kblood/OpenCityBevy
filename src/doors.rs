@@ -91,6 +91,15 @@ pub fn temper(seed: u32, speed: f32, chased: bool) -> Temper {
     }
 }
 
+/// Whether this driver locks the door behind them: one in four, always the same ones, and in no car that has nothing to lock.
+pub fn bolts(model: &str, seed: u32) -> bool {
+    oc_theft::locks::grade(model) > 0 && Dice(seed as u64 ^ 0x626f_6c74).roll().is_multiple_of(4)
+}
+/// A door that was torn off, or whose window is gone, keeps nobody out. `side` is 1 on the left.
+fn open(side: f32) -> impl Fn(&Damage) -> bool {
+    move |d| d.breaks.torn & if side > 0.0 { 1 } else { 2 } != 0 || d.glass[if side > 0.0 { 2 } else { 3 }]
+}
+
 /// 1 on the driver's side (left), -1 on the other.
 fn side_of(seat: u8) -> f32 {
     if seat.is_multiple_of(2) { 1.0 } else { -1.0 }
@@ -403,6 +412,8 @@ pub struct Entering {
     side: f32,
     /// The driver fights first.
     resist: bool,
+    /// Whoever drives it has locked themselves in: it stays theirs until the window is gone.
+    bolted: bool,
     /// Somebody drives this car, but its owner never made a body for them; one is made when they are pulled out.
     unseen: bool,
     pulled: Option<Entity>,
@@ -593,6 +604,7 @@ pub(crate) fn answer_get_in(
     >,
     dead: Query<(), With<Dead>>,
     seeds: Query<&Person>,
+    (broken, no_guards): (Query<&Damage>, Option<Res<theft::NoGuards>>),
     mut cars: Cars,
     mut told: MessageWriter<GotIn>,
     mut notice: MessageWriter<Notice>,
@@ -662,9 +674,20 @@ pub(crate) fn answer_get_in(
         let hidden = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
         let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(vehicle.seed(), |p| p.seed);
         let driver = hidden || inside.is_some_and(|e| !dead.contains(e));
+        let bolted = player
+            && driver
+            && g.seat == 0
+            && guided
+            && *whose != *owner
+            && !by_aisle(model, 0)
+            && !broken.get(g.car).is_ok_and(open(side))
+            && no_guards.as_ref().is_some_and(|n| !n.0)
+            && bolts(&vehicle.model, vehicle.seed());
         // Beside the driver one only rides along. And nobody takes a car away from themselves: an officer who gets back in
         // drives on for the police.
-        if player && g.seat == 0 || g.force && *whose != *owner {
+        if bolted {
+            commands.entity(g.car).try_insert(theft::Guarded(oc_theft::locks::Guard::bolted(&vehicle.model)));
+        } else if player && g.seat == 0 || g.force && *whose != *owner {
             seize(&mut (built, vehicle, pedals, motion, owner));
         }
         busy.push(g.who);
@@ -675,6 +698,7 @@ pub(crate) fn answer_get_in(
             t: 0.0,
             side,
             resist: driver && side == own && temper(seed, speed, false) == Temper::Resist,
+            bolted,
             unseen: hidden,
             pulled: None,
             away: 0.0,
@@ -699,7 +723,7 @@ pub(crate) fn step_entering(
     mut entering: Query<(Entity, &mut Entering, Has<Player>, Has<Dead>)>,
     mut people: Query<Doorway>,
     dead: Query<(), With<Dead>>,
-    (guarded, mut tried): (Query<(&theft::Guarded, Option<&Damage>)>, MessageReader<theft::Done>),
+    (mut guarded, mut tried): (Query<(&mut theft::Guarded, Option<&Damage>)>, MessageReader<theft::Done>),
     mut cars: Cars,
     mut got_in: MessageWriter<GotIn>,
     mut got_out: MessageWriter<GotOut>,
@@ -791,14 +815,24 @@ pub(crate) fn step_entering(
                     stop(&mut commands, &mut people);
                 } else if e.via.is_none() && e.lost == 0 && (d < 0.3 || e.t > 1.3 && d < half.x + 0.6) {
                     let full = e.unseen || vehicle.seats[seat].is_some_and(|x| x != who);
-                    // A door that was torn off keeps nobody out.
-                    let off = |d: &Damage| d.breaks.torn & if e.side > 0.0 { 1 } else { 2 } != 0;
-                    let shut = player && guarded.get(e.car).is_ok_and(|(g, d)| g.0.locked && !d.is_some_and(off));
+                    let guard = guarded.get_mut(e.car).ok().filter(|_| player);
+                    let shut = guard.is_some_and(|(mut g, d)| {
+                        let shut = g.0.locked && !d.is_some_and(open(e.side));
+                        if !shut && !full && !std::mem::replace(&mut g.0.tried, true) {
+                            let text = if g.0.key { "NOT LOCKED · THE KEY IS IN IT" } else { "NOT LOCKED" };
+                            notice.write(Notice { text: text.into(), big: false, answer: true });
+                        }
+                        shut
+                    });
                     let next = match (full, shut) {
-                        (true, _) => Stage::Pull,
                         (_, true) => Stage::Lock,
+                        (true, _) => Stage::Pull,
                         _ => Stage::Climb,
                     };
+                    if e.bolted && !shut {
+                        e.bolted = false;
+                        seize(&mut (built.reborrow(), vehicle.reborrow(), pedals.reborrow(), motion.reborrow(), owner.reborrow()));
+                    }
                     (e.stage, e.t) = (next, 0.0);
                 } else {
                     let speed = if e.via.is_some() { 3.8 } else { (if d > 1.6 { 4.2 } else { 2.4_f32 }).min(d * 6.0).max(0.8) };
@@ -807,10 +841,13 @@ pub(crate) fn step_entering(
             }
             Stage::Lock => {
                 // Somebody drives it off, or got in on the other side.
-                if car.velocity.length() > 0.6 || vehicle.seats[seat].is_some() {
+                if car.velocity.length() > 0.6 || !e.bolted && vehicle.seats[seat].is_some() {
                     stop(&mut commands, &mut people);
                 } else if !guarded.get(e.car).is_ok_and(|g| g.0.0.locked) {
-                    (e.stage, e.t) = (Stage::Climb, 0.0);
+                    (e.stage, e.t) = (if e.bolted { Stage::Pull } else { Stage::Climb }, 0.0);
+                    if std::mem::take(&mut e.bolted) {
+                        seize(&mut (built.reborrow(), vehicle.reborrow(), pedals.reborrow(), motion.reborrow(), owner.reborrow()));
+                    }
                 }
             }
             Stage::Pull => {

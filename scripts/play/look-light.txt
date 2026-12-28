@@ -1,0 +1,66 @@
+# The light in corners and alleys, and what is brighter than the screen: the same places at noon, in a low sun, at night and in snow.
+#   node scripts/smoke.mjs --play scripts/play/look-light.txt --out test-results/look-light
+title off
+tap backspace 3
+guard
+size 2
+quality 2
+weather clear
+
+hour 13
+place 37 401 0
+wait 2
+shot 01-alley
+turn 90 0
+wait 0.4
+shot 02-alley-across
+place 226 141 0
+wait 1.5
+shot 03-gap
+turn 90 0
+wait 0.4
+shot 03-gap-across
+place 37 401 0
+wait 1.5
+shot 03-gap-3
+turn 90 0
+wait 0.4
+shot 03-gap-3-across
+place 215 481 0
+wait 1.5
+shot 03-gap-4
+turn 90 0
+wait 0.4
+shot 03-gap-4-across
+place -305 223 0
+wait 1.5
+shot 03-gap-5
+turn 90 0
+wait 0.4
+shot 03-gap-5-across
+tap backspace
+place 239 265 90
+wait 2
+shot 06-lock-up
+place -13.8 -43 0
+wait 2
+shot 07-street
+place 560 -60 90
+wait 2
+shot 08-shore
+hour 17.6
+wait 1
+shot 09-low-sun
+place -13.8 -43 180
+wait 2
+shot 10-street-at-dusk
+hour 22.5
+wait 1
+shot 11-street-at-night
+place 37 401 0
+wait 2
+shot 12-gap-at-night
+hour 13
+weather snow
+wait 12
+shot 13-gap-in-snow
