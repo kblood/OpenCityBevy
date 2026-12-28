@@ -434,6 +434,8 @@ struct Unit {
     park_at: f64,
     /// It waits this much further outside the army's fight, as there was no place.
     further: f32,
+    /// How it gets on by car towards the place it is sent to.
+    onset: units::Onset,
     /// How far from the errand the crew got out.
     left_at: f32,
     /// Where it searches, and until when.
@@ -673,6 +675,7 @@ fn make_unit(
         park: None,
         park_at: 0.0,
         further: 0.0,
+        onset: units::Onset::default(),
         left_at: 0.0,
         search: None,
         eye: Sighting::new(Eye::Car),

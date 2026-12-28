@@ -127,6 +127,20 @@ type Metal<'w, 's> =
     Query<'w, 's, (Entity, &'static Body, &'static mut Vehicle, &'static mut Pedals, Has<OffRoad>), (Without<Player>, Without<Person>)>;
 type Feets<'w, 's> = Query<'w, 's, (Entity, &'static Body, Has<Dead>), (With<Person>, Without<Seated>)>;
 
+/// Metres to where a car that comes from the side will be in the way, if both go on as they do.
+fn crossing(pose: Pose, half: Vec3, at: Vec2, velocity: Vec2, wide: f32) -> Option<f32> {
+    let way = forward(pose.yaw);
+    if pose.speed < 3.0 || velocity.perp_dot(way).abs() < 2.0 {
+        return None;
+    }
+    (1..=10).map(|i| i as f32 * 0.25).find_map(|t| {
+        let to = at + velocity * t - (pose.at + way * pose.speed * t);
+        let meets = to.dot(way).abs() < half.z + wide && to.perp_dot(way).abs() < half.x + 2.4;
+        // To stop before it, not in it.
+        meets.then(|| ((at + velocity * t - pose.at).dot(way) - half.z - wide - 1.5).max(0.0))
+    })
+}
+
 /// The free metres before the bumper, and the car that ends them.
 fn gap(me: Entity, pose: Pose, half: Vec3, driver: &Driver, cars: &Metal, feet: &Feets) -> (f32, Option<Block>) {
     let (way, passes) = (forward(pose.yaw), driver.passes());
@@ -151,10 +165,15 @@ fn gap(me: Entity, pose: Pose, half: Vec3, driver: &Driver, cars: &Metal, feet: 
             see(flat(b.at), wide, b.half.z.min(1.8), Some(v.seats[0].is_some()), false);
         }
     }
+    let nears = cars.iter().filter(|c| c.0 != me && flat(c.1.at).distance(pose.at) < 70.0);
+    let across = nears.filter_map(|c| crossing(pose, half, flat(c.1.at), flat(c.1.velocity), c.1.half.x)).min_by(f32::total_cmp);
     for (_, b, dead) in feet {
         if !dead {
             see(flat(b.at), b.half.x, 0.4, None, false);
         }
+    }
+    if let Some(free) = across.filter(|a| *a < best.0) {
+        best = (free, None);
     }
     best
 }
@@ -195,6 +214,7 @@ pub(super) fn drives(
 ) {
     let Ok((me, my, my_seat, dead, enters)) = player.single() else { return };
     let better = p.now.as_ref().map_or(0.0, |n| p.bonds[n.friend].points.max(0) as f32 * 0.002);
+    let devil = p.now.as_ref().is_some_and(|n| FRIENDS[n.friend].gift == Gift::Drives);
     let Some(n) = &mut p.now else { return };
     let (who, name, fights) = (n.friend, FRIENDS[n.friend].name, n.foe.is_some());
     let (order, down) = (n.order, n.down.is_some());
@@ -245,7 +265,11 @@ pub(super) fn drives(
     let lures = order == Order::Lure;
     let rush = wanted.stars > 0 || fights || lures;
     let seen_there = |q: Vec2| seen(&town, &view, Vec3::new(q.x, my.at.y, q.y));
-    let mut pace = if rush { (w.limit * 1.6).max(22.0) } else { w.limit * (0.95 + better) };
+    let mut pace = match (rush, devil) {
+        (true, true) => (w.limit * 1.9).max(27.0),
+        (true, false) => (w.limit * 1.6).max(22.0),
+        (false, _) => w.limit * (0.95 + better + if devil { 0.15 } else { 0.0 }),
+    };
     let mut stop = true;
     // Where somebody else has the place, one stops behind them.
     w.still = if speed.abs() < 0.3 { w.still + clock.dt } else { 0.0 };
@@ -382,6 +406,21 @@ pub(super) fn drives(
         if w.still > 2.5 && free < 3.5 && !w.driver.at_red() && !block.is_some_and(|b| b.manned) {
             w.back = 1.8;
         }
+        if w.still > 3.0 && w.still % 3.0 < clock.dt {
+            info!(
+                "{:.1} {name} stands at {:.0}, {:.0} for {:.0} s: {free:.1} m free, {:?}, {:?}, stuck {}, red {}, back {:.1}, {:.0} m left",
+                now,
+                pose.at.x,
+                pose.at.y,
+                w.still,
+                block.map(|b| b.at),
+                w.goal,
+                w.driver.is_stuck(),
+                w.driver.at_red(),
+                w.back,
+                w.driver.left(pose.at)
+            );
+        }
         if w.back > 0.0 {
             w.back -= clock.dt;
             let off = w.driver.beside(pose.at).map_or(0.0, |(_, way)| oc_missions::map::turn(yaw, heading(way)));
@@ -408,6 +447,18 @@ pub(super) fn drives(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_brakes_for_a_car_from_the_side_and_not_for_one_that_is_through_before() {
+        let (me, half) = (Pose { at: Vec2::ZERO, yaw: 0.0, speed: 15.0 }, Vec3::new(0.9, 0.7, 2.1));
+        let to = forward(0.0);
+        let side = |off: f32| to * 25.0 + left(to) * off;
+        let free = crossing(me, half, side(17.0), left(to) * -10.0, 0.9).expect("they meet");
+        assert!((15.0..24.0).contains(&free), "{free}");
+        assert_eq!(crossing(me, half, side(2.0), left(to) * -10.0, 0.9), None, "gone by then");
+        assert_eq!(crossing(me, half, side(17.0), Vec2::ZERO, 0.9), None);
+        assert_eq!(crossing(me, half, to * 20.0, to * 5.0, 0.9), None, "one ahead is no crossing");
+    }
 
     #[test]
     fn whoever_comes_after_keeps_their_distance() {

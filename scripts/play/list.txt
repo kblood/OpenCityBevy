@@ -334,3 +334,6 @@ play/partner-darts.txt 160
 play/partner-sport.txt 170
 play/flat-neighbour.txt 260
 play/flat-owner.txt 180
+play/partner-locks.txt 220
+play/partner-fast.txt 200
+play/windows.txt 60

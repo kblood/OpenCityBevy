@@ -64,7 +64,7 @@ pub struct Closed {
 }
 
 /// The shops whose counters stand in a room.
-fn shops_in(room: &Room) -> impl Iterator<Item = &'static Shop> + '_ {
+pub fn shops_in(room: &Room) -> impl Iterator<Item = &'static Shop> + '_ {
     SHOPS.iter().filter(|s| room.holds(s.counter))
 }
 /// When it opens again, when nobody serves in this room now.
@@ -85,6 +85,10 @@ impl Closed {
     /// Whether the front door of a room is locked. Where the story leads through it, somebody has left it open.
     pub fn locked(&self, i: usize, room: &Room, hour: f32, goals: &[Vec2]) -> bool {
         shut_until(room, hour).is_some() && !self.entered.contains_key(&i) && !goals.iter().any(|g| room.holds(*g))
+    }
+    /// Somebody has opened the lock of this room without a sound.
+    pub fn pick(&mut self, room: usize) {
+        self.entered.entry(room).or_default();
     }
     pub fn smashed(&self, room: usize) -> bool {
         self.entered.get(&room).is_some_and(|e| e.smashed)

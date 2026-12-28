@@ -20,6 +20,8 @@ use std::{
 /// Faces of small things added to one chunk, at most. Awnings and machines on roofs come on top: they are solid, so none may be left
 /// out, and there is one a window and seven a roof at most.
 const FACES: usize = 768;
+/// The same for what hangs at the windows of flats.
+const HIGH: usize = 2600;
 /// The export's colour of the city's flat roofs.
 const FLAT_ROOF: u32 = 0xa9a69d;
 const WHITE: u32 = 0xffffff;
@@ -58,6 +60,7 @@ pub fn dress(tile: &Tile, parts: Option<&mut Parts>) -> Vec<Obb> {
             plan.wall(w);
         }
         plan.cables(&walls);
+        plan.windows();
         plan.ground();
     }
     plan.solids
@@ -105,6 +108,7 @@ struct Plan<'a> {
     tile: &'a Tile,
     parts: Option<&'a mut Parts>,
     used: HashMap<(i32, i32), usize>,
+    high: HashMap<(i32, i32), usize>,
     /// Boxes by squares of 8 m.
     grid: HashMap<(i32, i32), Vec<u32>>,
     /// Floors and roofs: whatever lies under one is inside.
@@ -137,7 +141,7 @@ impl<'a> Plan<'a> {
             }
         }
         let covers = tile.boxes.iter().filter(|b| b.size[0].min(b.size[2]) > 6.0 && b.size[1] < 1.2).collect();
-        Plan { tile, parts, used: HashMap::new(), grid, covers, solids: Vec::new() }
+        Plan { tile, parts, used: HashMap::new(), high: HashMap::new(), grid, covers, solids: Vec::new() }
     }
 
     /// Where the faces at `p` go: the near or the far mesh of its chunk. `None` when that has enough of them.
@@ -667,6 +671,110 @@ impl<'a> Plan<'a> {
         }
     }
 
+    /// Balconies, shutters, flowers, cooling units and blinds at the windows of flats. Every house has its own habits, and the
+    /// balconies of one stand above each other.
+    fn windows(&mut self) {
+        /// How far the wall stands out from the pane.
+        const WALL: f32 = 0.11;
+        let flat = |b: &&BoxRow| {
+            let long = b.size[0].max(b.size[2]);
+            is_pane(b.colour) && (1.3..1.8).contains(&long) && (1.1..1.6).contains(&b.size[1]) && b.centre[1] - b.size[1] / 2.0 > 2.9
+        };
+        let mut panes: Vec<_> = self.tile.boxes.iter().filter(flat).filter_map(|b| self.face(b, 0.2, 120.0)).collect();
+        // What one sees from the street comes first.
+        panes.sort_by(|a, b| a.foot.y.total_cmp(&b.foot.y));
+        for w in panes {
+            let w = Wall { foot: w.foot + w.out * WALL, ..w };
+            let key = ((w.foot.x / CHUNK).floor() as i32, (w.foot.z / CHUNK).floor() as i32);
+            let side = (w.out.x * 2.0 + w.out.z).round() as i32;
+            let house = |k: i32| chance((w.foot.x / 26.0).floor() as i32, (w.foot.z / 26.0).floor() as i32, 900 + k + side * 16);
+            let column = |k: i32| chance((w.foot.x * 4.0).round() as i32, (w.foot.z * 4.0).round() as i32, 980 + k);
+            let own = |k: i32| w.roll(440 + k);
+            let habit = house(0);
+            let tint = |of: &[u32], roll: f32| of[((roll * of.len() as f32) as usize).min(of.len() - 1)];
+            // Its frame and its sill are no hindrance, the next house and a sign are.
+            let before = Wall { foot: w.foot + w.out * 0.1, long: w.long + 1.4, ..w };
+            let free = |plan: &Plan, spot: Spot, deep: f32| {
+                let clear = |t: &Spot| t[1] < spot[0] || t[0] > spot[1] || t[3] < spot[2] || t[2] > spot[3];
+                plan.taken(&before, deep).iter().all(clear)
+            };
+            let mut blocks: Vec<([f32; 3], [f32; 3], u8, Paint)> = Vec::new();
+            let mut sheets: Vec<([Vec3; 4], [Vec2; 4], Paint)> = Vec::new();
+            let sheet = |[s0, s1, y0, y1]: Spot, off: f32| [(s0, y0), (s1, y0), (s1, y1), (s0, y1)].map(|(s, y)| w.at(s, y, off));
+            let mut far = false;
+            let flowers = |at: f32, off: f32, half: f32, blocks: &mut Vec<_>, sheets: &mut Vec<_>| {
+                let pot = Paint::new(tint(&[0xa8583a, 0x6b4a36, 0xd8d2c2], own(5)), Layer::Plain);
+                blocks.push(([0.0, at, off], [half, 0.09, 0.1], 0x1f, pot));
+                blocks.push(([0.0, at + 0.17, off], [half - 0.04, 0.09, 0.11], 0x17, Paint::new(0x5f8a48, Layer::Leaf)));
+                let bloom = Paint::new(tint(&[0xd8445a, 0xf0c040, 0xe88ac0, 0xf2f0ea], own(6)), Layer::Plain);
+                for i in 0..3 {
+                    let s = (i as f32 - 1.0) * half * 0.6 + 0.1 * own(7 + i);
+                    sheets.push((sheet([s - 0.07, s + 0.07, at + 0.14, at + 0.25], off + 0.12), [Vec2::ZERO; 4], bloom));
+                }
+            };
+            if habit < 0.36 && w.foot.y > 4.3 && column(0) < 0.6 && free(self, [-1.2, 1.2, -1.05, 0.1], 1.1) {
+                // ---- a balcony, its floor at that of the flat
+                far = true;
+                let floor = Paint::new(0xb9b4a8, Layer::Concrete);
+                let rail = Paint::new(tint(&[0xd6cfbf, 0x8fa6a8, 0xb06a4a, 0x6f8578, 0xe2ddd0], house(1)), Layer::Plain);
+                blocks.push(([0.0, -0.94, 0.5], [1.15, 0.07, 0.5], 0x1f, floor));
+                blocks.push(([0.0, -0.4, 0.97], [1.15, 0.47, 0.03], 0x34, rail));
+                for s in [-1.12, 1.12] {
+                    blocks.push(([s, -0.4, 0.47], [0.03, 0.47, 0.47], 0x7, rail));
+                }
+                if own(0) < 0.3 {
+                    flowers(0.0, 1.1, 0.5, &mut blocks, &mut sheets);
+                } else if own(0) < 0.55 {
+                    // Something hangs over the rail to dry.
+                    let (s, wide) = (own(1) - 0.6, 0.35 + 0.4 * own(2));
+                    let cloth = Paint::new(tint(&[0xf0ece0, 0x5b86b0, 0xc05848, 0xe0b850], own(3)), Layer::Plain);
+                    sheets.push((sheet([s, s + wide, -0.62, 0.085], 1.015), [Vec2::ZERO; 4], cloth));
+                }
+            } else if (0.36..0.62).contains(&habit) && free(self, [-1.25, 1.25, -0.2, 1.4], 0.12) {
+                // ---- shutters, and flowers before some windows
+                let wood = Paint::new(tint(&[0x3f6b57, 0x365a80, 0x8a4a3a, 0x6b7a4a], house(1)), Layer::Boards);
+                for s in [-1.04, 1.04] {
+                    blocks.push(([s, 0.66, 0.03], [0.2, 0.7, 0.025], 0x17, wood));
+                }
+                if own(0) < 0.34 {
+                    flowers(-0.12, 0.17, 0.68, &mut blocks, &mut sheets);
+                }
+            } else if (0.62..0.8).contains(&habit) && column(0) < 0.7 && free(self, [-0.95, 0.95, 0.8, 1.6], 0.8) {
+                // ---- a small awning each
+                let cloth = Paint::new(tint(&[0xb8483a, 0x2f6f73, 0xc08a2e, 0x5d7a3f], house(1)), Layer::Plain).code(CLOTH);
+                let (y0, y1, deep) = (0.98, 1.5, 0.7);
+                let [a, b] = [-0.92, 0.92];
+                sheets.push(([w.at(a, y0, deep), w.at(b, y0, deep), w.at(b, y1, 0.0), w.at(a, y1, 0.0)], [Vec2::ZERO; 4], cloth));
+                sheets.push(([w.at(b, y0, deep), w.at(a, y0, deep), w.at(a, y1, 0.0), w.at(b, y1, 0.0)], [Vec2::ZERO; 4], cloth));
+                sheets.push((sheet([a, b, y0 - 0.14, y0], deep), [Vec2::ZERO; 4], cloth));
+            }
+            let side = if own(4) < 0.5 { -0.35 } else { 0.35 };
+            if blocks.is_empty() && own(8) < 0.2 && free(self, [side - 0.45, side + 0.45, -1.2, -0.15], 0.42) {
+                // ---- a cooling unit under it, and what drips from that
+                let case = Paint::new(0xb4b6b0, Layer::Plain);
+                let decal = Paint::new(WHITE, Layer::Decal).code(DECAL);
+                blocks.push(([side, -0.45, 0.2], [0.4, 0.25, 0.2], 0x1f, case));
+                sheets.push((sheet([side - 0.36, side + 0.36, -0.69, -0.21], 0.41), cell_uvs(cell::FAN), decal));
+                sheets.push((sheet([side - 0.34, side + 0.34, -1.35, -0.7], 0.014), cell_uvs(cell::STREAK), decal));
+            }
+            let faces = sheets.len() + blocks.iter().map(|b| b.2.count_ones() as usize).sum::<usize>();
+            let used = self.high.entry(key).or_default();
+            if faces == 0 || *used + faces > HIGH {
+                continue;
+            }
+            *used += faces;
+            let Some(parts) = self.parts.as_mut() else { return };
+            let meshes = parts.entry(key).or_default();
+            for (i, ([s, y, off], half, mask, paint)) in blocks.into_iter().enumerate() {
+                // A balcony is seen from the other end of the street, what is on it is not.
+                meshes[usize::from(!(far && i < 4))].cuboid(w.at(s, y, off), half.into(), w.axes(), mask, paint, paint);
+            }
+            for (corners, uvs, paint) in sheets {
+                meshes[1].quad(corners, uvs, paint);
+            }
+        }
+    }
+
     /// Machines, tanks, hatches, aerials and mended places on flat roofs.
     fn roofs(&mut self) {
         let flat =
@@ -1088,6 +1196,36 @@ mod tests {
                 assert!(s.bottom() > 2.3 && s.centre.z < 10.1, "an awning in the way: {s:?}");
             }
         }
+    }
+
+    /// Fifteen houses of flats, five floors each: most have something at their windows, nothing of it hangs low over the pavement or
+    /// into the house, and a balcony has others above it.
+    #[test]
+    fn flats_have_something_at_their_windows() {
+        let (mut all, mut deepest) = (0, 0.0_f32);
+        for house in 0..15 {
+            let x = 13.0 + house as f32 * 26.0;
+            let mut tile = tile();
+            tile.boxes = vec![boxed([x, 21.0, 0.0], [26.0, 0.4, 20.0], FLAT_ROOF, 0)];
+            for floor in 0..5 {
+                let y = 5.5 + 3.1 * floor as f32;
+                tile.boxes.push(boxed([x, y - 1.1, 0.0], [26.0, 0.2, 20.0], 0x808080, -1));
+                for k in 0..8 {
+                    tile.boxes.push(boxed([x - 10.5 + 3.0 * k as f32, y + 0.66, 10.0], [1.52, 1.32, 0.08], 0x41575f, -1));
+                }
+            }
+            let mut parts = Parts::default();
+            let mut plan = Plan::new(&tile, Some(&mut parts));
+            plan.windows();
+            let faces: Vec<_> = parts.values().flatten().flat_map(|b| b.faces().collect::<Vec<_>>()).collect();
+            all += usize::from(faces.len() > 20);
+            for p in faces.iter().flat_map(|f| f.0) {
+                assert!(p.y > 3.1 && p.z > 10.1, "{p}");
+                deepest = deepest.max(p.z);
+            }
+        }
+        assert!(all > 10, "{all} houses");
+        assert!((11.0..11.6).contains(&deepest), "{deepest}");
     }
 
     #[test]

@@ -486,10 +486,11 @@ pub fn prepare(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     }
 }
 
-/// Where a rival's car comes from: out of sight, on a street towards the player.
+/// Where a rival's car comes from: out of sight, a short way by road from the player.
 fn arrival(map: &Map, st: &Stage, hero: &Hero) -> Option<(Vec2, f32)> {
     let taken = |p: Vec2| st.sees(p) || st.car_near(p, 7.0);
-    let spot = map.out_of_sight(hero.at(), 45.0, 110.0, 75.0, taken).or_else(|| {
+    // By road, not as the crow flies: from the far side of a block they would come a minute late.
+    let spot = map.comes_from(hero.at(), 45.0, 110.0, 90.0, taken).or_else(|| {
         // Nowhere hidden: then at least farther off.
         map.out_of_sight(hero.at(), 90.0, 200.0, 120.0, |p| st.car_near(p, 7.0))
     })?;

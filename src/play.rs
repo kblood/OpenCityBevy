@@ -73,7 +73,7 @@
 //! - `partner drives|after|wheel|fights|ducks [seconds]`: waits until they drive the player, sit at the wheel of another car near the
 //!   player, sit at the wheel of a car that stands, have a foe, or are down behind cover; `partner to x z`: the player's mark on the
 //!   map; `partner guilty`: whoever stands nearest to the player becomes a criminal,
-//!   `partner aims s`: looks at them; `partner covers|lures|sits [seconds]`: waits until they hold a keeper at gunpoint, lead the
+//!   `partner aims s`: looks at them; `partner covers|lures|sits [seconds]`: waits until they hold a keeper at gunpoint, have their hands at a lock (`picks`), lead the
 //!   police away, or sit beside the player; `partner aboard|eats [seconds]`: in the big wheel, or at a plate; `partner cab`: puts the player beside the cab they rang for; `partner watch s`: looks at the friend
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
@@ -2357,6 +2357,12 @@ fn act(
                 let near = w.people.iter().filter(right).filter(marked).filter(busy);
                 play.target = near.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))).map(|p| p.id);
             }
+            if t % 5.0 < dt
+                && let Some(them) = w.people.iter().find(|p| Some(p.id) == play.target)
+            {
+                let (at, far) = (flat(them.at), them.at.distance(w.me.at));
+                play.say(w.clock.seconds, format!("fight: after {} at {at:.0}, {far:.0} m off", them.id));
+            }
             if let Some(who) = play.target {
                 play.attack(&w, &mut hands, who);
             }
@@ -3285,6 +3291,7 @@ fn act(
                     "after" => rides.is_some() && rides != mine && at.is_some_and(|a| a.distance(w.me.at) < 45.0),
                     "fights" => look.partner.as_ref().is_some_and(|p| p.fights()),
                     "covers" => look.partner.as_ref().is_some_and(|p| p.covers()),
+                    "picks" => look.partner.as_ref().is_some_and(|p| p.picks()),
                     "lures" => look.partner.as_ref().is_some_and(|p| p.lures()),
                     "aboard" => look.partner.as_ref().is_some_and(|p| p.aboard()),
                     "eats" => look.partner.as_ref().is_some_and(|p| p.eats()),

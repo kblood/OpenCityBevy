@@ -1,0 +1,39 @@
+# The friend who drives like the devil takes the wheel: to a mark on the map, faster than the others, and in one piece.
+#   node scripts/smoke.mjs --play scripts/play/partner-fast.txt --out test-results/partner-fast
+# Look at: the car in its lane, in the bends and at the kerb.
+title off
+guard
+unseen
+weather clear
+hour 12
+place 100.97 136 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Jo
+partner near 40
+steal parked
+stars 0
+partner rides 14
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose You drive
+partner wheel 16
+reads 6 RIDE WITH JO
+tap f
+partner drives 10
+wait 12
+shot 01-jo-drives
+state
+stars 3
+wait 15
+shot 02-in-a-hurry
+state
+stars 0
+wait 10
+shot 03-calm-again
+state

@@ -1,0 +1,61 @@
+# A friend who is good with locks opens the door of a shop that is shut, and then a car, while the player stands by.
+#   node scripts/smoke.mjs --play scripts/play/partner-locks.txt --out test-results/partner-locks
+# Look at: the friend at the door with the pick in their hands, bent over the lock, and at the side of the car.
+title off
+guard
+unseen
+weather clear
+hour 2
+place 48.5 136.5 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+shot 01-five-friends
+choose Ring Sami
+partner near 40
+# ---- the shop
+turn -30 0.1
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+shot 02-the-orders
+choose Open that shop
+partner picks 20
+partner watch 1.5
+shot 03-at-the-door
+reads 20 After you
+partner near 8
+walk 45.97 138.4
+walk 45.97 143.0
+wait 1.5
+shot 04-inside
+state
+walk 45.97 138.0
+wait 1
+# ---- a car
+place 48.5 134 0
+partner near 40
+set car 53 134 0 mote_hatch
+wait 1
+theft lock mote_hatch 2 alarm
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Open that car
+partner picks 20
+partner watch 1.5
+shot 05-at-the-car
+reads 20 won't scream
+beside left mote_hatch
+wait 0.4
+tap f
+until car 12
+partner rides 14
+wait 0.5
+shot 06-both-in
+state
+stars 0

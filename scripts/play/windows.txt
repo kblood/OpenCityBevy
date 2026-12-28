@@ -1,0 +1,36 @@
+# Houses of flats as they are seen from the pavement: balconies above each other, shutters with flowers, awnings and cooling units.
+#   node scripts/smoke.mjs --play scripts/play/windows.txt --out test-results/windows
+# Look at: nothing hangs in the air, over a door or into the house next to it, and not every house is the same.
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 11
+place -287 16 0
+wait 3
+turn 20 -0.25
+shot 01-street
+place -498 16 0
+wait 3
+turn -20 -0.3
+shot 02-another
+place -93 330 0
+wait 3
+turn -15 -0.3
+shot 03-north-side
+place -300 200 180
+wait 3
+turn 200 -0.25
+shot 04-more
+place -345 120 0
+wait 3
+turn 10 -0.35
+shot 05-steep
+place -440 200 180
+wait 3
+turn 200 -0.25
+shot 06-west
+hour 19.5
+wait 1
+shot 07-evening

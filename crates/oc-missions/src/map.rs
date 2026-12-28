@@ -635,11 +635,11 @@ pub fn fits(solids: &World, p: Vec2, yaw: f32) -> Result<(), String> {
     }
 }
 
-/// Distances as whole centimetres, which can be ordered.
-/// The ground at a place where something round of this radius can stand, coming from a floor at `floor`.
+/// The ground at a place where something round of this radius can stand, coming from a floor at `floor`. A shut door that opens for
+/// whoever comes does not stand in the way.
 fn free_step(solids: &World, p: Vec2, floor: f32, radius: f32) -> Option<f32> {
     let ground = solids.ground(p, floor + 0.4, 0.0);
-    (ground > -0.5 && solids.slide(p, radius, ground + 0.35, ground + 1.8).0.distance(p) < 0.02).then_some(ground)
+    (ground > -0.5 && solids.slide_past(p, radius, ground + 0.35, ground + 1.8, |b| b.gives).0.distance(p) < 0.02).then_some(ground)
 }
 
 /// The shortest way on foot round walls and through doors, from a place with its floor at `floor`. `None` when it would be longer
@@ -705,6 +705,7 @@ fn straighten(solids: &World, line: Vec<Vec2>, mut floor: f32) -> Vec<Vec2> {
     short
 }
 
+/// Distances as whole centimetres, which can be ordered.
 fn order(metres: f32) -> u64 {
     (metres * 100.0) as u64
 }

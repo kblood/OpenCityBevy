@@ -51,8 +51,9 @@ impl Lure {
 }
 
 /// How likely they are to be caught.
-fn risk(stars: u8, points: i32) -> f32 {
-    (0.14 * f32::from(stars) - 0.005 * points as f32).clamp(0.04, 0.65)
+fn risk(stars: u8, points: i32, gift: Gift) -> f32 {
+    let theirs = if gift == Gift::Drives { 0.4 } else { 1.0 };
+    (0.14 * f32::from(stars) - 0.005 * points as f32).clamp(0.04, 0.65) * theirs
 }
 /// Their half of it.
 pub(super) fn half(take: i64) -> i64 {
@@ -179,7 +180,7 @@ pub(super) fn lures(
     if body.at.distance(my.at) > OUT_OF_SIGHT && !seen(&town, &view, body.at) {
         let (friend, who, take) = (n.friend, n.who, n.take);
         let way = (flat(body.at) - flat(my.at)).normalize_or(Vec2::X);
-        let caught = p.dice.between(0.0, 1.0) < risk(wanted.stars, p.bonds[friend].points);
+        let caught = p.dice.between(0.0, 1.0) < risk(wanted.stars, p.bonds[friend].points, FRIENDS[friend].gift);
         p.dance = Some(Dance {
             friend,
             at: body.at,
@@ -275,8 +276,9 @@ mod tests {
 
     #[test]
     fn a_friend_who_knows_the_player_well_gets_away_more_often() {
-        assert!(risk(4, 0) > risk(1, 0) && risk(4, 80) < risk(4, 0));
-        assert!(risk(0, 100) > 0.0 && risk(5, -20) < 0.7);
+        assert!(risk(4, 0, Gift::None) > risk(1, 0, Gift::None) && risk(4, 80, Gift::None) < risk(4, 0, Gift::None));
+        assert!(risk(5, 0, Gift::Drives) < risk(3, 0, Gift::None));
+        assert!(risk(0, 100, Gift::Drives) > 0.0 && risk(5, -20, Gift::None) < 0.7);
     }
 
     #[test]
@@ -288,12 +290,17 @@ mod tests {
     /// Whoever was left without their half does not come before they have it.
     #[test]
     fn debts_and_bail_come_before_a_new_job() {
-        let offer = Offer::default();
         let mut p = Partner::default();
         p.bonds[1].owed = 200;
         (p.bonds[2].bail, p.bonds[2].away) = (240, 48.0);
-        let picks = |cash| rows(&p, false, 1.0, Offer { cash, ..offer }).into_iter().map(|r| (r.0, r.1.greyed)).collect::<Vec<_>>();
-        assert_eq!(picks(500), [(Pick::Ring(0), false), (Pick::Settle(1), false), (Pick::Bail(2), false)]);
-        assert_eq!(picks(100), [(Pick::Ring(0), false), (Pick::Settle(1), true), (Pick::Bail(2), true)]);
+        let picks = |cash| rows(&p, false, 1.0, &Offer { cash, ..default() }).into_iter().map(|r| (r.0, r.1.greyed)).collect::<Vec<_>>();
+        assert_eq!(
+            picks(500),
+            [(Pick::Ring(0), false), (Pick::Settle(1), false), (Pick::Bail(2), false), (Pick::Ring(3), false), (Pick::Ring(4), false)]
+        );
+        assert_eq!(
+            picks(100),
+            [(Pick::Ring(0), false), (Pick::Settle(1), true), (Pick::Bail(2), true), (Pick::Ring(3), false), (Pick::Ring(4), false)]
+        );
     }
 }

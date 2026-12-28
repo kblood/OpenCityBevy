@@ -532,7 +532,9 @@ fn search(
     let middle = match unit.map(|u| u.duty) {
         Some(Duty::Case(who)) => p.cases.iter().find(|c| c.who == who).map(|c| flat(c.at)),
         _ => {
-            let lead = p.level.last_known().map(flat).filter(|l| l.distance(at) < 60.0 || solids.car_stop(*l).is_some());
+            // Whose car could not get on has the longer way before them.
+            let reach = unit.map_or(0.0, |u| u.left_at + 10.0).max(60.0);
+            let lead = p.level.last_known().map(flat).filter(|l| l.distance(at) < reach || solids.car_stop(*l).is_some());
             // The crew's own part of the area, once they have one, if that is nearer.
             let own = unit.and_then(|u| u.search).map(|s| s.0).filter(|_| !p.level.identified());
             match (lead, own) {

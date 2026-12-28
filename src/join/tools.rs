@@ -26,7 +26,10 @@ impl Plugin for ToolsJoin {
 }
 
 #[derive(Component)]
-struct InHands(Gear);
+struct InHands(Entity, Gear);
+/// Somebody else than the player who works with this, between the hands they hold out for it.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub struct Uses(pub Gear);
 
 pub fn gear(w: &Working) -> Option<Gear> {
     w.gear.or(match (w.place, w.tool) {
@@ -59,28 +62,27 @@ fn show(
     mut commands: Commands,
     (working, stage): (Res<Working>, Res<Stage>),
     mut meshes: ResMut<Assets<Mesh>>,
-    player: Query<(&Body, Option<&figures::Holds>, Has<figures::Unseen>), With<Player>>,
+    people: Query<(Entity, &Body, &figures::Holds, Has<Player>, Option<&Uses>), (Without<figures::Unseen>, Or<(With<Player>, With<Uses>)>)>,
     mut held: Query<(Entity, &InHands, &mut Transform)>,
     mut known: Local<HashMap<Gear, Drawn>>,
 ) {
-    let wants = player.single().ok().filter(|p| !p.2).and_then(|(body, holds, _)| Some((gear(&working)?, body, holds?)));
-    let place = wants.map(|(gear, body, holds)| {
-        let turn = Quat::from_rotation_y(body.yaw);
-        (gear, Transform::from_translation(body.at + turn * middle(gear, holds.hands)).with_rotation(turn))
-    });
-    let mut there = false;
+    let mut wants: Vec<_> = people
+        .iter()
+        .filter_map(|(who, body, holds, mine, uses)| {
+            let gear = if mine { gear(&working)? } else { uses?.0 };
+            let turn = Quat::from_rotation_y(body.yaw);
+            Some((who, gear, Transform::from_translation(body.at + turn * middle(gear, holds.hands)).with_rotation(turn)))
+        })
+        .collect();
     for (e, has, mut at) in &mut held {
-        match place {
-            Some((gear, new)) if gear == has.0 => {
-                there = true;
-                at.set_if_neq(new);
-            }
-            _ => commands.entity(e).despawn(),
+        match wants.iter().position(|w| (w.0, w.1) == (has.0, has.1)) {
+            Some(i) => _ = at.set_if_neq(wants.swap_remove(i).2),
+            None => commands.entity(e).despawn(),
         }
     }
-    if let Some((gear, at)) = place.filter(|_| !there) {
+    for (who, gear, at) in wants {
         let drawn = known.entry(gear).or_insert_with(|| dress(&stage, &mut meshes, shape(gear))).clone();
-        commands.spawn((InHands(gear), at, drawn, NoFrustumCulling, MeshTag::new(TAG_TINT | 0xff_ffff)));
+        commands.spawn((InHands(who, gear), at, drawn, NoFrustumCulling, MeshTag::new(TAG_TINT | 0xff_ffff)));
     }
 }
 

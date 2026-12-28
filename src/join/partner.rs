@@ -5,6 +5,7 @@
 //! Cost: one person who finds their way like an officer; a few searches a second at most, and nothing while they are at home.
 
 mod jobs;
+mod locks;
 mod outings;
 mod piers;
 mod wheel;
@@ -72,10 +73,20 @@ fn looks_at(me: &Body, them: Vec3) -> bool {
     to.length() < TALKS && ahead > to.length() * 0.8
 }
 
+/// What a friend can do that the others cannot.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Gift {
+    None,
+    /// Faster at the wheel, and seldom caught there.
+    Drives,
+    /// Opens locks.
+    Picks,
+}
 struct Friend {
     name: &'static str,
     seed: u32,
     about: &'static str,
+    gift: Gift,
     /// How well they shoot.
     skill: f32,
     /// With cue and dart, at tennis and basketball, with the golf club, and at a table, from 0 to 1.
@@ -92,11 +103,12 @@ struct Friend {
     wheel: [&'static str; 2],
     eats: &'static str,
 }
-const FRIENDS: [Friend; 3] = [
+const FRIENDS: [Friend; 5] = [
     Friend {
         name: "Max",
         seed: 40_011,
         about: "Shoots straight.",
+        gift: Gift::None,
         skill: 0.75,
         games: [0.75, 0.55, 0.5, 0.35],
         eyes: 35.0,
@@ -110,6 +122,7 @@ const FRIENDS: [Friend; 3] = [
         name: "Robin",
         seed: 40_122,
         about: "Sees trouble before it sees you.",
+        gift: Gift::None,
         skill: 0.5,
         games: [0.45, 0.35, 0.7, 0.8],
         eyes: 75.0,
@@ -123,6 +136,7 @@ const FRIENDS: [Friend; 3] = [
         name: "Kim",
         seed: 40_233,
         about: "Takes a lot before going down.",
+        gift: Gift::None,
         skill: 0.55,
         games: [0.35, 0.75, 0.3, 0.5],
         eyes: 35.0,
@@ -131,6 +145,34 @@ const FRIENDS: [Friend; 3] = [
         after: ["Good game. You buy nothing today.", "Ha! Once more?"],
         wheel: ["Does this thing carry two of me?", "Again? No? Next time."],
         eats: "One of those. No, two.",
+    },
+    Friend {
+        name: "Jo",
+        seed: 40_344,
+        about: "Drives like the devil. The police rarely keep up.",
+        gift: Gift::Drives,
+        skill: 0.45,
+        games: [0.5, 0.45, 0.6, 0.55],
+        eyes: 40.0,
+        full: 110.0,
+        says: ["It does not even have a wheel, this bench.", "I passed my test on the ninth try.", "Good. Now I want to go fast again."],
+        after: ["You were faster. Today.", "First over the line, as always."],
+        wheel: ["Can we ask them to turn it up?", "I once took a corner like that."],
+        eats: "The same. I'm eating it before it stands still.",
+    },
+    Friend {
+        name: "Sami",
+        seed: 40_455,
+        about: "Opens cars and shops that are locked.",
+        gift: Gift::Picks,
+        skill: 0.4,
+        games: [0.7, 0.7, 0.35, 0.4],
+        eyes: 45.0,
+        full: 100.0,
+        says: ["Nice and quiet.", "The lock on that door over there is a joke.", "I used to be paid for getting people back in."],
+        after: ["Patience is not everything, it seems.", "Steady hands. That's all it is."],
+        wheel: ["The bar across us opens with a hairpin.", "I counted eleven open windows."],
+        eats: "The same for me, please.",
     },
 ];
 
@@ -220,6 +262,8 @@ struct Now {
     /// What the two have taken and not shared.
     take: i64,
     lure: jobs::Lure,
+    /// The lock they are to open.
+    job: Option<locks::Job>,
 }
 impl Now {
     fn new(who: Entity, friend: usize, now: f64) -> Now {
@@ -251,6 +295,7 @@ impl Now {
             keeps: None,
             take: 0,
             lure: default(),
+            job: None,
         }
     }
 }
@@ -261,7 +306,7 @@ impl Partner {
     }
     /// Whoever comes along with the player right now, and has nothing else to do.
     pub fn follows(&self) -> Option<Entity> {
-        self.now.as_ref().filter(|n| n.order == Order::Follow && n.down.is_none() && n.foe.is_none()).map(|n| n.who)
+        self.now.as_ref().filter(|n| n.order == Order::Follow && n.down.is_none() && n.foe.is_none() && n.job.is_none()).map(|n| n.who)
     }
     /// Whether they sit in the big wheel.
     pub fn aboard(&self) -> bool {
@@ -274,6 +319,10 @@ impl Partner {
     /// Whether they are after somebody.
     pub fn fights(&self) -> bool {
         self.now.as_ref().is_some_and(|n| n.foe.is_some())
+    }
+    /// Whether they have their hands at a lock.
+    pub fn picks(&self) -> bool {
+        self.now.as_ref().is_some_and(|n| n.job.as_ref().is_some_and(|j| j.begun()))
     }
     /// Whether they hold a keeper at gunpoint.
     pub fn covers(&self) -> bool {
@@ -307,7 +356,18 @@ impl Plugin for PartnerJoin {
                 Update,
                 (
                     (load, menu, comes, grudges, points_out).chain(),
-                    (jobs::takings, jobs::covers, minds, jobs::lures, wheel::drives, looks_out, jobs::sits_with, jobs::plays_with).chain(),
+                    (
+                        jobs::takings,
+                        jobs::covers,
+                        minds,
+                        locks::opens,
+                        jobs::lures,
+                        wheel::drives,
+                        looks_out,
+                        jobs::sits_with,
+                        jobs::plays_with,
+                    )
+                        .chain(),
                     (outings::is_there, outings::rides_with, outings::has_the_same).chain(),
                 )
                     .chain()
@@ -372,10 +432,12 @@ enum Pick {
     Lure,
     /// Rounds for the player's guns.
     Rounds,
+    /// The lock the player means.
+    Open,
 }
 
 /// What the cars around allow. `drive` is the car they could drive, or why they cannot.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Offer {
     drive: Option<Result<Entity, &'static str>>,
     /// They sit at a wheel somewhere else.
@@ -386,9 +448,11 @@ struct Offer {
     lure: Option<bool>,
     /// Whether they can hand over rounds, or why not.
     rounds: Option<Result<(), &'static str>>,
+    /// The lock they could open, and what it belongs to.
+    lock: Option<(locks::Lock, String)>,
 }
 
-fn rows(p: &Partner, story: bool, hour: f64, offer: Offer) -> Vec<(Pick, MenuRow, String)> {
+fn rows(p: &Partner, story: bool, hour: f64, offer: &Offer) -> Vec<(Pick, MenuRow, String)> {
     let row = |pick, text: String, right: String, why: Option<&str>, note: &str| {
         (pick, MenuRow { text, right, greyed: why.is_some() }, why.unwrap_or(note).to_string())
     };
@@ -399,6 +463,14 @@ fn rows(p: &Partner, story: bool, hour: f64, offer: Offer) -> Vec<(Pick, MenuRow
             rows.push(row(Pick::Fetch, "Pick me up".into(), String::new(), None, "Comes to the street nearest to you."));
         }
         rows.push(row(Pick::Order(Order::Follow), "Come with me".into(), is(Order::Follow), None, "On foot, and into whatever you drive."));
+        if FRIENDS[n.friend].gift == Gift::Picks {
+            let (why, text, right) = match &offer.lock {
+                Some((locks::Lock::Car(_), name)) => (None, "Open that car", name.clone()),
+                Some((locks::Lock::Shop(_), name)) => (None, "Open that shop", name.clone()),
+                None => (Some("Nothing here is locked."), "Open a lock", String::new()),
+            };
+            rows.push(row(Pick::Open, text.into(), right, why, "Takes a moment. Watch the street meanwhile."));
+        }
         let drives = n.wheel.as_ref().is_some_and(|w| !w.own && !w.over);
         let waits = if drives { "Stays at the wheel until you come or ring." } else { "Stays, and keeps an eye open." };
         rows.push(row(Pick::Order(Order::Wait), "Wait here".into(), is(Order::Wait), None, waits));
@@ -492,7 +564,7 @@ fn menu(
     player: Query<(Entity, &Body, Option<&Seated>, Has<Dead>), With<Player>>,
     folk: Query<(&Body, Option<&Seated>), Without<Player>>,
     cars: Cars,
-    (kept, wallet): (Query<(&Owner, &Motion), With<Vehicle>>, Res<Wallet>),
+    (kept, wallet, locks): (Query<(&Owner, &Motion), With<Vehicle>>, Res<Wallet>, locks::Locks),
 ) {
     let from_phone = desk.opened.read().filter(|o| o.id == APP).count() > 0;
     let Ok((my_id, me, my_seat, dead)) = player.single() else { return };
@@ -527,6 +599,9 @@ fn menu(
     {
         offer.lure = Some(n.wheel.is_some() || seat.is_none() && a_car(&kept, &cars, b.at).is_some());
     }
+    if !seated {
+        offer.lock = locks.near(me, clock.hour);
+    }
     let day = clock.day + 1;
     if let Some(n) = p.now.as_ref().filter(|n| n.order != Order::Leave && n.down.is_none()) {
         let near = !seated && folk.get(n.who).is_ok_and(|f| f.1.is_none() && f.0.at.distance(me.at) < TALKS);
@@ -536,7 +611,7 @@ fn menu(
             _ => Ok(()),
         });
     }
-    let rows = rows(&p, !step.mission.is_empty(), hours(&clock), offer);
+    let rows = rows(&p, !step.mission.is_empty(), hours(&clock), &offer);
     let mut chosen = if ours { desk.menu.chosen.min(rows.len() - 1) } else { p.chosen };
     let by = usize::from(desk.pressed.now(Action::Down)) + (rows.len() - 1) * usize::from(desk.pressed.now(Action::Up));
     if by > 0 {
@@ -559,7 +634,7 @@ fn menu(
                 Pick::Order(o) => {
                     let unhappy = o == Order::Leave && unpaid(&mut p, 6);
                     if let Some(n) = &mut p.now {
-                        (n.order, n.walks) = (o, true);
+                        (n.order, n.walks, n.job) = (o, true, None);
                         if let Some(w) = &mut n.wheel {
                             (w.fetch, w.came) = (false, false);
                         }
@@ -646,6 +721,13 @@ fn menu(
                         }
                     }
                     say(&mut desk.say, friend, "Here. Don't waste them.");
+                }
+                Pick::Open => {
+                    if let (Some(n), Some((lock, _))) = (&mut p.now, &offer.lock) {
+                        (n.order, n.walker) = (Order::Follow, default());
+                        n.job = Some(locks::Job::new(*lock, clock.seconds));
+                        say(&mut desk.say, n.friend, "Give me a moment.");
+                    }
                 }
                 Pick::Hold(holds) => {
                     if let Some(n) = &mut p.now {
@@ -801,7 +883,14 @@ fn comes(
         return;
     }
     // They lost each other: they come after, and are there again when the player has stopped somewhere.
-    let idle = rides || n.aboard || n.plays.is_some() || n.moment.is_some() || n.foe.is_some() || n.wheel.is_some() || seated.is_some();
+    let idle = rides
+        || n.aboard
+        || n.plays.is_some()
+        || n.moment.is_some()
+        || n.foe.is_some()
+        || n.wheel.is_some()
+        || n.job.is_some()
+        || seated.is_some();
     n.stuck = if n.order == Order::Follow && !idle && far > 9.0 && body.at.distance(n.stuck.0) < 1.5 {
         (n.stuck.0, n.stuck.1 + clock.dt)
     } else {
@@ -1117,6 +1206,11 @@ fn minds(
         return;
     }
 
+    // ---- at a lock: `locks::opens`
+    if n.job.is_some() && foe.is_none() {
+        return;
+    }
+
     // ---- in a game against the player
     if let Some((to, face, most)) = n.plays {
         let off = to - at;
@@ -1315,7 +1409,12 @@ fn load(mut commands: Commands, mut restored: MessageReader<Restored>, parts: Re
         commands.entity(n.who).despawn();
     }
     (p.coming, p.dance, p.lost) = (None, None, false);
-    p.bonds = parts.0.get(OWNER).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    p.bonds = parts.0.get(OWNER).map(bonds).unwrap_or_default();
+}
+/// Each friend as they were kept; whoever was not known then is new.
+fn bonds(kept: &serde_json::Value) -> [Bond; FRIENDS.len()] {
+    let kept: Vec<Bond> = serde_json::from_value(kept.clone()).unwrap_or_default();
+    std::array::from_fn(|i| kept.get(i).copied().unwrap_or_default())
 }
 fn save(mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>, p: Res<Partner>) {
     if saving.read().count() > 0
@@ -1329,7 +1428,7 @@ fn save(mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>, p: Res<
 mod tests {
     use super::*;
 
-    const NONE: Offer = Offer { drive: None, away: false, cash: 0, lure: None, rounds: None };
+    const NONE: Offer = Offer { drive: None, away: false, cash: 0, lure: None, rounds: None, lock: None };
 
     /// They have a mind of their own about whom to shoot.
     #[test]
@@ -1355,7 +1454,7 @@ mod tests {
     #[test]
     fn the_wheel_is_in_the_menu_when_there_is_a_car() {
         let mut p = Partner { now: Some(Now::new(Entity::PLACEHOLDER, 0, 0.0)), ..default() };
-        let has = |p: &Partner, o: Offer, pick: Pick| rows(p, false, 0.0, o).iter().any(|r| r.0 == pick && !r.1.greyed);
+        let has = |p: &Partner, o: Offer, pick: Pick| rows(p, false, 0.0, &o).iter().any(|r| r.0 == pick && !r.1.greyed);
         assert!(!has(&p, NONE, Pick::Drive(true)));
         assert!(!has(&p, Offer { drive: Some(Err("no")), ..NONE }, Pick::Drive(true)));
         assert!(has(&p, Offer { drive: Some(Ok(Entity::PLACEHOLDER)), ..NONE }, Pick::Drive(true)));
@@ -1381,11 +1480,35 @@ mod tests {
     #[test]
     fn the_phone_offers_what_can_be_done() {
         let mut p = Partner::default();
-        assert!(rows(&p, false, 10.0, NONE).iter().all(|r| !r.1.greyed));
-        assert!(rows(&p, true, 10.0, NONE).iter().all(|r| r.1.greyed));
+        assert!(rows(&p, false, 10.0, &NONE).iter().all(|r| !r.1.greyed));
+        assert!(rows(&p, true, 10.0, &NONE).iter().all(|r| r.1.greyed));
         p.bonds[1].away = 30.0;
-        assert_eq!(rows(&p, false, 10.0, NONE).iter().map(|r| r.1.greyed).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!(rows(&p, false, 10.0, &NONE).iter().map(|r| r.1.greyed).collect::<Vec<_>>(), [false, true, false, false, false]);
         p.now = Some(Now::new(Entity::PLACEHOLDER, 0, 0.0));
-        assert!(rows(&p, false, 10.0, NONE).iter().all(|r| !matches!(r.0, Pick::Ring(_))));
+        assert!(rows(&p, false, 10.0, &NONE).iter().all(|r| !matches!(r.0, Pick::Ring(_))));
+    }
+
+    /// Only the one who can do it offers it, and only with a lock at hand.
+    #[test]
+    fn only_a_friend_with_the_gift_opens_locks() {
+        let with = |friend: usize, lock| {
+            let p = Partner { now: Some(Now::new(Entity::PLACEHOLDER, friend, 0.0)), ..default() };
+            rows(&p, false, 0.0, &Offer { lock, ..NONE }).iter().find(|r| r.0 == Pick::Open).map(|r| r.1.greyed)
+        };
+        let shop = || Some((locks::Lock::Shop(3), "The shop".to_string()));
+        for (i, f) in FRIENDS.iter().enumerate() {
+            assert_eq!(with(i, shop()), (f.gift == Gift::Picks).then_some(false));
+            assert_eq!(with(i, None), (f.gift == Gift::Picks).then_some(true));
+        }
+    }
+
+    /// A day kept when there were fewer friends is not forgotten.
+    #[test]
+    fn an_older_save_keeps_its_friends() {
+        let old = [Bond { points: 12, ..default() }, Bond { owed: 90, ..default() }, default()];
+        let new = bonds(&serde_json::to_value(old).unwrap());
+        assert_eq!((new[0].points, new[1].owed, new[FRIENDS.len() - 1]), (12, 90, default()));
+        assert_eq!(bonds(&serde_json::to_value(new).unwrap()), new);
+        assert_eq!(bonds(&serde_json::Value::Null), <[Bond; FRIENDS.len()]>::default());
     }
 }

@@ -288,6 +288,27 @@ pub fn dispatch(
     }
 }
 
+/// Seconds in which a car on a call has to get this much nearer, or its crew goes on by foot.
+const HELD_FAST: (f64, f32) = (20.0, 12.0);
+
+/// How near a crew has come by car, and when it last got on. In a full street a car may push to and fro for minutes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Onset {
+    nearest: f32,
+    at: f64,
+    /// The place it goes to.
+    to: Vec2,
+}
+impl Onset {
+    /// Whether it does not get on. `far` is how far it still has to go to `to`.
+    pub fn held(&mut self, far: f32, to: Vec2, now: f64) -> bool {
+        if self.at == 0.0 || to.distance(self.to) > 25.0 || far < self.nearest - HELD_FAST.1 {
+            *self = Onset { nearest: far, at: now, to };
+        }
+        now - self.at > HELD_FAST.0
+    }
+}
+
 /// Where a unit wants to be, and what it is after there.
 struct Errand {
     at: Vec2,
@@ -791,6 +812,7 @@ pub fn plan(
         } else if let Some(e) = &goal {
             let far = at.distance(e.at);
             let halts = !e.drives || e.speed < 1.2;
+            let held_fast = !unit.out && e.walk && halts && unit.onset.held(far, e.at, now);
             if !unit.out {
                 let near = far < if e.known && now - unit.since > 5.0 { 32.0 } else { ARRIVE };
                 // Not in the middle of the road, unless there is no getting on.
@@ -801,21 +823,26 @@ pub fn plan(
                     Some(_) => parked && unit.goal.distance(e.at) < 12.0 || near && unit.go.tried(),
                     None => near || ended,
                 };
-                let gets_out = stopped && halts && e.walk && far < 120.0 && (there || unit.go.hopeless() && leaves.is_none());
+                let gets_out = stopped && halts && e.walk && far < 120.0 && (there || held_fast || unit.go.hopeless() && leaves.is_none());
                 let shuts = gets_out && leaves.is_none() && (p.roads.junction(&me) || junction::shuts(p, car, unit.duty, &me));
-                if shuts && !junction::fights(p, unit.duty, at, junction::SCENE, now) {
+                if shuts && !held_fast && !junction::fights(p, unit.duty, at, junction::SCENE, now) {
                     info!("{now:.1} a crew does not get out at {at:.0}, where its car is in everybody's way: {:?}", unit.duty);
                     junction::leave(unit, now);
                     unit.go.set(Path::default());
                     unit.park = None;
                 } else if gets_out {
+                    if held_fast {
+                        info!("{now:.1} a crew that does not get on goes the last {far:.0} m from {at:.0} by foot: {:?}", unit.duty);
+                    }
+                    unit.onset = Onset::default();
                     (unit.out, unit.since, unit.left_at) = (true, now, far);
                     unit.go.fresh();
                     if let Some(s) = &mut unit.search {
-                        s.1 = now + on_foot;
+                        s.1 = now + on_foot + f64::from(far) / 4.0;
                     }
                 }
             } else {
+                let on_foot = on_foot + f64::from(unit.left_at) / 4.0;
                 let away = e.drives && e.speed > 4.0 && far > FOLLOW_BY_CAR;
                 let done = !e.known && unit.search.is_some_and(|s| now > s.1) || !e.known && now - unit.since > on_foot;
                 // Whoever has a case in hand sees it through on foot. And while somebody drives the car out of the way, nobody calls them
@@ -1091,5 +1118,24 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, mut units: Query<(&mut Body, &mu
         body.velocity = Vec3::new(v.x, 0.0, v.y);
         body.at = Vec3::new(at.x, y, at.y);
         body.yaw = yaw;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crew_that_pushes_to_and_fro_gets_out_and_one_that_gets_on_does_not() {
+        let to = Vec2::new(100.0, 0.0);
+        let mut on = Onset::default();
+        // A slow queue still gets there.
+        assert!((0..120).all(|s| !on.held(200.0 - s as f32, to, 10.0 + f64::from(s))));
+        // To and fro on the same ten metres.
+        let mut on = Onset::default();
+        let held = (0..60).find(|s| on.held(60.0 + (s % 10) as f32, to, 10.0 + f64::from(*s)));
+        assert!(held.is_some_and(|s| (20..25).contains(&s)), "{held:?}");
+        // Sent somewhere else it begins anew.
+        assert!(!on.held(60.0, to + 80.0, 90.0));
     }
 }

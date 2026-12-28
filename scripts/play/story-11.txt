@@ -11,6 +11,8 @@ onto 60 red speedboat
 place 645.4 56 0
 board skerry_speedboat 20
 reach 5 four buoys
+# Round the end of the short pier beside the berth.
+sail 664 68 8
 sail 690 30 9
 shot buoy
 sail 740 -40 9
@@ -32,15 +34,13 @@ sail 820 170 6
 sail 900 60 6
 sail 960 -70 6
 reach 5 back to the pontoon
+sail 668 67 6
 sail 648 58.5 3 stop
 reach 5 mara on the quay
 shot pontoon
 out
 wait 2
 state
-# To the edge of the pontoon, and up on it.
-walk 648 57.2
-hold space 2
 walk 633 55
 walk 621 55
 walk 610 55

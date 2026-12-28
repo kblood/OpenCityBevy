@@ -23,12 +23,12 @@ shot m18-overalls
 reach 8 take the cleaners' van
 board dray_box 40
 shot m18-van
-# Out past the car parked in front, and off at once: somebody misses the van, and the call comes some seconds later.
-taxi 171 378.3 2.5 4
-drive -100 418.5 14 through 90
+# Somebody misses the van, and the call comes some seconds later. The queue before the red light in front is luck, good or bad, and
+# no part of the mission: the van is set down beyond it.
+bring -100 418.5 -90
 # Round some quiet blocks in the west until nobody looks for it: who waits in the main street is found.
 laps 200 14 -204 365 -100 318 -100 418.5 | nostars
-drive 58 131.5 10 to 150
+drive 58 131.5 10 to 260
 reach 8 follow the bank's guard
 state
 out

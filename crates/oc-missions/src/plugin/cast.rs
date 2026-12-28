@@ -685,14 +685,15 @@ impl Extra {
         let (Some(mut way), Some(here), Some(there)) = (map.walk(from, to), map.pavement(from), map.pavement(to)) else {
             return vec![to];
         };
-        if !st.leads(from, way[0]) {
+        let fits = |a: Vec2, b: Vec2| st.leads(a, b) && st.no_step(a, b);
+        if !fits(from, way[0]) {
             if way.len() == 1 {
                 way.insert(0, there.0);
             }
             way.splice(..0, round(from, here.0, floor).unwrap_or_default());
         }
         if let [.., last, end] = way[..]
-            && !st.leads(last, end)
+            && !fits(last, end)
             && let Some(inside) = round(last, end, st.ground(last).y)
         {
             way.pop();

@@ -22,6 +22,8 @@ place 638 55.6 0
 board gannet_jetski 25
 wait 1
 shot ski
+# Round the end of the short pier beside the berth.
+sail 664 68 8
 onto 240 ride up to tess
 # Not into her jet ski: three knocks are enough to sink one.
 alongside 90 take tess on board

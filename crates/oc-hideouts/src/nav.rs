@@ -111,12 +111,12 @@ impl Nav {
             return None;
         }
         let y = world.ground(p, reach, EDGE);
-        let (q, _) = world.slide(p, RADIUS, y + STEP_UP, y + HEIGHT);
+        let (q, _) = slide(world, p, RADIUS, y + STEP_UP, y + HEIGHT);
         if q.distance(p) > 0.2 || y < self.low || y > self.high {
             return None;
         }
         // Out of the wall and into the box beside it: the gap is too narrow for anybody.
-        if world.slide(q, RADIUS - TOUCH, y + STEP_UP, y + HEIGHT).1.is_some() {
+        if slide(world, q, RADIUS - TOUCH, y + STEP_UP, y + HEIGHT).1.is_some() {
             return None;
         }
         // Moved a little, the floor may be another step.
@@ -324,13 +324,18 @@ impl Nav {
     }
 }
 
+/// The walker's own push out of whatever stands there, but for a shut door that opens for whoever comes.
+fn slide(world: &World, p: Vec2, radius: f32, low: f32, high: f32) -> (Vec2, Option<Vec2>) {
+    world.slide_past(p, radius, low, high, |b| b.gives)
+}
+
 /// Whether nothing stands between two neighbouring places.
 fn free(world: &World, a: Vec3, b: Vec3) -> bool {
     let y = a.y.max(b.y);
     [0.33, 0.67].iter().all(|t| {
         let p = a.lerp(b, *t);
         let p = Vec2::new(p.x, p.z);
-        world.slide(p, RADIUS, y + STEP_UP, y + HEIGHT).0.distance(p) < 0.12
+        slide(world, p, RADIUS, y + STEP_UP, y + HEIGHT).0.distance(p) < 0.12
     })
 }
 
@@ -345,6 +350,6 @@ pub fn straight(world: &World, a: Vec3, b: Vec3) -> bool {
         let p = a + d * (i as f32 / n);
         let q = Vec2::new(p.x, p.z);
         (world.ground(q, a.y + STEP_UP, EDGE) - a.y).abs() < 0.05
-            && world.slide(q, RADIUS + 0.04, a.y + STEP_UP, a.y + HEIGHT).0.distance(q) < 0.01
+            && slide(world, q, RADIUS + 0.04, a.y + STEP_UP, a.y + HEIGHT).0.distance(q) < 0.01
     })
 }
