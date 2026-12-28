@@ -32,12 +32,25 @@ enum State {
     #[default]
     Idle,
     /// On its way to `at`, with somebody or nobody.
-    Comes { left: f32, rider: Option<Entity> },
+    Comes {
+        left: f32,
+        rider: Option<Entity>,
+    },
     /// Told to go, the door still open for a friend.
-    Waits { to: usize, left: f32 },
+    Waits {
+        to: usize,
+        left: f32,
+    },
     /// The door shuts, unless somebody stands in it.
-    Shuts { to: usize, left: f32 },
-    Rides { to: usize, left: f32, half: f32 },
+    Shuts {
+        to: usize,
+        left: f32,
+    },
+    Rides {
+        to: usize,
+        left: f32,
+        half: f32,
+    },
 }
 #[derive(Clone, Copy, Debug, Default)]
 struct Car {
@@ -108,17 +121,19 @@ impl Lifts {
             let here = |r: &Room| (r.floor - p.y).abs() < 1.5 && cabin(r).with_y(0.0).distance(p.with_y(0.0)) < NEAR;
             s.stops.iter().position(|s| here(&rooms.0[s.room]))
         };
-        for (shaft, car) in &mut self.shafts {
-            let (Some(a), Some(b)) = (stop(shaft, from), stop(shaft, to)) else { continue };
-            if a == b || car.state != State::Idle || within(&rooms.0[shaft.stops[car.at].room], to) {
-                continue;
-            }
-            // It goes for them first.
-            let way = takes(shaft, &rooms.0, car.at, a) + takes(shaft, &rooms.0, a, b);
-            (car.at, car.open, car.state) = (b, 0.0, State::Comes { left: way, rider: Some(rider) });
-            return true;
+        // The next house has a lift, too.
+        let far = |s: &Shaft| cabin(&rooms.0[s.stops[0].room]).with_y(0.0).distance(to.with_y(0.0));
+        let serves = |(s, _): &&mut (Shaft, Car)| stop(s, from).is_some() && stop(s, to).is_some();
+        let nearest = self.shafts.iter_mut().filter(serves).min_by(|a, b| far(&a.0).total_cmp(&far(&b.0)));
+        let Some((shaft, car)) = nearest else { return false };
+        let (Some(a), Some(b)) = (stop(shaft, from), stop(shaft, to)) else { return false };
+        if a == b || car.state != State::Idle || within(&rooms.0[shaft.stops[car.at].room], to) {
+            return false;
         }
-        false
+        // It goes for them first.
+        let way = takes(shaft, &rooms.0, car.at, a) + takes(shaft, &rooms.0, a, b);
+        (car.at, car.open, car.state) = (b, 0.0, State::Comes { left: way, rider: Some(rider) });
+        true
     }
 }
 fn takes(shaft: &Shaft, rooms: &[Room], from: usize, to: usize) -> f32 {
@@ -226,11 +241,8 @@ fn call(
             return shut(&mut menu, &mut pressed);
         }
     }
-    let row = |s: usize| MenuRow {
-        text: shaft.stops[s].words.into(),
-        right: if s == k { "here".into() } else { String::new() },
-        greyed: s == k,
-    };
+    let row =
+        |s: usize| MenuRow { text: shaft.stops[s].words.into(), right: if s == k { "here".into() } else { String::new() }, greyed: s == k };
     let rows = (0..=last).rev().map(row).collect();
     *menu = Menu { owner: OWNER.into(), title: "Lift".into(), rows, chosen, note: String::new(), beside: false };
 }

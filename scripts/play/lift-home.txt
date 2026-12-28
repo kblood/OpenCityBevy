@@ -70,12 +70,11 @@ shot 12-the-window
 walk 344.5 163.4 8
 walk 344.5 168.6 8
 wait 1.5
-gate shut 5
 walk 341.9 170.2 6
+gate shut 5
 turn 90 0.05
 wait 0.4
 shot 13-neighbour
-walk 342.0 173.0 5
 reads 5 E  KNOCK
 tap e
 wait 2.4

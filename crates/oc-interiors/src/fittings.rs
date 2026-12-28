@@ -9,8 +9,8 @@ use oc_economy::{
 
 use crate::{
     Piece, Skin,
-    lifts::{self, DEEP, WINDOWS},
     kit::{Kit, Looks::*, Perch, at},
+    lifts::{self, DEEP, WINDOWS},
     rooms::{Kind, Room, side::*},
 };
 
