@@ -1,0 +1,231 @@
+//! The front doors of the rooms. The city export draws only handles and rails into the open doorways of the shops, so one walked
+//! through what looked like a shut glass door. Those bits are left out of the picture ([`is_drawn`]) and a real door hangs there: it
+//! opens for whoever comes, shuts behind them, and is solid while it is shut.
+
+use crate::rooms::{Kind, Room, rooms};
+use glam::{Vec2, Vec3};
+use oc_city::collide::{Kind as Stops, Obb};
+use std::{f32::consts::PI, sync::LazyLock};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Style {
+    /// Two leaves of glass that slide apart by themselves, under the eye that the city has over them.
+    Slides,
+    /// One leaf of glass on hinges.
+    Glass,
+    /// One of wood.
+    Wood,
+}
+
+/// A door in the world. Its own frame has x to the right of somebody who comes in and z outwards, as [`Room`] has it.
+#[derive(Clone, Debug)]
+pub struct Door {
+    /// Its room in [`rooms`].
+    pub room: usize,
+    pub style: Style,
+    /// The middle of the shut leaves.
+    pub middle: Vec2,
+    /// 1 when it looks to +z, -1 when it looks to -z.
+    pub out: f32,
+    /// Half the width of the opening, and its heights in the world.
+    pub half: f32,
+    pub low: f32,
+    pub high: f32,
+    /// How far each sliding leaf goes.
+    pub slides: f32,
+}
+
+/// Somebody who may want to go through.
+#[derive(Clone, Copy, Debug)]
+pub struct Walker {
+    pub at: Vec3,
+    pub velocity: Vec2,
+}
+
+/// How far a door is open, and why.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Leaf {
+    /// 0 shut, 1 open.
+    pub open: f32,
+    /// Swings inwards (1) or outwards (-1): always away from who opened it.
+    pub way: f32,
+    /// Seconds until it shuts.
+    pub stays: f32,
+}
+impl Leaf {
+    /// Open enough to go through.
+    const PASSES: f32 = 0.3;
+    const TAKES: f32 = 0.5;
+    const STAYS: f32 = 0.9;
+
+    /// True while nobody gets through.
+    pub fn shut(&self) -> bool {
+        self.open < Self::PASSES
+    }
+    /// `from` is where somebody comes from who wants through, 1 outside and -1 inside. True when it moved.
+    pub fn tick(&mut self, from: Option<f32>, blocked: bool, dt: f32) -> bool {
+        if let Some(from) = from {
+            if self.open == 0.0 {
+                self.way = from;
+            }
+            self.stays = Self::STAYS;
+        } else {
+            self.stays = (self.stays - dt).max(0.0);
+        }
+        let opens = self.stays > 0.0;
+        if !opens && blocked {
+            return false;
+        }
+        let before = self.open;
+        self.open = (self.open + if opens { dt } else { -dt } / Self::TAKES).clamp(0.0, 1.0);
+        self.open != before
+    }
+}
+
+impl Door {
+    /// Across and outwards.
+    pub fn from(&self, p: Vec2) -> Vec2 {
+        (p - self.middle) * self.out
+    }
+    fn level(&self, y: f32) -> bool {
+        (y - self.low).abs() < 1.2
+    }
+    /// Whether somebody is about to go through, and from which side. Who only walks past does not open it.
+    pub fn wants(&self, who: &Walker) -> Option<f32> {
+        let p = self.from(who.at.xz2());
+        let to = Vec2::new(p.x.clamp(-self.half + 0.2, self.half - 0.2) - p.x, -p.y);
+        let (far, speed) = (to.length(), who.velocity.length());
+        if !self.level(who.at.y) || far > 5.0 {
+            return None;
+        }
+        let comes = speed > 0.3 && (who.velocity * self.out).dot(to) > 0.8 * speed * far && far < 1.1 + 0.55 * speed;
+        let eye = if self.style == Style::Slides { 1.0 } else { 0.5 };
+        (comes || far < eye).then_some(if p.y > 0.0 { 1.0 } else { -1.0 })
+    }
+    /// Whether somebody here would be hit by it as it shuts.
+    pub fn blocks(&self, leaf: &Leaf, at: Vec3) -> bool {
+        let p = self.from(at.xz2());
+        // Inwards is -z here.
+        let deep = -p.y * leaf.way;
+        let swings = self.style != Style::Slides && (-0.45..2.0 * self.half + 0.35).contains(&deep);
+        self.level(at.y) && p.x.abs() < self.half + 0.35 && (p.y.abs() < 0.45 || swings)
+    }
+    /// Whether the line between two places goes through the opening: the camera that still looks in from outside.
+    pub fn between(&self, a: Vec3, b: Vec3) -> bool {
+        let (p, q) = (self.from(a.xz2()), self.from(b.xz2()));
+        if p.y * q.y >= 0.0 {
+            return false;
+        }
+        let t = p.y / (p.y - q.y);
+        let up = a.y + (b.y - a.y) * t;
+        (p.x + (q.x - p.x) * t).abs() < self.half && up > self.low && up < self.high
+    }
+    pub fn solid(&self) -> Obb {
+        let centre = Vec3::new(self.middle.x, (self.low + self.high) / 2.0, self.middle.y);
+        let mut solid = Obb::new(centre, Vec3::new(self.half * 2.0, self.high - self.low, 0.08), 0.0, 0.0, Stops::Solid);
+        solid.gives = true;
+        solid
+    }
+    /// Width and height of one leaf.
+    pub fn size(&self) -> Vec2 {
+        let wide = if self.style == Style::Slides { self.half } else { self.half * 2.0 };
+        Vec2::new(wide - 0.01, self.high - self.low - 0.03)
+    }
+    /// Where the foot of each leaf's outer edge is, and its yaw. A leaf goes along +x from there.
+    pub fn leaves(&self, leaf: &Leaf) -> Vec<(Vec3, f32)> {
+        let s = leaf.open * leaf.open * (3.0 - 2.0 * leaf.open);
+        let turn = if self.out > 0.0 { 0.0 } else { PI };
+        let at = |x: f32| Vec3::new(self.middle.x + x * self.out, self.low + 0.015, self.middle.y);
+        match self.style {
+            Style::Slides => {
+                let edge = self.half + s * self.slides;
+                vec![(at(-edge), turn), (at(edge), turn + PI)]
+            }
+            _ => vec![(at(-self.half), turn + s * leaf.way * 1.5)],
+        }
+    }
+    /// The boxes of one leaf in its own frame: centre, size, colour, and whether one sees through.
+    pub fn boxes(&self) -> Vec<(Vec3, Vec3, u32, bool)> {
+        let Vec2 { x: w, y: h } = self.size();
+        let mut all = Vec::new();
+        let mut put = |x: [f32; 2], y: [f32; 2], t: f32, colour: u32, glass: bool| {
+            let centre = Vec3::new((x[0] + x[1]) / 2.0, (y[0] + y[1]) / 2.0, 0.0);
+            all.push((centre, Vec3::new(x[1] - x[0], y[1] - y[0], t), colour, glass));
+        };
+        if self.style == Style::Wood {
+            const TEAL: u32 = 0x2f7f86;
+            put([0.0, w], [0.0, h], 0.05, TEAL, false);
+            for y in [[0.2, 0.85], [1.15, h - 0.2]] {
+                put([0.16, w - 0.16], y, 0.07, 0x3d929a, false);
+            }
+            put([w - 0.13, w - 0.06], [0.97, 1.04], 0.16, 0xc9a94e, false);
+            return all;
+        }
+        let (stile, foot) = (0.06, 0.24);
+        put([0.0, stile], [0.0, h], 0.05, FRAME, false);
+        put([w - stile, w], [0.0, h], 0.05, FRAME, false);
+        put([stile, w - stile], [0.0, foot], 0.05, FRAME, false);
+        put([stile, w - stile], [h - 0.09, h], 0.05, FRAME, false);
+        put([stile, w - stile], [foot, h - 0.09], 0.012, 0x5f7f8a, true);
+        put([w - 0.15, w - 0.11], [0.75, 1.4], 0.14, HANDLE, false);
+        all
+    }
+}
+
+trait Flat {
+    fn xz2(self) -> Vec2;
+}
+impl Flat for Vec3 {
+    fn xz2(self) -> Vec2 {
+        Vec2::new(self.x, self.z)
+    }
+}
+
+const FRAME: u32 = 0x3c464b;
+const HANDLE: u32 = 0xd7dbde;
+/// The export's door of the first home.
+const HOME: u32 = 0x2f7f86;
+
+/// The style of a room's doors, half the opening, how far the leaves are before the inner face of the wall, the upper edge over the
+/// floor, and how far a leaf slides. Measured in the export like the rooms. Garages have shutters, and the houses that the economy
+/// builds have doors of their own.
+fn hangs(kind: Kind) -> Option<(Style, f32, f32, f32, f32)> {
+    use Style::*;
+    Some(match kind {
+        Kind::Garage | Kind::Cabin | Kind::House => return None,
+        Kind::Fuel => (Slides, 1.22, 0.265, 2.41, 1.2),
+        // The two doors are 2 m apart.
+        Kind::Grocer => (Slides, 1.215, 0.215, 2.42, 0.97),
+        Kind::Arms | Kind::Jeweller | Kind::Pharmacy => (Slides, 0.91, 0.205, 2.11, 0.9),
+        Kind::Motel => (Slides, 0.91, 0.345, 2.11, 0.9),
+        Kind::Flats => (Slides, 1.215, 0.2, 2.72, 1.2),
+        Kind::Tower => (Slides, 1.215, 0.25, 2.72, 1.2),
+        Kind::Store => (Wood, 0.49, 0.16, 2.13, 0.0),
+        _ => (Glass, 0.55, 0.01, 2.19, 0.0),
+    })
+}
+
+/// Every door, always in the same order.
+pub fn doors(rooms: &[Room]) -> Vec<Door> {
+    let mut all = Vec::new();
+    for (i, room) in rooms.iter().enumerate() {
+        let Some((style, half, off, high, slides)) = hangs(room.kind) else { continue };
+        for [a, b] in &room.doors {
+            let middle = room.at((a + b) / 2.0, -off);
+            all.push(Door { room: i, style, middle, out: room.out, half, low: room.floor, high: room.floor + high, slides });
+        }
+    }
+    all
+}
+
+/// Whether this box of the export is a painted part of a door that really hangs there now.
+pub fn is_drawn(centre: Vec3, size: Vec3, colour: u32) -> bool {
+    static DOORS: LazyLock<Vec<Door>> = LazyLock::new(|| doors(&rooms()));
+    if !matches!(colour, FRAME | HANDLE | HOME) || centre.y > 3.2 || size.x > 2.45 {
+        return false;
+    }
+    DOORS.iter().any(|d| {
+        let p = d.from(centre.xz2());
+        p.x.abs() + size.x / 2.0 < d.half + 0.012 && p.y.abs() < 0.3 && centre.y + size.y / 2.0 < d.high + 0.12
+    })
+}

@@ -121,7 +121,13 @@ impl Mind {
         }
         let Some(i) = c.streets.benches.iter().position(|b| b.at.distance_squared(self.at) < 16.0) else { return };
         let bench = i as u16;
-        let Some(seat) = (0..2u8).find(|&s| !c.seats.contains(&(bench, s))) else { return };
+        let b = &c.streets.benches[i];
+        // Nor where somebody else has sat down, such as the player.
+        let taken = |s: u8| {
+            let place = b.at + right(b.front) * if s == 0 { 0.45 } else { -0.45 };
+            c.scene.others.iter().any(|o| o.at.distance_squared(place) < 0.25)
+        };
+        let Some(seat) = (0..2u8).find(|&s| !c.seats.contains(&(bench, s)) && !taken(s)) else { return };
         c.seats.push((bench, seat));
         self.eats = mealtime(c.scene.hour) && self.luck.unit() < 0.5;
         let seconds = self.luck.between(25.0, 80.0);

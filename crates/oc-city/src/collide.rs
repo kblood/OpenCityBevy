@@ -38,6 +38,8 @@ pub struct Obb {
     /// Columns: right, up, forward.
     pub axes: Mat3,
     pub kind: Kind,
+    /// A door that opens for whoever comes: it stops what comes at it shut, but a way may lead through it.
+    pub gives: bool,
     min: Vec3,
     max: Vec3,
 }
@@ -47,7 +49,7 @@ impl Obb {
         let axes = Mat3::from_quat(Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch));
         let half = size * 0.5;
         let extent = axes.x_axis.abs() * half.x + axes.y_axis.abs() * half.y + axes.z_axis.abs() * half.z;
-        Obb { centre, half, axes, kind, min: centre - extent, max: centre + extent }
+        Obb { centre, half, axes, kind, gives: false, min: centre - extent, max: centre + extent }
     }
 
     pub fn bottom(&self) -> f32 {
@@ -680,6 +682,16 @@ impl World {
         let way = to - from;
         let far = way.length();
         far < 1e-3 || self.first_box_past(from, way / far, far, 0.0, past) >= far
+    }
+
+    /// How far somebody could go level along the unit vector `dir`, with every door that opens for them open.
+    pub fn passes(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
+        self.first_box_past(origin, dir, max, radius, |b| b.gives)
+    }
+
+    /// Whether an upright cylinder has room between `low` and `high`, with every such door open.
+    pub fn has_room(&self, p: Vec2, radius: f32, low: f32, high: f32) -> bool {
+        self.slide_past(p, radius, low, high, |b| b.gives).1.is_none()
     }
 
     /// How far a small sphere can fly from `origin` along the unit vector `dir`.

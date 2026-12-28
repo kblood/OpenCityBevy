@@ -1070,8 +1070,8 @@ fn come_along(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &He
         return;
     }
     // As far as a body gets, and where it is too tight for that, as far as one sees.
-    let next = onward(&story.trail, at, |p| st.clear(at, p) && st.no_step(at, p));
-    let next = next.or_else(|| onward(&story.trail, at, |p| st.clear(at, p))).unwrap_or(hero.at());
+    let next = onward(&story.trail, at, |p| st.leads(at, p) && st.no_step(at, p));
+    let next = next.or_else(|| onward(&story.trail, at, |p| st.leads(at, p))).unwrap_or(hero.at());
     let speed = if hero.off(at) > 6.0 { FOLLOWS } else { 1.6 };
     e.go(st, map, next, speed);
 }

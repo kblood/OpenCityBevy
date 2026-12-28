@@ -6,6 +6,7 @@
 //! Counters, tills, doors and the places of people stay where the export, the economy and the missions have them. The tests walk
 //! through every room of the real city: a way from the door to each of those places must stay free.
 
+pub mod doors;
 pub mod fittings;
 pub mod kit;
 pub mod rooms;
@@ -13,6 +14,7 @@ pub mod shell;
 #[cfg(test)]
 mod tests;
 
+pub use kit::Perch;
 pub use rooms::{Kind, Room, rooms};
 
 use glam::Vec3;
@@ -77,6 +79,11 @@ pub fn pieces(room: &Room) -> Vec<Piece> {
     let mut all = shell::shell(room);
     all.extend(fittings::fittings(room));
     all
+}
+
+/// Where one can sit in all rooms.
+pub fn seats(rooms: &[Room]) -> Vec<Perch> {
+    rooms.iter().flat_map(|r| fittings::furnish(r).1).collect()
 }
 
 /// What stands in the way in all rooms.

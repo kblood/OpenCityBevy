@@ -147,6 +147,17 @@ In Middle and High; Low has neither. `scripts/play/look-surfaces.txt` takes the 
 - Together they cost nothing that can be measured: on High an RTX 3080 Ti took 1.51 ms a picture with them and 1.54 ms without, less than
   two runs of the same version lie apart.
 
+### Sharp and blurred
+
+`scripts/play/look-focus.txt` takes the pictures.
+
+- Only in photo mode, where one asks for it, and in close pictures of a sequence on Middle and High. Never while somebody plays.
+- While something is blurred every shader leaves in alpha how far each pixel is (`far_id`), or with outlines what it always leaves there.
+  What the card blends keeps the distance of what lies behind it.
+- The plate (`assets/sky/lines.wesl`) spreads each pixel over a disc, 64 looks a pixel. Nothing from behind runs over somebody sharp.
+  `draw_plate` does the same on the processor for a picture that is saved.
+- A sequence is sharp at whoever stands nearest to its middle. The nearer they are and the longer the lens, the softer the rest.
+
 ## The three quality steps
 
 | | Low | Middle | High |

@@ -4,7 +4,7 @@ use super::{Desk, For, OWNER, Photo, Up, flat, street::Folk};
 use crate::{
     album::{MOST, Note, SIZE, put},
     app::{Facts, Key, Order, Page},
-    pose::{self, Free, LEAN, LENSES, in_hand},
+    pose::{self, BLURS, Free, LEAN, LENSES, in_hand},
     scene::{Judged, Shot, Thing, hearts},
     snap::Snap,
     wants::*,
@@ -313,7 +313,7 @@ pub fn aim(turned: Res<Turned>, town: Res<Town>, player: Query<&Body, With<Playe
     let sweep = |from, way, far| town.solids.sweep(from, way, far, 0.12);
     let (eye, way) = in_hand(body.at, turned.yaw, turned.pitch, up.own, sweep);
     let (yaw, pitch) = pose::angles(way);
-    lens.0 = Some(LensAt { eye, yaw, pitch, tilt: 0.0, fov: field(up).to_radians(), hour: None, filter: 0 });
+    lens.0 = Some(LensAt { eye, yaw, pitch, tilt: 0.0, fov: field(up).to_radians(), hour: None, filter: 0, sharp: None });
 }
 
 fn photo_mode(
@@ -375,7 +375,8 @@ fn photo_mode(
     }
     let r = photo.free.now;
     let (fov, tilt, filter) = (r.fov.to_radians(), r.tilt.to_radians(), r.filter as u8);
-    lens.set_if_neq(Lens(Some(LensAt { eye: r.eye, yaw: r.yaw, pitch: r.pitch, tilt, fov, hour: Some(r.hour), filter })));
+    let sharp = (r.blur > 0).then_some((r.focus, BLURS[r.blur].1));
+    lens.set_if_neq(Lens(Some(LensAt { eye: r.eye, yaw: r.yaw, pitch: r.pitch, tilt, fov, hour: Some(r.hour), filter, sharp })));
     if levers.shoot {
         if desk.writing.is_none() && !desk.taking.iter().any(|t| matches!(t.1, For::File)) {
             desk.take(For::File, take);

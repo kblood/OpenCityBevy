@@ -10,6 +10,7 @@ use crate::{
     join::{
         army,
         copter::{self, AIRCRAFT},
+        doors::DoorsPlugin,
         rooms::RoomsPlugin,
         shapes::ShapesPlugin,
         solids::Dark,
@@ -71,7 +72,9 @@ pub struct Stage {
     scene: Handle<Image>,
     /// The plate with outlines.
     lines: Handle<Lines>,
-    built: (UVec2, usize, usize, bool),
+    built: (UVec2, usize, usize),
+    /// The plate with outlines is the one that is seen, and with what `focus`.
+    lined: Option<Vec4>,
     pub picture: UVec2,
     pub scale: u32,
 }
@@ -87,7 +90,7 @@ impl Stage {
 pub struct SceneCamera;
 #[derive(Component)]
 struct ScenePlate;
-/// Lies there instead while outlines are on.
+/// Lies there instead while outlines are on or something is blurred.
 #[derive(Component)]
 struct LinePlate;
 #[derive(Component)]
@@ -346,13 +349,13 @@ fn setup(
         plate.insert(RenderTarget::Image(image.clone().into()));
     }
     commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), Visibility::Inherited, ScenePlate));
-    let lines = lines.add(Lines { scene: scene.clone() });
+    let lines = lines.add(Lines { scene: scene.clone(), focus: Vec4::ZERO });
     // Behind everything, until the town opens: the outlines may be switched on at any time.
     commands.spawn((plate_mesh.clone(), MeshMaterial2d(lines.clone()), Transform::from_xyz(0.0, 0.0, -1.0), Warm));
     commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    let (built, picture) = ((UVec2::ZERO, 9, 9, false), UVec2::new(320, 180));
-    commands.insert_resource(Stage { retro, blended, scene, lines, built, picture, scale: 4 });
+    let (built, picture) = ((UVec2::ZERO, 9, 9), UVec2::new(320, 180));
+    commands.insert_resource(Stage { retro, blended, scene, lines, built, lined: None, picture, scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -458,7 +461,7 @@ fn show_world(
     (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
     broken: Res<Dark>,
     lamps: (Res<Lamps>, Res<oc_leisure::wants::Lamps>),
-    settings: Res<Settings>,
+    (settings, blur): (Res<Settings>, Res<Blur>),
     mut picture: ResMut<sky::Picture>,
     mut live: ResMut<Live>,
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
@@ -480,6 +483,7 @@ fn show_world(
         dither: settings.dither,
         quality: settings.quality.min(2) as u8,
         outline: settings.outline,
+        depth: blur.0.is_some(),
     });
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
@@ -709,7 +713,7 @@ pub(crate) fn show_cars(
 
 /// Sizes the small picture and the HUD to the output, and lays both on whole pixels from the top left corner.
 fn show_plates(
-    settings: Res<Settings>,
+    (settings, blur): (Res<Settings>, Res<Blur>),
     mut output: ResMut<Output>,
     mut stage: ResMut<Stage>,
     mut hud: ResMut<HudPicture>,
@@ -730,34 +734,43 @@ fn show_plates(
     }
     let size = output.size;
     let wanted = settings.picture.min(PICTURES.len() - 1);
-    if size.x < 16 || size.y < 16 || stage.built == (size, wanted, settings.text, settings.outline) {
-        return; // minimised, or as it was
+    if size.x < 16 || size.y < 16 {
+        return; // minimised
     }
-    stage.built = (size, wanted, settings.text, settings.outline);
-    // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
-    let scale = ((size.y as f32 / PICTURES[wanted] as f32).round() as u32).max(1);
-    let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
-    (stage.scale, stage.picture) = (scale, picture);
-    let image = images.add(blank(picture, TextureFormat::Rgba8UnormSrgb));
-    **target = RenderTarget::Image(image.clone().into());
-    images.remove(&stage.scene);
-    stage.scene = image.clone();
-    let corner = |s: Vec2, z: f32| Vec3::new((s.x - size.x as f32) / 2.0, (size.y as f32 - s.y) / 2.0, z);
-    let big = (picture * scale).as_vec2();
-    scene.0.image = image;
-    scene.0.custom_size = Some(big);
-    scene.1.translation = corner(big, 0.0);
-    if let Some(mut m) = lines.get_mut(&stage.lines) {
-        m.scene = stage.scene.clone();
-    }
-    *line_plate.0 = Transform::from_translation(corner(big, 0.0)).with_scale(big.extend(1.0));
-    let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
-    (*scene.2, *line_plate.1) = (shown(!settings.outline), shown(settings.outline));
+    if stage.built != (size, wanted, settings.text) {
+        stage.built = (size, wanted, settings.text);
+        // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
+        let scale = ((size.y as f32 / PICTURES[wanted] as f32).round() as u32).max(1);
+        let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
+        (stage.scale, stage.picture) = (scale, picture);
+        let image = images.add(blank(picture, TextureFormat::Rgba8UnormSrgb));
+        **target = RenderTarget::Image(image.clone().into());
+        images.remove(&stage.scene);
+        stage.scene = image.clone();
+        let corner = |s: Vec2, z: f32| Vec3::new((s.x - size.x as f32) / 2.0, (size.y as f32 - s.y) / 2.0, z);
+        let big = (picture * scale).as_vec2();
+        scene.0.image = image;
+        scene.0.custom_size = Some(big);
+        scene.1.translation = corner(big, 0.0);
+        if let Some(mut m) = lines.get_mut(&stage.lines) {
+            m.scene = stage.scene.clone();
+        }
+        *line_plate.0 = Transform::from_translation(corner(big, 0.0)).with_scale(big.extend(1.0));
 
-    let (dots, dot) = hud_dots(size, settings.text);
-    (hud.size, hud.dot) = (dots, dot as f32);
-    hud_plate.0.custom_size = Some((dots * dot).as_vec2());
-    hud_plate.1.translation = corner((dots * dot).as_vec2(), 5.0);
+        let (dots, dot) = hud_dots(size, settings.text);
+        (hud.size, hud.dot) = (dots, dot as f32);
+        hud_plate.0.custom_size = Some((dots * dot).as_vec2());
+        hud_plate.1.translation = corner((dots * dot).as_vec2(), 5.0);
+    }
+    let lined = (settings.outline || blur.0.is_some()).then(|| blur.focus(stage.picture.y, settings.outline));
+    if stage.lined != lined {
+        stage.lined = lined;
+        let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
+        (*scene.2, *line_plate.1) = (shown(lined.is_none()), shown(lined.is_some()));
+        if let (Some(focus), Some(mut m)) = (lined, lines.get_mut(&stage.lines)) {
+            m.focus = focus;
+        }
+    }
 }
 
 /// How many dots the HUD has on an output of this size, and how many pixels one is wide.
@@ -820,10 +833,11 @@ impl Plugin for StagePlugin {
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
         app.add_plugins((crate::shade::ShadePlugin, crate::glass::GlassPlugin, crate::join::pilots::PilotsPlugin, WarmPlugin));
-        app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
+        app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin, DoorsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .init_resource::<cab::helm::Grasp>()
+            .init_resource::<Blur>()
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
             .add_systems(Update, cab::helm::hold.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Stage>))
             .add_systems(

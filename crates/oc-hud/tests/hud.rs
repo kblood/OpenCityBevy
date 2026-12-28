@@ -1389,7 +1389,14 @@ fn a_picture_in_a_menu_leaves_room_for_the_rows() {
 
 #[test]
 fn what_stands_round_a_camera_fits_at_every_size() {
-    let dials = [("Hour", "23:30"), ("Tilt", "45\u{b0} right"), ("Zoom", "5.5x"), ("Colours", "Black and white")];
+    let dials = [
+        ("Hour", "23:30"),
+        ("Tilt", "45\u{b0} right"),
+        ("Zoom", "5.5x"),
+        ("Blur", "medium"),
+        ("Sharp", "in the middle"),
+        ("Colours", "Black and white"),
+    ];
     let shown = FinderShown {
         title: "Photo mode".into(),
         rows: dials.map(|(a, b)| (a.into(), b.into())).to_vec(),

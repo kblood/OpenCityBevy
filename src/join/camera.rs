@@ -5,7 +5,7 @@ use super::saves::Slots;
 use crate::{
     core::{self, Between},
     game::{Eye, Game},
-    look::draw_lines,
+    look::{Blur, Sharp, draw_plate},
     stage::Stage,
 };
 use bevy::{
@@ -119,7 +119,15 @@ fn turned(game: Res<Game>, mut turned: ResMut<camera::Turned>) {
     *turned = camera::Turned { yaw: game.eye.yaw, pitch: game.eye.pitch, fov: game.eye.fov };
 }
 
-fn filter(lens: Res<camera::Lens>, mut light: ResMut<sky::Light>) {
+fn filter(lens: Res<camera::Lens>, mut light: ResMut<sky::Light>, blur: Option<ResMut<Blur>>, mut ours: Local<bool>) {
+    let sharp = lens.0.and_then(|at| at.sharp).map(|(at, wide)| Sharp { at, wide });
+    // The sequences have their own.
+    if let Some(mut blur) = blur
+        && (sharp.is_some() || *ours)
+    {
+        *ours = sharp.is_some();
+        blur.set_if_neq(Blur(sharp));
+    }
     let filter = lens.0.map_or(0, |at| at.filter);
     if light.filter != filter {
         light.filter = filter;
@@ -144,13 +152,17 @@ fn levers(photo: Res<hud::PhotoMode>, mut levers: ResMut<camera::Levers>) {
 fn develop(
     mut commands: Commands,
     mut take: MessageReader<camera::Take>,
-    stage: Option<Res<Stage>>,
+    (stage, settings, blur): (Option<Res<Stage>>, Option<Res<hud::Settings>>, Option<Res<Blur>>),
     mut taken: MessageWriter<camera::Taken>,
 ) {
     let ids: Vec<u32> = take.read().map(|t| t.0).collect();
     match &stage {
         _ if ids.is_empty() => {}
-        Some(stage) => shoot(&mut commands, stage.scene(), ids),
+        Some(stage) => {
+            let lines = settings.is_some_and(|s| s.outline);
+            let focus = blur.map_or_else(default, |b| *b).focus(stage.picture.y, lines);
+            shoot(&mut commands, stage.scene(), focus, ids);
+        }
         None => {
             taken.write_batch(ids.into_iter().map(|id| camera::Taken { id, snap: Arc::new(Drawing::Skyline.draw(u64::from(id))) }));
         }
@@ -158,11 +170,11 @@ fn develop(
 }
 
 /// One picture for all who want one in this frame: Bevy drops a second one of the same image.
-fn shoot(commands: &mut Commands, scene: Handle<Image>, ids: Vec<u32>) {
+fn shoot(commands: &mut Commands, scene: Handle<Image>, focus: Vec4, ids: Vec<u32>) {
     commands.spawn(Screenshot::image(scene)).observe(move |shot: On<ScreenshotCaptured>, mut taken: MessageWriter<camera::Taken>| {
         let (size, mut dots) = (shot.image.size(), shot.image.data.clone().unwrap_or_default());
-        // The outlines of the settings are drawn on the window, not in this picture.
-        draw_lines(&mut dots, size.x as usize);
+        // The outlines of the settings and the blur are drawn on the window, not in this picture.
+        draw_plate(&mut dots, size.x as usize, focus);
         match Snap::from_rgba(size.x, size.y, &dots).map(Arc::new) {
             Some(snap) => _ = taken.write_batch(ids.iter().map(|&id| camera::Taken { id, snap: snap.clone() })),
             None => warn!("a photo of {size} dots has {} bytes", dots.len()),
@@ -317,7 +329,16 @@ mod tests {
             (world.resource::<Game>().eye.place, world.resource::<View>().eye, world.resource::<Clock>().hour)
         };
         let own = seen(&app);
-        let at = camera::LensAt { eye: Vec3::new(9.0, 8.0, 7.0), yaw: 1.0, pitch: 0.2, tilt: 0.3, fov: 0.5, hour: Some(23.0), filter: 6 };
+        let at = camera::LensAt {
+            eye: Vec3::new(9.0, 8.0, 7.0),
+            yaw: 1.0,
+            pitch: 0.2,
+            tilt: 0.3,
+            fov: 0.5,
+            hour: Some(23.0),
+            filter: 6,
+            sharp: None,
+        };
         app.world_mut().resource_mut::<camera::Lens>().0 = Some(at);
         app.world_mut().run_system_once(look_through).unwrap();
         assert_eq!(seen(&app), (at.eye, at.eye, 23.0));
@@ -351,7 +372,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<camera::Taken>();
         let world = app.world_mut();
-        world.run_system_once(|mut commands: Commands| shoot(&mut commands, Handle::default(), vec![3, 4])).unwrap();
+        world.run_system_once(|mut commands: Commands| shoot(&mut commands, Handle::default(), Vec4::ZERO, vec![3, 4])).unwrap();
         let shots: Vec<Entity> = world.query_filtered::<Entity, With<Screenshot>>().iter(world).collect();
         assert_eq!(shots.len(), 1);
         let size = Extent3d { width: 4, height: 2, depth_or_array_layers: 1 };

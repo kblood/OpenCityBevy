@@ -1162,6 +1162,8 @@ fn the_three_qualities_differ() {
     let mut rows = Light::default().block();
     Picture { quality: 2, outline: true, ..Picture::default() }.mark(&mut rows);
     assert_eq!((rows[8].w, rows[15].w), (2.0, 1.0));
+    Picture { depth: true, ..Picture::default() }.mark(&mut rows);
+    assert_eq!(rows[15].w, 2.0);
     // What costs most is asked for in the shaders themselves.
     assert!(RETRO.contains("look.beam_dir.w > 0.5") && RETRO.contains("look.wet.w > 0.5") && SKY.contains("look.beam_dir.w > 1.5"));
     // The cheapest one has no light in the air, no cloud shadows on land or water and no uneven walls, and only grass is looked up

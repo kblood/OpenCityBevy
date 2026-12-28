@@ -439,8 +439,21 @@ fn sheer(c: vec3<f32>, cover: f32, threshold: f32) -> vec4<f32> {
     return vec4<f32>(finish(c, threshold).rgb, select(1.0, min(cover, 1.0), look.grid.w > 0.5));
 }
 
+// How far something is, in the 8 bits of alpha that are free while the plate blurs what is not sharp (`metres` in lines.wesl): steps of
+// a twenty-fifth, from a quarter of a metre.
+fn far_id(distance: f32) -> f32 {
+    return (1.0 + floor(clamp(log2(max(distance, 0.25) * 4.0) * 18.0, 0.0, 253.0))) / 255.0;
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
+    let c = drawn(in);
+    // What the card blends leaves alpha as it is, and the sky is 0.
+    if (look.wet.w < 1.5 || look.grid.w > 0.5 || in.code == DOME) { return c; }
+    return vec4<f32>(c.rgb, far_id(length(view.world_position.xyz - in.world)));
+}
+
+fn drawn(in: Varying) -> vec4<f32> {
     let threshold = bayer(in.clip.xy);
     var texel = picture(in.uv);
     // Smoke is no sign: close by it must not show the squares of its picture.

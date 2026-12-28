@@ -556,7 +556,7 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec4<f32
     }
     // The card blends it, except in low quality and with outlines: `sheer` in the crate says the same.
     let open = clear * (1.0 - white);
-    let blends = look.beam_dir.w > 0.5 && look.wet.w < 0.5;
+    let blends = look.beam_dir.w > 0.5 && look.wet.w != 1.0;
     if (!blends && threshold < open) { discard; }
 
     var r = reflect(eye, n);
@@ -572,8 +572,21 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec4<f32
     return vec4<f32>(seen, select(1.0, 1.0 - open, blends));
 }
 
+// How far something is, in the 8 bits of alpha that are free while the plate blurs what is not sharp (`metres` in lines.wesl): steps of
+// a twenty-fifth, from a quarter of a metre.
+fn far_id(distance: f32) -> f32 {
+    return (1.0 + floor(clamp(log2(max(distance, 0.25) * 4.0) * 18.0, 0.0, 253.0))) / 255.0;
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
+    let c = drawn(in);
+    // What the card blends leaves alpha as it is.
+    if (look.wet.w < 1.5 || (look.beam_dir.w > 0.5 && (in.code == WATER || in.code == GLASS))) { return c; }
+    return vec4<f32>(c.rgb, far_id(length(view.world_position.xyz - in.world)));
+}
+
+fn drawn(in: Varying) -> vec4<f32> {
     let threshold = bayer(in.clip.xy);
     let to_eye = view.world_position.xyz - in.world;
     let distance = length(to_eye);
@@ -622,7 +635,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (in.code == GLASS) {
             // It hides half of what lies behind it, and right before the eye nothing. The card blends that, and the flatter one looks at
             // it the more of the sky is in it; or every other pixel is open.
-            let blends = look.beam_dir.w > 0.5 && look.wet.w < 0.5;
+            let blends = look.beam_dir.w > 0.5 && look.wet.w != 1.0;
             hides = 0.5 * smoothstep(2.5, 5.0, distance);
             if (select(threshold > hides, hides <= 0.0, blends)) { discard; }
             hides = select(1.0, hides * (1.0 + 0.7 * pow(max(1.0 - abs(dot(n, eye)), 0.0), 3.0)), blends);

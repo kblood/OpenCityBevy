@@ -190,6 +190,7 @@ play/gators-night.txt 260
 play/intro.txt 300
 play/intro-skip.txt 300
 play/films-short.txt 300
+play/look-focus.txt 300
 play/films-ends.txt 300
 play/films-hunted.txt 300
 play/acts.txt 300
@@ -306,3 +307,4 @@ play/boat-views.txt 200
 play/race-start.txt 200
 play/workshops.txt 200
 play/boat-locker.txt 120
+play/doors-and-seats.txt 120

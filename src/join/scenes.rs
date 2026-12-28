@@ -9,6 +9,7 @@ use crate::{
     doors::{self, Entering},
     game::{Eye, Game},
     join::{saves::Fresh, water::holds},
+    look::{Blur, Sharp},
     ride,
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -627,17 +628,40 @@ fn eye_of(picture: &Picture, own: &Eye) -> (Vec3, f32, f32, f32) {
     (picture.eye.lerp(own.place, home), yaw + turn(yaw, own.yaw) * home, mix(pitch, own.pitch), mix(picture.lens, own.fov))
 }
 
+/// What is sharp in a picture of a sequence: whoever stands nearest to its middle, or else what the camera is turned to. The nearer that
+/// is and the longer the lens, the more the rest is blurred, as with a real one; from some metres on nothing is.
+fn sharp(picture: &Picture, poses: &[Pose]) -> Option<Sharp> {
+    let (way, half) = ((picture.look - picture.eye).normalize_or(Vec3::Z), picture.lens * 0.5);
+    let people = poses.iter().filter_map(|p| {
+        let to = p.at + Vec3::Y * 1.4 - picture.eye;
+        (p.seat.is_none() && to.normalize_or(Vec3::Z).angle_between(way) < half * 0.8).then_some(to.length())
+    });
+    let at = people.fold(f32::INFINITY, f32::min);
+    let at = if at.is_finite() { at } else { picture.eye.distance(picture.look) }.max(0.5);
+    let wide = (0.02 / (half.tan() * at)).min(0.025) * (1.0 - picture.home);
+    (wide > 0.003).then_some(Sharp { at: Some(at), wide })
+}
+
 fn lend(
     (showing, town): (Res<Showing>, Option<Res<Town>>),
     (mut lent, mut troupe): (ResMut<Lent>, ResMut<Troupe>),
     (mut game, mut view, mut clock, mut weather): (ResMut<Game>, ResMut<View>, ResMut<Clock>, ResMut<Weather>),
-    (mut air, mut score): (ResMut<SceneAir>, ResMut<Score>),
+    (mut air, mut score, settings, blur): (ResMut<SceneAir>, ResMut<Score>, Res<Settings>, Option<ResMut<Blur>>),
     mut city: City,
+    mut blurs: Local<bool>,
 ) {
     let music = showing.music.as_deref().filter(|_| showing.on && showing.picture.is_some());
     score.set_if_neq(Score(music.and_then(table::sound).map(|s| (s.name, showing.t))));
     let named = showing.picture.as_ref().and_then(|p| p.weather.as_deref()).and_then(Sky::named);
     air.set_if_neq(SceneAir(named.map(Sky::name)));
+    // In a close picture what is far behind is blurred. Low quality keeps it, and so does whoever plays.
+    let sharp = showing.picture.as_ref().filter(|_| settings.quality > 0).and_then(|p| sharp(p, &showing.poses));
+    if let Some(mut blur) = blur
+        && (sharp.is_some() || *blurs)
+    {
+        *blurs = sharp.is_some();
+        blur.set_if_neq(Blur(sharp));
+    }
     let Some(picture) = &showing.picture else {
         if troupe.movers.is_some() {
             troupe.movers = None;

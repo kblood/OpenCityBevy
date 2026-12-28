@@ -120,6 +120,9 @@ impl Search {
             }
         };
         world.solids_between(corner, high + RADIUS, self.from.y + LOW, self.from.y + HIGH, |b| {
+            if b.gives {
+                return;
+            }
             let (min, max) = b.outline();
             mark(within(min - RADIUS, max + RADIUS), &|p| b.touches(p, RADIUS));
         });

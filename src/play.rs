@@ -65,6 +65,8 @@
 //! - `click text`: the same with the mouse: puts it on that row, or on the one with just these words, and presses its left button
 //! - `page seconds title`: waits until this page of the HUD's own is open, such as `Paused`, `Settings` or `Map`; `none`: no such page
 //! - `advice seconds title`: waits until the HUD's tip with this title is shown, such as `Swimming`; `none`: no tip is
+//! - `gate open|shut [seconds]`: waits until the front door nearest to the player is wide open or shut
+//! - `sits yes|no [seconds]`: waits until the player sits on a seat, or no more
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `angle seconds [fish]`: with the rod in the hands: throws, strikes and reels until a fish hangs on the hook, or this one
@@ -1665,6 +1667,8 @@ type Machine = (
 struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
     loader: Option<Res<'w, Loader>>,
+    doors: Option<Res<'w, crate::join::doors::Doors>>,
+    sitting: Option<Res<'w, crate::join::sitting::Sitting>>,
     shaders: Option<Res<'w, crate::warm::Shaders>>,
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
@@ -3174,6 +3178,19 @@ fn act(
                 });
                 done = Some(true);
             }
+        }
+        "gate" => {
+            // The front door nearest to the player.
+            let open = look.doors.as_ref().and_then(|d| d.open_at(Vec2::new(w.me.at.x, w.me.at.z)));
+            let is = open.is_some_and(|o| if word(1) == "open" { o > 0.9 } else { o == 0.0 });
+            done = if is { Some(true) } else { (t > number(2, 3.0)).then_some(false) };
+            if done == Some(false) {
+                println!("the door here is {open:?} open");
+            }
+        }
+        "sits" => {
+            let is = look.sitting.as_ref().is_some_and(|s| s.sits()) != (word(1) == "no");
+            done = if is { Some(true) } else { (t > number(2, 4.0)).then_some(false) };
         }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));
