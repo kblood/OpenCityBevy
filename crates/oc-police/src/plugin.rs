@@ -271,7 +271,7 @@ struct Police {
     climber: Option<Entity>,
     /// Where officers step aside to, so that no two go to the same place.
     asides: Vec<(Entity, Vec2)>,
-    block: Option<Standing>,
+    blocks: Vec<Standing>,
     blocks_made: u32,
     next_block: f64,
     /// Helicopters that came in this hunt, and when the next one may.
@@ -335,7 +335,7 @@ impl Default for Police {
             perch: perch::Perch::default(),
             climber: None,
             asides: vec![],
-            block: None,
+            blocks: vec![],
             blocks_made: 0,
             next_block: 0.0,
             helis: 0,

@@ -13,7 +13,7 @@ const END_ROOM: f32 = 9.0;
 const OFFICER_BACK: f32 = 3.2;
 const CAR_ANGLE: f32 = 68.0 * PI / 180.0;
 /// Seconds between one block and the next, and how long one stands.
-pub const COOLDOWN: f64 = 20.0;
+pub const COOLDOWN: f64 = 8.0;
 pub const LIFETIME: f64 = 120.0;
 /// It is over when the suspect is this far past it.
 pub const PASSED: f32 = 35.0;

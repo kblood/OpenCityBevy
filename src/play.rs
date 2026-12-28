@@ -67,6 +67,9 @@
 //! - `advice seconds title`: waits until the HUD's tip with this title is shown, such as `Swimming`; `none`: no tip is
 //! - `gate open|shut [seconds]`: waits until the front door nearest to the player is wide open or shut
 //! - `sits yes|no [seconds]`: waits until the player sits on a seat, or no more
+//! - `partner meet`: puts the player before the friend, turned towards them.
+//! - `partner near|rides|walks|down|gone [seconds]`: waits until the friend who comes along is beside the player, in the same vehicle, on
+//!   foot, on the ground or away; `partner hurt` leaves them hardly any health
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `angle seconds [fish]`: with the rod in the hands: throws, strikes and reels until a fish hangs on the hook, or this one
@@ -1669,6 +1672,7 @@ struct Look<'w, 's> {
     loader: Option<Res<'w, Loader>>,
     doors: Option<Res<'w, crate::join::doors::Doors>>,
     sitting: Option<Res<'w, crate::join::sitting::Sitting>>,
+    partner: Option<Res<'w, crate::join::partner::Partner>>,
     shaders: Option<Res<'w, crate::warm::Shaders>>,
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
@@ -3186,6 +3190,40 @@ fn act(
             done = if is { Some(true) } else { (t > number(2, 3.0)).then_some(false) };
             if done == Some(false) {
                 println!("the door here is {open:?} open");
+            }
+        }
+        "partner" => {
+            let friend = look.partner.as_ref().and_then(|p| p.who());
+            if word(1) == "meet" {
+                // Up to them and turned towards them, from the side the player is on.
+                let them = friend.and_then(|f| look.people.get(f).ok()).map(|p| p.1.at);
+                if let Some(at) = them {
+                    let off = (w.me.at - at).with_y(0.0).normalize_or(Vec3::Z);
+                    send.teleport.write(Teleport { who: me_id, at: at + off * 1.4, yaw: (-off.x).atan2(-off.z) });
+                }
+                done = Some(them.is_some());
+            } else if word(1) == "hurt" {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut health) = friend.and_then(|f| world.get_mut::<Health>(f)) {
+                        health.now = 10.0;
+                    }
+                });
+                done = Some(friend.is_some());
+            } else {
+                let them = friend.and_then(|f| look.people.get(f).ok());
+                let (at, rides, limp) = them.map_or((None, None, false), |p| (Some(p.1.at), p.4.map(|s| s.car), *p.3 == Act::Limp));
+                let mine = w.me.seated.map(|s| s.car);
+                let is = match word(1) {
+                    "near" => at.is_some_and(|a| a.distance(w.me.at) < 5.0),
+                    "rides" => rides.is_some() && rides == mine,
+                    "walks" => at.is_some() && rides.is_none(),
+                    "down" => limp,
+                    _ => friend.is_none(),
+                };
+                done = if is { Some(true) } else { (t > number(2, 6.0)).then_some(false) };
+                if done == Some(false) {
+                    println!("the friend is at {at:?}, in {rides:?}, limp {limp}; the player at {:?} in {mine:?}", w.me.at);
+                }
             }
         }
         "sits" => {

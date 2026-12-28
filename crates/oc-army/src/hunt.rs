@@ -39,18 +39,14 @@ pub struct Group {
 pub const WARNING: &str =
     "We interrupt this programme: the Coastal Reserve has been called into the city. Stay indoors and keep off the main roads.";
 
-pub const PLAN: [Group; 6] = [
-    Group { after: 28.0, task: Task::Chase, vehicles: &[(Kind::Truck, 4), (Kind::Truck, 4)], words: "Army trucks have left the depot." },
-    Group { after: 55.0, task: Task::Block, vehicles: &[(Kind::Truck, 2), (Kind::Truck, 2)], words: "Soldiers are closing a road." },
-    Group { after: 80.0, task: Task::Fly, vehicles: &[(Kind::Heli, 0)], words: "An army helicopter is in the air over the city." },
-    Group { after: 105.0, task: Task::Chase, vehicles: &[(Kind::Scout, 3)], words: "An armoured car is on its way in." },
-    Group { after: 160.0, task: Task::Chase, vehicles: &[(Kind::Truck, 4)], words: "The last platoon has left the depot." },
-    Group {
-        after: 250.0,
-        task: Task::Chase,
-        vehicles: &[(Kind::Tracked, 2)],
-        words: "Heavy armour is moving through the streets. Get inside.",
-    },
+pub const PLAN: [Group; 7] = [
+    Group { after: 8.0, task: Task::Chase, vehicles: &[(Kind::Truck, 4), (Kind::Truck, 4)], words: "Army trucks have left the depot." },
+    Group { after: 20.0, task: Task::Fly, vehicles: &[(Kind::Heli, 0)], words: "An army helicopter is in the air over the city." },
+    Group { after: 35.0, task: Task::Block, vehicles: &[(Kind::Truck, 2), (Kind::Truck, 2)], words: "Soldiers are closing a road." },
+    Group { after: 55.0, task: Task::Chase, vehicles: &[(Kind::Tracked, 2)], words: "A tank is moving through the streets. Get inside." },
+    Group { after: 80.0, task: Task::Chase, vehicles: &[(Kind::Scout, 3)], words: "An armoured car is on its way in." },
+    Group { after: 120.0, task: Task::Chase, vehicles: &[(Kind::Truck, 4)], words: "The last platoon has left the depot." },
+    Group { after: 165.0, task: Task::Chase, vehicles: &[(Kind::Tracked, 2)], words: "A second tank has left the depot." },
 ];
 
 /// The most vehicles, the helicopter among them, and soldiers that one hunt can ever have.
@@ -219,15 +215,15 @@ mod tests {
         let hide = |t: f64| if t % 100.0 < 60.0 { 0.0 } else { (t % 100.0 - 60.0) as f32 };
         let (vehicles, soldiers, _) = play(|_| 5, hide, |_, _| 0, 3600.0);
         assert_eq!((vehicles, soldiers), total());
-        assert_eq!(total(), (8, 21));
-        // The first of them needs time to come, and heavy armour needs patience.
-        assert!(PLAN[0].after > 20.0 && PLAN[5].after > 200.0 && PLAN.windows(2).all(|w| w[0].after < w[1].after));
+        assert_eq!(total(), (9, 23));
+        // A warning comes first, and a tank soon enough to be met.
+        assert!(PLAN[0].after > 5.0 && PLAN[3].after < 60.0 && PLAN.windows(2).all(|w| w[0].after < w[1].after));
     }
 
     #[test]
     fn a_hunt_ends_when_the_stars_drop_or_the_player_is_lost() {
         let (few, _, ends) = play(|t| if t < 60.0 { 5 } else { 4 }, |_| 0.0, |t, n| if t > 90.0 { 0 } else { n }, 300.0);
-        assert_eq!((few, ends.len()), (4, 1));
+        assert_eq!((few, ends.len()), (6, 1));
         assert!((89.0..95.0).contains(&ends[0]));
         let lost = |t: f64| (t - 60.0).max(0.0) as f32;
         let (_, _, ends) = play(|_| 5, lost, |_, n| n, 1500.0);
@@ -243,6 +239,6 @@ mod tests {
         assert!((101..110).all(|i| h.step(i as f64, 1.0, 5, 0.0, 1).is_none()) && !h.on());
         // A new crime after a quiet while does.
         let (n, _, ends) = play(|t| if t % 400.0 < 60.0 { 5 } else { 0 }, |_| 0.0, |_, _| 0, 1100.0);
-        assert_eq!((n, ends.len()), (3 * 4, 3));
+        assert_eq!((n, ends.len()), (3 * 6, 3));
     }
 }

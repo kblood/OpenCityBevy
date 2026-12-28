@@ -308,3 +308,5 @@ play/race-start.txt 200
 play/workshops.txt 200
 play/boat-locker.txt 120
 play/doors-and-seats.txt 120
+play/shops-at-night.txt 160
+play/partner.txt 240

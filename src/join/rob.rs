@@ -200,6 +200,9 @@ impl Robberies {
             _ => {}
         }
     }
+    pub fn busy(&self) -> bool {
+        self.job.is_some() || self.choosing.is_some()
+    }
     pub fn laden(&self) -> bool {
         self.loot.len() >= MOST_LOOT
     }

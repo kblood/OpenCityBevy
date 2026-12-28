@@ -303,7 +303,8 @@ wait 0.8
 turn 0 0.0
 wait 0.7
 shot 34-street-night
-# In through the door on foot, to the counter.
+# In through the door on foot, to the counter, while the bank is open.
+hour 12
 put 89.97 0.23 137.90 0
 wait 1
 walk 87.97 148.90
