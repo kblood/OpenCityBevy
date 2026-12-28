@@ -4,6 +4,19 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.62 · 28 December 2026
+
+- A deep cleft in the bay with steep rock walls, and on its bed the Halcyon, a freighter 37 metres down. Take a suit and a lamp.
+- The freighter has doors. Two are only stuck; the engine room is locked, and the key is on board. Behind them lie an arms crate, smuggled bales and the owners' gold, and the ship's log tells why she sank.
+- A grotto in the wall of the cleft, with something old at its end.
+- Bottles drift ashore now and then. The paper inside puts a cross on your map, and there is treasure under it.
+- An echo sounder for your motor boats, sold on the board at the pontoons. It shows the depth, pings faster near a wreck or something lost, tells which way it lies, and puts wrecks you pass over on the map.
+- Some finds show where the next wreck lies.
+- Old wrecks groan, and a storm stirs up the bed so one sees less far.
+- Three new games in the arcade beside Keeper's Light: Harbour Run, Rooftops and Fireflies. A go is $1, and a good score wins $5 once a day.
+- Darts in the pool hall against its regular: 201 points down to nothing for $5, and the winner takes $10.
+- Swimmers slide along steep rock instead of being lifted over it.
+
 ## 0.5.61 · 27 December 2026
 
 - The fish buyer sells two better rods, worms and squid. Better rods throw further and hold stronger fish; bait brings them sooner, and the big ones like squid.
