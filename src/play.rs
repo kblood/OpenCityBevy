@@ -70,6 +70,10 @@
 //! - `partner meet`: puts the player before the friend, turned towards them.
 //! - `partner near|rides|walks|down|gone [seconds]`: waits until the friend who comes along is beside the player, in the same vehicle, on
 //!   foot, on the ground or away; `partner hurt` leaves them hardly any health
+//! - `partner drives|after|wheel|fights|ducks [seconds]`: waits until they drive the player, sit at the wheel of another car near the
+//!   player, sit at the wheel of a car that stands, have a foe, or are down behind cover; `partner to x z`: the player's mark on the
+//!   map; `partner guilty`: whoever stands nearest to the player becomes a criminal,
+//!   `partner aims s`: looks at them; `partner watch s`: looks at the friend
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `angle seconds [fish]`: with the rod in the hands: throws, strikes and reels until a fish hangs on the hook, or this one
@@ -3217,6 +3221,30 @@ fn act(
                     }
                 });
                 done = Some(friend.is_some());
+            } else if word(1) == "watch" {
+                let at = friend.and_then(|f| look.people.get(f).ok()).map(|p| p.1.at);
+                if let Some(at) = at {
+                    play.look(&w, &mut hands, at + Vec3::Y);
+                }
+                done = (t > number(2, 1.0)).then_some(at.is_some());
+            } else if word(1) == "to" {
+                let at = Vec2::new(number(2, 0.0), number(3, 0.0));
+                commands.queue(move |world: &mut bevy::prelude::World| _ = world.write_message(oc_hud::wants::SetMarker(Some(at))));
+                done = Some(true);
+            } else if word(1) == "guilty" || word(1) == "aims" {
+                let others = w.people.iter().filter(|p| Some(p.id) != friend && !p.dead && p.seated.is_none() && p.role != Role::Player);
+                let near = others.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+                let aims = word(1) == "aims";
+                if let Some(p) = near.filter(|_| aims) {
+                    play.look(&w, &mut hands, p.at + Vec3::Y * 1.2);
+                }
+                let near = near.map(|p| p.id);
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut person) = near.filter(|_| !aims).and_then(|p| world.get_mut::<Person>(p)) {
+                        person.role = Role::Criminal;
+                    }
+                });
+                done = (!aims || t > number(2, 1.0)).then_some(near.is_some());
             } else {
                 let them = friend.and_then(|f| look.people.get(f).ok());
                 let (at, rides, limp) = them.map_or((None, None, false), |p| (Some(p.1.at), p.4.map(|s| s.car), *p.3 == Act::Limp));
@@ -3226,6 +3254,13 @@ fn act(
                     "rides" => rides.is_some() && rides == mine,
                     "walks" => at.is_some() && rides.is_none(),
                     "down" => limp,
+                    "drives" => {
+                        rides.is_some() && rides == mine && look.partner.as_ref().is_some_and(|p| mine.is_some_and(|c| p.drives(c)))
+                    }
+                    "wheel" => rides.is_some() && look.partner.as_ref().is_some_and(|p| rides.is_some_and(|c| p.drives(c))),
+                    "after" => rides.is_some() && rides != mine && at.is_some_and(|a| a.distance(w.me.at) < 45.0),
+                    "fights" => look.partner.as_ref().is_some_and(|p| p.fights()),
+                    "ducks" => them.is_some_and(|p| *p.3 == Act::Cover),
                     _ => friend.is_none(),
                 };
                 done = if is { Some(true) } else { (t > number(2, 6.0)).then_some(false) };

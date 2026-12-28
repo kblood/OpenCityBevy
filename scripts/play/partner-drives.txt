@@ -1,0 +1,62 @@
+# The friend takes the wheel: both get out and change places, to the mark on the map, a stop when asked, on again, and back.
+#   node scripts/smoke.mjs --play scripts/play/partner-drives.txt --out test-results/partner-drives
+# Look at: them walking round to the driver's door, their hands on the wheel, the car in its lane and at the kerb.
+title off
+guard
+unseen
+weather clear
+hour 12
+place 100.97 136 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Max
+partner near 40
+steal parked
+stars 0
+partner rides 14
+# ---- they change places
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+shot 01-the-orders
+choose You drive
+wait 1.6
+shot 02-both-out
+partner wheel 14
+reads 6 RIDE WITH MAX
+shot 03-ride-with-max
+tap f
+partner drives 10
+wait 6
+shot 04-they-drive
+wait 8
+shot 05-they-drive-on
+state
+# ---- stop, and on
+tap e
+wait 7
+shot 06-at-the-kerb
+reads 2 DRIVE ON
+tap e
+partner to 420 137
+wait 3
+reads 60 Here we are
+wait 1
+shot 07-at-the-mark
+state
+# ---- the player takes the wheel again
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Let me drive
+reads 8 TAKE THE WHEEL
+tap e
+partner rides 14
+hold w 2
+shot 08-the-player-drives
+state

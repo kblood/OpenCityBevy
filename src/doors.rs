@@ -6,7 +6,7 @@ use crate::{
     car::{Car, Model, forward, left},
     core::{Built, CORE, Centre, Fleet},
     game::Game,
-    join::water::Land,
+    join::{partner::Partner, water::Land},
     player::{HEIGHT, RADIUS, Walker},
     sim::{Knocked, gap},
 };
@@ -1134,7 +1134,7 @@ pub(crate) fn player_at_door(
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut player: Query<(Entity, &Body, &Walker, &Knocked, &mut Walk, Option<&Seated>, Option<&Entering>, Has<Dead>), With<Player>>,
     mut cars: Cars,
-    (lent, leaving): (Query<(), With<oc_missions::wants::Lent>>, Query<(), With<Leaving>>),
+    (lent, leaving, friend): (Query<(), With<oc_missions::wants::Lent>>, Query<(), With<Leaving>>, Option<Res<Partner>>),
     seeds: Query<&Person>,
     mut get_in: MessageWriter<GetIn>,
     mut get_out: MessageWriter<GetOut>,
@@ -1243,6 +1243,10 @@ pub(crate) fn player_at_door(
     for (entity, car, built, vehicle, ..) in &cars {
         let speed = car.velocity.length();
         let up = (car.position.y - body.at.y).abs();
+        // With a friend at the wheel one rides along: they offer that themselves.
+        if vehicle.seats[0].is_some() && friend.as_ref().is_some_and(|f| f.drives(entity)) {
+            continue;
+        }
         if up > 1.2 || car.position.distance_squared(body.at) > 144.0 {
             continue;
         }

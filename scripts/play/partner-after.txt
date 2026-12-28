@@ -1,0 +1,41 @@
+# No room for two on a bicycle: the friend takes a parked car, comes after, and gets out where the player does.
+#   node scripts/smoke.mjs --play scripts/play/partner-after.txt --out test-results/partner-after
+# Look at: them running to a parked car, and that car behind the player.
+title off
+guard
+unseen
+weather clear
+hour 14
+place 233.5 261.5 45
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 40
+beside left tallow_city
+wait 1
+reads 4 GET ON THE TALLOW BICYCLE
+tap f
+until car 8
+hold w 1
+reads 15 I'll follow you
+shot 01-they-look-for-a-car
+partner wheel 25
+drive 293 254.4 5 through 20
+partner after 25
+partner watch 0.8
+shot 02-behind-the-player
+drive 301.5 290 5 through 20
+partner after 15
+partner watch 0.8
+shot 03-still-there
+state
+hold s 1
+until slow 6
+out
+partner walks 30
+partner near 30
+shot 04-both-on-foot
+state

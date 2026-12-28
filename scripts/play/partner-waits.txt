@@ -1,0 +1,45 @@
+# The friend waits at the wheel, and comes when they are rung.
+#   node scripts/smoke.mjs --play scripts/play/partner-waits.txt --out test-results/partner-waits
+# Look at: the car that comes round to the kerb where the player stands.
+title off
+guard
+unseen
+weather clear
+hour 12
+place 100.97 136 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Robin
+partner near 40
+steal parked
+stars 0
+partner rides 14
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose You drive
+partner wheel 16
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Wait here
+wait 1
+shot 01-waits-at-the-wheel
+place 126 84 -90
+wait 8
+partner wheel 1
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+shot 02-pick-me-up
+choose Pick me up
+reads 75 Get in!
+partner watch 1.2
+shot 03-there-they-are
+state

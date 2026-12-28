@@ -4,10 +4,13 @@
 //!
 //! Cost: one person who finds their way like an officer; a few searches a second at most, and nothing while they are at home.
 
+mod wheel;
+
 use super::{lifts::Lifts, rob::clear, rooms::Rooms};
 use crate::doors::Entering;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
+use oc_combat::driveby::Seat;
 use oc_contract::*;
 use oc_economy::places::{facing, flat};
 use oc_missions::wants::{AppOpened, PhoneApp, PhoneApps, Step};
@@ -15,6 +18,7 @@ use oc_police::{Plan, nav};
 use oc_theft::{Dice, wants::Working};
 use oc_vehicles::facts;
 use serde::{Deserialize, Serialize};
+use wheel::Wheel;
 
 const OWNER: &str = "partner";
 const APP: &str = "partner";
@@ -43,6 +47,17 @@ const SHOOTS: f32 = 32.0;
 const GUN: &str = "pistol";
 /// Seconds between two warnings of the look-out.
 const WARNS: f64 = 14.0;
+/// Whom the player points out keeps them busy for longer.
+const POINTED: f64 = 40.0;
+/// They only go for an officer with somebody they know so well, or when the police are after them anyway.
+const TRUSTS: i32 = 10;
+/// They leave the wheel when the player has gone so far on foot, and go back to it when the player is this near.
+const LEAVES_CAR: f32 = 14.0;
+const TO_WHEEL: f32 = 9.0;
+/// So far they walk to a car, and to cover.
+const TAKES: f32 = 45.0;
+const TO_COVER: f32 = 11.0;
+const PARKED: &str = "economy";
 
 /// The player stands near and turned towards them.
 fn looks_at(me: &Body, them: Vec3) -> bool {
@@ -113,6 +128,16 @@ struct Now {
     lost: f32,
     since: f64,
     rode: bool,
+    /// The car they drive or are to drive.
+    wheel: Option<Wheel>,
+    /// The car the player last drove.
+    last: Option<Entity>,
+    /// Told not to shoot.
+    holds: bool,
+    /// The place behind a car they fight from, and when it was looked for.
+    cover: (Option<Vec2>, f64),
+    /// No car to come after in was found before that.
+    looked: f64,
 }
 impl Now {
     fn new(who: Entity, friend: usize, now: f64) -> Now {
@@ -132,6 +157,11 @@ impl Now {
             lost: 0.0,
             since: now,
             rode: false,
+            wheel: None,
+            last: None,
+            holds: false,
+            cover: (None, 0.0),
+            looked: 0.0,
         }
     }
 }
@@ -143,6 +173,14 @@ impl Partner {
     /// Whoever comes along with the player right now, and has nothing else to do.
     pub fn follows(&self) -> Option<Entity> {
         self.now.as_ref().filter(|n| n.order == Order::Follow && n.down.is_none() && n.foe.is_none()).map(|n| n.who)
+    }
+    /// Whether they are after somebody.
+    pub fn fights(&self) -> bool {
+        self.now.as_ref().is_some_and(|n| n.foe.is_some())
+    }
+    /// Whether they sit at the wheel of this car, or are to.
+    pub fn drives(&self, car: Entity) -> bool {
+        self.now.as_ref().and_then(|n| n.wheel.as_ref()).is_some_and(|w| w.car == car && !w.over)
     }
     fn bond(&mut self, friend: usize, more: i32) {
         let points = &mut self.bonds[friend].points;
@@ -159,9 +197,12 @@ impl Plugin for PartnerJoin {
         app.init_resource::<Partner>()
             .add_systems(
                 Update,
-                (load, menu, comes, grudges, minds, looks_out).chain().in_set(Phase::Think).run_if(resource_exists::<Town>),
+                (load, menu, comes, grudges, points_out, minds, wheel::drives, looks_out)
+                    .chain()
+                    .in_set(Phase::Think)
+                    .run_if(resource_exists::<Town>),
             )
-            .add_systems(Update, (row, save).in_set(Phase::Show));
+            .add_systems(Update, (row, mark, save).in_set(Phase::Show));
     }
 }
 
@@ -187,23 +228,65 @@ fn row(p: Res<Partner>, mut phone: ResMut<PhoneApps>) {
     }
 }
 
+/// On the map: a friend who sits in a car without the player.
+fn mark(
+    p: Res<Partner>,
+    mut blips: ResMut<Blips>,
+    player: Query<Option<&Seated>, With<Player>>,
+    folk: Query<(&Body, &Seated), Without<Player>>,
+) {
+    let mine = player.single().ok().flatten().map(|s| s.car);
+    let at = p.who().and_then(|who| folk.get(who).ok()).filter(|f| Some(f.1.car) != mine).map(|f| f.0.at);
+    match at {
+        Some(at) => _ = blips.0.insert(OWNER.into(), Blip { at, icon: BlipIcon::Car, far: true }),
+        None if blips.0.contains_key(OWNER) => _ = blips.0.remove(OWNER),
+        None => {}
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Pick {
     Ring(usize),
     Order(Order),
+    /// Who drives: the friend, or the player.
+    Drive(bool),
+    Fetch,
+    Hold(bool),
 }
 
-fn rows(p: &Partner, story: bool, hour: f64) -> Vec<(Pick, MenuRow, String)> {
+/// What the cars around allow. `drive` is the car they could drive, or why they cannot.
+#[derive(Clone, Copy)]
+struct Offer {
+    drive: Option<Result<Entity, &'static str>>,
+    /// They sit at a wheel somewhere else.
+    away: bool,
+}
+
+fn rows(p: &Partner, story: bool, hour: f64, offer: Offer) -> Vec<(Pick, MenuRow, String)> {
     let row = |pick, text: String, right: String, why: Option<&str>, note: &str| {
         (pick, MenuRow { text, right, greyed: why.is_some() }, why.unwrap_or(note).to_string())
     };
     if let Some(n) = p.now.as_ref().filter(|n| n.order != Order::Leave) {
         let is = |o: Order| if n.order == o { "now".to_string() } else { String::new() };
-        return vec![
-            row(Pick::Order(Order::Follow), "Come with me".into(), is(Order::Follow), None, "On foot, and into whatever you drive."),
-            row(Pick::Order(Order::Wait), "Wait here".into(), is(Order::Wait), None, "Stays, and keeps an eye open."),
-            row(Pick::Order(Order::Leave), "Go home".into(), String::new(), None, "Thanks for the help."),
-        ];
+        let mut rows = Vec::new();
+        if offer.away {
+            rows.push(row(Pick::Fetch, "Pick me up".into(), String::new(), None, "Comes to the street nearest to you."));
+        }
+        rows.push(row(Pick::Order(Order::Follow), "Come with me".into(), is(Order::Follow), None, "On foot, and into whatever you drive."));
+        let drives = n.wheel.as_ref().is_some_and(|w| !w.own && !w.over);
+        let waits = if drives { "Stays at the wheel until you come or ring." } else { "Stays, and keeps an eye open." };
+        rows.push(row(Pick::Order(Order::Wait), "Wait here".into(), is(Order::Wait), None, waits));
+        if drives {
+            rows.push(row(Pick::Drive(false), "Let me drive".into(), String::new(), None, "They get out, and you take the wheel."));
+        } else if let Some(car) = offer.drive {
+            let note = "To the mark on your map, or just around.";
+            rows.push(row(Pick::Drive(true), "You drive".into(), String::new(), car.err(), note));
+        }
+        let (text, note) =
+            if n.holds { ("Shoot if you must", "They hold their fire now.") } else { ("Hold your fire", "They only take cover.") };
+        rows.push(row(Pick::Hold(!n.holds), text.into(), String::new(), None, note));
+        rows.push(row(Pick::Order(Order::Leave), "Go home".into(), String::new(), None, "Thanks for the help."));
+        return rows;
     }
     let one = |(i, f): (usize, &Friend)| {
         let bond = &p.bonds[i];
@@ -233,6 +316,7 @@ struct Desk<'w, 's> {
     opened: MessageReader<'w, 's, AppOpened>,
     say: MessageWriter<'w, Say>,
     sound: MessageWriter<'w, PlaySound>,
+    get_out: MessageWriter<'w, GetOut>,
 }
 impl Desk<'_, '_> {
     fn click(&mut self, name: &str) {
@@ -247,15 +331,20 @@ fn menu(
     mut p: ResMut<Partner>,
     (clock, step, wanted, held): (Res<Clock>, Res<Step>, Res<Wanted>, Res<Held>),
     mut desk: Desk,
-    player: Query<(&Body, Has<Seated>, Has<Dead>), With<Player>>,
-    folk: Query<&Body, Without<Player>>,
+    player: Query<(Entity, &Body, Option<&Seated>, Has<Dead>), With<Player>>,
+    folk: Query<(&Body, Option<&Seated>), Without<Player>>,
+    cars: Cars,
 ) {
     let from_phone = desk.opened.read().filter(|o| o.id == APP).count() > 0;
-    let Ok((me, seated, dead)) = player.single() else { return };
+    let Ok((my_id, me, my_seat, dead)) = player.single() else { return };
+    let seated = my_seat.is_some();
     let ours = desk.menu.owner == OWNER;
     if !ours {
         let near = p.now.as_ref().is_some_and(|n| {
-            n.order != Order::Leave && n.down.is_none() && n.foe.is_none() && folk.get(n.who).is_ok_and(|b| looks_at(me, b.at))
+            n.order != Order::Leave
+                && n.down.is_none()
+                && n.foe.is_none()
+                && folk.get(n.who).is_ok_and(|b| b.1.is_none() && looks_at(me, b.0.at))
         });
         let calm = !seated && !held.aiming && wanted.stars == 0 && desk.menu.owner.is_empty() && desk.pressed.focus == Focus::Game;
         let mut talks = false;
@@ -271,7 +360,8 @@ fn menu(
         desk.pressed.focus = Focus::Menu;
         desk.pressed.just.clear();
     }
-    let rows = rows(&p, !step.mission.is_empty(), hours(&clock));
+    let offer = offer(&p, me, my_seat, &folk, &cars);
+    let rows = rows(&p, !step.mission.is_empty(), hours(&clock), offer);
     let mut chosen = if ours { desk.menu.chosen.min(rows.len() - 1) } else { p.chosen };
     let by = usize::from(desk.pressed.now(Action::Down)) + (rows.len() - 1) * usize::from(desk.pressed.now(Action::Up));
     if by > 0 {
@@ -294,12 +384,49 @@ fn menu(
                 Pick::Order(o) => {
                     if let Some(n) = &mut p.now {
                         (n.order, n.walks) = (o, true);
+                        if let Some(w) = &mut n.wheel {
+                            (w.fetch, w.came) = (false, false);
+                        }
                         let text = match o {
                             Order::Follow => "Right behind you.",
                             Order::Wait => "I'll be here.",
                             Order::Leave => "Ring me when you need me.",
                         };
                         say(&mut desk.say, n.friend, text);
+                    }
+                }
+                Pick::Drive(true) => {
+                    if let (Some(n), Some(Ok(car))) = (&mut p.now, offer.drive) {
+                        (n.wheel, n.asked) = (Some(Wheel::new(car, false, clock.seconds)), 0.0);
+                        if n.order != Order::Wait || seated {
+                            n.order = Order::Follow;
+                        }
+                        if my_seat.is_some_and(|s| s.car == car && s.seat == 0) {
+                            desk.get_out.write(GetOut { who: my_id, dive: false });
+                        }
+                        say(&mut desk.say, n.friend, "Give me the keys, then.");
+                    }
+                }
+                Pick::Drive(false) => {
+                    if let Some(n) = &mut p.now
+                        && let Some(w) = &mut n.wheel
+                    {
+                        (w.over, n.order) = (true, Order::Follow);
+                        say(&mut desk.say, n.friend, "All yours.");
+                    }
+                }
+                Pick::Fetch => {
+                    if let Some(n) = &mut p.now
+                        && let Some(w) = &mut n.wheel
+                    {
+                        w.fetch = true;
+                        say(&mut desk.say, n.friend, "On my way. Get to the street.");
+                    }
+                }
+                Pick::Hold(holds) => {
+                    if let Some(n) = &mut p.now {
+                        n.holds = holds;
+                        say(&mut desk.say, n.friend, if holds { "I won't shoot." } else { "Gladly." });
                     }
                 }
             }
@@ -314,6 +441,28 @@ fn menu(
     let note = rows[chosen].2.clone();
     let rows = rows.into_iter().map(|r| r.1).collect();
     *desk.menu = Menu { owner: OWNER.into(), title: "Friends".into(), rows, chosen, note, beside: false };
+}
+
+/// Which car the friend could drive now: the one the player sits in, or the last one they drove.
+fn offer(p: &Partner, me: &Body, my_seat: Option<&Seated>, folk: &Query<(&Body, Option<&Seated>), Without<Player>>, cars: &Cars) -> Offer {
+    let Some(n) = &p.now else { return Offer { drive: None, away: false } };
+    let theirs = folk.get(n.who).ok();
+    let at_wheel = theirs.and_then(|f| f.1).filter(|s| s.seat == 0 && n.wheel.as_ref().is_some_and(|w| w.car == s.car));
+    let away = my_seat.is_none() && at_wheel.is_some() && theirs.is_some_and(|f| f.0.at.distance(me.at) > 10.0);
+    let car = my_seat.map(|s| s.car).or(n.last).and_then(|c| cars.get(c).ok());
+    let drive = car.filter(|c| !c.3 && !c.2.pedalled() && c.2.shape > 0.0).and_then(|(car, b, v, _)| {
+        let near = |at: Vec3| at.distance(b.at) < TAKES;
+        let taken = v.seats[0].is_some() && my_seat.is_none_or(|s| s.seat != 0);
+        let too_far = my_seat.is_none() && !near(me.at) || !theirs.is_some_and(|f| near(f.0.at));
+        if taken || too_far {
+            None
+        } else if b.velocity.length() > 2.0 {
+            Some(Err("Stop the car first."))
+        } else {
+            Some(Ok(car))
+        }
+    });
+    Offer { drive, away }
 }
 
 // ---- coming and going ---------------------------------------------------------------------------------------------------
@@ -477,8 +626,86 @@ fn grudges(
         }
     }
     if let Some(foe) = foe {
-        n.foe = Some((foe, clock.seconds + GRUDGE));
+        let until = clock.seconds + GRUDGE;
+        // Whom the player pointed out is not forgotten sooner for it.
+        n.foe = Some((foe, n.foe.filter(|f| f.0 == foe).map_or(until, |f| f.1.max(until))));
     }
+}
+
+/// Whether they go for somebody the player points out, or what they say to it.
+fn agrees(role: Role, act: &Act, points: i32, stars: u8) -> Result<(), &'static str> {
+    match (role, act) {
+        (_, Act::HandsUp | Act::Cuffed | Act::Limp) => Err("They've had enough."),
+        (_, Act::Aim(_) | Act::Fire(_)) | (Role::Criminal, _) => Ok(()),
+        (Role::Officer, _) if stars > 0 || points >= TRUSTS => Ok(()),
+        (Role::Officer, _) => Err("A cop? I don't know you that well."),
+        _ => Err("They've done nothing to us."),
+    }
+}
+
+/// The player aims at somebody and says: that one.
+fn points_out(
+    mut p: ResMut<Partner>,
+    (town, clock, held, view, wanted): (Res<Town>, Res<Clock>, Res<Held>, Res<View>, Res<Wanted>),
+    (mut pressed, mut prompt): (ResMut<Pressed>, ResMut<Prompt>),
+    player: Query<(&Body, Has<Dead>), With<Player>>,
+    folk: Query<(Entity, &Person, &Body, &Act), (Without<Player>, Without<Dead>)>,
+    mut talk: MessageWriter<Say>,
+) {
+    let Ok((me, false)) = player.single() else { return };
+    let points = p.now.as_ref().map_or(0, |n| p.bonds[n.friend].points);
+    let Some(n) = p.now.as_mut().filter(|n| n.order != Order::Leave && n.down.is_none()) else { return };
+    if !held.aiming || !held.harms() || pressed.focus != Focus::Game {
+        return;
+    }
+    let near = folk.iter().filter(|f| f.0 != n.who && n.foe.is_none_or(|o| o.0 != f.0)).filter_map(|f| {
+        let to = f.2.at + Vec3::Y * 1.1 - view.eye;
+        let along = to.dot(view.forward);
+        let off = (to - view.forward * along).length();
+        (along > 1.0 && f.2.at.distance(me.at) < 45.0 && off < 0.5 + along * 0.02).then_some((off, f))
+    });
+    let Some((_, (them, person, body, act))) = near.min_by(|a, b| a.0.total_cmp(&b.0)) else { return };
+    if !clear(&town, view.eye, body.at + Vec3::Y * 1.3) {
+        return;
+    }
+    let line = format!("E  {}: THAT ONE", FRIENDS[n.friend].name.to_uppercase());
+    prompt.offer(RANK, line.clone());
+    if pressed.takes(Action::Interact, &prompt, &line) {
+        match agrees(person.role, act, points, wanted.stars) {
+            Ok(()) => {
+                (n.foe, n.holds) = (Some((them, clock.seconds + POINTED)), false);
+                say(&mut talk, n.friend, "I've got them.");
+            }
+            Err(no) => say(&mut talk, n.friend, no),
+        }
+    }
+}
+
+/// The nearest place beside a car that keeps the car between them and whoever shoots.
+fn cover(world: &Solids, cars: &[Plan], feet: Vec3, foe: Vec2) -> Option<Vec2> {
+    let at = flat(feet);
+    let spots = cars.iter().flat_map(|c| {
+        let (side, front) = (oc_police::right(c.yaw) * (c.half.x + 0.6), oc_police::ahead(c.yaw) * c.half.y * 0.6);
+        [side + front, side - front, front - side, -side - front].map(|s| (c, c.at + s))
+    });
+    let good = spots
+        .filter(|(c, q)| q.distance(at) < TO_COVER && q.distance(foe) > 6.0 && c.cuts(*q, foe, 0.0) && nav::stands(world, feet.y, *q, &[]));
+    good.map(|(_, q)| q).min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)))
+}
+
+/// A parked car near them that nobody uses, to come after the player in.
+fn a_car(kept: &Query<(&Owner, &Motion), With<Vehicle>>, all: &Cars, at: Vec3) -> Option<Entity> {
+    let near = all.iter().filter(|(e, b, v, off)| {
+        !off && !v.pedalled()
+            && v.shape > 0.5
+            && v.keeper == Keeper::Civilian
+            && v.seats.iter().all(Option::is_none)
+            && b.half.x > 0.6
+            && (b.at.y - at.y).abs() < 1.5
+            && b.at.distance(at) < TAKES
+            && kept.get(*e).is_ok_and(|c| c.0.0 == PARKED && *c.1 == Motion::Still)
+    });
+    near.min_by(|a, b| a.1.at.distance(at).total_cmp(&b.1.at.distance(at))).map(|c| c.0)
 }
 
 #[derive(SystemParam)]
@@ -510,6 +737,7 @@ fn minds(
     mut commands: Commands,
     mut out: Out,
     (lifts, rooms): (Res<Lifts>, Res<Rooms>),
+    kept: Query<(&Owner, &Motion), With<Vehicle>>,
 ) {
     let Ok((_, my, my_seat, dead)) = player.single() else { return };
     let p = &mut *p;
@@ -542,6 +770,7 @@ fn minds(
     }
     if let Some((lies, helps)) = &mut n.down {
         *lies += clock.dt;
+        n.wheel = None;
         *walk = Walk::default();
         act.set_if_neq(Act::Limp);
         let near = body.at.distance(my.at) < REACH && my_seat.is_none() && !dead;
@@ -581,10 +810,40 @@ fn minds(
         out.take.write(TakeWeapon { who: n.who, weapon: GUN });
     }
 
-    // ---- with the player in the car: whoever shoots at it is answered by `fight::fire_back`
+    // ---- in a car: whoever shoots at it is answered by `fight::fire_back`
     let follows = n.order == Order::Follow;
+    if let Some(s) = my_seat.filter(|s| s.seat == 0) {
+        n.last = Some(s.car);
+    }
+    n.shot -= clock.dt;
     if let Some(s) = seated {
         n.rode = true;
+        if let (Some(chest), Ok((_, b, ..))) = (foe.filter(|_| s.seat > 0 && !n.holds && n.shot <= 0.0), cars.get(s.car)) {
+            let along = (body.at - b.at).dot(Quat::from_rotation_y(b.yaw) * Vec3::Z).clamp(-b.half.z, b.half.z);
+            let seat = Seat { at: b.at, yaw: b.yaw, half: b.half, seat: s.seat, along };
+            if seat.reaches(chest) && chest.distance(seat.muzzle()) < SHOOTS && clear(&town, seat.muzzle(), chest) {
+                n.shot = SHOT_EVERY;
+                out.attack.write(Attack { who: n.who, target: chest, skill: f.skill * 0.8 });
+            }
+        }
+        if let Some(w) = n.wheel.as_ref().filter(|w| w.car == s.car) {
+            let stands = cars.get(s.car).is_ok_and(|c| c.1.velocity.length() < 1.0);
+            // Beside the wheel they get out to change seats; at it they stay as long as the player is about.
+            let done = match () {
+                _ if s.seat != 0 || w.over => true,
+                _ if w.fetch || w.came || !follows || my_seat.is_some() => false,
+                _ if w.own => far < 40.0,
+                _ => far > LEAVES_CAR,
+            };
+            if done && stands && now - n.asked > 1.0 {
+                n.asked = now;
+                if w.over || w.own {
+                    n.wheel = None;
+                }
+                out.get_out.write(GetOut { who: n.who, dive: false });
+            }
+            return;
+        }
         let same = my_seat.is_some_and(|m| m.car == s.car);
         let slow = cars.get(s.car).is_ok_and(|c| c.1.velocity.length() < 2.5);
         if (!same || !follows) && slow && now - n.asked > 1.0 {
@@ -599,8 +858,37 @@ fn minds(
 
     // ---- to the car
     let ride = my_seat.filter(|_| follows).and_then(|s| cars.get(s.car).ok());
+    // A car of their own, when the player's is full.
+    let full = ride.is_some_and(|(_, b, v, off)| !off && free_seat(v, off, 1).is_none() && b.velocity.length() > 2.0);
+    if full && n.wheel.is_none() && now > n.looked {
+        n.looked = now + 3.0;
+        if let Some(car) = a_car(&kept, &cars, body.at) {
+            n.wheel = Some(Wheel::new(car, true, now));
+            say(&mut out.say, n.friend, "Go on, I'll follow you.");
+        }
+    }
+    let wheel = n.wheel.as_ref().map(|w| (w.car, w.own, w.over)).filter(|_| n.order != Order::Leave);
+    let wheel = wheel.and_then(|(car, own, over)| {
+        let (_, b, v, _) = cars.get(car).ok().filter(|_| !over)?;
+        // On foot beside the player until they go back to the car, or at once when told to wait there.
+        let wanted = v.seats[0].is_none() && body.at.distance(b.at) < TAKES * 1.5;
+        (wanted && (own || !follows || my_seat.is_some_and(|s| s.car == car) || my.at.distance(b.at) < TO_WHEEL)).then_some((car, b, own))
+    });
+    if wheel.is_none() && n.wheel.as_ref().is_some_and(|w| w.over || w.own) {
+        n.wheel = None;
+    }
     let mut goal: Option<(Vec2, f32)> = None;
-    if let Some((car, b, v, off_road)) = ride {
+    if let Some((car, b, own)) = wheel {
+        let plan = Plan { at: flat(b.at), yaw: b.yaw, half: Vec2::new(b.half.x, b.half.z) };
+        let gap = (plan.local(at).abs() - plan.half).max(Vec2::ZERO).length();
+        if gap < AT_CAR && b.velocity.length() < 1.0 && now - n.asked > 1.2 {
+            n.asked = now;
+            out.get_in.write(GetIn { who: n.who, car, seat: 0, force: own });
+        }
+        // To the driver's door.
+        let door = plan.at - oc_police::right(b.yaw) * (b.half.x + 0.7) + oc_police::ahead(b.yaw) * 0.3;
+        goal = Some((door, if own { 5.0 } else { 3.2 }));
+    } else if let Some((car, b, v, off_road)) = ride {
         let plan = Plan { at: flat(b.at), yaw: b.yaw, half: Vec2::new(b.half.x, b.half.z) };
         let local = plan.local(at).abs() - plan.half;
         let gap = local.max(Vec2::ZERO).length();
@@ -640,8 +928,23 @@ fn minds(
 
     // ---- whoever attacks
     let (mut pose, mut face) = (Act::Move, None);
-    n.shot -= clock.dt;
-    if let Some(chest) = foe {
+    if foe.is_none() || wheel.is_some() || ride.is_some() {
+        n.cover = (None, 0.0);
+    } else if let Some(chest) = foe.filter(|_| now - n.cover.1 > 1.5) {
+        let place = cover(&town.solids, &plans(&cars, body.at), body.at, flat(chest));
+        // Not so far away that the player stands alone.
+        n.cover = (place.filter(|q| !follows || q.distance(mine) < 16.0), now);
+    }
+    let mut ducks = false;
+    if let Some(q) = n.cover.0 {
+        // Up to shoot, and down again.
+        let there = q.distance(at) < 0.5;
+        ducks = there && (n.holds || (now + f64::from(f.seed % 7)) % 3.4 < 1.5);
+        goal = (!there).then_some((q, 4.4));
+    }
+    if ducks {
+        (pose, face) = (Act::Cover, foe.map(|chest| facing(at, flat(chest))));
+    } else if let Some(chest) = foe.filter(|_| !n.holds) {
         let eye = body.at + Vec3::Y * 1.5;
         let to = chest - eye;
         let sees = to.length() < SHOOTS && clear(&town, eye, chest);
@@ -653,7 +956,7 @@ fn minds(
         };
         if sees {
             face = Some(facing(at, flat(chest)));
-            if far < 14.0 {
+            if far < 14.0 && n.cover.0.is_none() && wheel.is_none() {
                 goal = None;
             }
             if goal.is_none() {
@@ -732,6 +1035,41 @@ fn save(mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>, p: Res<
 mod tests {
     use super::*;
 
+    const NONE: Offer = Offer { drive: None, away: false };
+
+    /// They have a mind of their own about whom to shoot.
+    #[test]
+    fn a_friend_does_not_shoot_whoever_only_stands_there() {
+        assert!(agrees(Role::Civilian, &Act::Move, 100, 5).is_err());
+        assert!(agrees(Role::Civilian, &Act::Aim(0.0), 0, 0).is_ok());
+        assert!(agrees(Role::Criminal, &Act::Move, 0, 0).is_ok());
+        assert!(agrees(Role::Criminal, &Act::HandsUp, 50, 0).is_err());
+        assert!(agrees(Role::Officer, &Act::Move, 0, 0).is_err());
+        assert!(agrees(Role::Officer, &Act::Move, TRUSTS, 0).is_ok() && agrees(Role::Officer, &Act::Move, 0, 1).is_ok());
+    }
+
+    #[test]
+    fn cover_is_behind_the_car_and_not_before_it() {
+        let car = Plan { at: Vec2::new(0.0, 5.0), yaw: std::f32::consts::FRAC_PI_2, half: Vec2::new(1.0, 2.2) };
+        let world = Solids::from_boxes(vec![]);
+        let q = cover(&world, &[car], Vec3::ZERO, Vec2::new(0.0, 20.0)).expect("a place");
+        assert!(q.y < 4.0 && q.distance(car.at) < 3.0, "{q}");
+        assert!(cover(&world, &[], Vec3::ZERO, Vec2::new(0.0, 20.0)).is_none());
+    }
+
+    /// The wheel is only offered with a car at hand, and only one who sits in a car elsewhere can fetch somebody.
+    #[test]
+    fn the_wheel_is_in_the_menu_when_there_is_a_car() {
+        let mut p = Partner { now: Some(Now::new(Entity::PLACEHOLDER, 0, 0.0)), ..default() };
+        let has = |p: &Partner, o: Offer, pick: Pick| rows(p, false, 0.0, o).iter().any(|r| r.0 == pick && !r.1.greyed);
+        assert!(!has(&p, NONE, Pick::Drive(true)));
+        assert!(!has(&p, Offer { drive: Some(Err("no")), away: false }, Pick::Drive(true)));
+        assert!(has(&p, Offer { drive: Some(Ok(Entity::PLACEHOLDER)), away: false }, Pick::Drive(true)));
+        p.now.as_mut().unwrap().wheel = Some(Wheel::new(Entity::PLACEHOLDER, false, 0.0));
+        assert!(has(&p, NONE, Pick::Drive(false)) && !has(&p, NONE, Pick::Fetch));
+        assert!(has(&p, Offer { drive: None, away: true }, Pick::Fetch));
+    }
+
     #[test]
     fn a_friend_takes_a_seat_that_is_free_and_never_the_wheel() {
         let mut v = Vehicle { model: "mote_hatch".into(), shape: 1.0, ..default() };
@@ -749,11 +1087,11 @@ mod tests {
     #[test]
     fn the_phone_offers_what_can_be_done() {
         let mut p = Partner::default();
-        assert!(rows(&p, false, 10.0).iter().all(|r| !r.1.greyed));
-        assert!(rows(&p, true, 10.0).iter().all(|r| r.1.greyed));
+        assert!(rows(&p, false, 10.0, NONE).iter().all(|r| !r.1.greyed));
+        assert!(rows(&p, true, 10.0, NONE).iter().all(|r| r.1.greyed));
         p.bonds[1].away = 30.0;
-        assert_eq!(rows(&p, false, 10.0).iter().map(|r| r.1.greyed).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!(rows(&p, false, 10.0, NONE).iter().map(|r| r.1.greyed).collect::<Vec<_>>(), [false, true, false]);
         p.now = Some(Now::new(Entity::PLACEHOLDER, 0, 0.0));
-        assert!(rows(&p, false, 10.0).iter().all(|r| matches!(r.0, Pick::Order(_))));
+        assert!(rows(&p, false, 10.0, NONE).iter().all(|r| !matches!(r.0, Pick::Ring(_))));
     }
 }

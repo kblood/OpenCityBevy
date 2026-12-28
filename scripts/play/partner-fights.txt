@@ -1,0 +1,48 @@
+# The player points at somebody: the friend refuses to shoot whose hands are up, goes for a criminal, and fights the police from cover.
+#   node scripts/smoke.mjs --play scripts/play/partner-fights.txt --out test-results/partner-fights
+# Look at: the hint while aiming, and the friend low behind a car and up to shoot.
+title off
+guard
+nocuffs
+weather clear
+hour 12
+place 100.97 136 180
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Max
+partner near 40
+give pistol 60
+arm pistol
+set person 100.97 127 0
+grip aim
+partner aims 1.2
+shot 01-that-one
+reads 2 THAT ONE
+tap e
+reads 2 had enough
+shot 02-no
+partner guilty
+partner aims 0.6
+tap e
+reads 2 got them
+partner fights 1
+wait 1.5
+shot 03-they-shoot
+grip off
+wait 6
+how
+# ---- the police
+stars 3
+partner fights 30
+partner ducks 25
+partner meet
+partner ducks 5
+wait 0.3
+shot 04-behind-the-car
+wait 1.6
+shot 05-up-to-shoot
+partner ducks 8
+state
