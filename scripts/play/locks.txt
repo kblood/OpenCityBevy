@@ -1,7 +1,7 @@
 # Locked cars on the runway, each opened another way: the window by hand, then the slim bar, the picks and the reader; and one in the street.
 #   node scripts/smoke.mjs --play scripts/play/locks.txt --out test-results/locks
-# Look at: the list beside the door, the hands at the lock and the arm for the blow, the board, the window that is gone and the
-# hands under the wheel.
+# Look at: the hand that pulls at the handle, the word LOCKED and what the keys do, the arm for the blow, the window that is gone,
+# the bar that fills while a key is held, and the hands under the wheel.
 title off
 tap backspace 3
 guard
@@ -18,12 +18,13 @@ wait 0.4
 turn -40 0.12
 shot 01-locked
 tap f
-until menu 6
-shot 02-the-list
-tap enter
-wait 0.6
-shot 03-the-hands
-hold space 0.7
+wait 1.1
+shot 02-the-handle
+wait 1.2
+shot 03-locked
+hold fire 0.35
+shot 03-the-arm
+hold fire 0.6
 shot 04-struck
 until car 20
 wait 1
@@ -33,6 +34,13 @@ tap e
 wait 0.3
 hold w 1
 reads 3 start without
+tap e
+hold space 2
+shot 05-half-way
+wait 1
+hold space 2.4
+hold w 1.5
+shot 05-it-runs
 state
 tap f
 until foot 8
@@ -47,11 +55,11 @@ beside left mote_hatch
 wait 0.4
 turn -40 0.12
 tap f
-wait 0.7
+wait 4
 shot 06-bar
 until car 20
 wait 1.2
-shot 07-signs
+shot 07-wheel
 wait 5
 state
 tap f
@@ -66,10 +74,10 @@ beside left linden_saloon
 wait 0.4
 turn -40 0.12
 tap f
-wait 0.9
+wait 4
 shot 08-pick
 until car 25
-wait 6
+wait 8
 tap f
 until foot 8
 sweep
@@ -82,12 +90,12 @@ beside left skarv_gt
 wait 0.4
 turn -40 0.12
 tap f
-wait 0.9
+wait 4
 shot 09-reader
 until car 25
 wait 1
-shot 10-signs
-wait 5
+shot 10-wheel
+wait 8
 shot 11-tracker
 wait 28
 stars 0
@@ -108,8 +116,58 @@ wait 6
 beside left mote_hatch
 theft pick
 tap f
-wait 0.7
+wait 4
 shot 13-in-the-street
 until car 25
 wait 5
+state
+tap f
+until foot 8
+stars 0
+# ---- a driver who has locked the door
+theft blow
+place 250 256 90
+wait 4
+near mote_hatch 1.8 driven
+theft bolt
+wait 0.1
+hold f 0.7
+wait 0.9
+shot 14-locked-in-1
+wait 1.2
+shot 15-the-window-1
+wait 2
+sweep
+stars 0
+near linden_saloon 1.8 driven
+theft bolt
+wait 0.1
+hold f 0.7
+wait 0.9
+shot 14-locked-in-2
+wait 1.2
+shot 15-the-window-2
+wait 2
+sweep
+stars 0
+near vireo_coupe 1.8 driven
+theft bolt
+wait 0.1
+hold f 0.7
+wait 0.9
+shot 14-locked-in-3
+wait 1.2
+shot 15-the-window-3
+wait 2
+sweep
+stars 0
+near halden_suv 1.8 driven
+theft bolt
+wait 0.1
+hold f 0.7
+wait 0.9
+shot 14-locked-in-4
+wait 1.2
+shot 15-the-window-4
+wait 2
 state

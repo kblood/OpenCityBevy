@@ -76,8 +76,16 @@ fn grade(c: vec3<f32>, t: f32) -> vec3<f32> {
     return mix(vec3<f32>(0.04, 0.12, 0.34), vec3<f32>(0.84, 0.93, 1.0), smoothstep(0.05, 0.95, grey));
 }
 
+// What is brighter than the screen comes near white slowly, as on film, and keeps its colour for longer.
+fn film(c: vec3<f32>) -> vec3<f32> {
+    let top = max(c.r, max(c.g, c.b));
+    if (top <= 0.82) { return c; }
+    let held = 0.82 + 0.18 * (1.0 - exp((0.82 - top) / 0.18));
+    return mix(c * held / top, vec3<f32>(held), 0.5 * (1.0 - held / top));
+}
+
 fn finish(c: vec3<f32>, threshold: f32) -> vec4<f32> {
-    var out = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    var out = clamp(film(max(c, vec3<f32>(0.0))), vec3<f32>(0.0), vec3<f32>(1.0));
     let t = select(0.5, threshold, look.ambient_down.w > 0.5);
     out = clamp(grade(out, t), vec3<f32>(0.0), vec3<f32>(1.0));
     out = min(floor(out * 31.0 + t), vec3<f32>(31.0)) / 31.0;

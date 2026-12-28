@@ -60,7 +60,7 @@ fn guards(
         (p.locked, p.alarmed) = (guard.locked, guard.alarm);
         let mut e = commands.entity(car);
         e.try_insert(Guarded(guard));
-        if guard.signs(false) > 0 {
+        if guard.start(false).0 > 0.0 {
             e.try_insert(Unstarted);
         }
     }
@@ -123,7 +123,10 @@ fn grip(w: &Working, now: f64) -> figures::Holds {
             fists: true,
             bent: false,
         },
-        None => tools::grip(Gear::Pick, stir),
+        // A hand on the handle.
+        None => {
+            figures::Holds { hands: [Vec3::new(0.24, 0.9, 0.12), Vec3::new(-0.05, 0.98, 0.46 - 0.1 * w.raised)], fists: true, bent: false }
+        }
     }
 }
 
@@ -212,9 +215,11 @@ pub fn board(working: Res<Working>, mut card: ResMut<GameCard>, mut ours: Local<
 
 /// Whoever is this near and looks may wonder.
 const NEAR: f32 = 18.0;
-/// How often they look, and how long until one sign is forgotten.
+/// How often they look, how fast they begin to wonder while somebody works at a lock before their eyes, and how fast they forget it
+/// while the hands are still. One a second is one sign a second.
 const LOOKS: f64 = 0.25;
-const FORGETS: f64 = 5.0;
+const WONDERS: f32 = 0.3;
+const FORGETS: f32 = 0.2;
 /// Whoever ran up to the car within this time is remembered for it.
 const RAN: f64 = 4.0;
 const RUNS: f32 = 5.0;
@@ -228,8 +233,6 @@ pub struct Case {
     /// It is reported, or done before everybody's eyes: once for each car.
     crime: bool,
     witnesses: HashMap<Entity, Witness>,
-    /// Signs since the last look.
-    signs: f32,
     looked: f64,
     ran: f64,
     /// The tracker of this car is being taken out: so many seconds of it are done.
@@ -238,7 +241,6 @@ pub struct Case {
 #[derive(Clone, Copy, Debug, Default)]
 struct Witness {
     points: f32,
-    last: f64,
     said: f32,
 }
 impl Case {
@@ -305,15 +307,14 @@ fn noises(
                 openly = true;
             }
             What::Opened => out.play("click", d.at, 0.8, 0.8),
-            What::Slipped => out.play("click", d.at, 0.7, 0.5),
-            What::Snapped => out.play("click", d.at, 0.9, 1.7),
+            What::Tried => out.play("lock", d.at, 0.9, 1.5),
             What::Coughs => {
                 out.play("starter", d.at, 0.8, 0.75);
                 openly = true;
             }
             What::Started { forced } => {
                 out.play("starter", d.at, 1.0, 1.0);
-                if !case.crime && !forced && guarded.is_some_and(|g| g.0.grade > 0) && case.witnesses.values().all(|w| w.points <= 0.0) {
+                if !case.crime && !forced && guarded.is_some_and(|g| g.0.grade > 0) && case.witnesses.values().all(|w| w.said < 1.0) {
                     out.note("NOBODY HAS NOTICED");
                 }
             }
@@ -324,9 +325,6 @@ fn noises(
         {
             // The door is open: whoever sits down now breaks nothing any more.
             (p.locked, p.alarmed) = (false, false);
-        }
-        if matches!(d.what, What::Slipped | What::Snapped) {
-            case.signs += 1.0;
         }
         if d.alarm {
             out.ring.write(economy::Ring { car: d.car, by: Some(me) });
@@ -339,8 +337,8 @@ fn noises(
 
 type Passer = (Entity, &'static Body, &'static Person, &'static Owner, &'static Act);
 
-/// Who sees somebody at a lock. A steady hand looks like the owner's; a mask, a run and a tool that slips do not. An officer who sees
-/// a tool at a lock knows what it is.
+/// Who sees somebody at a lock. Whoever stands there with still hands may be the owner; the longer one works at it the less one looks
+/// like that, and a mask or a run is a bad beginning. An officer who sees a tool at a lock knows what it is.
 fn eyes(
     (clock, town, working): (Res<Clock>, Res<Town>, Res<Working>),
     masked: Option<Res<Masked>>,
@@ -362,7 +360,6 @@ fn eyes(
     }
     case.looked = now;
     let case = &mut *case;
-    let signs = std::mem::take(&mut case.signs);
     let first = f32::from(masked.is_some_and(|m| m.0)) + if now - case.ran < RAN { 1.0 } else { 0.0 };
     let mut called = false;
     for (who, body, person, owner, act) in &people {
@@ -384,23 +381,19 @@ fn eyes(
             continue;
         }
         if officer {
-            called = working.tool.is_some();
+            called = working.at_it;
             if called {
                 out.say.write(Say { who: "Officer".into(), text: "Step away from that car!".into(), seconds: 2.5, kind: Spoken::Street });
                 break;
             }
             continue;
         }
-        let new = Witness { points: first + signs, last: now, said: 0.0 };
-        let w = case.witnesses.entry(who).or_insert(new);
-        if signs > 0.0 && w.last < now {
-            (w.points, w.last) = (w.points + signs, now);
-        } else if w.points > 0.0 && now - w.last > FORGETS {
-            (w.points, w.last) = (w.points - 1.0, now);
-        }
-        if w.points > w.said {
-            w.said = w.points;
-            let text = match w.points {
+        let w = case.witnesses.entry(who).or_insert(Witness { points: first, said: 0.0 });
+        let more = if working.at_it { WONDERS } else { -FORGETS };
+        w.points = (w.points + more * LOOKS as f32).max(0.0);
+        if w.points >= w.said + 1.0 {
+            w.said = w.points.floor();
+            let text = match w.said {
                 p if p >= CALLS => "Thief! I am calling the police!",
                 p if p >= 2.0 => "Hey! Is that your car?",
                 _ => "Hm?",
@@ -447,8 +440,8 @@ const REACH: f32 = 1.3;
 
 fn tools() -> [(&'static str, Tool, i64, &'static str); 3] {
     [
-        ("theft-bar", Tool::Bar, kit::BAR, "Slides down beside the window. Opens plain locks"),
-        ("theft-picks", Tool::Pick, kit::PICKS, "Three in a pack. They break if twisted too hard"),
+        ("theft-bar", Tool::Bar, kit::BAR, "Opens plain locks. Wakes the alarm of a car that has one"),
+        ("theft-picks", Tool::Pick, kit::PICKS, "Three in a pack, quiet at any common lock. One lasts for two cars"),
         ("theft-reader", Tool::Reader, kit::READER, "Answers a coded lock, at the door and at the wheel"),
     ]
 }

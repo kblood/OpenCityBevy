@@ -289,7 +289,7 @@ fn setup(
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
-        roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
+        roofs: images.add(citymesh::bake_image([0, 255].repeat(4 * 4), 4)),
         soft: false,
         low: false,
     };

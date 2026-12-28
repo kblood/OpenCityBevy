@@ -46,6 +46,8 @@ than before.
 | Bare land with dust and weeds | `waste()` in retro.wesl | 0 | 0 | none |
 | Far things that fade into the sky behind them | `far_air()` in the shared shader block | 0 | 0 | none |
 | Outlines (setting) | assets/sky/lines.wesl on the plate that lays the picture on the window | 0 | 0 | none: it stands in for the plain plate; five texel reads a window pixel |
+| Less light of the sky in narrow places | `citymesh::with_air`, the green half of binding 10 of `Retro` (R8 became RG8); `retro.wesl` | 0 | 0 | 4 MB more; a quarter of a second while the city loads. Middle and High |
+| Strong light that fades out softly | `film()` in `finish()`, the shared shader block | 0 | 0 | none |
 | Snow that falls | the mesh of the rain, `rain_at` in sky.wesl; `Kind::Snow` in `weather.rs` | 0 | 0 | none |
 | Snow that lies on ground, roofs, trees, parked cars and piers | `snow_on()` in retro.wesl, `citymesh::bake_roofs`, binding 10 of `Retro`; water.wesl | 0 | 0 | 4 MB texture (2048 x 2048 R8): how high the highest roof over a place is, so that none lies under it |
 | Tracks of wheels and feet in it, breath | `crates/oc-sky/src/snow.rs`, `winter` in its plugin, `MIST` in sky.wesl | 0 | 0 | 400 marks at most, in the frame's shapes |
@@ -132,6 +134,18 @@ In Middle and High; Low has neither. `scripts/play/look-surfaces.txt` takes the 
   So Low draws the city with a program of its own (`Retro::low`, `@if(LOW)`), in which `quality()` is a plain 0 and the compiler leaves out
   the rest. `choose_program` in `src/stage.rs` changes it with the quality. In a browser there is one program for all.
 - The sky in all that mirrors is made in one place and last (`Seen`), and what a thing is made of is the whole part of `shine`.
+
+### Narrow places and strong light
+
+`scripts/play/look-light.txt` takes the pictures.
+
+- While the city loads, `with_air` looks from the ground in twelve directions over the roofs and writes how much of the sky is seen. The
+  light that comes from the whole sky is weaker where little is seen, down to a bit over half; the sun and the lamps are not touched. A
+  wall takes what stands 1.3 m before it. It fades out between 3 and 16 m over the ground, and at night most of it.
+- `film()` leaves everything up to 0.82 as it is and bends what is stronger towards 1, a little whiter as it comes near. Before, one
+  colour after the other was cut off, and a lit pavement at sunset turned into one flat yellow.
+- Together they cost nothing that can be measured: on High an RTX 3080 Ti took 1.51 ms a picture with them and 1.54 ms without, less than
+  two runs of the same version lie apart.
 
 ## The three quality steps
 

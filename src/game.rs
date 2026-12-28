@@ -165,7 +165,10 @@ fn solids(city: &City) -> Box<Solids> {
 const BAKES: [fn(&City) -> Image; 3] = [
     |city| citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE),
     |city| citymesh::bake_image(dress::bake_signs(city, NEON_SIZE), NEON_SIZE),
-    |city| citymesh::bake_image(citymesh::bake_roofs(city, &dress::solids(city), ROOF_SIZE), ROOF_SIZE),
+    |city| {
+        let roofs = citymesh::bake_roofs(city, &dress::solids(city), ROOF_SIZE);
+        citymesh::bake_image(citymesh::with_air(city, &roofs, ROOF_SIZE), ROOF_SIZE)
+    },
 ];
 
 /// On its own threads.

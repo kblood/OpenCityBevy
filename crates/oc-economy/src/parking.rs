@@ -14,8 +14,8 @@ pub const MOST: usize = 160;
 /// The same for the low, the middle and the high quality, and the share of the places that may hold a car at all.
 pub const LEVELS: [(usize, f32); 3] = [(95, 0.55), (MOST, 1.0), (220, 1.0)];
 const MAX_RATE: f32 = 0.9;
-/// Drivers seldom lock up as well as the tables say.
-const UNLOCKED: f32 = 0.6;
+/// Fewer forget it than the tables say: about one in six.
+const UNLOCKED: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

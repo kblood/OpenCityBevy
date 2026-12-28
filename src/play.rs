@@ -70,7 +70,8 @@
 //! - `angle seconds [fish]`: with the rod in the hands: throws, strikes and reels until a fish hangs on the hook, or this one
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `theft bar|pick|reader|blow` (that tool is there and opens locks by itself; `theft` anywhere in a script guards every parked car),
-//!   `theft lock model [seed] [alarm]`: the nearest car of that model is guarded, wherever it came from
+//!   `theft lock model [seed] [alarm]`: the nearest car of that model is guarded, wherever it came from, `theft bolt`: everybody at a
+//!   wheel has locked themselves in
 //! - `rob gear`: the drill and a charge are in the pocket
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
@@ -1996,6 +1997,9 @@ fn act(
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
+            if word(1).split('+').any(|k| k == "fire") {
+                hands.buttons.push(MouseButton::Left);
+            }
             done = (t >= number(2, 1.0)).then_some(true);
         }
         "angle" => {
@@ -3104,6 +3108,18 @@ fn act(
                 commands.entity(c.id).try_insert((oc_theft::wants::Guarded(guard), Unstarted));
             }
             done = Some(near.is_some());
+        }
+        "theft" if word(1) == "bolt" => {
+            // Everybody who drives has locked the door: a shade of paint nobody can see makes them somebody who does.
+            commands.queue(|world: &mut bevy::prelude::World| {
+                for mut v in world.query::<&mut Vehicle>().iter_mut(world) {
+                    let old = v.paint;
+                    if oc_theft::locks::grade(&v.model) > 0 && v.keeper == Keeper::Civilian && v.seats[0].is_some() {
+                        v.paint = (0..64).map(|k| old ^ k).find(|p| crate::doors::bolts(&v.model, v.own ^ p)).unwrap_or(old);
+                    }
+                }
+            });
+            done = Some(true);
         }
         "theft" => {
             // The tool is there and is the one in hand; the lock has to be opened all the same.

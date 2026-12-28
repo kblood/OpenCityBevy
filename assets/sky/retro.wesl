@@ -76,8 +76,16 @@ fn grade(c: vec3<f32>, t: f32) -> vec3<f32> {
     return mix(vec3<f32>(0.04, 0.12, 0.34), vec3<f32>(0.84, 0.93, 1.0), smoothstep(0.05, 0.95, grey));
 }
 
+// What is brighter than the screen comes near white slowly, as on film, and keeps its colour for longer.
+fn film(c: vec3<f32>) -> vec3<f32> {
+    let top = max(c.r, max(c.g, c.b));
+    if (top <= 0.82) { return c; }
+    let held = 0.82 + 0.18 * (1.0 - exp((0.82 - top) / 0.18));
+    return mix(c * held / top, vec3<f32>(held), 0.5 * (1.0 - held / top));
+}
+
 fn finish(c: vec3<f32>, threshold: f32) -> vec4<f32> {
-    var out = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    var out = clamp(film(max(c, vec3<f32>(0.0))), vec3<f32>(0.0), vec3<f32>(1.0));
     let t = select(0.5, threshold, look.ambient_down.w > 0.5);
     out = clamp(grade(out, t), vec3<f32>(0.0), vec3<f32>(1.0));
     out = min(floor(out * 31.0 + t), vec3<f32>(31.0)) / 31.0;
@@ -219,7 +227,8 @@ const SEATED: u32 = 16u;
 // thing stands and how strong its shadow is, 0 ends the list; one over the half axes of the round shade under it; and of the picture
 // of its shadow the corner and how many cells a metre has. Then the picture, 32 rows of 32 bits.
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var<uniform> shades: array<vec4<u32>, 176>;
-// How high the highest roof over each place is, 0 to 51 metres: `citymesh::bake_roofs`. Only snow asks for it.
+// Red: how high the highest roof over each place is, 0 to 51 metres: `citymesh::bake_roofs`. Only snow and leaves ask for it.
+// Green: how much of the sky one sees from the ground there: `citymesh::with_air`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var roofs: texture_2d<f32>;
 const ROOF_TOP: f32 = 51.0;
 const SHADES_END: u32 = 176u;
@@ -1293,6 +1302,11 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     if (open > 0.0 && look.disc.w > 0.0 && rich > 0.5) { shadow *= 1.0 - 0.38 * open * look.disc.w * clouds(in.world.xz * 0.0042).x; }
     let facing = select(max(dot(n, look.sun.xyz), 0.0), 0.0, in.code == INSIDE);
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
+    if (rich > 0.5 && in.world.y < 16.0) {
+        // Less of the sky gets into alleys, gateways and corners. A wall has what the ground before it has, and more higher up.
+        let air = textureSampleLevel(roofs, baked_sampler, (in.world.xz + n.xz * 1.3) / 1360.0 + 0.5, 0.0).g;
+        light *= mix(mix(0.55, 1.0, smoothstep(0.05, 0.62, air)), 1.0, max(smoothstep(3.0, 16.0, in.world.y), 0.35 * night));
+    }
     light += look.sun_colour.rgb * facing * shadow * look.sun.w;
     // By day the lamps count little, and least on snow, which is nearly as bright as they are.
     let lit = mix(mix(0.35, 0.10, snowed), 1.0, night);

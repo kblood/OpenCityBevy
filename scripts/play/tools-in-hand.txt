@@ -45,10 +45,10 @@ beside left mote_hatch
 wait 0.4
 tap f
 turn 170 0.1
-wait 0.7
+wait 2.5
 shot 04-bar
 until car 20
-wait 5
+wait 6
 tap f
 until foot 8
 sweep
@@ -60,6 +60,6 @@ beside left skarv_gt
 wait 0.4
 tap f
 turn 170 0.1
-wait 0.7
+wait 2.5
 shot 05-reader
 state
