@@ -219,6 +219,9 @@ pub const CELL: f32 = 3.0;
 const REEF: (Vec2, f32) = (Vec2::new(790.0, 150.0), 34.0);
 /// The drawers of the mission "Breathing Room" lie here.
 const KEPT_FREE: [Vec2; 3] = [Vec2::new(684.0, -205.0), Vec2::new(700.0, -235.0), Vec2::new(716.0, -190.0)];
+/// And here the cases of the divers' time trial stand, by the pontoon with the diving gear.
+const CASES: [Vec2; 5] =
+    [Vec2::new(639.0, 73.0), Vec2::new(628.0, 78.0), Vec2::new(622.0, 90.0), Vec2::new(634.0, 97.0), Vec2::new(645.0, 87.0)];
 
 pub fn cell_of(p: Vec2) -> IVec2 {
     (p / CELL).floor().as_ivec2()
@@ -256,6 +259,7 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
     let taken = WRECKS.iter().any(|w| w.at.distance(p) < w.what.room() && w.what.covers(flat(w.local(Vec3::new(p.x, bed, p.y)))))
         || FINDS.iter().any(|f| matches!(f.spot, Spot::Bed(x, z) if p.distance(Vec2::new(x, z)) < 2.2))
         || KEPT_FREE.iter().any(|k| k.distance(p) < 5.0)
+        || CASES.iter().any(|k| k.distance(p) < 1.8)
         || walls(p, 1.4, bed, bed + 1.5).next().is_some();
     let new = Piece { kind, at: Vec3::new(p.x, bed, p.y), yaw: any(cell, 6) * TAU, size: 0.7 + 0.6 * any(cell, 7), cell };
     (deep > needs && !taken).then_some(new)

@@ -19,6 +19,8 @@ pub const SPOTS: [Vec2; 5] =
     [Vec2::new(112.0, 42.6), Vec2::new(108.2, 40.6), Vec2::new(115.8, 40.6), Vec2::new(107.6, 43.4), Vec2::new(112.0, 45.6)];
 pub const EACH: usize = 2;
 pub const BALLS: usize = SPOTS.len() * EACH;
+/// A duel ends here even if nobody is ahead.
+const LONGEST: usize = 3 * BALLS;
 /// This many points win the prize.
 pub const GOOD: u32 = 14;
 
@@ -63,6 +65,9 @@ pub struct Hoops {
     pub shot: Option<Shot>,
     pub thrown: usize,
     pub points: u32,
+    /// Somebody plays against the player, who throws the second ball at every spot: how often they hit, from 0 to 1.
+    pub rival: Option<f32>,
+    pub theirs: u32,
     pub over: bool,
     rest: f32,
 }
@@ -86,8 +91,26 @@ pub fn power_of(speed: f32) -> f32 {
 }
 
 impl Hoops {
+    pub fn duel(skill: f32) -> Hoops {
+        Hoops { rival: Some(skill), ..Hoops::default() }
+    }
+    /// The ball is the rival's.
+    pub fn they_throw(&self) -> bool {
+        self.rival.is_some() && self.thrown % 2 == 1
+    }
+    /// The rival lets go. `luck` from 0 to 1 decides whether it goes in.
+    pub fn throw_theirs(&mut self, luck: f32, news: &mut Vec<News>) {
+        let Some(skill) = self.rival.filter(|_| self.shot.is_none() && self.they_throw()) else { return };
+        let yaw = yaw_of(flat(RIM) - self.spot());
+        // A bad one is too short, and hits the rim or nothing.
+        let off = if luck < skill { 0.0 } else { -0.55 - 0.4 * luck };
+        self.throw(yaw, power_of(needed(hands(self.spot(), yaw)) + off));
+        news.push(News::Thrown);
+    }
     pub fn spot(&self) -> Vec2 {
-        SPOTS[(self.thrown / EACH).min(SPOTS.len() - 1)]
+        // After five spots with as many points it goes on from the first one.
+        let n = self.thrown / EACH;
+        SPOTS[if self.rival.is_some() && !self.over { n % SPOTS.len() } else { n.min(SPOTS.len() - 1) }]
     }
     pub fn worth(&self) -> u32 {
         if self.spot().distance(flat(RIM)) > ARC { 3 } else { 2 }
@@ -117,9 +140,12 @@ impl Hoops {
         if self.over {
             return;
         }
-        let worth = self.worth();
+        let (worth, theirs) = (self.worth(), self.they_throw());
         let Some(shot) = &mut self.shot else {
-            if ready && let Some(power) = self.charge.step(keys, RISE, dt) {
+            if ready
+                && !theirs
+                && let Some(power) = self.charge.step(keys, RISE, dt)
+            {
                 self.throw(keys.aim, power);
                 news.push(News::Thrown);
             }
@@ -131,7 +157,7 @@ impl Hoops {
             let was = shot.made;
             shot.fly(news);
             if shot.made && !was {
-                self.points += worth;
+                *(if theirs { &mut self.theirs } else { &mut self.points }) += worth;
                 news.push(News::Basket(worth, shot.clean));
             }
         }
@@ -142,7 +168,8 @@ impl Hoops {
             self.shot = None;
             let spot = self.spot();
             self.thrown += 1;
-            if self.thrown == BALLS {
+            let level = self.rival.is_some() && (self.points == self.theirs || self.thrown % 2 == 1) && self.thrown < LONGEST;
+            if self.thrown >= BALLS && !level {
                 self.over = true;
                 news.push(News::Over(self.points));
             } else if self.spot() != spot {
@@ -231,6 +258,36 @@ mod tests {
         assert_eq!(news.last(), Some(&News::Over(game.points)));
         // At the early and the late edge of the green as well.
         assert_eq!((round(-0.27, 0.04).0.points, round(0.19, -0.04).0.points), (game.points, game.points));
+    }
+
+    #[test]
+    fn a_duel_goes_by_turns_until_somebody_is_ahead() {
+        let mut chance = crate::Chance(3);
+        for (skill, off) in [(0.0, 0.0), (1.0, -1.3), (1.0, 0.0), (0.5, 0.0)] {
+            let (mut game, mut news, mut before) = (Hoops::duel(skill), Vec::new(), false);
+            for _ in 0..60 * 400 {
+                if game.over {
+                    break;
+                }
+                let yaw = yaw_of(flat(RIM) - game.spot());
+                let want = power_of(needed(hands(game.spot(), yaw)) + off);
+                let mine = game.shot.is_none() && !game.they_throw();
+                if game.shot.is_none() && game.they_throw() {
+                    game.throw_theirs(chance.unit(), &mut news);
+                }
+                let main = mine && (!game.charge.on() || game.charge.power() < want);
+                let keys = Keys { main, main_now: main && !before, aim: yaw, ..Default::default() };
+                before = main;
+                game.step(&keys, true, DT, &mut news);
+            }
+            assert!(game.over && game.thrown % 2 == 0, "{skill}: {} balls", game.thrown);
+            match (skill, off) {
+                (0.0, _) => assert_eq!((game.points, game.theirs, game.thrown), (12, 0, BALLS)),
+                (1.0, 0.0) => assert_eq!((game.points, game.thrown), (game.theirs, LONGEST)),
+                (1.0, _) => assert_eq!((game.points, game.theirs), (0, 12)),
+                _ => assert!(game.points > game.theirs, "{} to {}", game.points, game.theirs),
+            }
+        }
     }
 
     #[test]

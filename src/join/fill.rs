@@ -201,7 +201,11 @@ fn places(folder: &Path) -> Vec<(&'static str, Vec3)> {
     put("a bus stop", stops.collect());
     put(
         "a game",
-        oc_leisure::hoops::SPOTS.into_iter().chain(CABINETS).chain([GOLF_DESK, RANGE_DESK, STALL, POOL + Vec2::Y * 2.05]).collect(),
+        oc_leisure::hoops::SPOTS
+            .into_iter()
+            .chain(CABINETS)
+            .chain([GOLF_DESK, RANGE_DESK, STALL, oc_leisure::toss::STAND, POOL + Vec2::Y * 2.05])
+            .collect(),
     );
     put("a keeper of a game", KEEPERS.iter().map(|k| k.at).collect());
     put("somebody at the shore", oc_encounters::place::owners().chain(oc_encounters::place::machines().map(|m| m.0)).collect());

@@ -8,6 +8,7 @@ use crate::{
     pool,
     range::{self, STAND},
     tables::{COLUMNS, FOOT, HOLE, ROWS},
+    toss,
 };
 use glam::{Vec2, Vec3};
 use std::f32::consts::FRAC_PI_4;
@@ -315,6 +316,29 @@ fn court(y: f32) -> Vec<Block> {
     k.out
 }
 
+/// Five open crates, each with a stick for its lamp, and the line to throw from.
+fn crates(y: f32) -> Vec<Block> {
+    let mut k = Kit::new(y);
+    let s = toss::STAND;
+    k.paint(s + Vec2::new(0.0, -4.6), 0.0, (8.6, 0.02, 11.4), 0x54603f);
+    k.paint(s + Vec2::new(0.0, -0.45), 0.02, (2.2, 0.012, 0.08), WHITE);
+    k.paint(s, 0.02, (0.5, 0.012, 0.5), AMBER);
+    for (i, c) in toss::crates().into_iter().enumerate() {
+        let (at, half, colour) = (Vec2::new(c.x, c.z), toss::HALF, [RED, NAVY, AMBER, GREEN, WHITE][i]);
+        for side in [-1.0, 1.0] {
+            k.put(at + Vec2::new(side * (half + 0.03), 0.0), 0.0, (0.06, c.y, 2.0 * half + 0.12), colour);
+            k.put(at + Vec2::new(0.0, side * (half + 0.03)), 0.0, (2.0 * half, c.y, 0.06), colour);
+        }
+        k.paint(at, c.y - 0.3, (2.0 * half, 0.02, 2.0 * half), 0x1c1a18);
+        k.paint(at + Vec2::new(0.0, -half - 0.1), 0.0, (0.05, c.y + toss::LAMP, 0.05), DARK);
+    }
+    let sign = s + Vec2::new(-3.6, -0.6);
+    k.put(sign, 0.0, (0.1, 1.2, 0.1), DARK);
+    k.sign("CRATES", sign + Vec2::Y * 0.1, 1.1, 0.07, Side::South, GREEN, WHITE);
+    k.lamp(s + Vec2::new(-4.6, -3.0), 4.0);
+    k.out
+}
+
 fn shooting(y: f32) -> Vec<Block> {
     let mut k = Kit::new(y);
     let s = Vec2::new(STAND.x, STAND.z);
@@ -382,6 +406,7 @@ pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
         ("leisure/pool".to_owned(), table(ground(POOL))),
         ("leisure/tables".to_owned(), tables(ground(TABLES_AT))),
         ("leisure/court".to_owned(), court(ground(COURT))),
+        ("leisure/toss".to_owned(), crates(ground(toss::STAND))),
         ("leisure/range".to_owned(), shooting(ground(Vec2::new(STAND.x, STAND.z)))),
         ("leisure/stall".to_owned(), stall(ground(STALL))),
     ];
@@ -404,7 +429,8 @@ mod tests {
     #[test]
     fn everybody_has_room_and_the_range_a_free_view() {
         let world = world();
-        let mut feet: Vec<Vec3> = [GOLF_DESK, RANGE_DESK, STALL, Vec2::new(STAND.x, STAND.z)].map(|p| p.extend(0.0).xzy()).to_vec();
+        let mut feet: Vec<Vec3> =
+            [GOLF_DESK, RANGE_DESK, STALL, toss::STAND, Vec2::new(STAND.x, STAND.z)].map(|p| p.extend(0.0).xzy()).to_vec();
         feet.extend(KEEPERS.iter().map(|k| k.at.extend(0.0).xzy()));
         feet.extend(CABINETS.map(|c| (c + Vec2::Y * PLAYS).extend(0.0).xzy()));
         feet.extend(hoops::SPOTS.map(|c| c.extend(0.0).xzy()));

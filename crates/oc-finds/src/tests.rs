@@ -246,6 +246,7 @@ fn each_pace_brings_its_medal() {
         let other = if c.kind == Kind::Water { Kind::Land } else { Kind::Water };
         assert_eq!(trials::at_start(other, c.start()), None);
     }
+    assert_eq!(trials::at_start(Kind::Swim, COURSES[8].start()), Some(8), "a swimmer may dive");
     for kind in [Kind::Land, Kind::Water, Kind::Air] {
         assert!(COURSES.iter().filter(|c| c.kind == kind).count() >= 2);
     }

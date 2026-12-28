@@ -96,7 +96,7 @@ impl Book {
         let best = self.times.entry(course as u8).or_insert(f32::INFINITY);
         *best = best.min((seconds * 10.0).ceil() / 10.0);
         let has = self.medal(course);
-        crate::trials::MEDALS.into_iter().filter(|m| Some(*m) > had && Some(*m) <= has).map(Medal::pays).sum()
+        crate::trials::MEDALS.into_iter().filter(|m| Some(*m) > had && Some(*m) <= has).map(|m| COURSES[course].kind.pays(m)).sum()
     }
 
     /// A run in the yard on this day: whether it is the best so far, and the dollars.

@@ -1,0 +1,58 @@
+# Swimming from mark to mark on the lake, and diving in the harbour for the cases that fell off the pontoon.
+#   node scripts/smoke.mjs --play scripts/play/swims.txt --out test-results/swims
+title off
+tap backspace
+guard
+weather clear
+hour 13
+
+# ---- the lake
+place -186 594 270
+wait 3
+shot swims-01-in-the-lake
+reads 10 SWIM
+tap e
+wait 1.5
+shot swims-02-the-first-mark
+swim -206 -0.3 607 1.5
+wait 0.3
+shot swims-03-the-second
+swim -228 -0.3 605 1.5
+swim -245 -0.3 599 1.5
+shot swims-04-the-far-end
+swim -226 -0.3 594 1.5
+swim -204 -0.3 592 1.5
+swim -187 -0.3 591 1.5
+wait 0.5
+shot swims-05-the-time
+state
+
+# ---- the harbour, with a tank
+place 646.4 54.2 180
+wait 1
+tap e
+wait 1
+place 645 66 200
+wait 3
+shot swims-06-beside-the-pontoon
+reads 10 DIVE
+tap e
+wait 1.5
+shot swims-07-cases-on-the-bed
+hold c 3
+shot swims-08-down
+swim 639 -6 73 1
+wait 0.3
+shot swims-09-the-first-case
+swim 628 -6 78 1
+shot swims-10-the-second-case
+swim 622 -6 90 1
+swim 634 -6 97 1
+shot swims-11-the-fourth
+swim 645 -6 87 1
+shot swims-12-the-last-one
+hold space 5
+swim 645 -2 68 1
+wait 0.6
+shot swims-13-back-up
+state

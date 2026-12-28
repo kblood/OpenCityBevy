@@ -1,8 +1,8 @@
-//! The greenkeeper, the range master, the fish buyer, the pool player and the card player. They come to work while the player is near.
+//! The greenkeeper, the range master, the fish buyer, and those who play against the player. They come to work while the player is near.
 
 use super::*;
 use crate::{
-    places::{HOST, KEEPERS, RIVAL},
+    places::{HOST, KEEPERS, PUTTER, RIVAL, SHOOTER},
     yaw_of,
 };
 
@@ -41,7 +41,9 @@ impl Leisure {
             Fun::Stall => self.posts[2].works,
             Fun::Pool | Fun::Darts => self.posts[RIVAL].works,
             Fun::Table(_) => self.posts[HOST].works,
-            Fun::Hoops | Fun::Arcade(_) | Fun::Pier(_) | Fun::Tennis(_) => true,
+            Fun::HoopsDuel => self.posts[SHOOTER].works,
+            Fun::GolfDuel => self.posts[PUTTER].works,
+            Fun::Toss | Fun::Hoops | Fun::Arcade(_) | Fun::Pier(_) | Fun::Tennis(_) => true,
         }
     }
 }
@@ -118,7 +120,7 @@ pub(super) fn work(
         if let Some((_, (to, face))) = rival.filter(|r| i == r.0 && post.works) {
             let way = to - flat(body.at);
             let far = way.length();
-            let speed = if far > 0.04 { (far * 5.0).min(1.7) } else { 0.0 };
+            let speed = if far > 0.04 { (far * 5.0).min(if far > 3.0 { 3.6 } else { 1.7 }) } else { 0.0 };
             *walk = Walk { way: way.normalize_or_zero(), speed, face: Some(face), jump: false };
             continue;
         }
