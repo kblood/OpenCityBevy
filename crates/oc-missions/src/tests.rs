@@ -716,6 +716,70 @@ fn too_far_away_is_a_warning_before_it_is_the_end() {
     assert!(world.failed(9.0).is_some_and(|why| why.starts_with("You lost ")));
 }
 
+/// Mr Pim swims to the buoy: undisturbed he gets there by himself; waves make him ask, and then he waits for a hand; one that he did not
+/// ask for is remembered.
+#[test]
+fn whoever_swims_minds_the_waves_and_asks_for_a_hand() {
+    let mission = &missions()["last-metres"];
+    let n = mission.goals.iter().position(|g| matches!(g.what, What::Follow { swim: Some(_), .. })).unwrap();
+    let begin = || {
+        let mut world = World::new(mission, WAYS[0]);
+        world.play_to(n);
+        let to = world.run.spots()[0];
+        let at = to - Vec2::X * 60.0;
+        world.s.people.get_mut("pim").unwrap().at = at;
+        world.s.people.get_mut("pim").unwrap().height = sea::SEA - 1.4;
+        (world.s.at, world.s.dt, world.s.hand) = (at + Vec2::X * 3.0, 0.1, false);
+        (world, to)
+    };
+    // One tenth of a second, with him so much farther on.
+    let mut said = Vec::new();
+    let mut step = |world: &mut World, on: f32| {
+        world.s.people.get_mut("pim").unwrap().at.x += on;
+        world.s.at.x += on;
+        let events = world.run.step(&world.s);
+        said.extend(events.into_iter().filter_map(|e| if let Event::Say(_, text) = e { Some(text) } else { None }));
+    };
+    let end = |world: &World| world.run.now().when.clone().unwrap();
+
+    let (mut world, _) = begin();
+    for _ in 0..800 {
+        if world.run.goal == n {
+            step(&mut world, 0.12);
+        }
+    }
+    assert_eq!(end(&world), "!helped & !asked");
+    let What::Follow { swim: Some(rules), .. } = &mission.goals[n].what else { unreachable!() };
+    assert!(rules.says.iter().all(|l| said.iter().any(|s| l.ends_with(s.as_str()))), "{said:?}");
+
+    let (mut world, to) = begin();
+    (world.s.speed, world.s.riding) = (6.0, true);
+    (0..60).for_each(|_| step(&mut world, 0.0));
+    assert!(world.run.swimming.asks.is_some());
+    let waiting = world.run.swimming;
+    (world.s.speed, world.s.hand) = (0.0, true);
+    step(&mut world, 0.0);
+    world.s.hand = false;
+    assert_eq!(world.run.swimming.asks, None);
+    world.s.people.get_mut("pim").unwrap().at = to;
+    world.s.at = to;
+    (0..5).for_each(|_| step(&mut world, 0.0));
+    assert_eq!(end(&world), "asked & !helped");
+
+    let (mut world, _) = begin();
+    world.run.swimming = waiting;
+    (0..500).for_each(|_| step(&mut world, 0.0));
+    assert!(matches!(&world.run.state, State::Failed(why) if why.contains("nobody came")), "{:?}", world.run.state);
+
+    let (mut world, to) = begin();
+    world.s.hand = true;
+    step(&mut world, 0.0);
+    world.s.people.get_mut("pim").unwrap().at = to;
+    world.s.at = to;
+    (0..5).for_each(|_| step(&mut world, 0.0));
+    assert_eq!(end(&world), "helped");
+}
+
 #[test]
 fn what_was_chosen_and_seen_changes_the_goals_and_the_pay() {
     let mission = &missions()["courtesy-call"];

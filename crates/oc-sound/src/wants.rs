@@ -103,6 +103,12 @@ pub struct RadioNews {
     pub text: String,
 }
 
+/// Somebody is looked for: the radio says so at the first chance, before all other news and soon after the last one. A newer one takes the
+/// place of one that nobody has heard yet, and `None` takes it back. **Core writes it** from what the police know.
+#[cfg_attr(feature = "game", derive(Message))]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bulletin(pub Option<String>);
+
 /// The sky lane should send this when lightning flashes; the thunder follows at the speed of sound. Until the first one
 /// arrives, sound makes far thunder of its own in heavy rain.
 #[cfg_attr(feature = "game", derive(Message))]

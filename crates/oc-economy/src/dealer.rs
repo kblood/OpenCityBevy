@@ -57,6 +57,47 @@ const ARMY: [(&str, &str, i64); 3] =
 /// The paint that a vehicle from the catalogue comes in.
 const PAINTS: [u32; 5] = [0x7a2f2b, 0x2f4c6b, 0xb9ad93, 0x46584a, 0x2b2e33];
 
+/// What a used car has been through, as he writes it on the card in its window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Used {
+    /// 1 new, 0 wrecked.
+    pub shape: f32,
+    /// What its bent frame adds to the steering: above 0 it pulls to the left. A workshop straightens it.
+    pub bent: f32,
+    /// Of the list price.
+    share: f32,
+    pub card: &'static str,
+}
+/// They change with every car that comes in. In any two that stand side by side one is cheaper and has a reason for it.
+const PASTS: [Used; 6] = [
+    Used { shape: 1.0, bent: 0.0, share: 1.0, card: "One owner · drives straight" },
+    Used { shape: 0.74, bent: 0.11, share: 0.68, card: "Dents · bent frame, pulls to the left" },
+    Used { shape: 1.0, bent: 0.0, share: 1.0, card: "New tyres · drives straight" },
+    Used { shape: 0.6, bent: 0.0, share: 0.7, card: "Dents, a dead lamp · tired engine" },
+    Used { shape: 0.86, bent: 0.0, share: 0.88, card: "Scratches · drives straight" },
+    Used { shape: 0.8, bent: -0.13, share: 0.7, card: "Dents · bent frame, pulls to the right" },
+];
+/// The one on this stand, after so many others were sold from there.
+pub fn past(stand: usize, sold: u32) -> Used {
+    PASTS[(stand + sold as usize) % PASTS.len()]
+}
+/// What he asks for it, in steps of ten dollars.
+pub fn asks(stand: usize, sold: u32) -> i64 {
+    (STANDS[stand].2 as f32 * past(stand, sold).share / 10.0).round() as i64 * 10
+}
+/// What a trial costs whose car comes back with new dents.
+pub fn scratched(stand: usize, before: f32, after: f32) -> i64 {
+    let lost = (before - after).clamp(0.0, 1.0);
+    if lost < 0.03 { 0 } else { ((STANDS[stand].2 as f32 * lost * 0.6 / 5.0).ceil() as i64 * 5).max(LEAST) }
+}
+/// So long a trial may take, and so far from the lot it may go.
+pub const TRIAL_SECONDS: f32 = 180.0;
+pub const TRIAL_FAR: f32 = 330.0;
+/// Whether a car is back on his lot.
+pub fn on_lot(at: Vec2) -> bool {
+    (at.x - 214.0).abs() < 24.0 && (262.0..292.0).contains(&at.y)
+}
+
 /// Middle and yaw of a stand.
 pub fn stand(i: usize) -> (Vec2, f32) {
     (Vec2::new(204.0 + 6.0 * i as f32, STAND_Z), std::f32::consts::PI)
@@ -119,11 +160,12 @@ pub fn sale(offer: &Offer) -> Row {
     Row { payout: true, ..Row::new("sell", format!("Sell the {}", name_of(offer.model)), worth(offer)) }.note(note).refused(refusal)
 }
 
-/// The cars for sale. `sold` says which stands are empty.
-pub fn stock(sold: &[bool; 6], wanted: bool) -> Vec<Row> {
+/// The cars for sale. `sold` says which stands are empty, `gone` how many each has had before.
+pub fn stock(sold: &[bool; 6], gone: &[u32; 6], wanted: bool) -> Vec<Row> {
     let row = |(i, s): (usize, &(&str, &str, i64, u32))| {
         let refusal = if sold[i] { Some("Sold · more stock soon") } else { wanted.then_some("Not while the police want you") };
-        Row::new(s.0, format!("Used {}", s.1), s.2).note(format!("On the lot · stand {}", i + 1)).refused(refusal)
+        let note = format!("Stand {} · {}", i + 1, past(i, gone[i]).card);
+        Row::new(s.0, format!("Used {}", s.1), asks(i, gone[i])).note(note).refused(refusal)
     };
     STANDS.iter().enumerate().map(row).collect()
 }
@@ -148,8 +190,8 @@ pub fn yard_free(cars: &[Vec2]) -> bool {
     !cars.iter().any(|p| YARD.holds(*p))
 }
 /// All that he sells, the cars on the stands first.
-pub fn list(sold: &[bool; 6], cars: &[Vec2], wanted: bool) -> Vec<Row> {
-    let mut rows = stock(sold, wanted);
+pub fn list(sold: &[bool; 6], gone: &[u32; 6], cars: &[Vec2], wanted: bool) -> Vec<Row> {
+    let mut rows = stock(sold, gone, wanted);
     rows.extend(catalogue(yard_free(cars), wanted));
     rows
 }

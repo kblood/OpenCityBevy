@@ -2,7 +2,7 @@
 
 use crate::{
     map::{Map, forward},
-    mission::{Does, ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
+    mission::{ASKED, Does, ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, HELPED, Mission, STOPPED, What, holds},
     stealth::{Pace, notices, suspicion},
 };
 use glam::Vec2;
@@ -23,6 +23,10 @@ pub struct Sight {
     pub height: f32,
     /// In an aircraft that is off the ground.
     pub flying: bool,
+    /// The player sits in something, whatever it is.
+    pub riding: bool,
+    /// The player gave whoever swims beside them a hand.
+    pub hand: bool,
     /// At what a `look` goal is about, with nothing in between.
     pub looking: bool,
     pub down: bool,
@@ -119,7 +123,37 @@ pub enum Mark {
     Enemy(Vec2),
 }
 
+/// How somebody who has only just learnt to swim gets on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swimming {
+    /// 1 at ease, 0 has had enough of it.
+    pub breath: f32,
+    /// They stay where they are and ask for a hand, for so many seconds now.
+    pub asks: Option<f32>,
+    /// They tread water because of the waves, for so many seconds yet.
+    pub rocks: f32,
+    /// How far it was, once they are in the water.
+    whole: f32,
+    said: usize,
+    waves: bool,
+}
+impl Default for Swimming {
+    fn default() -> Self {
+        Swimming { breath: 1.0, asks: None, rocks: 0.0, whole: 0.0, said: 0, waves: false }
+    }
+}
+/// Seconds of waves until they ask for a hand, and of calm water until they are at ease again.
+const PUTS_OFF: f32 = 5.0;
+const RESTS: f32 = 20.0;
+/// So long they wait for a hand.
+const WAITS: f32 = 40.0;
+/// Waves of a boat and of a swimmer reach so far.
+const WAKE: [f32; 2] = [25.0, 5.0];
+/// Feet lower than this are in water that is deep enough to swim.
+const AFLOAT: f32 = crate::sea::SEA - 0.8;
+
 pub struct Run {
+    pub swimming: Swimming,
     pub mission: Arc<Mission>,
     pub state: State,
     pub goal: usize,
@@ -232,6 +266,7 @@ impl Run {
             .collect::<Option<Vec<_>>>()?;
         let tags: BTreeSet<String> = chosen.into_iter().collect();
         Some(Run {
+            swimming: Swimming::default(),
             goal: mission.goals.iter().position(|g| g.fits(&tags))?,
             mission,
             state: State::Playing,
@@ -463,6 +498,7 @@ impl Run {
             out.push(Event::Stars(self.now().stars));
         }
         self.scene(s, &mut out);
+        self.swim(s, &mut out);
         self.roll(s);
         self.level_hint(s);
         self.clear_for = if self.reached(s, &mut out) { self.clear_for + s.dt } else { 0.0 };
@@ -504,6 +540,7 @@ impl Run {
     fn begin(&mut self, s: &Sight, again: bool, out: &mut Vec<Event>) {
         (self.began, self.spent, self.clear_for, self.apart, self.held, self.missing) = (true, 0.0, 0.0, 0.0, 0.0, 0.0);
         (self.line, self.line_left, self.scene_at, self.notice) = (0, 0.0, None, 0.0);
+        self.swimming = Swimming::default();
         self.warning = None;
         if again {
             self.tags = self.check.tags.clone();
@@ -635,6 +672,55 @@ impl Run {
                 self.line_left = line_seconds(text);
             }
             self.line += 1;
+        }
+    }
+
+    /// Somebody swims beside the player: what the waves do to them, what they say, and whether they get a hand.
+    fn swim(&mut self, s: &Sight, out: &mut Vec<Event>) {
+        let mission = self.mission.clone();
+        let What::Follow { who, swim: Some(rules), .. } = &mission.goals[self.goal].what else { return };
+        let Some(p) = s.people.get(who).filter(|p| !p.dead && p.height < AFLOAT) else { return };
+        let mut say = |line: &String| out.extend(line.split_once(": ").map(|(who, text)| Event::Say(who.into(), text.into())));
+        let name = &mission.people[who].name;
+        let left = p.at.distance(self.spots()[0]);
+        let t = &mut self.swimming;
+        t.whole = t.whole.max(left).max(1.0);
+        t.rocks -= s.dt;
+        if let Some(waited) = &mut t.asks {
+            *waited += s.dt;
+            if s.hand {
+                (t.asks, t.breath) = (None, 1.0);
+                self.tags.insert(ASKED.into());
+                say(&rules.thanks);
+            } else {
+                self.warning = Some(format!("{name} asks for a hand"));
+            }
+            return;
+        }
+        if s.hand && !self.tags.contains(HELPED) {
+            self.tags.insert(HELPED.into());
+            say(&rules.unasked);
+            return;
+        }
+        if s.speed.abs() > rules.calm && p.at.distance(s.at) < WAKE[usize::from(!s.riding)] {
+            (t.breath, t.rocks) = (t.breath - s.dt / PUTS_OFF, 1.0);
+            if !std::mem::replace(&mut t.waves, true) {
+                say(&rules.waves);
+            }
+            self.warning = Some(format!("Slower. Your waves go over {name}"));
+        } else {
+            t.breath = (t.breath + s.dt / RESTS).min(1.0);
+        }
+        if t.breath <= 0.0 {
+            t.asks = Some(0.0);
+            say(&rules.asks);
+            return;
+        }
+        // The first one before they have got far, the last one before they are there.
+        let done = 1.0 - left / t.whole;
+        if t.said < rules.says.len() && done > (t.said as f32 + 0.3) / rules.says.len() as f32 {
+            say(&rules.says[t.said]);
+            t.said += 1;
         }
     }
 
@@ -787,6 +873,11 @@ impl Run {
             && s.people.get(who).is_some_and(|p| p.hurt && !p.dead)
         {
             return Some(format!("You hurt {}.", capital(&mission.people[who].name)));
+        }
+        if let What::Follow { who, .. } = &goal.what
+            && self.swimming.asks.is_some_and(|t| t > WAITS)
+        {
+            return Some(format!("{} asked, and nobody came.", capital(&mission.people[who].name)));
         }
         // Whoever a later goal needs is missed at once: at that goal it would be too late, a retry brings back only the living.
         for id in self.ahead().flat_map(friends) {

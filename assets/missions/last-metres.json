@@ -1,0 +1,71 @@
+{
+  "id": "last-metres",
+  "name": "The Last Metres",
+  "giver": "Juno Pallister",
+  "giver_seed": 7124,
+  "about": "Mr Pim wants to swim out to the yellow buoys by himself. He wants somebody beside him who does nothing. It's harder than it sounds.",
+  "asked_by": "juno",
+  "pays": 100,
+  "after": ["whose-bay/swimmers"],
+  "start": [593.0, -213.5],
+  "people": {
+    "juno": { "name": "Juno", "seed": 7124, "at": [594.0, -210.5], "yaw": 1.5708, "does": "waits" },
+    "pim": { "name": "Mr Pim", "seed": 7120, "at": [594.0, -236.0], "yaw": 1.5708, "does": "waits" }
+  },
+  "cars": {
+    "ski": { "name": "Juno's jet ski", "model": "gannet_jetski", "paint": "#e8642f", "at": [668.0, -262.0], "yaw": 1.5708, "spare": true, "lent": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["juno"], "text": "Talk to Juno.",
+      "lines": [
+        "Juno: Lesson twelve. Mr Pim swims to the ninth buoy, and I stay on land and bite my whistle.",
+        "Remy: And what do I do?",
+        "Juno: You stay beside him. No waves. No helping. If he asks for a hand, he gets one.",
+        "Juno: You can swim, or take my jet ski. The ski is faster. That's what's wrong with it."
+      ] },
+    { "goal": "follow", "who": "pim", "to": [628.0, -246.0], "radius": 9.0, "text": "Go down to the water with Mr Pim.",
+      "says": [
+        "Mr Pim: Good morning. I've had a light breakfast and I've written to my sister.",
+        "Remy: Only to the buoy, Mr Pim.",
+        "Mr Pim: That's what I wrote."
+      ] },
+    { "goal": "follow", "who": "pim", "to": [701.0, -229.2], "radius": 9.0,
+      "text": "Stay beside Mr Pim, and make no waves. Help him only if he asks.",
+      "swim": {
+        "calm": 2.1,
+        "says": [
+          "Mr Pim: It's quite cold. I mention it for the record.",
+          "Mr Pim: I can't feel the floor. There isn't one, is there? No. Don't tell me.",
+          "Mr Pim: One, and two. One, and two. What comes after two?",
+          "Mr Pim: I can see it! It's very yellow! They did ask her what shade!"
+        ],
+        "waves": "Mr Pim: That was a wave! I swallowed some of it!",
+        "asks": "Mr Pim: Excuse me. I believe I'd like a hand now. If it isn't a bother.",
+        "thanks": "Mr Pim: Thank you. That will do. I'll take the rest myself.",
+        "unasked": "Mr Pim: Oh. I hadn't asked. But it's kindly meant."
+      } },
+    { "goal": "talk", "when": "!helped & !asked", "with": ["pim"], "radius": 9.0, "text": "Hear what Mr Pim has to say to the buoy.",
+      "lines": [
+        "Mr Pim: Good morning, buoy.",
+        "Remy: You did that by yourself, Mr Pim. All of it.",
+        "Mr Pim: Did I? You were very good at doing nothing. It can't have been easy.",
+        "Mr Pim: Now, how does one get back?"
+      ] },
+    { "goal": "talk", "when": "asked & !helped", "with": ["pim"], "radius": 9.0, "text": "Hear what Mr Pim has to say to the buoy.",
+      "lines": [
+        "Mr Pim: Good morning, buoy.",
+        "Mr Pim: I asked for a hand. In the middle of the sea, out loud. I've never done that on land.",
+        "Remy: How was it?",
+        "Mr Pim: There was a hand. I'll have to write to my sister again."
+      ] },
+    { "goal": "talk", "when": "helped", "with": ["pim"], "radius": 9.0, "text": "Hear what Mr Pim has to say to the buoy.",
+      "lines": [
+        "Mr Pim: Good morning, buoy. We've come to see you. Both of us.",
+        "Remy: I shouldn't have helped.",
+        "Mr Pim: No. But I swam the last bit, and you can't have that back.",
+        "Mr Pim: I'll do it again tomorrow. You may watch from the bench."
+      ] }
+  ],
+  "thanks": "$n. I counted from the beach: he was at sea for as long as it takes to boil an egg. Hard.",
+  "news": { "low-tide": "A swimmer has greeted the ninth buoy in the bay by name. The harbour office is looking into the name." }
+}

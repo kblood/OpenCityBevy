@@ -6,7 +6,7 @@ use crate::hosts::{self, Deed, Gossip, Memory, Now, Part};
 use crate::radio::{self, News, Station};
 use crate::stage::Spec;
 use crate::synth::Chance;
-use crate::wants::{Group, RadioNews, RadioNow};
+use crate::wants::{Bulletin, Group, RadioNews, RadioNow};
 use bevy::prelude::*;
 use oc_contract::*;
 use oc_platform::time::{SystemTime, UNIX_EPOCH};
@@ -89,13 +89,14 @@ pub(super) fn play(
     mut shown: ResMut<RadioNow>,
     mut notices: MessageWriter<Notice>,
     mut says: MessageWriter<Say>,
-    (mut told, mut restored): (MessageReader<RadioNews>, MessageReader<Restored>),
+    (mut told, mut sought, mut restored): (MessageReader<RadioNews>, MessageReader<Bulletin>, MessageReader<Restored>),
     mut set: Local<Receiver>,
 ) {
     let (studio, set) = (&mut *studio, &mut *set);
     if restored.read().count() > 0 {
         // The stories waiting to be told belong to the game that was just left.
         told.clear();
+        sought.clear();
         gossip.0 = Gossip::default();
         set.news = News::default();
         set.memory = Memory::default();
@@ -103,6 +104,7 @@ pub(super) fn play(
         (set.said, set.voice) = (None, None);
     } else {
         told.read().for_each(|n| set.news.add(n.clone()));
+        sought.read().for_each(|b| set.news.sought.clone_from(&b.0));
     }
     if set.stations.is_empty() {
         set.stations = radio::stations();

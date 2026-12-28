@@ -46,6 +46,7 @@ Each opens after the one before it, and no other mission is needed. *Choice* mar
 | Juno | Deep End | 90 | A pupil drifts out to sea on a swan: jet ski, against the current |
 | | Buoy, Oh Buoy | 110 | A race round four buoys against Kit, who hires out jet skis |
 | | Whose Bay | 100 | Photographs of the jet skis among the swimmers, and of a price list. *Choice* |
+| | The Last Metres | 100 | Beside Mr Pim out to the buoys: no waves, and a hand only if he asks. Only where the swimmers got the bay; her favour does not wait for it |
 | Barnaby | Loose Ends | 100 | Look at a cut rope, ask a witness, follow a young man |
 | | The Bell | 140 | Dive to the old ferry and find her bell by what he remembers |
 | | What the Nephew Owes | 150 | Keep two angry brothers away from his nephew. *Choice* |

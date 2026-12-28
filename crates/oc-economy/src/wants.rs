@@ -28,6 +28,12 @@ pub struct Fix {
     pub paint: Option<u32>,
 }
 
+/// On a car whose frame is bent: what that adds to the steering, 1 is full left. Goes with the next [`Fix`]. Written here; **core** hands it
+/// to the vehicles.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bent(pub f32);
+
 /// He asked for tuning in the respray bay: our menu is shut, open the workshop's page for the car he sits in. **The workshop
 /// answers.** This crate answers the menu itself again as soon as he leaves that page.
 #[derive(Message, Clone, Copy, Debug)]

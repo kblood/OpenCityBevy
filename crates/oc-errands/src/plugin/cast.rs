@@ -158,7 +158,7 @@ pub(super) fn come_and_go(
     for scene in scenes::all() {
         let gap = Vec2::from(scene.at).distance(me);
         let on = scene.is_on(done, playing);
-        let during = matches!(scene.when, scenes::When::During(..));
+        let during = matches!(scene.when, scenes::When::During(..) | scenes::When::Until(..));
         let stands = g.built.contains(scene.id);
         // Boxes may stand while they are far: they cost nothing. They only come and go where nobody looks, or as a goal asks.
         if on && !stands && gap < 400.0 && (fresh || during || gap > UNSEEN || st.unseen(scene.at.into())) {

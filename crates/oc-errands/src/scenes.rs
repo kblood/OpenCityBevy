@@ -56,6 +56,8 @@ pub const fn extra(
 pub enum When {
     /// For good, once this was chosen or done: `mission/tag`, or the mission's id.
     After(&'static str),
+    /// Once this was chosen or done, until that mission begins.
+    Until(&'static str, &'static str),
     /// While this mission is at one of these goals, counted from 0: from, and up to and with.
     During(&'static str, usize, usize),
 }
@@ -73,6 +75,7 @@ impl Scene {
     pub fn is_on(&self, done: &BTreeSet<String>, playing: Option<(&str, usize)>) -> bool {
         match self.when {
             When::After(what) => done.contains(what),
+            When::Until(what, mission) => done.contains(what) && !done.contains(mission) && playing.is_none_or(|(m, _)| m != mission),
             When::During(id, from, to) => playing.is_some_and(|(m, goal)| m == id && (from..=to).contains(&goal)),
         }
     }

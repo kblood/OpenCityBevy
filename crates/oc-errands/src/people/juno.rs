@@ -27,6 +27,7 @@ pub static JUNO: Person = Person {
         ("deep-end", "Mr Pim has floated for nine seconds. He's written to his sister about it."),
         ("buoy-oh-buoy", "I sleep with the whistle on. In case somebody hires out my bedroom."),
         ("whose-bay/swimmers", "Look at that line of buoys! Yellow! Eleven heads in there, and not one motor."),
+        ("last-metres", "Mr Pim swims to the buoy before breakfast now. He says good morning to it."),
         ("whose-bay/hire", "Lesson six. We lie on the grass and think of water. Go on. Hold your breath."),
     ],
     knows: &[
@@ -55,6 +56,13 @@ pub static JUNO: Person = Person {
                 ("whose-bay/swimmers", "The bay belongs to the swimmers, behind a line of yellow buoys."),
                 ("whose-bay/hire", "The pictures got lost. Kit has the bay, and Juno teaches on a lawn."),
             ],
+        },
+        // Only where there is a bay to swim in.
+        Quest {
+            id: "last-metres",
+            name: "The Last Metres",
+            offer: "Mr Pim wants to swim out to the yellow buoys. By himself. Would you go beside him? Make no waves, and don't help him. Not unless he asks.",
+            ends: &[("last-metres", "Mr Pim has touched the ninth buoy. He'd like it known that it is cold.")],
         },
     ],
     minds: &[("whose-bay/swimmers", 2), ("whose-bay/hire", -4)],
@@ -161,18 +169,6 @@ pub static SCENES: &[Scene] = &[
         ],
         folk: &[
             extra(
-                "Mr Pim",
-                7120,
-                (0x5e7694, 0xe6e1d3),
-                [594.0, -236.0],
-                EAST,
-                Stand,
-                &[
-                    "Good day! I'm on lesson nine. It has water in it!",
-                    "Inside the yellow line, please. We're very strict. I made the sign.",
-                ],
-            ),
-            extra(
                 "Kit",
                 7148,
                 (0xc8202c, 0x35496b),
@@ -182,6 +178,26 @@ pub static SCENES: &[Scene] = &[
                 &["Tuesdays only, behind the line. My mother has found out. She came for a ride."],
             ),
         ],
+    },
+    Scene {
+        id: "pim-nine",
+        when: Until("whose-bay/swimmers", "last-metres"),
+        at: [594.0, -236.0],
+        bricks: &[],
+        folk: &[extra("Mr Pim", 7120, (0x5e7694, 0xe6e1d3), [594.0, -236.0], EAST, Stand, &[
+            "Good day! I'm on lesson nine. It has water in it!",
+            "Inside the yellow line, please. We're very strict. I made the sign.",
+        ])],
+    },
+    Scene {
+        id: "pim-swims",
+        when: After("last-metres"),
+        at: [594.0, -236.0],
+        bricks: &[],
+        folk: &[extra("Mr Pim", 7120, (0x5e7694, 0xe6e1d3), [594.0, -236.0], EAST, Stand, &[
+            "Do you see that buoy? The ninth. That's mine. I've touched it.",
+            "I'm looking for a longer bay.",
+        ])],
     },
     // A hut with a flag, and skis on the sand.
     Scene {

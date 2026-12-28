@@ -1,5 +1,7 @@
 //! What this crate needs that `oc-contract` does not have yet, and who should answer it.
 //!
+//! [`Crooked`] is the other way round: others put it on a car, and this crate steers by it.
+//!
 //! # For core
 //!
 //! **Damage.** This crate puts [`crate::damage::Damage`] and [`crate::damage::Handling`] on every `Vehicle`. Core
@@ -157,3 +159,9 @@ pub struct TrafficMinds;
 pub struct Debris {
     pub kind: smash::Kind,
 }
+
+/// Its frame is bent: added to [`Handling::pull`](crate::damage::Handling), above 0 to the left. Whoever sells or mends the car puts it on
+/// and takes it off.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Component, Clone, Copy, Debug, PartialEq)]
+pub struct Crooked(pub f32);

@@ -100,10 +100,12 @@ pub struct Staff {
     pub(super) posts: Vec<Post>,
     /// The dealer's empty stands.
     pub(super) sold: [bool; 6],
+    /// How many cars each stand has had before the one that is on it.
+    pub(super) gone: [u32; 6],
 }
 impl Default for Staff {
     fn default() -> Self {
-        Staff { posts: SHOPS.iter().map(|_| Post::default()).collect(), sold: [false; 6] }
+        Staff { posts: SHOPS.iter().map(|_| Post::default()).collect(), sold: [false; 6], gone: [0; 6] }
     }
 }
 
