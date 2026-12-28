@@ -169,10 +169,10 @@ impl Desk<'_, '_> {
                 }
                 Some(false)
             }
-            // Set down at the side of a stretcher as soon as somebody lies on one, and looks at it.
-            "stretcher" => {
+            // Set down at the side of a stretcher as soon as somebody lies on one, and looks at it. With "bed", an empty one will do.
+            "stretcher" | "bed" => {
                 let far = |b: &&Body| b.at.distance(w.me.at);
-                let beds = self.beds.iter().filter(|b| b.1.loaded).map(|b| b.0);
+                let beds = self.beds.iter().filter(|b| b.1.loaded || word(1) == "bed").map(|b| b.0);
                 let Some(bed) = beds.min_by(|a, b| far(a).total_cmp(&far(b))) else {
                     return (t > number(3, 5.0)).then_some(false);
                 };

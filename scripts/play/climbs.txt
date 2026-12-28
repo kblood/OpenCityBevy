@@ -37,8 +37,7 @@ shot climbs-04-up
 wait 1.2
 shot climbs-05-in-the-saddle
 until car 3
-tap f
-wait 0.2
+hold f 0.12
 shot climbs-06-down
 wait 0.25
 shot climbs-07-down
@@ -54,8 +53,7 @@ wait 2
 board plover_plane 30
 wait 1
 shot climbs-10-in-the-plane
-tap f
-wait 0.2
+hold f 0.12
 shot climbs-11-out
 wait 0.3
 shot climbs-12-out

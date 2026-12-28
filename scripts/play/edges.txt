@@ -7,11 +7,10 @@ guard
 weather clear
 hour 11
 
-# ---- the long wall between the yards, 2.3 m
-place -172.9 -198.5 180
+# ---- a row of garages, 2.5 m
+place -119 -238.6 180
 wait 1
-hold w 1
-reads 3 CATCH THE EDGE
+hold w 1.8
 shot edges-01-before-it
 hold w+space 0.6
 wait 0.3
@@ -29,7 +28,7 @@ wait 0.8
 shot edges-06-on-top
 state
 # Off the other side at a run, and over the shoulder.
-hold w+shift+d 0.75
+hold w+shift 0.95
 shot edges-07-off-it
 hold w+shift 0.2
 shot edges-07b-rolls
@@ -42,15 +41,15 @@ state
 shot edges-07e-runs-on
 
 # ---- and let go
-place -172.9 -198.5 180
+place -119 -238.6 180
 wait 1
-hold w 1
+hold w 1.8
 hold w+space 0.6
 reads 3 LET GO
 turn 90 0
 wait 0.8
 shot edges-08-hangs-from-the-side
-tap s
+hold s 0.2
 wait 1
 shot edges-09-down
 state

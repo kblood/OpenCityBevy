@@ -640,7 +640,9 @@ fn player_wishes(
     } else {
         WALK
     };
-    walk.way = forward(yaw) * step.y - left(yaw) * step.x;
+    // On an edge it goes by the wall, wherever one looks: back is always away from it.
+    let heading = game.walker.to_the_wall().unwrap_or(yaw);
+    walk.way = forward(heading) * step.y - left(heading) * step.x;
     walk.speed = speed;
     walk.face = (held.aiming || own).then_some(yaw);
     walk.jump = able && pressed.now(Action::Jump);

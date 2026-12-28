@@ -127,7 +127,9 @@ impl Walker {
 
     pub fn update<'a>(&mut self, wish: Wish, land: impl Into<Land<'a>>, dt: f32) {
         let step = wish.step.clamp_length_max(1.0);
-        let want = (forward(wish.heading) * step.y - left(wish.heading) * step.x) * if wish.run { RUN } else { WALK };
+        // On an edge it goes by the wall, wherever one looks: back is always away from it.
+        let heading = self.to_the_wall().unwrap_or(wish.heading);
+        let want = (forward(heading) * step.y - left(heading) * step.x) * if wish.run { RUN } else { WALK };
         self.go(want, None, wish.jump, land.into(), dt);
     }
 
@@ -178,6 +180,10 @@ impl Walker {
     /// How far they are through a roll, from 0 to 1.
     pub fn rolls(&self) -> Option<f32> {
         self.roll.map(|t| (t / ROLL).min(1.0))
+    }
+    /// Which way the wall is that they hang on.
+    pub fn to_the_wall(&self) -> Option<f32> {
+        self.hang.map(|h| h.ahead.x.atan2(h.ahead.y))
     }
     pub fn hangs(&self) -> bool {
         self.hang.is_some()
@@ -505,7 +511,8 @@ mod tests {
             w.update(Wish { jump: true, ..Default::default() }, &world, 1.0 / 60.0);
             go(&mut w, Wish::default(), &world, 1.5);
             assert!(w.grounded && (w.position.y - high).abs() < 0.01, "{}", w.position);
-            go(&mut other, Wish { step: Vec2::NEG_Y, ..Default::default() }, &world, 1.0);
+            // Wherever one looks.
+            go(&mut other, Wish { step: Vec2::NEG_Y, heading: 1.57, ..Default::default() }, &world, 1.0);
             assert!(other.grounded && other.position.y == 0.0 && !other.hangs());
         }
         let w = hangs(&wall(3.1));

@@ -210,6 +210,8 @@ struct Fade {
 /// From so far off, in metres, somebody is seen to climb into a seat or out of it, and so fast.
 const CLIMBS: [f32; 2] = [0.7, 4.5];
 const CLIMB: f32 = 1.35;
+/// Down one feels for the ground.
+const DOWN: f32 = 1.05;
 impl Fade {
     /// On the way to `to`: up first and then over, or out first and then down, with a leg going before the other.
     fn climbed(&self, to: &Pose) -> Pose {
@@ -521,7 +523,10 @@ impl Figure {
             }
             // Getting up has set its own.
             if self.rising.is_none() || self.fade.is_none() {
-                self.fade = (!far).then_some(Fade { from, legs, t: 0.0, seconds, way: 0.0 });
+                // Whoever is on the way up or down goes on with it, whatever they begin to do meanwhile.
+                let on = self.fade.filter(|f| f.way > 0.0 && place == self.place);
+                let (way, seconds) = on.map_or((0.0, seconds), |f| (f.way, (f.seconds - f.t).max(0.2)));
+                self.fade = (!far).then_some(Fade { from, legs, t: 0.0, seconds, way });
             }
             if self.rising.is_none() && (clip.name != self.clip || n.doing != self.doing) {
                 self.t = match n.doing {
@@ -567,7 +572,7 @@ impl Figure {
         if let Some(fade) = &mut self.fade {
             let way = fade.from.hips.distance(pose.hips);
             if elsewhere && way > CLIMBS[0] {
-                (fade.way, fade.seconds) = (way, (way / CLIMB).max(0.6));
+                (fade.way, fade.seconds) = (way, (way / if fade.from.hips.y > pose.hips.y { DOWN } else { CLIMB }).max(0.6));
             }
             fade.t += n.dt;
             // Whoever climbs is on the way as a whole, after the feet have found where they will stand.

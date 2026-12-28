@@ -221,7 +221,8 @@ fn from_boat_to_boat_one_steps_over_both_sides() {
     run(&mut app, 30 * 3);
     let all = boats(&mut app);
     let of = |model: &str| all.iter().find(|b| b.2.model == model && b.1.course.is_none()).unwrap_or_else(|| panic!("no {model}")).0;
-    let [big, small] = ["cormorant_trawler", "otter_rowboat"].map(of);
+    // Two broad ones, one of which has its helm in the middle.
+    let [big, small] = ["heron_cruiser", "skerry_speedboat"].map(of);
     let wide = |e: Entity| app.world().get::<Body>(e).unwrap().half.x;
     let gap = wide(big) + wide(small) + 0.5;
     for (car, x) in [(big, 0.0), (small, gap)] {
@@ -232,6 +233,8 @@ fn from_boat_to_boat_one_steps_over_both_sides() {
     app.world_mut().write_message(GetIn { who: me, car: small, seat: 0, force: true });
     run(&mut app, 60);
     assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(small));
+    // Offered from the seat, however broad the boats are.
+    assert!(app.world().resource::<Prompt>().text.starts_with("E  STEAL THE"), "{}", app.world().resource::<Prompt>().text);
     for (from, to) in [(small, big), (big, small)] {
         app.world_mut().write_message(GetIn { who: me, car: to, seat: 0, force: true });
         let mut was = body(&app, me).at;

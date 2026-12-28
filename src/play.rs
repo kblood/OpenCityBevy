@@ -3340,11 +3340,13 @@ fn act(
             let near = w.cars.iter().filter(of).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
             if let Some(c) = near {
                 let (ahead, left) = (Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()), Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()));
+                // Or so much farther out, and so far to the left of it.
+                let (out, aside) = (number(3, 0.0), number(4, 0.0));
                 let to = match word(1) {
-                    "left" => left * (c.half.x + 0.8),
-                    "right" => -left * (c.half.x + 0.8),
-                    "front" => ahead * (c.half.z + 0.7),
-                    _ => -ahead * (c.half.z + 0.7),
+                    "left" => left * (c.half.x + 0.8 + out),
+                    "right" => -left * (c.half.x + 0.8 + out),
+                    "front" => ahead * (c.half.z + 0.7 + out) + left * aside,
+                    _ => -ahead * (c.half.z + 0.7 + out) + left * aside,
                 };
                 place = Some((flat(c.at + to), (-to.x).atan2(-to.z)));
             }

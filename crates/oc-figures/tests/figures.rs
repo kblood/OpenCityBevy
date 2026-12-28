@@ -618,7 +618,9 @@ fn whoever_takes_a_seat_climbs_there() {
     for seat in [Some(saddle), None] {
         let mut took = 0.0;
         for i in 0..150 {
-            f.update(&Now { at: seat.map_or(Vec3::ZERO, |s| s.hips), seat, ..now(&flat) });
+            // On the way they begin to do something else.
+            let doing = if seat.is_none() && (4..9).contains(&i) { Doing::Talk } else { now(&flat).doing };
+            f.update(&Now { at: seat.map_or(Vec3::ZERO, |s| s.hips), seat, doing, ..now(&flat) });
             let is = Vec3::from(f.bones[HIPS].translation);
             assert!(is.distance(was) < 0.075, "{} m in a frame, after {i}", is.distance(was));
             assert!(is.x < 0.75 || is.y > 1.15, "through the flank at {is}");
@@ -627,7 +629,7 @@ fn whoever_takes_a_seat_climbs_there() {
             }
             was = is;
         }
-        assert!((0.6..1.4).contains(&took), "{took} s");
+        assert!((0.6..1.6).contains(&took), "{took} s");
     }
     assert!(was.distance(Vec3::new(0.0, was.y, 0.0)) < 0.1, "back on the ground: {was}");
 }

@@ -16,7 +16,7 @@ case until cuffs 40
 case hurt 0.15
 case until medics 15
 case until treated 92
-near rescue:ambulance_van 9
+beside back rescue:ambulance_van 4.5 4
 gaze rescue:ambulance_van 0.3
 wait 0.6
 shot stretcher-1-out-0
@@ -38,25 +38,29 @@ wait 0.6
 shot stretcher-1-out-8
 wait 0.6
 shot stretcher-1-out-9
-case look 2
+case bed 4 5
 wait 0.5
 shot stretcher-2-lifted-00
 wait 0.5
 shot stretcher-2-lifted-01
 wait 0.5
 shot stretcher-2-lifted-02
+case bed 3 5
 wait 0.5
 shot stretcher-2-lifted-03
 wait 0.5
 shot stretcher-2-lifted-04
+case bed 3 5
 wait 0.5
 shot stretcher-2-lifted-05
 wait 0.5
 shot stretcher-2-lifted-06
+case bed 3 5
 wait 0.5
 shot stretcher-2-lifted-07
 wait 0.5
 shot stretcher-2-lifted-08
+case bed 3 5
 wait 0.5
 shot stretcher-2-lifted-09
 wait 0.5
@@ -66,7 +70,7 @@ shot stretcher-2-lifted-11
 case over 75
 case stretcher 3 5
 shot stretcher-3-pushed
-near rescue:ambulance_van 9
+beside back rescue:ambulance_van 4.5 4
 gaze rescue:ambulance_van 0.3
 wait 0.8
 shot stretcher-4-in-00

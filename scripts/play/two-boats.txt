@@ -6,14 +6,16 @@ guard
 weather clear
 hour 12
 
-place 626.4 54.6 0
-wait 2
-board skerry_speedboat 25
-stars 0
-place 632 46.5 0
+place 626.4 55.4 0
 wait 2
 state
-turn 90 5
+board skerry_speedboat 25
+stars 0
+until car 8
+bring 629 47.6 90
+wait 2
+state
+turn 60 -12
 reads 5 steal the
 shot two-boats-01-beside-it
 tap e
@@ -30,12 +32,13 @@ stars 0
 wait 0.5
 shot two-boats-06-at-the-helm
 state
-reads 5 E
+reads 5 board the
 tap e
 wait 1
 shot two-boats-07-back
 wait 1.5
 shot two-boats-08-back
+reads 8 bay leaf
 until car 8
 stars 0
 wait 0.5

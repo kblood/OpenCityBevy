@@ -559,7 +559,10 @@ fn prompts(
         }
         return;
     }
-    let gap = |c: &Craft| c.boat.gap(&yard.0[c.kind].model, body.at + Vec3::Y * if swimmer.is_some() { 1.3 } else { 0.0 });
+    let half = own.map_or(0.0, |o| yard.0[o.1.kind].model.half().x);
+    let gap = |c: &Craft| {
+        c.boat.gap(&yard.0[c.kind].model, at_the_side(body.at, half, &c.boat) + Vec3::Y * if swimmer.is_some() { 1.3 } else { 0.0 })
+    };
     let near = boats
         .iter()
         .filter(|b| own.is_none_or(|o| o.0 != b.0) && b.1.down == 0.0 && b.1.boat.velocity.length() < boat::BOARDS + 1.5)
@@ -626,6 +629,11 @@ fn prompts(
 }
 
 // ---- in and out ---------------------------------------------------------------------------------------------------------
+
+/// From a seat it counts from the side of that boat, half so wide, or two broad ones beside each other are too far apart.
+fn at_the_side(from: Vec3, half: f32, to: &Boat) -> Vec3 {
+    from + (to.at - from).with_y(0.0).clamp_length_max(half)
+}
 
 /// Onto the deck from a quay or out of the water, to stand there.
 fn come_aboard(commands: &mut Commands, who: Entity, car: Entity, craft: &Craft, m: &Model, at: Vec3, swims: bool) {
@@ -723,7 +731,9 @@ fn answer_get_in(
         let (m, seat) = (&yard.0[craft.kind].model, g.seat as usize);
         // A crew that was made together with its boat takes its places at once.
         let crew = || owners.get(g.car).is_ok_and(|o| o.0 != "core" && owners.get(g.who).is_ok_and(|w| w == o));
-        let near = craft.boat.gap(m, body.at + Vec3::Y * 0.6) < REACH + 1.2 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
+        let from = seated.filter(|s| s.car != g.car).and_then(|s| boats.get(s.car).ok()).map_or(0.0, |b| yard.0[b.0.kind].model.half().x);
+        let near = craft.boat.gap(m, at_the_side(body.at, from, &craft.boat) + Vec3::Y * 0.6) < REACH + 1.2
+            && craft.boat.velocity.length() < boat::BOARDS + 2.0;
         // They are put down in its very middle, and slide off its side before they can sit. An empty boat would be taken for one
         // that is free.
         let new = near && made.get(g.car).is_ok_and(|m| clock.seconds - m.0 < 3.0);
