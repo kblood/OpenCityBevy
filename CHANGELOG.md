@@ -4,6 +4,15 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.77 · 28 December 2026
+
+Nobody is safe on the fifth floor.
+
+- The police take the lift. They see from its lamps where you went, fill the cabin and come after you to the fifth floor or the roof, while others watch the street. When it is over they ride down again.
+- Seven flats on the fifth floors downtown are lived in now. Pick the lock of number 51 or kick the door in, and search the drawers, the bed and the wardrobe.
+- Whoever lives there comes home up the lift and in at the door, and phones the police when they find you. In the evening they sit before the television.
+- People on the pavement walk round the open doors and the open boot of a parked car.
+
 ## 0.5.76 · 28 December 2026
 
 A day out with a friend.
