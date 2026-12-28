@@ -12,7 +12,7 @@ const LEANS: f32 = 0.2;
 const REPLAN: f64 = 1.5;
 
 pub fn stands(world: &World, feet: f32, p: Vec2, cars: &[Plan]) -> bool {
-    world.walks(p, RADIUS) && cars.iter().all(|c| !c.holds(p, RADIUS)) && world.slide(p, RADIUS, feet + LOW, feet + HIGH).1.is_none()
+    world.walks(p, RADIUS) && cars.iter().all(|c| !c.holds(p, RADIUS)) && world.has_room(p, RADIUS, feet + LOW, feet + HIGH)
 }
 
 /// Whether somebody can walk straight from `from` (feet) to `to`.
@@ -32,7 +32,7 @@ pub fn clear(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> bool {
         // A sweep does not see a wall that is nearer than its radius at the start, so a thin one goes along.
         && [(0.65, 0.8), (1.4, 0.8), (1.0, 0.1)]
             .iter()
-            .all(|(h, wide)| world.sweep(from + Vec3::Y * *h, dir, far, RADIUS * wide) >= far - 0.01)
+            .all(|(h, wide)| world.passes(from + Vec3::Y * *h, dir, far, RADIUS * wide) >= far - 0.01)
         && (1..=(far / 4.0) as i32).all(|i| {
             let p = a + way / far * (i as f32 * 4.0);
             world.walks(p, 0.0)

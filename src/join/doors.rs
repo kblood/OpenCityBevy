@@ -60,7 +60,7 @@ impl Doors {
     }
 }
 
-type Folk<'w, 's> = Query<'w, 's, (&'static Body, Has<Player>), (With<Person>, Without<Seated>)>;
+type Folk<'w, 's> = Query<'w, 's, (&'static Body, Has<Player>), (Or<(With<Person>, With<oc_police::wants::Dog>)>, Without<Seated>)>;
 
 fn swing(
     mut town: ResMut<Town>,
@@ -177,6 +177,24 @@ fn turn(doors: Res<Doors>, mut leaves: Query<(&Hangs, &mut Transform)>, mut move
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nobody sees or shoots through a shut door, but whoever looks for a way knows that it opens.
+    #[test]
+    fn a_way_leads_through_a_shut_door() {
+        let all = doors::doors(&Rooms::default().0);
+        let d = &all[0];
+        let mut world = World::from_boxes(vec![d.solid()]);
+        let (from, to) = (d.middle + Vec2::Y * d.out * 2.0, d.middle - Vec2::Y * d.out * 2.0);
+        let (eye, way) = (Vec3::new(from.x, d.low + 1.4, from.y), Vec3::NEG_Z * d.out);
+        let feet = Vec3::new(from.x, d.low, from.y);
+        assert!(world.sweep(eye, way, 4.0, 0.05) < 2.1);
+        assert!(oc_police::nav::clear(&world, feet, to, &[]));
+        // A wall in the same place is another matter.
+        let mut wall = d.solid();
+        wall.gives = false;
+        world.put(1, wall);
+        assert!(!oc_police::nav::clear(&world, feet, to, &[]));
+    }
 
     /// What is drawn is no larger than what stands in the way, and cheap.
     #[test]

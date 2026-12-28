@@ -122,7 +122,9 @@ impl Door {
     }
     pub fn solid(&self) -> Obb {
         let centre = Vec3::new(self.middle.x, (self.low + self.high) / 2.0, self.middle.y);
-        Obb::new(centre, Vec3::new(self.half * 2.0, self.high - self.low, 0.08), 0.0, 0.0, Stops::Solid)
+        let mut solid = Obb::new(centre, Vec3::new(self.half * 2.0, self.high - self.low, 0.08), 0.0, 0.0, Stops::Solid);
+        solid.gives = true;
+        solid
     }
     /// Width and height of one leaf.
     pub fn size(&self) -> Vec2 {

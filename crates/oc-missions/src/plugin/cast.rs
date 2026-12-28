@@ -535,7 +535,7 @@ fn astray(map: &Map, p: Vec2) -> f32 {
 }
 /// Near by or in the open, with nothing in between.
 fn free_line(st: &Stage, map: &Map, from: Vec2, to: Vec2) -> bool {
-    (from.distance(to) < 16.0 || astray(map, from).min(astray(map, to)) > OPEN) && st.clear(from, to)
+    (from.distance(to) < 16.0 || astray(map, from).min(astray(map, to)) > OPEN) && st.leads(from, to)
 }
 
 impl Extra {
@@ -625,7 +625,7 @@ impl Extra {
             && self.path_to.distance(to) > 0.5
             && pose.at.distance(to) < 4.0
             && st.now() - self.looked > 0.5
-            && !(st.clear(pose.at, to) && st.no_step(pose.at, to))
+            && !(st.leads(pose.at, to) && st.no_step(pose.at, to))
         {
             self.path = self.way(st, map, pose.at, to);
             (self.path_to, self.looked) = (to, st.now());
@@ -685,14 +685,14 @@ impl Extra {
         let (Some(mut way), Some(here), Some(there)) = (map.walk(from, to), map.pavement(from), map.pavement(to)) else {
             return vec![to];
         };
-        if !st.clear(from, way[0]) {
+        if !st.leads(from, way[0]) {
             if way.len() == 1 {
                 way.insert(0, there.0);
             }
             way.splice(..0, round(from, here.0, floor).unwrap_or_default());
         }
         if let [.., last, end] = way[..]
-            && !st.clear(last, end)
+            && !st.leads(last, end)
             && let Some(inside) = round(last, end, st.ground(last).y)
         {
             way.pop();

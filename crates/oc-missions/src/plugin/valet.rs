@@ -145,7 +145,7 @@ fn hidden(map: &Map, st: &Stage, hero: &Hero) -> Option<(Vec2, f32)> {
             (hero.at() + way * off, heading(way))
         })
     });
-    let round = round.filter(|(p, _)| st.clear(hero.at(), *p));
+    let round = round.filter(|(p, _)| st.leads(hero.at(), *p));
     let free = |list: Vec<(Vec2, f32)>| {
         let good = list.into_iter().filter(|(p, yaw)| level(*p) && stands(*p, *yaw));
         good.min_by(|a, b| hero.off(a.0).total_cmp(&hero.off(b.0)))

@@ -43,7 +43,13 @@ tap e
 sits yes
 wait 0.6
 shot 05-on-a-stool
+# At the counter E orders, from the stool too.
 tap e
+wait 0.5
+shot 05-orders-from-the-stool
+tap escape
+wait 0.4
+hold s 0.7
 sits no
 wait 0.8
 put 97.6 0.16 150.1 0
