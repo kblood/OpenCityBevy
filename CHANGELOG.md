@@ -4,6 +4,12 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.63 · 28 December 2026
+
+- Three tables beside the arcade, and somebody to play against: four in a row and pairs for nothing, with $5 for the first win of the day in each, and the highest card for $5 where the winner takes $10. They play better the more you win.
+- Follow the lights at the air-gun range: lamps light over the boards, and you hit the boards in the same order. It costs nothing, and all four rounds win $15 once a day.
+- A driving yard on the open ground south of the city, with three things to do in a car: weave round cones and park in a bay, stop right before three lines, and go down a lane as slowly as you can. Clean runs pay $10 to $15 once a day, and the cones fall when you hit them.
+
 ## 0.5.62 · 28 December 2026
 
 - A deep cleft in the bay with steep rock walls, and on its bed the Halcyon, a freighter 37 metres down. Take a suit and a lamp.
