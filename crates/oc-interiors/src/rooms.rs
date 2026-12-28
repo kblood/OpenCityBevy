@@ -3,7 +3,7 @@
 
 use crate::{Piece, Skin, lifts};
 use glam::{Vec2, Vec3, Vec4};
-use oc_economy::house::{self, HOUSES};
+use oc_economy::house::{self, HOUSES, House};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -43,7 +43,7 @@ pub enum Kind {
     Tower,
     /// Before the flats of the top storey.
     Landing,
-    /// The one of them that is for sale.
+    /// One of them: the player's, or somebody else's.
     Apartment,
     /// The hut on a roof where a lift arrives.
     Roof,
@@ -309,17 +309,19 @@ pub fn rooms() -> Vec<Room> {
         room(h.id, kind, [low.x, high.x], [low.y, high.y], h.out, h.floor, [h.front.x - half, h.front.x + half])
     }));
     // Upstairs, in the order of the entrances below.
-    let flat = house::find(house::ALDER).unwrap();
-    let ((low, high), half) = (flat.corners(), house::DOOR.x / 2.0);
-    let door = [flat.front.x - half, flat.front.x + half];
+    let door = |h: &House| [h.front.x - house::DOOR.x / 2.0, h.front.x + house::DOOR.x / 2.0];
+    let homes = || HOUSES.iter().filter(|h| h.upstairs());
     for lot in flats {
         let mut landing = LANDING.on("Fifth floor", lot);
-        if landing.low.x < flat.front.x && landing.high.x > flat.front.x && landing.distance(flat.front) < 0.5 {
-            landing.door(door);
+        if let Some(home) = homes().find(|h| landing.distance(h.front) < 0.5) {
+            landing.door(door(home));
         }
         all.extend([landing, FLATS_ROOF.on("Roof", lot)]);
     }
-    all.push(room(flat.id, Kind::Apartment, [low.x, high.x], [low.y, high.y], flat.out, flat.floor, door));
+    all.extend(homes().map(|h| {
+        let (low, high) = h.corners();
+        room(h.id, Kind::Apartment, [low.x, high.x], [low.y, high.y], h.out, h.floor, door(h))
+    }));
     all.extend(TOWERS.iter().filter(|t| t.0 != lifts::OWN_LIFT).map(|(name, lot)| TOWER_ROOF.on(name, *lot)));
     all
 }

@@ -28,6 +28,7 @@ use oc_combat::{trace::Leaf, wants as combat};
 use oc_contract::*;
 use oc_economy::plugin::{Garaged, Mine, Yours};
 use oc_hideouts::wants as hideouts;
+use oc_people::wants::Opened;
 use oc_police::wants::{self as police, Overturned};
 use oc_rescue::wants::Overturned as RescueOverturned;
 use oc_vehicles::{damage::Damage, facts};
@@ -61,7 +62,7 @@ impl Plugin for BodyworkJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Laid>().insert_resource(kept_clear());
         app.configure_sets(Update, AtCar.after(Between::Begin).before(hideouts::Hands).run_if(core::playing));
-        app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes, leaves, shields).in_set(Between::Begin));
+        app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes, leaves, wide, shields).in_set(Between::Begin));
         app.add_systems(Update, (doors, held, answer, haul, frames).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
         app.add_message::<oc_vehicles::wants::ChangeSolids>().add_message::<police::HoldDoor>();
@@ -228,6 +229,9 @@ fn doors(
     }
 }
 
+/// Metres that people leave free behind a car whose boot stands open.
+const LID: f32 = 0.7;
+
 /// A hinged side door seen from above at `share` of wide open, in the car's own frame: x to its left, y ahead.
 fn leaf(shape: &Shape, slot: usize, share: f32) -> Option<[Vec2; 2]> {
     let panel = shape.plan.panels[slot].as_ref()?;
@@ -265,6 +269,42 @@ fn leaves(
             }
         } else if had.is_none_or(|h| h.0 != now) {
             commands.entity(car).try_insert(combat::OpenDoors(now));
+        }
+    }
+}
+
+/// Open doors reach out over the pavement, and a boot's lid over whoever walks behind the car: people go round them.
+fn wide(
+    mut commands: Commands,
+    shapes: Res<Shapes>,
+    cars: Query<(Entity, &Body, &Vehicle, Option<&Panels>, Option<&Opened>), Or<(With<Panels>, With<Opened>)>>,
+) {
+    for (car, body, vehicle, panels, had) in &cars {
+        let mut now = Opened::default();
+        if let Some(panels) = panels {
+            for slot in 0..4 {
+                let swing = &panels.all[slot];
+                let open = swing.hold != Hold::Torn && swing.angle > 0.3;
+                let Some([_, edge]) = shapes.0.get(&vehicle.model).filter(|_| open).and_then(|s| leaf(s, slot, swing.angle)) else {
+                    continue;
+                };
+                // x is to its left.
+                let side = if edge.x > 0.0 { &mut now.left } else { &mut now.right };
+                *side = side.max(edge.x.abs() - body.half.x);
+            }
+            let lid = &panels.all[BOOT];
+            if lid.hold != Hold::Torn && lid.angle > 0.3 {
+                now.behind = LID;
+            }
+        }
+        match had {
+            _ if now == Opened::default() => {
+                if had.is_some() {
+                    commands.entity(car).try_remove::<Opened>();
+                }
+            }
+            Some(had) if *had == now => {}
+            _ => _ = commands.entity(car).try_insert(now),
         }
     }
 }

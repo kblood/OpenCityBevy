@@ -317,6 +317,7 @@ play/partner-waits.txt 200
 play/lift-home.txt 170
 play/lift-tower.txt 90
 play/lift-friend.txt 150
+play/lift-police.txt 280
 play/dealer-trial.txt 150
 play/encounters-remember.txt 420
 play/end-last-metres.txt 300
@@ -331,3 +332,5 @@ play/partner-out.txt 120
 play/partner-cab.txt 180
 play/partner-darts.txt 160
 play/partner-sport.txt 170
+play/flat-neighbour.txt 260
+play/flat-owner.txt 180

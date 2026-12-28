@@ -425,14 +425,18 @@ pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
         }
         Kind::Apartment => {
             let Some(h) = house::find(room.name) else { return (kit.all, kit.seats) };
-            home(k, h, 0x3f6a72, 0xc9b48a);
-            k.rug(at(0.0, back - 1.75, Out), 1.7, 0.95, 0x3f6a72, CREAM);
+            // Each to their taste.
+            let others = [(0x7a3f34, 0xb8a68c, 0x4f5f86), (0x4f6a3f, 0xd0c4a4, 0x8a6a2f), (0x5a4a78, 0xc4bcc8, 0x3f6a72)];
+            let (cloth, wood, leather) =
+                if h.id == house::ALDER { (0x3f6a72, 0xc9b48a, 0x9a5a3a) } else { others[h.front.x as usize % others.len()] };
+            home(k, h, cloth, wood);
+            k.rug(at(0.0, back - 1.75, Out), 1.7, 0.95, cloth, CREAM);
             k.table(at(2.0, 4.7, Out), 0.45, 0.75, WOOD);
             for (x, looks) in [(1.28, Right), (2.72, Left)] {
                 k.chair(at(x, 4.7, looks), WOOD);
             }
             k.shelf(at(-w, 5.3, Right), 1.4, 1.9, Skin::Goods);
-            k.settee(at(-w + 0.6, 7.6, Right), 0.7, 0x9a5a3a);
+            k.settee(at(-w + 0.6, 7.6, Right), 0.7, leather);
             k.table(at(-w + 1.8, 7.6, Out), 0.3, 0.45, 0xd8d4c8);
             k.poster(at(-w, 7.6, Right), 1.8, 0xe8a23c, 0x8a2f33);
             k.poster(at(w, 7.7, Left), 1.7, 0x7fc0c8, 0x4f7a55);

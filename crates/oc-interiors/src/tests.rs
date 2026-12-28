@@ -438,9 +438,12 @@ fn every_lift_goes_up_where_it_stands() {
         }
         assert_eq!(stops.last().unwrap().kind, Kind::Roof);
     }
-    // The one flat that is for sale is behind a door of its landing.
-    let flat = rooms.iter().find(|r| r.kind == Kind::Apartment).unwrap();
-    let landing = rooms.iter().find(|r| r.kind == Kind::Landing && !r.doors.is_empty()).unwrap();
-    let ways = [flat, landing].map(|r| r.at((r.doors[0][0] + r.doors[0][1]) / 2.0, 0.0));
-    assert!(ways[0].distance(ways[1]) < 0.25, "{ways:?}");
+    // Every flat is behind a door of its landing.
+    let ways = |kind| {
+        let with = rooms.iter().filter(move |r| r.kind == kind && !r.doors.is_empty());
+        with.map(|r| r.at((r.doors[0][0] + r.doors[0][1]) / 2.0, 0.0)).collect::<Vec<_>>()
+    };
+    let (flats, landings) = (ways(Kind::Apartment), ways(Kind::Landing));
+    assert_eq!((flats.len(), landings.len()), (8, 8));
+    assert!(flats.iter().all(|f| landings.iter().any(|l| l.distance(*f) < 0.25)), "{flats:?} {landings:?}");
 }

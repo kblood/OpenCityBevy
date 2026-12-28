@@ -1,6 +1,6 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, Police, Unit, boats::Aboard, doors, junction, line, talk};
+use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, Police, Unit, boats::Aboard, doors, junction, line, storeys, talk};
 use crate::{
     Plan, ahead,
     course::Stage,
@@ -190,6 +190,18 @@ pub fn act(
             // `course::step` says what they do.
             continue;
         }
+        // Who still gets in goes on to their corner, or the door would not shut.
+        if let Some(door) = p.storeys.shut_in(body.at).filter(|_| cop.lift.is_none()) {
+            *act = Act::Move;
+            walk.face = Some(yaw_of(door - at));
+            continue;
+        }
+        if let Some(rides) = cop.lift {
+            *act = Act::Move;
+            (cop.aside, cop.goal, cop.behind) = (None, None, None);
+            storeys::walk(&p.storeys, rides, &town.solids, &outlines, body, cop, &mut walk, now, dt, &mut plans);
+            continue;
+        }
         if !outside {
             *act = Act::Move;
             board(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut out, now, dt, &mut plans, unit);
@@ -350,7 +362,8 @@ fn perched(p: &mut Police, out: &mut Out, mut near: Vec<(Entity, Vec3)>, now: f6
     let mark = p.mark.as_ref().filter(stands).filter(|m| !force::embattled(&p.fronts, flat(m.at))).map(|m| (m.at, m.gave_up));
     let far = |c: &(Entity, Vec3)| mark.map_or(f32::INFINITY, |m| flat(m.0).distance(flat(c.1)));
     near.retain(|c| far(c) < SCENE);
-    let up = mark.and_then(|(at, _)| {
+    // Where a lift goes nobody is out of reach.
+    let up = mark.filter(|_| p.storeys.wants.is_none_or(|w| w.1 == 0)).and_then(|(at, _)| {
         let high = near.iter().map(|c| at.y - c.1.y).min_by(f32::total_cmp)?;
         (high > UP).then_some((flat(at), high))
     });

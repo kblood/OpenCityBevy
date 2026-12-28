@@ -3205,6 +3205,19 @@ fn act(
                 println!("the player is at {:?}", w.me.at);
             }
         }
+        "officers" => {
+            // `officers here 60`: one stands on the storey of the player within so many seconds. `officers street 60`: nobody is above.
+            let on_foot = || w.people.iter().filter(|p| p.role == Role::Officer && !p.dead && p.seated.is_none());
+            let near = |p: &&Man| flat(p.at).distance(flat(w.me.at)) < 45.0;
+            let is = match word(1) {
+                "here" => on_foot().filter(near).any(|p| (p.at.y - w.me.at.y).abs() < 1.5),
+                _ => on_foot().all(|p| p.at.y < 4.0),
+            };
+            done = if is { Some(true) } else { (t > number(2, 3.0)).then_some(false) };
+            if done == Some(false) {
+                println!("officers on foot at {:?}", on_foot().map(|p| p.at).collect::<Vec<_>>());
+            }
+        }
         "partner" => {
             let friend = look.partner.as_ref().and_then(|p| p.who());
             if word(1) == "meet" {

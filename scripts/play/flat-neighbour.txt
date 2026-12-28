@@ -1,0 +1,62 @@
+# The flat of somebody else on the fifth floor of a block downtown: its lock, the drawers, and who comes home while one is in it.
+#   node scripts/smoke.mjs --play scripts/play/flat-neighbour.txt --out test-results/flat-neighbour
+# Look at: a furnished flat with a view, the open door behind the player, and the face of its owner.
+title off
+guard
+unseen
+weather clear
+hour 11
+theft pick
+place 343.94 220.3 0
+wait 1.5
+turn 180 0.1
+reads 5 E  CALL THE LIFT
+tap e
+gate open 8
+walk 343.94 218.3 6
+reads 4 E  LIFT
+tap e
+wait 0.4
+choose Fifth
+storey 17.06 14
+gate open 8
+turn 180 0.1
+walk 343.94 212.4 6
+walk 347.73 213.9 6
+turn 0 0.1
+reads 5 PICK THE LOCK
+shot 01-the-door
+tap e
+wait 6
+shot 02-open
+walk 347.73 217.4 6
+storey 17.06 1
+wait 0.6
+shot 03-the-flat
+walk 344.1 217.8 6
+walk 343.1 220.93 6
+reads 3 KITCHEN DRAWERS
+tap e
+hold space 4
+reads 3 savings
+walk 344.1 217.8 6
+walk 352.4 218.2 8
+reads 3 SEARCH THE WARDROBE
+tap e
+hold space 4
+reads 3 pawnbroker pays
+shot 04-the-wardrobe
+walk 351.9 216.3 5
+reads 3 UNDER THE MATTRESS
+tap e
+hold space 4
+reads 3 savings
+walk 347.73 219 6
+turn 180 0.1
+state
+reads 110 Get out of my house
+shot 05-there-they-are
+wait 4
+shot 06-the-call
+reads 12 Police?
+state

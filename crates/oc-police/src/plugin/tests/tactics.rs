@@ -1275,3 +1275,66 @@ fn at_two_stars_or_when_the_hands_go_up_nobody_hides_behind_a_door() {
     g.run(25.0);
     assert_eq!(g.cuffed, 1);
 }
+
+/// Who went up with a lift is followed: they call it, step in when it opens, are let out up there, and come down when it is over.
+#[test]
+fn they_take_the_lift_after_somebody() {
+    use crate::wants::{Lift, Lifts, Rides, Stop};
+    let stop = |y: f32| Stop {
+        cabin: Vec3::new(0.0, y, -76.0),
+        before: Vec3::new(0.0, y, -78.0),
+        street: None,
+        hall: (Vec2::new(-5.0, -80.0), Vec2::new(5.0, -75.0)),
+    };
+    let mut g = Game::hunt(2);
+    g.app.insert_resource(HandsOff(true));
+    g.app.insert_resource(Lifts(vec![Lift { stops: vec![stop(0.0), stop(20.0)], at: 0, open: None }]));
+    let roof = Obb::new(Vec3::new(0.0, 19.5, -82.0), Vec3::new(30.0, 1.0, 30.0), 0.0, 0.0, Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![roof]));
+    g.place(g.me, Vec3::new(3.0, 20.0, -82.0));
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -92.0), 0.0);
+    g.run(0.1);
+    g.gets_out(car);
+    let feet = |g: &mut Game| -> Vec<(Entity, Vec3)> {
+        let world = g.app.world_mut();
+        world.query_filtered::<(Entity, &Body), With<Cop>>().iter(world).map(|(e, b)| (e, b.at)).collect()
+    };
+    let rides = |g: &mut Game| -> Vec<Rides> {
+        let world = g.app.world_mut();
+        world.query::<&Rides>().iter(world).copied().collect()
+    };
+    let me = g.me;
+    let seen = |g: &mut Game| {
+        g.send(SetStars { stars: 2 });
+        g.send(Spotted);
+        g.app.world_mut().get_mut::<Body>(me).unwrap().velocity = Vec3::ZERO;
+    };
+    for _ in 0..30 {
+        seen(&mut g);
+        g.run(0.5);
+    }
+    assert_eq!(rides(&mut g), vec![Rides { lift: 0, from: 0, to: 1 }; 2]);
+    let at = feet(&mut g);
+    assert!(at.iter().all(|f| flat(f.1).distance(Vec2::new(0.0, -78.0)) < 2.0), "before its door: {at:?}");
+    g.app.world_mut().resource_mut::<Lifts>().0[0].open = Some(0);
+    for _ in 0..10 {
+        seen(&mut g);
+        g.run(0.5);
+    }
+    let at = feet(&mut g);
+    assert!(at.iter().all(|f| flat(f.1).distance(Vec2::new(0.0, -76.0)) < 0.9), "in it: {at:?}");
+    // Core lets it go.
+    g.app.world_mut().resource_mut::<Lifts>().0[0].open = Some(1);
+    for (who, at) in at {
+        g.place(who, at + Vec3::Y * 20.0);
+    }
+    seen(&mut g);
+    g.run(6.0);
+    let at = feet(&mut g);
+    assert!(at.iter().any(|f| f.1.distance(Vec3::new(3.0, 20.0, -82.0)) < 4.0), "out after the suspect: {at:?}");
+    assert!(rides(&mut g).is_empty());
+    g.send(ClearStars);
+    g.place(me, Vec3::new(60.0, 0.0, -94.0));
+    g.run(1.0);
+    assert_eq!(rides(&mut g), vec![Rides { lift: 0, from: 1, to: 0 }; 2], "down again");
+}

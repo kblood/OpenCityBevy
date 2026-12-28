@@ -1,0 +1,50 @@
+# Who lives on the fifth floor comes home: up with the lift, over the landing, and in at the door, which shuts behind them.
+#   node scripts/smoke.mjs --play scripts/play/flat-owner.txt --out test-results/flat-owner
+# Look at: somebody steps out of the lift, walks to the door on the right and goes in; nobody appears out of the air.
+title off
+guard
+unseen
+weather clear
+hour 11
+place 343.94 220.3 0
+wait 1.5
+turn 180 0.1
+reads 5 E  CALL THE LIFT
+tap e
+gate open 8
+walk 343.94 218.3 6
+reads 4 E  LIFT
+tap e
+wait 0.4
+choose Fifth
+storey 17.06 14
+gate open 8
+walk 343.94 212.0 6
+walk 347.2 210.2 6
+turn 0 0.1
+turn -60 0.1
+wait 40
+shot 01-the-landing
+wait 6
+shot 02-later
+wait 6
+shot 03-later
+wait 6
+shot 04-later
+wait 6
+shot 05-later
+wait 6
+shot 06-later
+wait 6
+shot 07-later
+wait 6
+shot 08-later
+wait 6
+shot 09-later
+wait 6
+shot 10-later
+wait 6
+shot 11-later
+wait 6
+shot 12-later
+state

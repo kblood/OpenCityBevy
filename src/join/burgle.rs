@@ -1,13 +1,18 @@
-//! One stranger's home: its front door, what lies in it, and who lives there. By day they are out and come walking home along the
-//! pavement; later they sit before the television with their back to the door.
+//! The homes of strangers, a house and the flats on the fifth floors downtown: the front door, what lies in it, and who lives
+//! there. By day they are out and come walking home along the pavement, or up with the lift; later they sit before the television
+//! with their back to the door.
 //!
 //! Cost: nothing but one distance while the player is away from it.
 
-use super::rob::{Robberies, clear, keep_keys};
+use super::{
+    lifts::Lifts,
+    rob::{Robberies, clear, keep_keys},
+    rooms::Rooms,
+};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 use oc_economy::{
-    house::{self, Does, House, STRANGER},
+    house::{self, Does, House},
     money,
     places::{facing, flat},
     wants as economy,
@@ -19,6 +24,7 @@ use oc_theft::{
     wants::{Easier, Gear, Rehearsal, Working},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 const OWNER: &str = "stranger";
 const RANK: u8 = 22;
@@ -36,6 +42,11 @@ const MOURNING: f64 = 1200.0;
 /// On the way home, across and in from the front wall: from the pavement to the middle of the room. They wait at the door for the lock.
 const WAY: [Vec2; 5] = [Vec2::new(-42.0, -4.55), Vec2::new(0.0, -4.55), Vec2::new(0.0, -1.25), Vec2::new(0.0, 1.2), Vec2::new(0.2, 2.4)];
 const DOORSTEP: usize = 2;
+/// The same from the lift of a landing.
+const UP: [Vec2; 5] = [Vec2::new(3.79, -5.28), Vec2::new(3.79, -3.3), Vec2::new(0.0, -1.25), WAY[3], WAY[4]];
+fn way(h: &House) -> &'static [Vec2; 5] {
+    if h.upstairs() { &UP } else { &WAY }
+}
 
 /// Where something may lie, what the prompt says, and how much there is; the last goes to a pawnbroker.
 const SPOTS: [(Does, &str, [f32; 2]); 3] = [
@@ -43,7 +54,7 @@ const SPOTS: [(Does, &str, [f32; 2]); 3] = [
     (Does::Bed, "E  LOOK UNDER THE MATTRESS", [10.0, 40.0]),
     (Does::Wardrobe, "E  SEARCH THE WARDROBE", [15.0, 50.0]),
 ];
-const HEIRLOOM: &str = "Old necklace";
+const HEIRLOOMS: [&str; 4] = ["Old necklace", "Silver spoons", "Pocket watch", "Wedding china"];
 
 pub struct BurgleJoin;
 impl Plugin for BurgleJoin {
@@ -83,15 +94,25 @@ enum Lock {
 #[derive(Resource, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stranger {
+    /// What was done to each home, by its id.
+    homes: BTreeMap<String, Kept>,
+    #[serde(skip)]
+    now: Now,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept {
     /// The day of the last theft, and what was searched then.
     day: u32,
     searched: [bool; SPOTS.len()],
     lock: Lock,
-    #[serde(skip)]
-    now: Now,
 }
 #[derive(Debug, Default)]
 struct Now {
+    /// The home the player is at, among those of strangers.
+    home: usize,
+    /// Its own people hold its door open.
+    ajar: bool,
     job: Option<(Task, Game)>,
     fresh: bool,
     dice: Dice,
@@ -108,8 +129,22 @@ struct Now {
     dead: Option<f64>,
 }
 
-fn home() -> &'static House {
-    house::find(STRANGER).expect("it stands there")
+impl Stranger {
+    fn home(&self) -> &'static House {
+        house::strangers().nth(self.now.home).expect("it stands there")
+    }
+    fn kept(&mut self) -> &mut Kept {
+        self.homes.entry(self.home().id.into()).or_default()
+    }
+    /// Whether the door of a flat lets everybody in who comes to it.
+    pub fn opens(&self, id: &str) -> bool {
+        self.homes.get(id).is_some_and(|k| k.lock != Lock::Shut) || self.now.ajar && self.home().id == id
+    }
+}
+/// How far somebody is from its door; nobody is near on another storey.
+fn far_from(h: &House, at: Vec3) -> f32 {
+    let far = h.at(0.0, 0.0).distance(flat(at));
+    if h.upstairs() && (at.y - h.floor).abs() > 2.5 { far + 200.0 } else { far }
 }
 
 fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut s: ResMut<Stranger>, mut ours: Local<bool>) {
@@ -123,16 +158,22 @@ fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut s: ResMut<Stranger>, 
 fn comes(
     mut commands: Commands,
     (mut s, clock, view, town): (ResMut<Stranger>, Res<Clock>, Res<View>, Res<Town>),
+    (mut lifts, rooms): (ResMut<Lifts>, Res<Rooms>),
     player: Query<&Body, With<Player>>,
     people: Query<(&Owner, Has<Dead>)>,
     mut make: MessageWriter<MakePerson>,
     mut restored: MessageReader<Restored>,
 ) {
     let Ok(me) = player.single() else { return };
-    let (h, s) = (home(), &mut *s);
-    let far = h.at(0.0, 0.0).distance(flat(me.at));
-    if far > NEAR && s.day != clock.day {
-        (s.day, s.searched, s.lock) = (clock.day, default(), Lock::Shut);
+    let s = &mut *s;
+    let mut near = house::strangers().enumerate().map(|(i, h)| (i, far_from(h, me.at)));
+    let first = near.next().expect("there are some");
+    let (nearest, _) = near.fold(first, |a, b| if b.1 < a.1 { b } else { a });
+    let moved = s.now.job.is_none() && nearest != s.now.home && far_from(s.home(), me.at) > NEAR;
+    let h = s.home();
+    let far = far_from(h, me.at);
+    if far > NEAR && s.homes.get(h.id).is_some_and(|k| k.day != clock.day) {
+        s.homes.remove(h.id);
     }
     let loaded = restored.read().count() > 0;
     if loaded {
@@ -149,7 +190,8 @@ fn comes(
                 if dead {
                     s.now.dead.get_or_insert(clock.seconds);
                 }
-                let go = far > LEAVES || loaded;
+                // One who was left upstairs is still there when the player comes back from the street.
+                let go = h.at(0.0, 0.0).distance(flat(me.at)) > LEAVES || loaded || moved;
                 if go && owner.0 == OWNER {
                     commands.entity(who).despawn();
                 }
@@ -161,7 +203,11 @@ fn comes(
         }
         return;
     }
-    let inside = h.holds(flat(me.at));
+    if moved {
+        (s.now.home, s.now.due, s.now.dead) = (nearest, 0.0, None);
+        return;
+    }
+    let inside = h.has(me.at);
     if far > NEAR {
         s.now.due = 0.0;
         return;
@@ -181,6 +227,19 @@ fn comes(
         if s.now.due > 0.0 {
             return;
         }
+        if h.upstairs() {
+            // They come in from the street down there, where nobody looks, and up with the lift.
+            let landing = h.at(UP[1].x, UP[1].y);
+            let up = Vec3::new(landing.x, h.floor, landing.y);
+            let Some(below) = lifts.below(&rooms, up) else { return };
+            let entity = commands.spawn_empty().id();
+            if lifts.beside(&rooms, me.at).is_some() || !lifts.brings(&rooms, entity, below, up) {
+                commands.entity(entity).despawn();
+                s.now.due = 1.0;
+                return;
+            }
+            return moves_in(s, &mut make, entity, below, h.inwards(), Mood::Comes);
+        }
         // Not out of the air before the player's eyes.
         let at = h.at(WAY[0].x, WAY[0].y);
         let there = Vec3::new(at.x, town.solids.ground(at, 1.0, 0.0) + 1.2, at.y);
@@ -193,7 +252,7 @@ fn comes(
         (at, facing(at, h.at(WAY[1].x, WAY[1].y)), Mood::Comes)
     } else {
         // The door is shut, so nobody sees them appear.
-        if inside || far < 8.0 && s.lock != Lock::Shut {
+        if inside || far < 8.0 && s.kept().lock != Lock::Shut {
             return;
         }
         let tv = h.things().into_iter().find(|t| t.does == Does::Tv).expect("there is one");
@@ -201,9 +260,11 @@ fn comes(
         (at, yaw, Mood::Sits)
     };
     let low = if mood == Mood::Sits { h.floor } else { town.solids.ground(at, 1.0, 0.0) };
-    let entity = commands.spawn_empty().id();
-    let seed = 71_993 + s.now.count * 13;
-    make.write(MakePerson { entity, owner: OWNER, role: Role::Civilian, seed, at: Vec3::new(at.x, low, at.y), yaw });
+    moves_in(s, &mut make, commands.spawn_empty().id(), Vec3::new(at.x, low, at.y), yaw, mood);
+}
+fn moves_in(s: &mut Stranger, make: &mut MessageWriter<MakePerson>, entity: Entity, at: Vec3, yaw: f32, mood: Mood) {
+    let seed = 71_993 + s.now.home as u32 * 101 + s.now.count * 13;
+    make.write(MakePerson { entity, owner: OWNER, role: Role::Civilian, seed, at, yaw });
     s.now.who = Some(entity);
     (s.now.count, s.now.mood, s.now.step) = (s.now.count + 1, mood, 1);
     (s.now.called, s.now.waits, s.now.since, s.now.due) = (false, 0.0, 0.0, 0.0);
@@ -219,28 +280,35 @@ fn lives(
     (mut say, mut call): (MessageWriter<Say>, MessageWriter<economy::Witnessed>),
     mut ajar: ResMut<economy::Ajar>,
 ) {
-    let h = home();
+    let h = s.home();
     let s = &mut *s;
+    let (lock, way) = (s.kept().lock, way(h));
+    s.now.ajar = false;
     let loud: Vec<Vec3> = alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)).map(|a| a.at).collect();
     let Ok((me, my, does)) = player.single() else { return };
     let door = h.at(0.0, 0.0);
     let mine = flat(my.at);
-    let mut open = s.lock == Lock::Broken || s.lock == Lock::Open && mine.distance(door) < 2.2;
+    let mut open = lock == Lock::Broken || lock == Lock::Open && mine.distance(door) < 2.2;
     let who = s.now.who.and_then(|w| folk.get_mut(w).ok().map(|f| (w, f)));
     let Some((who, (body, mut act, mut walk, false))) = who else {
-        ajar.set_if_neq(economy::Ajar(open));
+        ajar.set_if_neq(economy::Ajar(open && !h.upstairs()));
         return;
     };
+    if h.upstairs() && (body.at.y - h.floor).abs() > 2.0 {
+        // On the way with the lift, or in the street.
+        *walk = Walk::default();
+        ajar.set_if_neq(economy::Ajar(false));
+        return;
+    }
     let at = flat(body.at);
     let far = at.distance(mine);
     let (eye, chest) = (body.at + Vec3::Y * 1.5, my.at + Vec3::Y * 1.2);
-    let inside = h.holds(mine);
-    let within = h.holds(at);
+    let (inside, within) = (h.has(my.at), h.has(body.at));
     let to = (mine - at).normalize_or_zero();
     let ahead = to.dot(Vec2::new(body.yaw.sin(), body.yaw.cos())) > 0.2;
     let speed = my.velocity.with_y(0.0).length();
     let hears = within && (inside && (far < 1.6 || speed > 2.4 && far < 8.0) || loud.iter().any(|l| l.distance(body.at) < 40.0));
-    let kicked = s.lock == Lock::Broken;
+    let kicked = lock == Lock::Broken;
     let sees = inside && ahead && far < 12.0 && clear(&town, eye, chest);
     let aimed = matches!(does, Act::Aim(_) | Act::Fire(_)) && far < 12.0 && clear(&town, eye, chest);
     let mut speak = |text: &str| {
@@ -257,14 +325,14 @@ fn lives(
     let (mut pose, mut goal, mut face) = (Act::Move, None, None);
     match n.mood {
         Mood::Comes => {
-            let next = h.at(WAY[n.step].x, WAY[n.step].y);
+            let next = h.at(way[n.step].x, way[n.step].y);
             let unlocks = n.step == DOORSTEP + 1 && n.waits < 1.4;
             if unlocks {
                 n.waits += clock.dt;
                 face = Some(h.inwards());
             } else if next.distance(at) < 0.35 {
                 n.step += 1;
-                if n.step == WAY.len() {
+                if n.step == way.len() {
                     n.mood = Mood::Home;
                 }
             } else {
@@ -308,7 +376,8 @@ fn lives(
         }
         None => Walk { way: Vec2::ZERO, speed: 0.0, face, jump: false },
     };
-    ajar.set_if_neq(economy::Ajar(open));
+    s.now.ajar = open && lock == Lock::Shut;
+    ajar.set_if_neq(economy::Ajar(open && !h.upstairs()));
 }
 
 #[derive(SystemParam)]
@@ -329,13 +398,13 @@ fn work(
     mut player: Query<Hero, With<Player>>,
     mut out: Out,
 ) {
-    let (h, s) = (home(), &mut *s);
+    let (h, s) = (s.home(), &mut *s);
     let Ok((me, mut body, act, seated, dead)) = player.single_mut() else { return };
     let my = flat(body.at);
-    let door = h.at(0.0, 0.0);
+    let far = far_from(h, body.at);
     let calm = !seated && !dead && !theft.busy() && !matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp | Act::Flinch);
-    if !calm || door.distance(my) > 14.0 || pressed.focus == Focus::Paused {
-        if door.distance(my) > 14.0 || !calm {
+    if !calm || far > 14.0 || pressed.focus == Focus::Paused {
+        if far > 14.0 || !calm {
             leave(s, &mut pressed);
         }
         return;
@@ -351,13 +420,14 @@ fn work(
             prompt.offer(RANK, line);
             pressed.takes(Action::Interact, &prompt, line)
         };
-        let task = if s.lock == Lock::Shut && step.distance(my) < 1.0 && !h.holds(my) {
+        let kept = *s.kept();
+        let task = if kept.lock == Lock::Shut && step.distance(my) < 1.0 && !h.holds(my) {
             let picks = theft.kit.picks > 0;
             let line = if picks { "E  PICK THE LOCK · SOMEBODY LIVES HERE" } else { "E  KICK THE DOOR IN · SOMEBODY LIVES HERE" };
             asks(line).then_some(if picks { Task::Pick } else { Task::Kick })
         } else if h.holds(my) {
             let at = |does| h.things().iter().find(|t| t.does == does).is_some_and(|t| h.reach(t).distance(my) < REACH);
-            let spot = (0..SPOTS.len()).find(|i| !s.searched[*i] && at(SPOTS[*i].0));
+            let spot = (0..SPOTS.len()).find(|i| !kept.searched[*i] && at(SPOTS[*i].0));
             match spot {
                 Some(2) if loot.laden() => {
                     prompt.offer(RANK, super::rob::LADEN);
@@ -429,21 +499,22 @@ fn work(
             };
             match task {
                 Task::Pick => {
-                    s.lock = Lock::Open;
+                    *s.kept() = Kept { day: clock.day, lock: Lock::Open, ..*s.kept() };
                     play("click", 0.8, 1.2);
                 }
                 Task::Kick => {
-                    s.lock = Lock::Broken;
+                    *s.kept() = Kept { day: clock.day, lock: Lock::Broken, ..*s.kept() };
                     play("crash", 0.6, 1.3);
                     out.crime.write(Crime { kind: CrimeKind::Damage, by: me, victim: None, at: body.at });
                 }
                 Task::Search(i) => {
-                    s.searched[i] = true;
-                    s.day = clock.day;
+                    let kept = s.kept();
+                    (kept.searched[i], kept.day) = (true, clock.day);
                     let worth = s.now.dice.between(SPOTS[i].2[0], SPOTS[i].2[1]).round() as i64;
                     if SPOTS[i].0 == Does::Wardrobe {
-                        loot.keep(HEIRLOOM, worth);
-                        note(format!("{} · A pawnbroker pays {}", HEIRLOOM.to_uppercase(), money::dollars(worth)));
+                        let thing = HEIRLOOMS[s.now.home % HEIRLOOMS.len()];
+                        loot.keep(thing, worth);
+                        note(format!("{} · A pawnbroker pays {}", thing.to_uppercase(), money::dollars(worth)));
                         play("click", 0.8, 1.5);
                     } else {
                         out.pay.write(Pay { amount: worth, why: "Somebody's savings".into() });
@@ -483,20 +554,36 @@ mod tests {
 
     #[test]
     fn the_way_home_leads_through_the_door_to_a_free_place() {
-        let h = home();
-        assert!(!h.holds(h.at(WAY[DOORSTEP].x, WAY[DOORSTEP].y)) && h.holds(h.at(WAY[4].x, WAY[4].y)));
+        assert_eq!(house::strangers().count(), 8);
+        for h in house::strangers() {
+            let way = way(h);
+            assert!(!h.holds(h.at(way[DOORSTEP].x, way[DOORSTEP].y)) && h.holds(h.at(way[4].x, way[4].y)));
+            assert!(SPOTS.iter().all(|p| h.things().iter().any(|t| t.does == p.0)));
+            assert!(oc_economy::estate::HOMES.iter().all(|m| m.id != h.id), "nobody sells {}", h.id);
+        }
         assert!(WAY[DOORSTEP].x == 0.0 && WAY[DOORSTEP + 1].x == 0.0, "straight through the doorway");
-        // It is nobody's home for sale, and nobody of the story lives there.
-        assert!(oc_economy::estate::HOMES.iter().all(|m| m.id != STRANGER));
         let (low, high): (f32, f32) = SPOTS.iter().fold((0.0, 0.0), |s, p| (s.0 + p.2[0], s.1 + p.2[1]));
         assert_eq!((low, high), (30.0, 120.0));
-        assert!(SPOTS.iter().all(|p| h.things().iter().any(|t| t.does == p.0)));
+    }
+
+    /// From the lift's cabin, through its door, to the flat.
+    #[test]
+    fn upstairs_they_come_out_of_the_lift() {
+        use oc_interiors::{lifts::DEEP, rooms};
+        let rooms = rooms::rooms();
+        for h in house::strangers().filter(|h| h.upstairs()) {
+            let landing = rooms.iter().find(|r| r.kind == rooms::Kind::Landing && r.distance(h.front) < 0.5).unwrap();
+            let cabin = landing.at(landing.cabin().unwrap(), landing.depth() - DEEP / 2.0);
+            assert!(cabin.distance(h.at(UP[0].x, UP[0].y)) < 0.05, "{}: {cabin}", h.id);
+            assert!(landing.holds(h.at(UP[1].x, UP[1].y)) && landing.holds(h.at(UP[2].x, UP[2].y)));
+        }
     }
 
     #[test]
     fn what_was_searched_is_kept_in_a_save() {
-        let s = Stranger { day: 4, searched: [true, false, true], lock: Lock::Broken, ..default() };
+        let kept = Kept { day: 4, searched: [true, false, true], lock: Lock::Broken };
+        let s = Stranger { homes: [("flat-ibis".to_string(), kept)].into(), ..default() };
         let back: Stranger = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
-        assert_eq!((back.day, back.searched, back.lock), (4, [true, false, true], Lock::Broken));
+        assert!(back.homes["flat-ibis"] == kept && back.opens("flat-ibis") && !back.opens("flat-wren"));
     }
 }

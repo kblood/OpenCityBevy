@@ -13,6 +13,7 @@ use oc_interiors::{
     lifts::{self, DEEP, HALF, HIGH, Shaft},
     rooms::Kind,
 };
+use oc_police::wants as police;
 use oc_sound::wants::Hum;
 
 const OWNER: &str = "lift";
@@ -26,6 +27,10 @@ const CALLS: f32 = 1.7;
 const OPEN: f32 = 6.0;
 const WAITS: f32 = 5.0;
 const STARTS: f32 = 2.5;
+/// Whoever holds it on their storey, or stands before its door, keeps it so long from those who call it elsewhere.
+const KEEPS: f32 = 6.0;
+/// It waits so long for the rest of a crew.
+const BOARDS: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum State {
@@ -59,6 +64,9 @@ struct Car {
     state: State,
     /// Seconds the door stays open.
     open: f32,
+    /// Seconds that somebody waits for it on another storey, and that a crew has been getting in.
+    called: f32,
+    held: f32,
 }
 #[derive(Resource)]
 pub struct Lifts {
@@ -115,6 +123,14 @@ impl Lifts {
         let side = if who.x > middle.x { -0.45 } else { 0.45 };
         Some(Vec2::new(middle.x + side, middle.z))
     }
+    /// Before the door in the street of the lift that is nearest to a place upstairs.
+    pub fn below(&self, rooms: &Rooms, up: Vec3) -> Option<Vec3> {
+        let far = |s: &Shaft| cabin(&rooms.0[s.stops[0].room]).with_y(0.0).distance(up.with_y(0.0));
+        let (shaft, _) = self.shafts.iter().min_by(|a, b| far(&a.0).total_cmp(&far(&b.0)))?;
+        let room = &rooms.0[shaft.stops[0].room];
+        let p = room.at(room.cabin()?, room.depth() - DEEP - 0.9);
+        Some(Vec3::new(p.x, room.floor, p.y))
+    }
     /// Brings somebody from another storey to the one that `to` stands on. False where no lift does.
     pub fn brings(&mut self, rooms: &Rooms, rider: Entity, from: Vec3, to: Vec3) -> bool {
         let stop = |s: &Shaft, p: Vec3| {
@@ -145,6 +161,7 @@ pub struct LiftsJoin;
 impl Plugin for LiftsJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lifts>()
+            .add_systems(Update, tell.in_set(Between::Begin))
             .add_systems(Update, (call, knock).in_set(Phase::Think).run_if(resource_exists::<Town>))
             .add_systems(Update, ride.in_set(Between::Answer).before(super::doors::swing).run_if(resource_exists::<Town>));
     }
@@ -247,7 +264,87 @@ fn call(
     *menu = Menu { owner: OWNER.into(), title: "Lift".into(), rows, chosen, note: String::new(), beside: false };
 }
 
-type Folk<'w, 's> = Query<'w, 's, (Entity, &'static mut Body, &'static mut Walker, Has<Player>), (With<Person>, Without<Seated>)>;
+/// What the police know of the lifts.
+fn tell(lifts: Res<Lifts>, rooms: Res<Rooms>, mut to: ResMut<police::Lifts>) {
+    if to.0.len() != lifts.shafts.len() {
+        let stop = |s: &lifts::Stop| {
+            let room = &rooms.0[s.room];
+            let on = |p: Vec2| Vec3::new(p.x, room.floor, p.y);
+            let front = room.doors.first().filter(|_| room.kind != Kind::Roof && !room.upstairs());
+            police::Stop {
+                cabin: cabin(room),
+                before: on(room.at(room.cabin().unwrap_or(0.0), room.depth() - DEEP - 0.9)),
+                street: front.map(|d| on(room.at((d[0] + d[1]) / 2.0, -1.3))),
+                hall: (room.low, room.high),
+            }
+        };
+        to.0 = lifts.shafts.iter().map(|(s, _)| police::Lift { stops: s.stops.iter().map(stop).collect(), ..default() }).collect();
+    }
+    let open = |(shaft, car): &(Shaft, Car)| Some(car.at).filter(|k| lifts.opens(shaft.stops[*k].room));
+    if to.0.iter().zip(&lifts.shafts).any(|(t, l)| t.open != open(l) || t.at != l.1.at) {
+        to.0.iter_mut().zip(&lifts.shafts).for_each(|(t, l)| (t.open, t.at) = (open(l), l.1.at));
+    }
+}
+
+/// Somebody who wants to ride, and where they stand.
+#[derive(Clone, Copy, Debug)]
+struct Rider {
+    at: Vec3,
+    from: usize,
+    to: usize,
+}
+impl Car {
+    /// What an idle lift does for a crew: comes when it is called, waits until all who stand there are in, and goes. Whoever is in it
+    /// already comes along to the storey it is called to.
+    fn serve(&mut self, shaft: &Shaft, rooms: &[Room], riders: &[Rider], me: Vec3, dt: f32) {
+        let room = |k: usize| &rooms[shaft.stops[k].room];
+        let boards = |r: &&Rider| r.from == self.at && (within(room(self.at), r.at) || cabin(room(self.at)).distance(r.at) < 4.0);
+        let here: Vec<&Rider> = riders.iter().filter(boards).collect();
+        if let Some(first) = here.iter().find(|r| within(room(self.at), r.at)) {
+            self.held += dt;
+            let to = first.to;
+            self.open = self.open.max(1.0);
+            if self.held > BOARDS || here.iter().all(|r| within(room(self.at), r.at)) {
+                (self.state, self.held) = (State::Shuts { to, left: 9.0 }, 0.0);
+            }
+            return;
+        }
+        let calls = |r: &&Rider| at_door(room(r.from), r.at);
+        let Some(caller) = riders.iter().filter(calls).min_by_key(|r| r.from != self.at) else {
+            (self.called, self.held) = (0.0, 0.0);
+            return;
+        };
+        let k = caller.from;
+        if k == self.at {
+            // One after the other steps in, but not for ever.
+            self.held += dt;
+            if self.open <= 0.0 || self.held < BOARDS {
+                self.open = self.open.max(1.5);
+            }
+            return;
+        }
+        self.held = 0.0;
+        self.called += dt;
+        let mine = within(room(self.at), me);
+        let kept = mine || (0..shaft.stops.len()).any(|s| at_door(room(s), me));
+        if self.called > KEEPS || !kept && self.open <= 0.0 {
+            self.called = 0.0;
+            if mine {
+                self.state = State::Shuts { to: k, left: 9.0 };
+            } else {
+                let left = takes(shaft, rooms, self.at, k);
+                (self.at, self.open, self.state) = (k, 0.0, State::Comes { left, rider: None });
+            }
+        }
+    }
+}
+
+type Folk<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static mut Body, &'static mut Walker, Has<Player>, Option<&'static police::Rides>),
+    (With<Person>, Without<Seated>),
+>;
 
 fn ride(
     mut lifts: ResMut<Lifts>,
@@ -259,10 +356,17 @@ fn ride(
 ) {
     let Some(me) = folk.iter().find(|f| f.3).map(|f| f.1.at) else { return };
     let friend = partner.follows().and_then(|f| folk.get(f).ok()).map(|f| f.1.at);
+    let riders = |i: usize| -> Vec<Rider> {
+        let of = folk.iter().filter_map(|f| f.4.filter(|r| r.lift == i).map(|r| Rider { at: f.1.at, from: r.from, to: r.to }));
+        of.collect()
+    };
+    let crews: Vec<Vec<Rider>> = (0..lifts.shafts.len()).map(riders).collect();
     let mut hums = None;
-    for (shaft, car) in &mut lifts.bypass_change_detection().shafts {
+    for (i, ((shaft, car), crew)) in lifts.bypass_change_detection().shafts.iter_mut().zip(crews).enumerate() {
+        let was = std::mem::discriminant(&car.state);
         let street = cabin(&rooms.0[shaft.stops[0].room]);
-        if street.with_y(0.0).distance(me.with_y(0.0)) > NEAR {
+        let crewed = !crew.is_empty() || matches!(car.state, State::Shuts { .. } | State::Rides { .. });
+        if !crewed && street.with_y(0.0).distance(me.with_y(0.0)) > NEAR {
             *car = Car::default();
             continue;
         }
@@ -273,6 +377,16 @@ fn ride(
             (car.at, car.open) = (k, OPEN.min(car.open.max(1.5)));
         }
         car.open = (car.open - clock.dt).max(0.0);
+        if car.state == State::Idle {
+            let inside = |k: &usize| folk.iter().any(|f| within(&rooms.0[shaft.stops[*k].room], f.1.at));
+            if car.open <= 0.0
+                && let Some(k) = (0..shaft.stops.len()).find(inside)
+            {
+                // Nobody stays shut in.
+                (car.at, car.open) = (k, OPEN);
+            }
+            car.serve(shaft, &rooms.0, &crew, me, clock.dt);
+        }
         let room = &rooms.0[shaft.stops[car.at].room];
         let mut arrives = false;
         match &mut car.state {
@@ -310,7 +424,7 @@ fn ride(
                 hums = Some(cabin(room) + Vec3::Y * 2.2);
                 if *left <= *half && car.at != *to {
                     let off = cabin(&rooms.0[shaft.stops[*to].room]) - cabin(room);
-                    for (_, mut body, mut walker, _) in &mut folk {
+                    for (_, mut body, mut walker, ..) in &mut folk {
                         if within(room, body.at) {
                             body.at += off;
                             walker.position += off;
@@ -320,6 +434,9 @@ fn ride(
                 }
                 arrives = *left <= 0.0;
             }
+        }
+        if !crew.is_empty() && was != std::mem::discriminant(&car.state) {
+            info!("lift {i} at {} with a crew of {}: {:?}", car.at, crew.len(), car.state);
         }
         if arrives {
             (car.state, car.open) = (State::Idle, OPEN);
@@ -379,6 +496,10 @@ fn knock(
     let p = room.from(Vec2::new(me.at.x, me.at.z));
     let door = |d: &lifts::Neighbour| Vec2::new(d.across, d.deep).distance(p) < 1.25;
     let Some(d) = lifts::neighbours(room).into_iter().find(door) else { return };
+    if d.real && room.distance(house::find(house::ALDER).expect("it is for sale").front) > 0.5 {
+        // Another's: see `burgle`.
+        return;
+    }
     if d.real {
         if !holdings.0.homes.contains(house::ALDER) {
             prompt.offer(RANK, format!("FLAT {} · For sale · ask at the door in the street", d.number));
@@ -432,6 +553,35 @@ mod tests {
                 assert!(at_door(room, before) && !within(room, before) && lifts.inside(&rooms.0, before).is_none());
             }
         }
+    }
+
+    /// A crew in the street calls it, gets in, and is taken to the roof. Whoever stands in it is not robbed of it at once, but comes
+    /// along when it is called.
+    #[test]
+    fn a_crew_calls_it_and_rides() {
+        let (mut lifts, rooms) = lifts();
+        let (shaft, car) = &mut lifts.shafts[0];
+        let far = Vec3::new(500.0, 0.0, 500.0);
+        let place = |k: usize, deep: f32| {
+            let room = &rooms.0[shaft.stops[k].room];
+            let p = room.at(room.cabin().unwrap(), room.depth() - DEEP + deep);
+            Vec3::new(p.x, room.floor, p.y)
+        };
+        let rider = |deep: f32| Rider { at: place(0, deep), from: 0, to: 2 };
+        car.at = 2;
+        car.serve(shaft, &rooms.0, &[rider(-0.9)], far, 0.1);
+        assert!(car.at == 0 && matches!(car.state, State::Comes { rider: None, .. }), "{car:?}");
+        (car.state, car.open) = (State::Idle, OPEN);
+        car.serve(shaft, &rooms.0, &[rider(0.9), rider(-0.9)], far, 0.1);
+        assert_eq!(car.state, State::Idle, "it waits for the second");
+        car.serve(shaft, &rooms.0, &[rider(0.9), rider(0.7)], far, 0.1);
+        assert!(matches!(car.state, State::Shuts { to: 2, .. }), "{car:?}");
+        // The player holds it on the roof.
+        *car = Car { at: 2, open: 1.5, ..Car::default() };
+        car.serve(shaft, &rooms.0, &[rider(-0.9)], place(2, 0.9), 0.1);
+        assert_eq!(car.state, State::Idle);
+        car.serve(shaft, &rooms.0, &[rider(-0.9)], place(2, 0.9), KEEPS);
+        assert!(matches!(car.state, State::Shuts { to: 0, .. }), "{car:?}");
     }
 
     /// Who is left in the street comes up after a while; nobody is brought where no lift goes, or into the cabin one is in.

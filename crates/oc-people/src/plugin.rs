@@ -9,7 +9,7 @@ use crate::{
     temper::{Fright, hash},
     thief::{Prize, Thefts},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StepAside, StolenCash, StrollOn, Treat, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, Opened, StepAside, StolenCash, StrollOn, Treat, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -147,7 +147,8 @@ fn open(town: Res<Town>, mut commands: Commands) {
 
 type OnOther = (Entity, &'static Body, &'static Person, Has<Dead>, Has<Seated>, Option<&'static Act>);
 type OnPlayer = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
-type OnCar = (Entity, &'static Body, Has<OffRoad>, &'static Vehicle, Option<&'static Motion>, Option<&'static Owner>);
+type OnCar =
+    (Entity, &'static Body, Has<OffRoad>, &'static Vehicle, Option<&'static Motion>, Option<&'static Owner>, Option<&'static Opened>);
 type AfootPlayer = (With<Player>, Without<Seated>, Without<Dead>);
 
 /// What the crowd sees of the game.
@@ -246,12 +247,15 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .iter()
         // What flies over them frightens nobody.
         .filter(|(_, body, off_road, ..)| flat(body.at).distance(centre) < NEAR && (!off_road || body.at.y < 3.0))
-        .map(|(car, body, ..)| Car {
-            id: car.to_bits(),
-            at: flat(body.at),
-            way: Vec2::new(body.yaw.sin(), body.yaw.cos()),
-            velocity: flat(body.velocity),
-            half: flat(body.half),
+        .map(|(car, body, .., open)| {
+            Car {
+                id: car.to_bits(),
+                at: flat(body.at),
+                way: Vec2::new(body.yaw.sin(), body.yaw.cos()),
+                velocity: flat(body.velocity),
+                half: flat(body.half),
+            }
+            .opened(open.copied().unwrap_or_default())
         })
         .collect();
     // The traffic changes its lights now and then, and each crossing is looked up by name.
@@ -581,7 +585,7 @@ impl Around<'_, '_> {
 
     /// The cars near the player that a thief could take: parked and empty, or in the traffic and standing, with a driver only.
     fn prizes(&self, centre: Vec2) -> Vec<Prize> {
-        let prize = |(id, body, off_road, v, motion, owner): (Entity, &Body, bool, &Vehicle, Option<&Motion>, Option<&Owner>)| {
+        let prize = |(id, body, off_road, v, motion, owner, _): bevy::ecs::query::QueryItem<OnCar>| {
             let (at, owner) = (flat(body.at), owner?.0);
             let fits = (TOO_NARROW..).contains(&body.half.x) && body.half.z < TOO_LONG && v.shape > 0.5 && !v.on_fire;
             let stands = body.velocity.length_squared() < 0.09;

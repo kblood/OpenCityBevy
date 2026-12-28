@@ -81,7 +81,7 @@ pub fn swing(
     mut town: ResMut<Town>,
     game: Option<ResMut<Game>>,
     (clock, view, wanted): (Res<Clock>, Option<Res<View>>, Res<Wanted>),
-    (closed, rooms, goals): (Res<Closed>, Res<Rooms>, Goals),
+    (closed, rooms, goals, stranger): (Res<Closed>, Res<Rooms>, Goals, Res<super::burgle::Stranger>),
     (lifts, holdings): (Res<Lifts>, Option<Res<Holdings>>),
     mut doors: ResMut<Doors>,
     folk: Folk,
@@ -119,9 +119,12 @@ pub fn swing(
             continue;
         }
         // The flat on the top storey is for its owner.
-        let mine = || holdings.as_ref().is_some_and(|h| h.0.homes.contains(house::ALDER));
+        let mine = |id: &str| match id {
+            house::ALDER => holdings.as_ref().is_some_and(|h| h.0.homes.contains(id)),
+            _ => stranger.opens(id),
+        };
         let room = &rooms.0[d.door.room];
-        let locked = closed.locked(d.door.room, room, clock.hour, &goals) || room.kind == Kind::Apartment && !mine();
+        let locked = closed.locked(d.door.room, room, clock.hour, &goals) || room.kind == Kind::Apartment && !mine(room.name);
         let beside = || who.iter().filter(|(w, _)| Vec2::new(w.at.x, w.at.z).distance_squared(d.door.middle) < 36.0);
         let from = if d.door.style == Style::Lift {
             lifts.opens(d.door.room).then_some(1.0)

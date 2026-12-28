@@ -479,3 +479,37 @@ pub struct Room {
 /// They look for the car alone, and nobody has seen who drives. Written by the police every frame.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CarOnly(pub bool);
+
+/// The lifts of the houses. **Core writes it**: where they stop, and which of their doors is open.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Lifts(pub Vec<Lift>);
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lift {
+    /// The street first.
+    pub stops: Vec<Stop>,
+    /// Where it is, as the lamps over its doors tell.
+    pub at: usize,
+    pub open: Option<usize>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stop {
+    /// The floor in the middle of the cabin, and where one waits before its door.
+    pub cabin: Vec3,
+    pub before: Vec3,
+    /// Before the front door of the house, at the stop in the street, and the outline of the hall.
+    pub street: Option<Vec3>,
+    pub hall: (Vec2, Vec2),
+}
+impl Stop {
+    pub fn holds(&self, at: Vec2) -> bool {
+        at.cmpge(self.hall.0).all() && at.cmple(self.hall.1).all()
+    }
+}
+/// On an officer who wants to ride from one stop of a lift to another. **Core** sends the lift, and lets it go once they are in it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rides {
+    /// Index in [`Lifts`].
+    pub lift: usize,
+    pub from: usize,
+    pub to: usize,
+}

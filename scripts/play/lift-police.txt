@@ -1,0 +1,41 @@
+# Wanted, and up with a lift: the police call it, get in and come after the player to the roof, and go down again when it is over.
+#   node scripts/smoke.mjs --play scripts/play/lift-police.txt --out test-results/lift-police
+# Look at: officers who step out of the hut on the roof, and nobody who hops.
+title off
+guard
+nocuffs
+weather clear
+hour 12
+place 344.7 157.0 0
+wait 2
+stars 2
+officers here 60
+state
+walk 348.29 161.8 6
+tap e
+gate open 6
+walk 348.29 164.5 5
+turn 180 0.1
+reads 5 E  LIFT
+tap e
+wait 0.4
+choose Roof
+storey 20.46 24
+gate open 8
+walk 348.29 158.5 6
+turn 0 0.1
+state
+wait 12
+state
+wait 12
+state
+wait 12
+state
+officers here 50
+shot 01-they-come-out
+wait 3
+shot 02-on-the-roof
+stars 0
+wait 20
+shot 03-they-go
+officers street 60

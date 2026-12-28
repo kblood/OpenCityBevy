@@ -37,6 +37,15 @@ pub struct WalkLights(pub BTreeMap<String, [Lamp; 2]>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Masked(pub bool);
 
+/// On a car whose doors or boot stand open: metres they reach out over its sides to the right and left, and behind it. The crowd walks
+/// round them. **Core writes it.**
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Opened {
+    pub right: f32,
+    pub left: f32,
+    pub behind: f32,
+}
+
 /// Somebody presses the button at a signalled crossing. Written by the crowd, **answered by traffic** with a walk signal.
 #[derive(Message, Clone, Debug)]
 pub struct CrossingCall {

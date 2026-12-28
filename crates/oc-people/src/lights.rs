@@ -1,6 +1,9 @@
 //! When a crossing may be walked.
 
-use crate::streets::{Link, Streets};
+use crate::{
+    streets::{Link, Streets},
+    wants::Opened,
+};
 use glam::Vec2;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,6 +26,12 @@ pub struct Car {
     pub half: Vec2,
 }
 impl Car {
+    /// As large as it is with its doors and its boot open.
+    pub fn opened(mut self, open: Opened) -> Car {
+        self.at += crate::streets::right(self.way) * (open.right - open.left) / 2.0 - self.way * open.behind / 2.0;
+        self.half += Vec2::new(open.right + open.left, open.behind) / 2.0;
+        self
+    }
     /// Ahead of the car's middle, and to its right.
     pub fn local(&self, p: Vec2) -> Vec2 {
         let d = p - self.at;

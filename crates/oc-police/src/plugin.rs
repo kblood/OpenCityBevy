@@ -12,6 +12,7 @@ mod junction;
 mod know;
 mod officers;
 mod stops;
+mod storeys;
 mod tactics;
 mod talk;
 #[cfg(test)]
@@ -60,6 +61,7 @@ impl Plugin for PolicePlugin {
             course::rounds,
             units::dispatch,
             units::plan,
+            storeys::plan,
             officers::act,
             officers::crouch,
             officers::cuff,
@@ -86,6 +88,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::WalkSigns>()
             .init_resource::<wants::Rehearsal>()
             .init_resource::<wants::Cases>()
+            .init_resource::<wants::Lifts>()
             .add_message::<wants::WalkOn>()
             .add_message::<wants::HoldCar>()
             .add_message::<wants::HoldDoor>()
@@ -291,6 +294,7 @@ struct Police {
     /// Until then the word of others counts that they see the suspect.
     told_until: f64,
     hiding: hide::Hiding,
+    storeys: storeys::Storeys,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
     smokes: Vec<(Vec3, f32)>,
@@ -349,6 +353,7 @@ impl Default for Police {
             crowns: Crowns::default(),
             told_until: 0.0,
             hiding: hide::Hiding::default(),
+            storeys: storeys::Storeys::default(),
             fronts: vec![],
             smokes: vec![],
             spiked: vec![],
@@ -505,6 +510,10 @@ struct Cop {
     /// The next request to core, so that it is not asked every frame.
     ask_at: f64,
     goal: Option<(Vec2, f64)>,
+    /// On the way to another storey.
+    lift: Option<wants::Rides>,
+    /// Which corner of its cabin is theirs.
+    corner: u32,
     dead_since: Option<f64>,
 }
 
@@ -531,6 +540,8 @@ impl Cop {
             weapon: "",
             ask_at: 0.0,
             goal: None,
+            lift: None,
+            corner: 0,
             dead_since: None,
         }
     }

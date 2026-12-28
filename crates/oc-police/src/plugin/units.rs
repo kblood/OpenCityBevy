@@ -820,7 +820,7 @@ pub fn plan(
                 let done = !e.known && unit.search.is_some_and(|s| now > s.1) || !e.known && now - unit.since > on_foot;
                 // Whoever has a case in hand sees it through on foot. And while somebody drives the car out of the way, nobody calls them
                 // back to it: it would stand and wait for the others right there.
-                let rests = leaves.is_none_or(|t| now - t > junction::NO_WAY);
+                let rests = leaves.is_none_or(|t| now - t > junction::NO_WAY) && !p.storeys.busy.contains(&car);
                 if rests && now - unit.since > 3.0 && !held && (away || far > (unit.left_at + 30.0).max(70.0) || done || waits) {
                     (unit.out, unit.since) = (false, now);
                     unit.go.set(Path::default());

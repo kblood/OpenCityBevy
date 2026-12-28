@@ -91,7 +91,7 @@ pub const WREN: &str = "wren-flat";
 pub const STRANGER: &str = "strangers-house";
 /// On the top storey of a block of flats: one takes the lift.
 pub const ALDER: &str = "alder";
-pub const HOUSES: [House; 7] = [
+pub const HOUSES: [House; 14] = [
     // The room beside the first garage, by the inner sides of its walls.
     House { id: WREN, front: Vec2::new(224.435, 15.58), out: -1.0, wide: 6.77, deep: 12.74, floor: CURB, built: None },
     House {
@@ -141,13 +141,32 @@ pub const HOUSES: [House; 7] = [
         built: Some(Colours { walls: 0xa9b7a4, trim: 0xf2eee2, roof: 0x5a4a42, door: 0x8a2f36 }),
     },
     // Its door is on the landing, and its windows look to the street.
-    House { id: ALDER, front: Vec2::new(344.5, 167.64), out: 1.0, wide: 12.0, deep: 10.02, floor: 17.06, built: None },
+    top_flat(ALDER, 344.5, 167.64, 1.0),
+    // The same in the other blocks downtown, where somebody lives.
+    top_flat("flat-ledger", 404.27, 43.55, 1.0),
+    top_flat("flat-brindle", 552.54, 43.55, 1.0),
+    top_flat("flat-ibis", 557.61, 290.53, 1.0),
+    top_flat("flat-wren", 410.58, 91.94, -1.0),
+    top_flat("flat-coral", 559.75, 91.94, -1.0),
+    top_flat("flat-egret", 347.73, 214.83, -1.0),
+    top_flat("flat-heron", 558.85, 341.73, -1.0),
 ];
+const fn top_flat(id: &'static str, x: f32, z: f32, out: f32) -> House {
+    House { id, front: Vec2::new(x, z), out, wide: 12.0, deep: 10.02, floor: 17.06, built: None }
+}
+/// The homes of others, which are locked and can be broken into.
+pub fn strangers() -> impl Iterator<Item = &'static House> {
+    HOUSES.iter().filter(|h| h.id == STRANGER || h.upstairs() && h.id != ALDER)
+}
 pub fn find(id: &str) -> Option<&'static House> {
     HOUSES.iter().find(|h| h.id == id)
 }
 
 impl House {
+    /// On the top storey of a block, with its windows in the back wall.
+    pub fn upstairs(&self) -> bool {
+        self.floor > 10.0
+    }
     pub fn half(&self) -> f32 {
         self.wide / 2.0
     }
@@ -189,7 +208,7 @@ impl House {
                 thing(Tv, -w, 3.2, Faces::Right),
             ];
         }
-        if self.id == ALDER {
+        if self.upstairs() {
             // The windows are in the back wall, so everything but the television stands at the others.
             return [
                 thing(Bed, -w + 0.6, 1.05, Faces::Back),
