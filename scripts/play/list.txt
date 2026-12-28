@@ -313,3 +313,7 @@ play/partner.txt 240
 play/lift-home.txt 170
 play/lift-tower.txt 90
 play/lift-friend.txt 150
+play/dealer-trial.txt 150
+play/encounters-remember.txt 420
+play/end-last-metres.txt 300
+play/radio-witness.txt 130

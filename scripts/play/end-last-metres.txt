@@ -1,0 +1,33 @@
+# The Last Metres: Mr Pim swims to the ninth buoy, and Remy swims beside him, slowly, and gives a hand when asked.
+wait 2
+tap backspace 3
+weather clear
+hour 11
+guard
+mission lesson-one whose-bay/swimmers
+wait 1
+mission last-metres
+wait 2
+shot metres-start
+tap e
+reach 8 go down to the water
+run 600 -238 20
+run 616 -243 20
+shot metres-beach
+reach 40 stay beside mr pim
+swim 640 -1 -246 4
+shot metres-water
+swim 652 -1 -241 4
+swim 664 -1 -238 4
+state
+shot metres-half
+swim 676 -1 -235 4
+swim 688 -1 -232 4
+swim 696 -1 -231 4
+reach 60 hear what mr pim
+shot metres-buoy
+tap e
+won 40
+wait 2
+shot metres-paid
+state

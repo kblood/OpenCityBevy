@@ -1,0 +1,55 @@
+# People who remember: the driver one woke, somebody one raced, a guitar for the ferry, and a bag that a fare forgot in the car.
+#   node scripts/smoke.mjs --play scripts/play/encounters-remember.txt --limit 420 --out test-results/encounters-remember
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+
+# ---- the driver from before finds the player at the kerb, and drives them to a workshop
+place 200 245 -90
+wait 1
+encounter again
+reads 60 RIDE ALONG TO
+shot 01-again
+tap e
+until car 14
+wait 9
+shot 02-beside-the-driver
+over 160
+shot 03-at-the-workshop
+until foot 15
+
+# ---- the rival at the lights
+place 250 260 90
+steal mote_hatch
+wait 1
+encounter rematch
+meet-event 90 9 hop
+hold space 2
+reads 6 RACE
+shot 04-rematch
+tap e
+wait 6
+shot 05-race
+state
+encounter ferry
+meet-event 90 9 hop
+hold space 2
+reads 6 DRIVE THEM TO THE FERRY
+shot 06-guitar
+tap e
+reads 14 The ferry leaves in
+shot 07-in-a-hurry
+wait 9
+state
+out
+until foot 10
+
+# ---- a bag on the back seat
+encounter bag
+wait 4
+shot 08-bag
+state

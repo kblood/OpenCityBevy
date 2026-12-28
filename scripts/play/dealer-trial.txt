@@ -1,0 +1,33 @@
+# A used car with a bent frame: tried, felt, brought back, looked at under the bonnet, and bought.
+#   node scripts/smoke.mjs --play scripts/play/dealer-trial.txt --out test-results/dealer-trial
+# Look at: the dents, and that the car leaves its lane to the left by itself.
+title off
+guard
+hour 13
+weather clear
+cash 1000
+place 208.3 286.4 90
+wait 3
+reads 5 E  TRY THE VIREO
+shot 01-on-the-lot
+tap e
+until car 12
+wait 1
+shot 02-the-key
+hold w 1.5
+wait 0.5
+shot 03-out
+park 214 272 0
+wait 0.5
+out
+until foot 10
+wait 1
+shot 04-back
+state
+beside left vireo_coupe
+reads 5 E  BUY THE VIREO
+shot 05-buy
+tap e
+reads 3 is yours
+shot 06-yours
+state
