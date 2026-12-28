@@ -24,6 +24,7 @@ pub mod copter;
 pub mod custody;
 pub mod cycling;
 pub mod den;
+pub mod doors;
 pub mod encounters;
 pub mod errands;
 pub mod estate;
@@ -58,6 +59,7 @@ pub mod sealife;
 pub mod shapes;
 #[cfg(test)]
 mod signs;
+pub mod sitting;
 pub mod solids;
 pub mod stops;
 pub mod tactics;
@@ -104,6 +106,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(winter::WinterJoin);
         app.add_plugins(custody::CustodyJoin);
         app.add_plugins(turf::TurfJoin);
+        app.add_plugins((doors::DoorsJoin, sitting::SittingJoin));
         app.add_plugins((fuel::FuelJoin, cash::CashJoin, lately::LatelyJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())

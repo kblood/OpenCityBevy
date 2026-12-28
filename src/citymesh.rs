@@ -3,7 +3,7 @@
 
 use crate::{
     collide::{self, EDGE, Obb, QUAY},
-    export::{BoxRow, CURB, City, HIDDEN, Rect, SLAB_MEDIAN, Tile, Tree},
+    export::{BoxRow, CURB, City, HIDDEN, Rect, SLAB_MEDIAN, SOLID, Tile, Tree},
     look::*,
 };
 use bevy::{
@@ -395,7 +395,9 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     for b in &tile.boxes {
         // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
         // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
-        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) {
+        // Handles and rails that are painted into an open doorway: a real door hangs there, see `join::doors`.
+        let painted = b.flags & SOLID == 0 && oc_interiors::doors::is_drawn(b.centre.into(), b.size.into(), b.colour);
+        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) || painted {
             continue;
         }
         add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile);

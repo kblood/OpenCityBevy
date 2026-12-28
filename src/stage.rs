@@ -10,6 +10,7 @@ use crate::{
     join::{
         army,
         copter::{self, AIRCRAFT},
+        doors::DoorsPlugin,
         rooms::RoomsPlugin,
         shapes::ShapesPlugin,
         solids::Dark,
@@ -832,7 +833,7 @@ impl Plugin for StagePlugin {
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
         app.add_plugins((crate::shade::ShadePlugin, crate::glass::GlassPlugin, crate::join::pilots::PilotsPlugin, WarmPlugin));
-        app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
+        app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin, DoorsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .init_resource::<cab::helm::Grasp>()

@@ -1,0 +1,111 @@
+# The front doors open for whoever comes and shut behind them, and one can sit down on benches, chairs, stools and sofas.
+title off
+guard
+weather clear
+hour 11
+
+# ---- a shop with a door on hinges
+put 45.97 0.16 137.4 0
+wait 1.2
+gate shut
+shot 01-pizza-shut
+walk 45.97 139.6
+gate open
+shot 02-pizza-open
+walk 45.97 146.0
+wait 1.5
+gate shut
+turn 180 0.1
+wait 0.6
+shot 03-pizza-from-inside
+
+# ---- a chair at a table: down and up
+walk 48.6 146.0
+walk 49.0 144.4
+reads 4 SIT DOWN
+tap e
+sits yes
+wait 0.6
+shot 04-on-a-chair
+hold w 0.7
+sits no
+wait 0.8
+walk 45.97 143.0
+walk 45.97 138.0
+wait 1.5
+gate shut
+
+# ---- the diner: a stool and a booth
+put 99.42 0.16 152.85 0
+wait 1.0
+reads 4 SIT DOWN
+tap e
+sits yes
+wait 0.6
+shot 05-on-a-stool
+tap e
+sits no
+wait 0.8
+put 97.6 0.16 150.1 0
+wait 0.8
+reads 4 SIT DOWN
+tap e
+sits yes
+wait 0.6
+shot 06-in-a-booth
+hold s 0.7
+sits no
+
+# ---- doors that slide: flats and supermarket
+put 410.39 0.17 106.5 180
+wait 1.2
+gate shut
+shot 07-flats-shut
+walk 410.39 103.9
+gate open
+shot 08-flats-open
+walk 410.39 98.5
+turn 0 0.1
+wait 1.5
+gate shut
+put -242.2 0.17 -56.5 180
+wait 1.2
+gate shut
+shot 09-supermarket-shut
+walk -242.2 -58.8
+gate open
+shot 10-supermarket-open
+
+# ---- the door of the first home
+put 225.82 0.17 12.6 0
+wait 1.2
+gate shut
+shot 11-home-shut
+walk 225.82 14.6
+gate open
+shot 12-home-open
+walk 225.82 17.6
+wait 1.4
+gate shut
+
+# ---- the boardwalk
+put 611.0 0.16 155.45 90
+wait 1.2
+reads 4 SIT DOWN
+tap e
+sits yes
+wait 0.8
+shot 13-on-the-boardwalk
+hold w 0.7
+sits no
+
+# ---- a bench of the street
+put 144.0 0.16 39.5 90
+wait 1.2
+reads 4 SIT DOWN
+tap e
+sits yes
+wait 0.8
+shot 14-on-a-street-bench
+hold w 0.7
+sits no

@@ -50,7 +50,7 @@ pub(super) struct Bite {
     pub pocket: bool,
 }
 impl Living {
-    pub(super) fn busy(&self) -> bool {
+    pub fn busy(&self) -> bool {
         self.now.is_some()
     }
     pub(super) fn eat(&mut self, bite: Bite) {

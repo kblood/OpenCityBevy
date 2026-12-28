@@ -6,8 +6,10 @@ use crate::{
     rooms::{Room, side::*},
     shell::Style,
 };
+use glam::{Vec2, Vec3};
 use oc_economy::backroom::{Back, CASE, CLOTH, DOOR_HIGH, GLASS};
 use oc_sky::art::{Canvas, width};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Where a thing stands, across and deep, and which way its front looks.
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +53,20 @@ pub struct Kit<'a> {
     pub room: &'a Room,
     pub style: Style,
     pub all: Vec<Piece>,
+    pub seats: Vec<Perch>,
+}
+
+/// A place to sit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Perch {
+    /// The floor right under the hips.
+    pub at: Vec3,
+    /// The top of the seat over that floor.
+    pub up: f32,
+    /// Which way one looks.
+    pub yaw: f32,
+    /// Where one gets in when a table is before it.
+    pub from: Option<Vec2>,
 }
 
 impl Kit<'_> {
@@ -73,6 +89,19 @@ impl Kit<'_> {
         let (a, b) = (place(r[0], f[0]), place(r[1], f[1]));
         let low = [a.0.min(b.0), u[0], a.1.min(b.1)];
         self.all.push(self.room.piece(low, [a.0.max(b.0), u[1], a.1.max(b.1)], colour, skin, faces));
+    }
+    /// Somebody can sit here: to the right and towards the front of the thing. `turn` is how far they look to its right.
+    fn seat(&mut self, s: Spot, [r, f]: [f32; 2], up: f32, turn: f32, from: Option<[f32; 2]>) {
+        let place = |[r, f]: [f32; 2]| match s.looks {
+            Looks::Out => self.room.at(s.x + r, s.d - f),
+            Looks::Right => self.room.at(s.x + f, s.d + r),
+            Looks::In => self.room.at(s.x - r, s.d + f),
+            Looks::Left => self.room.at(s.x - f, s.d - r),
+        };
+        let at = place([r, f]);
+        let way = place([r + turn.sin(), f + turn.cos()]) - at;
+        let perch = Perch { at: Vec3::new(at.x, self.room.floor, at.y), up, yaw: way.x.atan2(way.y), from: from.map(place) };
+        self.seats.push(perch);
     }
     /// Something in the way that is not drawn itself.
     fn stop(&mut self, s: Spot, r: Range, u: Range, f: Range) {
@@ -283,12 +312,15 @@ impl Kit<'_> {
             self.plain(s, [r, r + 0.04], [0.0, 0.42], [-0.19, 0.19], DARK);
         }
         self.stop(s, [-0.2, 0.2], [0.0, 0.9], [-0.22, 0.2]);
+        self.seat(s, [0.0, 0.0], 0.48, 0.0, None);
     }
     pub fn stool(&mut self, s: Spot, seat: u32) {
         self.plain(s, [-0.04, 0.04], [0.0, 0.62], [-0.04, 0.04], STEEL);
         self.plain(s, [-0.15, 0.15], [0.0, 0.03], [-0.15, 0.15], STEEL);
         self.plain(s, [-0.17, 0.17], [0.62, 0.72], [-0.17, 0.17], seat);
         self.stop(s, [-0.17, 0.17], [0.0, 0.72], [-0.17, 0.17]);
+        // It stands before a counter.
+        self.seat(s, [0.0, 0.0], 0.72, PI, None);
     }
     /// A table between two padded benches, its short side at the wall.
     pub fn booth(&mut self, s: Spot, seat: u32, top: u32) {
@@ -306,6 +338,11 @@ impl Kit<'_> {
             self.plain(s, [r - 0.03, r + 0.03], [0.78, 0.78 + high], [0.1, 0.16], colour);
         }
         self.stop(s, [-0.95, 0.95], [0.0, 1.1], [0.0, 1.2]);
+        for side in [-1.0, 1.0] {
+            for f in [0.88, 0.36] {
+                self.seat(s, [side * 0.64, f], 0.48, -side * FRAC_PI_2, Some([side * 0.64, 1.56]));
+            }
+        }
     }
     /// A row of seats at a wall.
     pub fn bench(&mut self, s: Spot, wide: f32, colour: u32) {
@@ -316,6 +353,14 @@ impl Kit<'_> {
             self.plain(s, [r, r + 0.06], [0.0, 0.4], [0.08, 0.46], STEEL);
         }
         self.stop(s, [-w, w], [0.0, 0.85], [0.0, 0.5]);
+        self.row(s, w - 0.05, 0.3, 0.47);
+    }
+    /// As many seats side by side as there is room for.
+    fn row(&mut self, s: Spot, half: f32, f: f32, up: f32) {
+        let count = (half * 2.0 / 0.62).floor().max(1.0);
+        for i in 0..count as usize {
+            self.seat(s, [((i as f32 + 0.5) / count * 2.0 - 1.0) * half, f], up, 0.0, None);
+        }
     }
     /// Arms and a back round a plain block of the city, or a whole sofa.
     pub fn sofa(&mut self, s: Spot, half: f32, colour: u32, solid: bool) {
@@ -324,6 +369,7 @@ impl Kit<'_> {
         for r in [-half - 0.05, half - 0.13] {
             self.plain(s, [r, r + 0.18], [0.0, 0.66], [-0.5, 0.52], colour);
         }
+        self.row(s, half - 0.13, 0.02, 0.46);
         if solid {
             self.stop(s, [-half - 0.05, half + 0.05], [0.0, 0.9], [-0.5, 0.5]);
         }
@@ -354,6 +400,7 @@ impl Kit<'_> {
         }
         self.plain(s, [-0.18, 0.18], [0.16, 0.2], [0.3, 0.5], STEEL);
         self.stop(s, [-0.33, 0.33], [0.0, 1.2], [-0.3, 0.3]);
+        self.seat(s, [0.0, 0.02], 0.58, 0.0, None);
     }
     /// Seen from any side but the front it is a cold pale glass; nothing is mirrored.
     pub fn mirror(&mut self, s: Spot, wide: f32, low: f32, high: f32) {

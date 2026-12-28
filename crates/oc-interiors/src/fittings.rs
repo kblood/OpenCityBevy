@@ -9,7 +9,7 @@ use oc_economy::{
 
 use crate::{
     Piece, Skin,
-    kit::{Kit, Looks::*, at},
+    kit::{Kit, Looks::*, Perch, at},
     rooms::{Kind, Room, side::*},
 };
 
@@ -20,7 +20,11 @@ const CLOTHES: [u32; 7] = [0x3f5f86, 0xa8423c, 0xd9c48f, 0x4f7a55, 0x6d4a72, 0xc
 
 /// All the furniture of a room.
 pub fn fittings(room: &Room) -> Vec<Piece> {
-    let mut kit = Kit { room, style: room.kind.style(), all: Vec::new() };
+    furnish(room).0
+}
+/// And where one can sit on it.
+pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
+    let mut kit = Kit { room, style: room.kind.style(), all: Vec::new(), seats: Vec::new() };
     let k = &mut kit;
     // The inner side of the lining: right wall, left wall (as `-w`), back wall.
     let (w, back) = (room.half() - 0.05, room.depth() - 0.05);
@@ -407,7 +411,7 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.sign(at(w, 9.0, Left), 1.9, "HOME", 0.05, 0x4b463e, CREAM);
         }
         Kind::Cabin => {
-            let Some(h) = house::find(room.name) else { return kit.all };
+            let Some(h) = house::find(room.name) else { return (kit.all, kit.seats) };
             let sea = h.id == "gull-cabin";
             home(k, h, if sea { 0x3f7f96 } else { 0x7a3f34 }, if sea { 0xdfe6e4 } else { 0x8a6b45 });
             k.rug(at(0.0, 4.6, Out), 1.1, 0.8, if sea { 0x4c7f96 } else { 0x7a3f34 }, CREAM);
@@ -418,7 +422,7 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.plant(at(-1.3, back - 0.35, Out));
         }
         Kind::House => {
-            let Some(h) = house::find(room.name) else { return kit.all };
+            let Some(h) = house::find(room.name) else { return (kit.all, kit.seats) };
             let large = room.half() > 6.0;
             home(k, h, if large { 0x40506a } else { 0xb8693f }, if large { 0xe4e2da } else { 0xd9c48f });
             k.rug(at(0.0, back - 1.7, Out), 1.7, 0.95, if large { 0x40506a } else { 0x9a5a3a }, CREAM);
@@ -454,7 +458,7 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
         }
     }
     on_the_shelves(k);
-    kit.all
+    (kit.all, kit.seats)
 }
 
 fn looks(faces: Faces) -> crate::kit::Looks {

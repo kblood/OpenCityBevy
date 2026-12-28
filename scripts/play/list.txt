@@ -307,3 +307,4 @@ play/boat-views.txt 200
 play/race-start.txt 200
 play/workshops.txt 200
 play/boat-locker.txt 120
+play/doors-and-seats.txt 120

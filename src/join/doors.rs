@@ -1,0 +1,192 @@
+//! The front doors of the shops, the flats and the towers, see [`oc_interiors::doors`]: they open for the player, for passers-by and
+//! for the police, and are solid while they are shut.
+//!
+//! Cost: only the doors near the player move, some ten at a time; the others hang there shut and are drawn like the street's things.
+
+use super::{
+    rooms::Rooms,
+    shapes::dress,
+    solids::{edit, key},
+};
+use crate::{
+    collide::World,
+    core::Between,
+    game::Game,
+    look::*,
+    stage::{Drawn, Patch, Stage},
+};
+use bevy::{mesh::MeshTag, prelude::*};
+use oc_contract::{Body, Clock, Person, Phase, PlaySound, Player, Seated, Town, View};
+use oc_interiors::doors::{self, Door, Leaf, Style, Walker};
+use std::collections::HashMap;
+
+/// Doors farther from the player than this stay shut, and nothing stops at them.
+const NEAR: f32 = 45.0;
+
+pub struct DoorsJoin;
+impl Plugin for DoorsJoin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Doors>()
+            .add_systems(Update, swing.in_set(Between::Answer).after(super::rooms::solids).run_if(resource_exists::<Town>));
+    }
+}
+/// Hangs them in the picture.
+pub struct DoorsPlugin;
+impl Plugin for DoorsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (hang, turn).chain().in_set(Phase::Show).run_if(resource_exists::<Stage>));
+    }
+}
+
+struct Hung {
+    door: Door,
+    leaf: Leaf,
+    /// It stands in the way right now.
+    solid: bool,
+}
+#[derive(Resource)]
+pub struct Doors(Vec<Hung>);
+impl FromWorld for Doors {
+    fn from_world(world: &mut bevy::prelude::World) -> Doors {
+        let rooms = world.get_resource_or_init::<Rooms>();
+        Doors(doors::doors(&rooms.0).into_iter().map(|door| Hung { door, leaf: Leaf::default(), solid: false }).collect())
+    }
+}
+impl Doors {
+    /// How far the door nearest to a place is open.
+    pub fn open_at(&self, at: Vec2) -> Option<f32> {
+        let near = self.0.iter().min_by(|a, b| a.door.middle.distance(at).total_cmp(&b.door.middle.distance(at)))?;
+        (near.door.middle.distance(at) < 6.0).then_some(near.leaf.open)
+    }
+}
+
+type Folk<'w, 's> = Query<'w, 's, (&'static Body, Has<Player>), (With<Person>, Without<Seated>)>;
+
+fn swing(
+    mut town: ResMut<Town>,
+    game: Option<ResMut<Game>>,
+    (clock, view): (Res<Clock>, Option<Res<View>>),
+    mut doors: ResMut<Doors>,
+    folk: Folk,
+    hero: Query<&Body, With<Player>>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    let (Some(mut game), Ok(me)) = (game, hero.single()) else { return };
+    let here = Vec2::new(me.at.x, me.at.z);
+    if town.is_changed() {
+        // A new city: nothing hangs in it yet.
+        doors.bypass_change_detection().0.iter_mut().for_each(|d| d.solid = false);
+    }
+    let near = |d: &Hung| d.door.middle.distance_squared(here) < NEAR * NEAR;
+    if !doors.0.iter().any(|d| near(d) || d.solid || d.leaf.open > 0.0) {
+        return;
+    }
+    let who: Vec<Walker> = (folk.iter())
+        .filter(|(b, _)| b.at.distance_squared(me.at) < (NEAR + 6.0) * (NEAR + 6.0))
+        .map(|(b, _)| Walker { at: b.at, velocity: Vec2::new(b.velocity.x, b.velocity.z) })
+        .collect();
+    let mut changes: Vec<(usize, bool)> = Vec::new();
+    for (i, d) in doors.bypass_change_detection().0.iter_mut().enumerate() {
+        if !near(d) {
+            d.leaf = Leaf::default();
+            if std::mem::take(&mut d.solid) {
+                changes.push((i, false));
+            }
+            continue;
+        }
+        let beside = || who.iter().filter(|w| Vec2::new(w.at.x, w.at.z).distance_squared(d.door.middle) < 36.0);
+        let from = beside().find_map(|w| d.door.wants(w));
+        // Nor does it shut in the picture's face, while one still looks in from the street.
+        let looks = |v: &View| d.door.between(v.eye, me.at + Vec3::Y * 1.4);
+        let blocked = beside().any(|w| d.door.blocks(&d.leaf, w.at)) || view.as_deref().is_some_and(looks);
+        let was = d.leaf.open;
+        if d.leaf.tick(from, blocked, clock.dt) && (was == 0.0 || d.leaf.open == 0.0) {
+            let (name, volume) = if d.door.style == Style::Slides { ("tram_door", 0.5) } else { ("door", 0.8) };
+            let at = Vec3::new(d.door.middle.x, d.door.low + 1.0, d.door.middle.y);
+            sounds.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
+        }
+        if d.solid != d.leaf.shut() {
+            d.solid = d.leaf.shut();
+            changes.push((i, d.solid));
+        }
+    }
+    if changes.is_empty() {
+        return;
+    }
+    edit(&mut town, &mut game, |world: &mut World| {
+        for (i, solid) in changes {
+            match solid {
+                true => world.put(key("door", i), doors.0[i].door.solid()),
+                false => world.remove(key("door", i)),
+            }
+        }
+    });
+}
+
+#[derive(Component)]
+struct Hangs {
+    door: usize,
+    leaf: usize,
+}
+
+fn mesh(door: &Door) -> Builder {
+    let mut out = Builder::default();
+    for (centre, size, colour, glass) in door.boxes() {
+        let layer = if door.style == Style::Wood { Layer::Boards } else { Layer::Plain };
+        let paint = if glass { Paint::new(colour, Layer::Glass).code(PANE) } else { Paint::new(colour, layer) };
+        // Of a pane only the two broad sides.
+        out.cuboid(centre, size / 2.0, Mat3::IDENTITY, if glass { 0b11_0000 } else { 0x3f }, paint, paint);
+    }
+    out
+}
+
+fn place((at, yaw): (Vec3, f32)) -> Transform {
+    Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw))
+}
+
+/// Once: an entity for each leaf. Doors of one size share their mesh.
+fn hang(mut commands: Commands, stage: Res<Stage>, doors: Res<Doors>, mut meshes: ResMut<Assets<Mesh>>, mut done: Local<bool>) {
+    if std::mem::replace(&mut *done, true) {
+        return;
+    }
+    let mut known: HashMap<(Style, IVec2), Drawn> = HashMap::new();
+    for (door, d) in doors.0.iter().enumerate() {
+        let size = (d.door.size() * 1000.0).round().as_ivec2();
+        let drawn = known.entry((d.door.style, size)).or_insert_with(|| dress(&stage, &mut meshes, mesh(&d.door).finish()));
+        for (leaf, at) in d.door.leaves(&d.leaf).into_iter().enumerate() {
+            let patch = Patch { centre: d.door.middle, detail: true, gone: false };
+            commands.spawn((drawn.clone(), place(at), MeshTag::new(TAG_DETAIL), patch, Hangs { door, leaf }, Visibility::Hidden));
+        }
+    }
+}
+
+fn turn(doors: Res<Doors>, mut leaves: Query<(&Hangs, &mut Transform)>, mut moved: Local<Vec<Leaf>>) {
+    moved.resize(doors.0.len(), Leaf::default());
+    if doors.0.iter().zip(&*moved).all(|(d, was)| d.leaf.open == was.open) {
+        return;
+    }
+    for (h, mut at) in &mut leaves {
+        let d = &doors.0[h.door];
+        if d.leaf.open != moved[h.door].open {
+            at.set_if_neq(place(d.door.leaves(&d.leaf)[h.leaf]));
+        }
+    }
+    moved.iter_mut().zip(&doors.0).for_each(|(was, d)| *was = d.leaf);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is drawn is no larger than what stands in the way, and cheap.
+    #[test]
+    fn doors_are_as_large_as_their_solids_and_cheap() {
+        for d in doors::doors(&Rooms::default().0) {
+            let size = d.size();
+            assert!(size.x > 0.8 && size.x < 1.3 && size.y > 2.0 && size.y < 2.9, "{size}");
+            assert!(mesh(&d).triangles() < 90);
+            let solid = d.solid();
+            assert!(solid.top() > d.low + size.y && solid.bottom() < d.low + 0.01);
+        }
+    }
+}

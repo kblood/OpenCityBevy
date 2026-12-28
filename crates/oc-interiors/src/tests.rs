@@ -286,3 +286,116 @@ fn floors_stay_under_the_shadows() {
         }
     }
 }
+
+// ---- the front doors ------------------------------------------------------------------------------------------------------
+
+/// Of what the city paints into a doorway nothing is left where a real door hangs, and that door fills the opening.
+#[test]
+fn a_real_door_hangs_in_every_doorway() {
+    use oc_city::export::SOLID;
+    let rooms = rooms();
+    let doors = doors::doors(&rooms);
+    let built = |r: &Room| matches!(r.kind, Kind::Garage | Kind::Cabin | Kind::House);
+    let ways: usize = rooms.iter().filter(|r| !built(r)).map(|r| r.doors.len()).sum();
+    assert_eq!(doors.len(), ways);
+    assert!(ways > 120, "{ways}");
+    let Some((world, _)) = town() else { return };
+    let here = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let city = City::read(&std::env::var_os("OC_CITY").map_or_else(here, Into::into)).unwrap();
+    let boxes: Vec<_> = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| b.flags & SOLID == 0).collect();
+    let (mut faults, mut painted) = (Vec::new(), 0);
+    for d in &doors {
+        let name = rooms[d.room].name;
+        for b in &boxes {
+            let (c, s) = (Vec3::from(b.centre), Vec3::from(b.size));
+            let p = d.from(Vec2::new(c.x, c.z));
+            // Behind the threshold and under the lintel, in the way of a leaf.
+            if p.x.abs() > d.half - 0.1 || p.y.abs() > 0.3 || c.y - s.y / 2.0 > d.high - 0.1 || c.y + s.y / 2.0 < d.low + 0.1 {
+                continue;
+            }
+            if doors::is_drawn(c, s, b.colour) {
+                painted += 1;
+            } else {
+                faults.push(format!("{name}: a box of {s} and colour {:06x} at {p}, {} high, stays in the doorway", b.colour, c.y));
+            }
+        }
+        // From the middle to both sides, and up.
+        // In the plane of the glass beside the door.
+        let room = &rooms[d.room];
+        let glass = if room.kind == Kind::Motel { -0.12 } else { -0.01 };
+        let middle = up(room.at(room.from(d.middle).x, glass), d.low + 1.2);
+        for way in [Vec3::X, Vec3::NEG_X] {
+            let far = world.sweep(middle, way, 4.0, 0.01);
+            if far < d.half - 0.05 || far > d.half + 0.12 {
+                faults.push(format!("{name}: the wall is {far} from the middle, the door {}", d.half));
+            }
+        }
+        let over = d.low + 1.2 + world.sweep(middle, Vec3::Y, 9.0, 0.01);
+        if over < d.high {
+            faults.push(format!("{name}: the wall over the door begins at {over}, under its top at {}", d.high));
+        }
+    }
+    println!("{} doors, {painted} painted parts gone", doors.len());
+    assert!(painted > 400, "{painted}");
+    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
+
+#[test]
+fn a_door_opens_for_whoever_comes_and_not_for_whoever_passes() {
+    let doors = doors::doors(&rooms());
+    for style in [doors::Style::Slides, doors::Style::Glass, doors::Style::Wood] {
+        for out in [1.0, -1.0] {
+            // The first home is the only one with a door of wood.
+            let Some(d) = doors.iter().find(|d| d.style == style && d.out == out) else { continue };
+            let place = |x: f32, z: f32| d.middle + Vec2::new(x, z) * d.out;
+            let who = |x: f32, z: f32, vx: f32, vz: f32| doors::Walker { at: up(place(x, z), d.low), velocity: Vec2::new(vx, vz) * d.out };
+            assert_eq!(d.wants(&who(0.0, 1.7, 0.0, -1.5)), Some(1.0), "in from the street");
+            assert_eq!(d.wants(&who(0.2, -1.7, 0.0, 1.5)), Some(-1.0), "out again");
+            assert_eq!(d.wants(&who(-2.5, 1.7, 1.5, 0.0)), None, "along the pavement");
+            assert_eq!(d.wants(&who(0.0, 1.7, 0.0, 1.5)), None, "away from it");
+            assert_eq!(d.wants(&who(0.0, 8.0, 0.0, -6.0)), None, "far off");
+            assert_eq!(d.wants(&doors::Walker { at: up(place(0.0, 0.3), d.low + 5.0), velocity: Vec2::ZERO }), None, "on the roof");
+
+            // Somebody runs at it: it is out of the way before they are there, and shuts when they are gone.
+            let (mut leaf, mut z, dt) = (doors::Leaf::default(), 5.0, 1.0 / 30.0);
+            while z > 0.36 {
+                leaf.tick(d.wants(&who(0.0, z, 0.0, -5.5)), false, dt);
+                z -= 5.5 * dt;
+            }
+            assert!(!leaf.shut() && leaf.way == 1.0, "{style:?}: only {} open", leaf.open);
+            for _ in 0..60 {
+                leaf.tick(None, d.blocks(&leaf, up(place(0.0, 0.0), d.low)), dt);
+            }
+            assert!(leaf.open > 0.0, "somebody stands in it");
+            for _ in 0..60 {
+                leaf.tick(None, d.blocks(&leaf, up(place(0.0, -4.0), d.low)), dt);
+            }
+            assert_eq!(leaf.open, 0.0);
+        }
+    }
+}
+
+/// Shut, the leaves fill the opening; open, they leave it free, and a hinged one is on the side away from who opened it.
+#[test]
+fn leaves_shut_the_opening_and_leave_it() {
+    for d in doors::doors(&rooms()) {
+        let ends = |leaf: &doors::Leaf| -> Vec<[Vec2; 2]> {
+            let wide = d.size().x;
+            let end = |(at, yaw): &(Vec3, f32)| {
+                let far = *at + Vec3::new(yaw.cos(), 0.0, -yaw.sin()) * wide;
+                [at, &far].map(|p| d.from(Vec2::new(p.x, p.z)))
+            };
+            d.leaves(leaf).iter().map(end).collect()
+        };
+        let shut = ends(&doors::Leaf::default());
+        let (low, high) = shut.iter().flatten().fold((9.0_f32, -9.0_f32), |(l, h), p| (l.min(p.x), h.max(p.x)));
+        assert!(low < -d.half + 0.02 && high > d.half - 0.02, "{low} to {high}");
+        assert!(shut.iter().flatten().all(|p| p.y.abs() < 0.01));
+        for way in [1.0, -1.0] {
+            for [a, b] in ends(&doors::Leaf { open: 1.0, way, stays: 0.0 }) {
+                assert!(a.x.abs().min(b.x.abs()) > 0.4, "{a} {b}");
+                assert!(d.style == doors::Style::Slides || b.y * way < -0.8, "{b}");
+            }
+        }
+    }
+}
