@@ -19,7 +19,7 @@ use oc_transit::{ferry, lines, tram};
 use std::collections::BTreeMap;
 
 /// Those that are always the same.
-const PLAIN: [(&str, &str); 49] = [
+const PLAIN: [(&str, &str); 51] = [
     ("air.bay", "Helicopter by the bay"),
     ("air.dock", "Seaplane dock"),
     ("air.field", "Airfield"),
@@ -45,8 +45,10 @@ const PLAIN: [(&str, &str); 49] = [
     ("hunting/job", "Hunting job"),
     ("hunting/lodge", "Hunters' Lodge"),
     ("leisure/arcade", "Arcade"),
+    ("leisure/courier", "Courier's desk"),
     ("leisure/court", "Basketball court"),
     ("leisure/golf", "Mini golf"),
+    ("leisure/parcel", "Shop expecting the parcel"),
     ("leisure/pool", "Pool and darts"),
     ("leisure/range", "Air gun range"),
     ("leisure/stall", "Fish buyer, rods and bait"),

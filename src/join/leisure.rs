@@ -16,17 +16,22 @@ use bevy::{
 use oc_air::wants::Look as Wish;
 use oc_citylife::{shapes::gear, wants::Gear};
 use oc_combat::wants::{HandsFull, TurnView, Wields};
-use oc_contract::{Body, Notice, Phase, PlaySound, Player, Seated};
-use oc_economy::{plugin::Holdings, wants as economy};
+use oc_contract::{Body, Clock, Notice, Phase, PlaySound, Player, Seated};
+use oc_economy::{
+    plugin::Holdings,
+    shops::{Kind as ShopKind, SHOPS, Shop},
+    wants as economy,
+};
 use oc_figures::wants as figures;
-use oc_hideouts::wants::Carries;
+use oc_hideouts::wants::{self as hideouts, Carries};
 use oc_hud::wants::{Bar, Bars, Drawing, GameCard, SetMarker};
 use oc_leisure::{
+    courier::{self, Door},
     fish, golf, hoops,
     lights::Lamp,
     plugin::Leisure,
     pool, range,
-    wants::{AppShut, Grip, Hips, Laden, MarkMap, OnPhone, OpenApp, Partner, Playing, Prop},
+    wants::{AppShut, Arms, Doors, Errand, Grip, Hips, Laden, MarkMap, OnPhone, OpenApp, Parcel, Partner, Playing, Prop},
 };
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
 use oc_sealife::{body, kinds::Kind};
@@ -39,12 +44,12 @@ use std::{
 pub struct LeisureJoin;
 impl Plugin for LeisureJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (hands, partner, fresh, shut).in_set(Between::Begin))
+        app.add_systems(Update, (hands, partner, fresh, shut, parcels).in_set(Between::Begin))
             // The camera writes its own rows first.
             .add_systems(Update, row.after(Between::Begin).before(Phase::Think))
-            .add_systems(Update, (opened, store, mark).in_set(Between::Answer))
+            .add_systems(Update, (opened, store, mark, parcel).in_set(Between::Answer))
             .add_systems(Update, (camera.after(air::camera), aboard.after(water::figures)).in_set(Phase::Move))
-            .add_systems(Update, (turn, card).in_set(Phase::React))
+            .add_systems(Update, (turn, card, errand).in_set(Phase::React))
             .add_systems(Update, draw.in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
 }
@@ -134,6 +139,45 @@ fn shut(mut shut: MessageReader<AppShut>, mut back: MessageWriter<BackToPhone>) 
 }
 fn mark(mut asked: MessageReader<MarkMap>, mut marker: MessageWriter<SetMarker>) {
     marker.write_batch(asked.read().map(|m| SetMarker(Some(m.0))));
+}
+
+/// The parcel's name among the hideouts' boxes.
+const PARCEL: &str = "courier parcel";
+
+/// Which shops take a parcel, and whether it is in the player's arms.
+fn parcels(clock: Res<Clock>, boxes: Res<hideouts::Boxes>, mut arms: ResMut<Arms>, mut doors: ResMut<Doors>, mut last: Local<Option<u32>>) {
+    if boxes.is_changed() {
+        arms.set_if_neq(Arms(boxes.carried.as_ref().map(|c| c.0 == PARCEL)));
+    }
+    if last.replace(clock.hour as u32) != Some(clock.hour as u32) {
+        doors.set_if_neq(Doors(takers(clock.hour)));
+    }
+}
+/// The shops in houses with a counter, still open for some hours. No bank: nobody carries a box into one unasked.
+fn takers(hour: f32) -> Vec<Door> {
+    let sells = |k: ShopKind| {
+        use ShopKind::*;
+        !k.is_stall() && !matches!(k, Bank | Dealer | TowLot | Broker)
+    };
+    let open = |s: &&Shop| sells(s.kind) && s.open(hour) && s.open((hour + courier::OPEN) % 24.0);
+    SHOPS.iter().filter(open).map(|s| Door { name: s.name.into(), at: s.counter }).collect()
+}
+fn parcel(mut asked: MessageReader<Parcel>, mut haul: MessageWriter<hideouts::Haul>) {
+    haul.write_batch(asked.read().map(|p| match p {
+        Parcel::New => hideouts::Haul::New { car: None, name: PARCEL.into(), worth: 0 },
+        Parcel::Handed => hideouts::Haul::Handed,
+    }));
+}
+/// Behind the bars of everybody else.
+const TIME: &str = "z-parcel";
+fn errand(errand: Res<Errand>, mut bars: ResMut<Bars>) {
+    if !errand.is_changed() {
+        return;
+    }
+    match &errand.0 {
+        Some((text, fill, good)) => _ = bars.0.insert(TIME, Bar { text: text.clone(), fill: *fill, good: *good }),
+        None => _ = bars.0.remove(TIME),
+    }
 }
 
 /// Our bar among the others of the HUD; the first by name is shown.
@@ -572,6 +616,19 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
             }
         }
         // They have been made above.
+        Prop::Mug(side) => {
+            use oc_leisure::mugs::{MUG, TALL};
+            let (body, band) = if side == 0 { (0xe8b83a, 0xf4ecd8) } else { (0xb8443a, 0xf4ecd8) };
+            out.cone(Vec3::ZERO, MUG * 0.92, MUG, TALL * 0.3, 10, 0.0, plain(body), false);
+            out.cone(Vec3::Y * TALL * 0.3, MUG, MUG, TALL * 0.25, 10, 0.0, plain(band), false);
+            out.cone(Vec3::Y * TALL * 0.55, MUG, MUG, TALL * 0.45, 10, 0.0, plain(body), false);
+            // What is in it, a little under the rim.
+            out.cone(Vec3::Y * (TALL - 0.012), MUG * 0.9, MUG * 0.9, 0.006, 10, 0.0, plain(0x6a3a1c), true);
+            for (y, long) in [(0.028, 0.03), (0.082, 0.03)] {
+                out.block(Vec3::new(MUG + long / 2.0 - 0.004, y, 0.0), Vec3::new(long, 0.012, 0.014), plain(body));
+            }
+            out.block(Vec3::new(MUG + 0.024, 0.055, 0.0), Vec3::new(0.012, 0.066, 0.014), plain(body));
+        }
         Prop::Racket | Prop::TennisBall => {}
         Prop::Guide => {
             for i in 0..5 {

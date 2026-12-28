@@ -173,14 +173,14 @@ pub(super) fn play(
     let rival = match &s.game {
         Game::Tennis(set) => set.rival(&courts),
         Game::Pool(_) | Game::Darts(_) => l.posts[places::RIVAL].who(),
-        Game::Table(_) => l.posts[places::HOST].who(),
+        Game::Table(_) | Game::Mugs(_) => l.posts[places::HOST].who(),
         Game::Hoops(g) if g.rival.is_some() => l.posts[places::SHOOTER].who(),
         Game::Golf(_, Some(_)) => l.posts[places::PUTTER].who(),
         _ => None,
     };
     let rival = rival.and_then(|e| Some((e, people.get(e).ok()?)));
     let both = match &s.game {
-        Game::Tennis(_) | Game::Pool(_) | Game::Darts(_) | Game::Table(_) | Game::Golf(_, Some(_)) => true,
+        Game::Tennis(_) | Game::Pool(_) | Game::Darts(_) | Game::Table(_) | Game::Mugs(_) | Game::Golf(_, Some(_)) => true,
         Game::Hoops(g) => g.rival.is_some(),
         _ => false,
     };
@@ -242,7 +242,7 @@ pub(super) fn play(
         if *left <= 0.0 || off.length() < 0.02 {
             s.face = None;
         }
-    } else if !matches!(s.game, Game::Arcade(..) | Game::Tennis(_) | Game::Table(_)) {
+    } else if !matches!(s.game, Game::Arcade(..) | Game::Tennis(_) | Game::Table(_) | Game::Mugs(_)) {
         show.turn.x = -keys.step.x * FINE * dt;
     }
     if let Some((spot, _)) = s.spot {
@@ -276,10 +276,11 @@ pub(super) fn play(
         Game::Tennis(_) => {
             matched.0 = rival.and_then(|r| tennis::play(l, &mut s, &now, r.1, &mut show, &mut out));
         }
-        Game::Pool(_) | Game::Darts(_) | Game::Table(_) => {
+        Game::Pool(_) | Game::Darts(_) | Game::Table(_) | Game::Mugs(_) => {
             let (keeper, play) = match s.game {
                 Game::Pool(_) => (places::RIVAL, pool::play as fn(&mut _, &mut _, &_, &_, &mut _, &mut _) -> _),
                 Game::Darts(_) => (places::RIVAL, darts::play as _),
+                Game::Mugs(_) => (places::HOST, mugs::play as _),
                 _ => (places::HOST, tables::play as _),
             };
             if let Some((who, body)) = rival
@@ -337,6 +338,9 @@ fn rest(l: &mut Leisure, body: &Body, clock: &Clock) {
     if p.distance(places::TABLES_AT) < 30.0 {
         let busy = l.session.as_ref().and_then(|s| if let Game::Table(t) = &s.game { Some(t.which) } else { None });
         tables::idle(l, busy);
+        if !running(l, |g| matches!(g, Game::Mugs(_))) {
+            mugs::idle(l);
+        }
     }
     if p.distance(places::POOL) < 45.0 {
         let hangs = at(places::BOARD + Vec3::Y * l.floors.pool);
@@ -388,6 +392,7 @@ fn again(l: &mut Leisure, s: &mut Session, cash: i64, out: &mut Out) {
         Game::Pool(_) => Fun::Pool,
         Game::Darts(_) => Fun::Darts,
         Game::Table(t) => Fun::Table(t.which),
+        Game::Mugs(_) => Fun::Mugs,
         Game::Fish(_) | Game::Pot(_) | Game::Tennis(_) => return,
     };
     let price = l.price(fun);

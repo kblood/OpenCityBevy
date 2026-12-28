@@ -318,6 +318,8 @@ pub enum Haul {
     New { car: Option<Entity>, name: String, worth: i64 },
     /// All that lie in one car, into another; without one they are gone.
     Over { from: Entity, to: Option<Entity> },
+    /// What is in the player's arms goes to somebody else.
+    Handed,
 }
 
 /// All boxes in the player's arms and in cars: name and worth. Written by this crate each frame.

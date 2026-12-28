@@ -204,7 +204,7 @@ fn places(folder: &Path) -> Vec<(&'static str, Vec3)> {
         oc_leisure::hoops::SPOTS
             .into_iter()
             .chain(CABINETS)
-            .chain([GOLF_DESK, RANGE_DESK, STALL, oc_leisure::toss::STAND, POOL + Vec2::Y * 2.05])
+            .chain([oc_leisure::places::COURIER_DESK, GOLF_DESK, RANGE_DESK, STALL, oc_leisure::toss::STAND, POOL + Vec2::Y * 2.05])
             .collect(),
     );
     put("a keeper of a game", KEEPERS.iter().map(|k| k.at).collect());

@@ -4,7 +4,7 @@
 use crate::{
     font, golf,
     hoops::{self, BOARD_Z, RIM},
-    places::{ARCADE, CABINETS, COURT, KEEPERS, PIERS, POOL, STALL, TABLES, TABLES_AT, TOP},
+    places::{ARCADE, CABINETS, COURIER, COURIER_DESK, COURT, KEEPERS, MUGS, PIERS, POOL, STALL, TABLES, TABLES_AT, TOP},
     pool,
     range::{self, STAND},
     tables::{COLUMNS, FOOT, HOLE, ROWS},
@@ -165,6 +165,23 @@ fn course(y: f32) -> Vec<Block> {
     k.sign("MINI GOLF", desk + Vec2::new(0.0, 1.7), 2.62, 0.12, Side::South, GREEN, WHITE);
     k.out
 }
+/// Where the parcels are: a hut like the greenkeeper's, with some of them behind the counter.
+fn courier(y: f32) -> Vec<Block> {
+    let mut k = Kit::new(y);
+    let desk = KEEPERS[COURIER].at;
+    k.put(desk + Vec2::new(0.0, 1.2), 0.0, (3.2, 1.0, 0.5), WOOD);
+    k.put(desk + Vec2::new(0.0, -1.3), 0.0, (3.4, 2.5, 0.12), NAVY);
+    for side in [-1.0, 1.0] {
+        k.put(desk + Vec2::new(1.64 * side, 0.0), 0.0, (0.12, 2.5, 2.6), NAVY);
+    }
+    k.put(desk + Vec2::new(0.0, 0.1), 2.5, (3.9, 0.12, 3.4), DARK);
+    k.sign("PARCELS", desk + Vec2::new(0.0, 1.7), 2.62, 0.12, Side::South, NAVY, WHITE);
+    for (x, foot, wide) in [(-1.1, 0.0, 0.7), (-1.05, 0.5, 0.5), (1.1, 0.0, 0.6), (1.15, 0.5, 0.45), (0.45, 0.0, 0.5)] {
+        k.put(desk + Vec2::new(x, -0.9), foot, (wide, 0.5, 0.5), 0xb58a4f);
+        k.paint(desk + Vec2::new(x, -0.9), foot + 0.004, (0.07, 0.5, 0.506), 0xd8c49a);
+    }
+    k.out
+}
 /// The felt lies this high over the pavement.
 pub const FELT: f32 = 0.05;
 
@@ -210,6 +227,16 @@ fn tables(y: f32) -> Vec<Block> {
         if i > 0 {
             k.paint(t, TOP - 0.004, (1.22, 0.005, 0.72), [0, 0x2a6448, 0x6a2c34][i]);
         }
+    }
+    // The long one for the mugs, with a line before each edge.
+    let half = crate::mugs::HALF;
+    for z in [-0.85, 0.85] {
+        k.put(MUGS + Vec2::Y * z, 0.0, (0.44, TOP - 0.05, 0.1), DARK);
+    }
+    k.put(MUGS, 0.3, (0.08, 0.1, 1.6), DARK);
+    k.put(MUGS, TOP - 0.05, (half.x * 2.0, 0.05, half.y * 2.0), WOOD);
+    for z in [-1.0, 1.0] {
+        k.paint(MUGS + Vec2::Y * z * (half.y - 0.15), TOP - 0.004, (half.x * 2.0 - 0.06, 0.007, 0.02), 0xe8e4d8);
     }
     let (t, bar, deep) = (TABLES[0], 0.012, 0.05);
     let (wide, high) = (COLUMNS as f32 * HOLE, ROWS as f32 * HOLE);
@@ -405,6 +432,7 @@ pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
         ("leisure/arcade".to_owned(), arcade(ground(ARCADE))),
         ("leisure/pool".to_owned(), table(ground(POOL))),
         ("leisure/tables".to_owned(), tables(ground(TABLES_AT))),
+        ("leisure/courier".to_owned(), courier(ground(COURIER_DESK))),
         ("leisure/court".to_owned(), court(ground(COURT))),
         ("leisure/toss".to_owned(), crates(ground(toss::STAND))),
         ("leisure/range".to_owned(), shooting(ground(Vec2::new(STAND.x, STAND.z)))),

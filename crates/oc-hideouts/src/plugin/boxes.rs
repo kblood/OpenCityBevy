@@ -4,7 +4,7 @@ use super::*;
 use crate::layout::What as Kind;
 
 /// Names of boxes that do not come from a hideout.
-const OTHERS: [&str; 16] = [
+const OTHERS: [&str; 17] = [
     "toolbox",
     "box of car radios",
     "box of spare parts",
@@ -21,6 +21,7 @@ const OTHERS: [&str; 16] = [
     "set of drills",
     "box of parcels",
     "case of fishing gear",
+    "courier parcel",
 ];
 
 /// The name as this crate keeps it.
@@ -41,6 +42,7 @@ pub(super) fn haul(
     let had = g.carried;
     for m in asked.read() {
         match m {
+            Haul::Handed => g.carried = None,
             Haul::Into(car) => g.stowed.extend(g.carried.take().map(|load| (*car, load))),
             Haul::OutOf(car) if g.carried.is_none() && g.dragged.is_none() => {
                 g.carried = g.stowed.iter().rposition(|s| s.0 == *car).map(|i| g.stowed.remove(i).1);

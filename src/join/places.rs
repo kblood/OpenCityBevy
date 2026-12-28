@@ -84,7 +84,7 @@ fn nobody_of_the_city_life_stands_or_walks_where_others_play_and_wait() {
         }
     }
     // Where players and keepers of the games stand, where people wait for a bus or the ferry, and where boats lie.
-    let mut taken: Vec<Vec2> = vec![GOLF_DESK, RANGE_DESK, STALL, oc_leisure::toss::STAND];
+    let mut taken: Vec<Vec2> = vec![GOLF_DESK, RANGE_DESK, STALL, games::COURIER_DESK, oc_leisure::toss::STAND];
     taken.extend(hoops::SPOTS);
     taken.extend(CABINETS.map(|c| c + Vec2::Y * PLAYS));
     taken.extend(KEEPERS.iter().map(|k| k.at));

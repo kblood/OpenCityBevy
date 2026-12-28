@@ -853,3 +853,87 @@ fn the_phone_tells_where_they_bite_and_marks_it() {
     assert!(t.get::<Menu>().owner.is_empty() && t.get::<Pressed>().focus == Focus::Game);
     assert_eq!(t.get_mut::<Messages<AppShut>>().drain().count(), 1);
 }
+
+#[test]
+fn a_mug_goes_along_the_table_until_somebody_has_three() {
+    use crate::{
+        places::{HOST, MUGS, MUGS_END},
+        pool::Side,
+        wants::Partner,
+    };
+    let mut t = Test::new(over(MUGS + Vec2::Y * (MUGS_END + 0.2), 0.0), 15);
+    t.run(5);
+    assert!(t.get::<Prompt>().text.contains("MUG"), "{}", t.get::<Prompt>().text);
+    assert!(t.place(Prop::Mug(0)).is_some() && t.place(Prop::Mug(1)).is_some());
+    let cash = t.get::<Wallet>().cash;
+    let me = t.app.world_mut().query_filtered::<Entity, With<Player>>().single(t.app.world()).unwrap();
+    let full = Health { now: 50.0, full: 100.0, armour: 0.0 };
+    t.app.world_mut().entity_mut(me).insert(full);
+    t.tap(Action::Interact, 1);
+    let rival = t.get::<Leisure>().posts[HOST].who().unwrap();
+    let mut bars = 0;
+    for n in 0..60_000 {
+        assert!(n < 59_999, "it never ends");
+        let (over, mine, on, power) = {
+            let Some(Session { game: Game::Mugs(b), .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+            let m = &b.mugs;
+            (m.over, m.ready() && m.turn == Side::Me, m.charge.on(), m.charge.power())
+        };
+        if over {
+            break;
+        }
+        assert_eq!(t.get::<Partner>().0.map(|p| p.0), Some(rival));
+        bars += usize::from(t.get::<Playing>().bar.is_some());
+        if mine { charged(&mut t, on, power, 0.67) } else { t.run(1) }
+    }
+    t.run(2);
+    let won = t.get::<Leisure>().book.best("mugs").is_some();
+    assert!(bars > 20 && t.get::<Playing>().text.contains(if won { "You win" } else { "They win" }));
+    assert_eq!(t.get::<Wallet>().cash, cash);
+    assert_eq!(t.app.world().get::<Health>(me).unwrap().now, if won { 60.0 } else { 50.0 });
+}
+
+#[test]
+fn a_parcel_goes_from_the_desk_to_a_shop() {
+    use crate::{
+        courier::{Door, LATE, PAY},
+        places::COURIER_DESK,
+        wants::{Arms, Doors, Errand, Parcel},
+    };
+    let mut t = Test::new(over(COURIER_DESK, 0.0), 0);
+    let asked = |t: &mut Test| t.get_mut::<Messages<Parcel>>().drain().collect::<Vec<_>>();
+    t.run(5);
+    t.tap(Action::Interact, 1);
+    assert!(asked(&mut t).is_empty() && t.get::<Leisure>().run.is_none(), "no shop is open");
+    let shop = over(COURIER_DESK + Vec2::X * 300.0, 0.0);
+    *t.get_mut::<Doors>() = Doors(vec![Door { name: "The Shop".into(), at: flat(shop) }]);
+    for (late, pays) in [(false, PAY), (true, LATE)] {
+        let me = t.me;
+        t.app.world_mut().get_mut::<Body>(me).unwrap().at = over(COURIER_DESK, 0.0);
+        t.run(20);
+        assert!(t.get::<Prompt>().text.contains("TAKE A PARCEL"), "{}", t.get::<Prompt>().text);
+        t.tap(Action::Interact, 1);
+        assert_eq!(asked(&mut t), [Parcel::New]);
+        *t.get_mut::<Arms>() = Arms(Some(true));
+        t.run(3);
+        assert!(t.get::<Errand>().0.as_ref().is_some_and(|e| e.2) && t.get::<Blips>().0.contains_key("leisure/parcel"));
+        assert!(t.get::<Prompt>().text.contains("BACK"), "{}", t.get::<Prompt>().text);
+        if late {
+            t.get_mut::<Leisure>().run.as_mut().unwrap().left = 0.01;
+        }
+        t.app.world_mut().get_mut::<Body>(me).unwrap().at = shop;
+        *t.get_mut::<Arms>() = Arms(None);
+        t.run(3);
+        let cash = t.get::<Wallet>().cash;
+        t.tap(Action::Interact, 1);
+        assert!(asked(&mut t).is_empty() && t.get::<Leisure>().run.is_some(), "it lies in the car");
+        *t.get_mut::<Arms>() = Arms(Some(true));
+        t.run(3);
+        t.tap(Action::Interact, 1);
+        assert_eq!((asked(&mut t), t.get::<Wallet>().cash), (vec![Parcel::Handed], cash + pays));
+        *t.get_mut::<Arms>() = Arms(None);
+        t.run(2);
+        assert!(t.get::<Errand>().0.is_none() && !t.get::<Blips>().0.contains_key("leisure/parcel"));
+    }
+    assert_eq!(t.get::<Leisure>().book.best("courier"), Some(2));
+}
