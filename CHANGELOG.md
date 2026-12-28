@@ -4,6 +4,15 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.79 · 28 December 2026
+
+Lights and an anchor for the boats.
+
+- Every boat has its lanterns: red to port, green to starboard, white over the stern and a lamp in the bow that lights the water ahead. They come on by themselves in the dark, and L puts them out.
+- The brake drops the anchor once the boat lies still, with a splash and a chain at the bow. It comes up as soon as you sail on.
+- The list of keys at the wheel of a boat names the anchor.
+- For testers: one script plays all 32 main missions in a single game, tries a lost one again and tells how each went.
+
 ## 0.5.78 · 28 December 2026
 
 Two new friends, and houses that look lived in.
