@@ -383,7 +383,6 @@ fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
     for (who, seat) in crew.into_iter().zip([0, 2]) {
         app.world_mut().write_message(GetIn { who, car: boat, seat, force: false });
     }
-    app.world_mut().entity_mut(boat).insert(Sail { to: Vec2::new(760.0, 90.0), pace: 1.0, stop: 12.0 });
     run(&mut app, 3);
     assert_eq!(app.world().get::<Vehicle>(boat).unwrap().seats, [Some(crew[0]), None, Some(crew[1]), None]);
     // Beside the police boat a key gives nobody a ride, nor when they are being arrested; the crew lifts whoever is cuffed aboard.
@@ -396,9 +395,23 @@ fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
     assert!(app.world().get::<Seated>(me).is_none());
     app.world_mut().entity_mut(me).insert(Act::Cuffed);
     app.world_mut().get_mut::<Body>(me).unwrap().at = swimmer + Vec3::X * 4.0;
-    app.world_mut().write_message(GetIn { who: me, car: boat, seat: 1, force: false });
-    run(&mut app, 2);
-    assert_eq!(app.world().get::<Seated>(me).map(|s| s.seat), Some(1));
+    // Up over the side and to the bench, all of it seen.
+    let mut was = body(&app, me).at;
+    for i in 0.. {
+        if app.world().get::<Seated>(me).is_none() {
+            app.world_mut().write_message(GetIn { who: me, car: boat, seat: 1, force: false });
+        }
+        run(&mut app, 1);
+        let now = body(&app, me).at;
+        assert!(i < 4 || now.distance(was) < 1.1, "{} m in one frame, {i}", now.distance(was));
+        was = now;
+        if app.world().get::<Seated>(me).is_some_and(|s| s.car == boat && s.seat == 1) {
+            assert!(i > 60, "aboard after {i} frames");
+            break;
+        }
+        assert!(i < 30 * 12, "at {now}");
+    }
+    app.world_mut().entity_mut(boat).insert(Sail { to: Vec2::new(760.0, 90.0), pace: 1.0, stop: 12.0 });
     // A seaplane floats on the straight way there.
     let plane = place(830.0, 45.0);
     app.world_mut().spawn((Body { at: plane, ..default() }, OffRoad::Aircraft));

@@ -3,6 +3,10 @@
 use super::*;
 use crate::downed::{Trip, bill, wake_at};
 
+/// So long at most the police need to get somebody aboard, and so long it has been light then.
+const HAULED: f32 = 9.0;
+const ABOARD: f64 = 0.8;
+
 /// The trip the player is on, if any.
 #[derive(Resource, Default)]
 pub struct Away(Option<Trip>);
@@ -26,6 +30,7 @@ pub fn travel(
     mut teleport: MessageWriter<Teleport>,
     mut pay: MessageWriter<Pay>,
     (mut setback, mut notice): (MessageWriter<Setback>, MessageWriter<Notice>),
+    mut hauled: Local<f32>,
 ) {
     let now = clock.seconds;
     let Some(mut p) = folk.iter_mut().find(|p| p.player) else { return };
@@ -40,6 +45,7 @@ pub fn travel(
     }
     if away.0.is_none() && (p.dead.is_some() || cuffed) {
         away.0 = Some(Trip { arrested: p.dead.is_none(), since: now, moved: false });
+        *hauled = 0.0;
         p.fight.drop_everything(now);
         if p.dead.is_none() {
             // Cuffed with nothing in the hand; the weapons themselves are gone when the screen is dark.
@@ -51,6 +57,11 @@ pub fn travel(
         }
     }
     let Some(trip) = &mut away.0 else { return };
+    // Out of the water into a boat it takes longer: it stays light until they are aboard.
+    if trip.arrested && !trip.moved && *hauled < HAULED && p.motion.as_deref() == Some(&Motion::Guided) {
+        *hauled += clock.dt;
+        trip.since = trip.since.max(now - ABOARD);
+    }
     if trip.move_now(now) {
         trip.moved = true;
         let (at, yaw) = wake_at(trip.arrested, p.body.at);

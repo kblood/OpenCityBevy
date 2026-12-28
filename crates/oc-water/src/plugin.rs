@@ -737,14 +737,15 @@ fn answer_get_in(
         // They are put down in its very middle, and slide off its side before they can sit. An empty boat would be taken for one
         // that is free.
         let new = near && made.get(g.car).is_ok_and(|m| clock.seconds - m.0 < 3.0);
-        // The police lift whoever they have cuffed over the side.
+        // The police haul whoever they have cuffed over the side, also from a little farther off.
         let lifted = *act == Act::Cuffed;
-        let own = craft.course.is_some_and(|c| c.2 == g.who) || new && crew() || vehicle.keeper == Keeper::Police && (lifted || crew());
+        let own = craft.course.is_some_and(|c| c.2 == g.who) || new && crew() || vehicle.keeper == Keeper::Police && crew();
         let there = vehicle.seats.get(seat).copied().flatten();
         // Beside the seat by now, and whoever sits there has to go.
         let arrived = steppers.get(g.who).is_ok_and(|s| s.car == g.car && s.goal == Goal::Seat(seat) && s.t >= s.seconds)
             || swimmers.get(g.who).is_ok_and(|h| h.is_some_and(|h| h.car == g.car && h.goal == Goal::Seat(seat) && h.t >= GRABS + HAULS));
         let own = own || arrived;
+        let near = near || lifted && vehicle.keeper == Keeper::Police;
         if !near && !own && !player && swimmers.contains(g.who) && body.at.distance(craft.boat.at) < 40.0 {
             // Asked again and again until they sit.
             commands.entity(g.who).try_insert(Boards { car: g.car, until: clock.seconds + 1.0 });
