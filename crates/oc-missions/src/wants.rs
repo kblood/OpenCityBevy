@@ -349,3 +349,7 @@ pub struct CarFetched {
     pub car: u32,
     pub body: Option<Entity>,
 }
+
+/// Somebody who comes along with the player and gets into the same car: a cab waits for them. **Core** writes it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Along(pub Option<Entity>);

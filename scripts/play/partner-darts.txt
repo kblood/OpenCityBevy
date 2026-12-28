@@ -1,0 +1,50 @@
+# Darts and mugs against the friend.
+#   node scripts/smoke.mjs --play scripts/play/partner-darts.txt --out test-results/partner-darts
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 13
+place 99 66 -150
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 45
+walk 95.2 62.4
+wait 1
+turn -90 0
+reads 20 AGAINST KIM
+tap r
+wait 3
+tap fire
+wait 1.2
+tap fire
+wait 1.2
+tap fire
+wait 6
+shot 01-the-friend-throws
+wait 3
+shot 02-still
+wait 6
+tap e
+wait 2
+place 98.5 73 200
+partner near 30
+walk 96.6 69.4 15
+wait 1
+turn 180 0
+reads 20 AGAINST KIM
+tap r
+wait 5
+shot 03-mugs
+hold space 0.98
+wait 4.5
+shot 04-theirs
+wait 4
+tap e
+wait 1
+partner near 10

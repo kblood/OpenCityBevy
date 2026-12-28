@@ -5,6 +5,7 @@
 //! Cost: one look at the people round the player ten times a second, and only while a friend is there.
 
 use super::{super::rob::Robberies, super::sitting::Sitting, *};
+use oc_citylife::wants as fair;
 use oc_economy::wants as economy;
 use oc_leisure::wants as fun;
 use oc_police::wants as police;
@@ -227,7 +228,7 @@ const ASKED: f32 = 14.0;
 pub(super) fn plays_with(
     mut p: ResMut<Partner>,
     clock: Res<Clock>,
-    (mut friend, goes): (ResMut<fun::Friend>, Res<fun::FriendGoes>),
+    (mut friend, goes, shared): (ResMut<fun::Friend>, Res<fun::FriendGoes>, Res<fair::Shared>),
     mut over: MessageReader<fun::Friendly>,
     player: Query<(&Body, Has<Seated>), With<Player>>,
     folk: Query<(&Body, Has<Seated>, Has<Dead>), Without<Player>>,
@@ -235,7 +236,9 @@ pub(super) fn plays_with(
 ) {
     let p = &mut *p;
     let who = p.follows();
-    let runs = goes.0.is_some();
+    // To a game, or up to the big wheel.
+    let goes = goes.0.or(shared.goes.map(|to| (to, std::f32::consts::FRAC_PI_2, 3.0)));
+    let runs = goes.is_some();
     let ready = who.zip(player.single().ok()).filter(|(who, (me, seated))| {
         // A course of golf is long, and so is a court.
         let far = if runs { 60.0 } else { ASKED };
@@ -252,7 +255,7 @@ pub(super) fn plays_with(
             n.walker = default();
         }
     } else {
-        n.plays = goes.0;
+        n.plays = goes;
     }
     let i = n.friend;
     if let Some(end) = over.read().last() {

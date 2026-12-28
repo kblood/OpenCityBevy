@@ -67,6 +67,20 @@ pub struct Seat {
     pub velocity: Vec3,
 }
 
+/// Somebody who comes along with the player on foot, and would ride on the wheel with them. **Core** writes it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Company(pub Option<Entity>);
+/// What becomes of them at the wheel. **Written here.**
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shared {
+    /// The wheel waits for them there. **Core** has them walk up to it.
+    pub goes: Option<Vec2>,
+    /// They climb in, ride or climb out: that is ours alone.
+    pub aboard: Option<Entity>,
+    /// The two are over the city.
+    pub high: bool,
+}
+
 /// The radio tells what goes on. **Core** copies it to sound's `RadioNews`.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct News {

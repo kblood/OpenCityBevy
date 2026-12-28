@@ -326,3 +326,8 @@ play/partner-lures.txt 220
 play/partner-bench.txt 120
 play/partner-seats.txt 240
 play/partner-games.txt 220
+play/partner-wheel.txt 220
+play/partner-out.txt 120
+play/partner-cab.txt 180
+play/partner-darts.txt 160
+play/partner-sport.txt 170

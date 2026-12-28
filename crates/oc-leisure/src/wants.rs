@@ -68,6 +68,10 @@ pub enum Prop {
     Fish(u8),
 }
 
+/// Somebody is with the player who carries a second box of fish. **Core** writes it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Helps(pub bool);
+
 /// "Fishing" on the phone: how many kinds they have caught, of how many. None before they began. **Core** makes the row.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct OnPhone(pub Option<(usize, usize)>);

@@ -49,6 +49,8 @@ enum Stand {
 pub const MARK: &str = "Your map mark";
 const COMES: f64 = 120.0;
 const WAITS: f64 = 75.0;
+/// So long after it came, at most, it waits for whoever goes with the player.
+const HOLDS: f64 = 90.0;
 /// Every so many seconds the log has where the cab is.
 const TELLS: f64 = 10.0;
 /// So near the meeting place, standing for so many seconds, it does not try to get any nearer.
@@ -183,7 +185,12 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             e.brake(st);
             e.lights(st, false, 1);
             st.blip("cab", at, BlipIcon::Car, true);
-            if sits {
+            // Whoever comes along gets in too; after a while it goes without them.
+            let mate = st.along.0.filter(|m| {
+                let near = st.at(*m).is_some_and(|p| p.distance(at) < 25.0);
+                sits && near && now - since < HOLDS && st.seat(*m).map(|s| s.car) != Some(car)
+            });
+            if sits && mate.is_none() {
                 cab.stage = Stand::Riding { from: now };
                 e.lights(st, false, 0);
                 let line = format!("{}, right away.", cab.name);

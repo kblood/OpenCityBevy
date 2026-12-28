@@ -249,13 +249,15 @@ pub struct Buyer {
     pub larder: Option<u32>,
     /// Nothing more goes into the pockets.
     pub laden: bool,
+    /// Somebody eats with them.
+    pub company: bool,
 }
 
 pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
     // The combat crate throws away what is more than there is room for: nobody pays for that.
     let lost = |id, n: u32| buyer.fits.room.iter().flatten().any(|(it, room)| *it == id && *room < n.max(1));
     match gives {
-        Gives::Health(_) if buyer.health >= buyer.full - 0.5 => Some("Health is full"),
+        Gives::Health(_) if buyer.health >= buyer.full - 0.5 && !buyer.company => Some("Health is full"),
         Gives::Packed(_) if buyer.laden => Some("Your pockets are full"),
         Gives::Groceries(_) if buyer.larder.is_none() => Some("You have no fridge at home"),
         Gives::Groceries(n) if buyer.larder.is_some_and(|room| room < n) => Some("Your fridge is full"),

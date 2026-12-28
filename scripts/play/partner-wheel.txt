@@ -1,0 +1,50 @@
+# The player and the friend in one cabin of the big wheel: the wheel waits, both climb in, over the city, both step down.
+#   node scripts/smoke.mjs --play scripts/play/partner-wheel.txt --out test-results/partner-wheel
+# Look at: nobody goes through the side of the cabin, two sit side by side, both stand on the platform afterwards.
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 16
+cash 100
+place 582 -119 180
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 45
+walk 582 -126.2
+reads 60 E  RIDE THE WHEEL · $10 for two
+tap e
+wait 0.5
+shot 01-the-player-climbs-in
+wait 2.5
+shot 02-the-friend
+partner aboard 12
+wait 0.3
+shot 03-climbs-in
+wait 4
+turn 40 0.1
+shot 04-side-by-side
+wait 30
+shot 05-at-the-top
+turn 180 0.1
+wait 0.5
+shot 06-from-the-front
+tap e
+reads 5 Off at the bottom
+wait 34
+shot 07-nearly-down
+wait 3
+shot 08-stepping-down
+wait 5
+shot 09-both-on-the-platform
+partner walks 3
+partner near 5
+wait 2
+walk 582 -121
+wait 2
+partner near 3

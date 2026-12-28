@@ -29,7 +29,7 @@ use crate::{
     lights::{self, Lights},
     places::{self, CABINETS, Fun, PIERS, PLAYS},
     range::{self, Range, STAND},
-    records::{BOX, Book, ORDER, Order},
+    records::{Book, ORDER, Order},
     tennis as rules,
     toss::{self, Toss},
     wants::{
@@ -68,6 +68,7 @@ impl Plugin for LeisurePlugin {
             .add_message::<wants::Parcel>()
             .add_message::<wants::Friendly>()
             .init_resource::<wants::Friend>()
+            .init_resource::<wants::Helps>()
             .init_resource::<wants::FriendGoes>()
             .init_resource::<wants::Doors>()
             .init_resource::<wants::Arms>()
@@ -372,11 +373,14 @@ fn offer(
     mut l: ResMut<Leisure>,
     (mut pressed, mut prompt, mut menu): (ResMut<Pressed>, ResMut<Prompt>, ResMut<Menu>),
     (town, wallet, wanted, clock): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Clock>),
-    (held, laden, courts, friend): (Res<Held>, Res<Laden>, Res<Courts>, Res<wants::Friend>),
+    (held, laden, courts, friend, helps): (Res<Held>, Res<Laden>, Res<Courts>, Res<wants::Friend>, Res<wants::Helps>),
     (player, view): (Query<Hero, With<Player>>, Res<View>),
     boats: Boats,
     mut out: Out,
 ) {
+    if l.book.helped != helps.0 {
+        l.book.helped = helps.0;
+    }
     if !l.offered.is_empty()
         || l.session.is_some()
         || l.desk.is_some()
@@ -625,7 +629,7 @@ impl Leisure {
             Fun::Mugs => format!("{{interact}}  MUG ON THE TABLE{}", won("mugs")),
             Fun::Toss => format!("{{interact}}  BALLS INTO CRATES{}", best("toss")),
             Fun::Golf => format!("{{interact}}  SIX HOLES · ${FEE}{}", best("golf")),
-            Fun::Pier(_) if self.book.basket.len() >= BOX => "{interact}  FISH · the box is full, sell on the quay".into(),
+            Fun::Pier(_) if self.book.basket.len() >= self.book.room() => "{interact}  FISH · the box is full, sell on the quay".into(),
             Fun::Pier(_) if self.book.rod => "{interact}  FISH".into(),
             Fun::Pier(_) => format!("{{interact}}  FISH · bait and a lent rod ${BAIT}"),
             Fun::Stall => "{interact}  FISH BUYER · rods and bait".into(),

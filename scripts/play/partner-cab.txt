@@ -1,0 +1,41 @@
+# The player and the friend go home in a cab, which waits until both are in.
+#   node scripts/smoke.mjs --play scripts/play/partner-cab.txt --out test-results/partner-cab
+# Look at: the friend walks to the cab and gets in by the door, and gets out where it stops.
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 13
+cash 300
+place 161 160 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 45
+wait 1
+tap t
+wait 0.8
+choose call a taxi
+wait 0.6
+choose hospital
+reads 90 Your cab is here
+partner cab
+wait 0.5
+shot 05-it-came
+reads 10 RIDE TO
+tap e
+partner rides 15
+wait 1
+shot 06-both-in-the-cab
+wait 6
+shot 07-on-the-way
+reads 5 SKIP
+tap e
+partner walks 12
+wait 2
+partner near 10
+shot 08-there

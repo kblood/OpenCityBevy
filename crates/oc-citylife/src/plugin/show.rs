@@ -32,6 +32,8 @@ fn posture(
     joined: Option<Match>,
 ) -> Option<Posture> {
     match does {
+        // They keep their seat until the cabin is down.
+        Does::Cabin(_) => (g.held && !g.climbs).then(poses::cabin),
         _ if g.state != State::There => None,
         Does::Volley(who) => {
             let arms = volley::arms(who as usize, now);

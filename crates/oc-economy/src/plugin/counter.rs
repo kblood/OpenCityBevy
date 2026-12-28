@@ -141,9 +141,9 @@ pub(super) fn open(
     }
 }
 
-fn buyer(health: &Health, held: &Held, parts: &wants::GunParts, larder: Option<u32>, laden: bool) -> goods::Buyer {
+fn buyer(health: &Health, held: &Held, parts: &wants::GunParts, larder: Option<u32>, laden: bool, table: wants::Table) -> goods::Buyer {
     let holds = held.weapon.clone();
-    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds, fits: parts.0, larder, laden }
+    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds, fits: parts.0, larder, laden, company: table.0 }
 }
 /// Whether a car can be put down before the tow hut, with these standing about.
 pub(super) fn spot_free(cars: &[Vec2]) -> bool {
@@ -165,6 +165,7 @@ pub(super) struct Shelf<'w> {
     boot: Res<'w, wants::Boot>,
     lift: Res<'w, wants::Lift>,
     fence: Res<'w, wants::Fence>,
+    table: Res<'w, wants::Table>,
     pub(super) pockets: ResMut<'w, Pockets>,
 }
 impl Shelf<'_> {
@@ -176,8 +177,11 @@ impl Shelf<'_> {
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             Kind::Guns if to_car && self.boot.near => goods::rows_to_car(&self.boot.room, end.treats(shop.kind)),
             kind => {
-                let mut goods =
-                    goods::rows(kind, &buyer(health, &self.held, &self.parts, estate.larder(end), self.pockets.0.full()), end.treats(kind));
+                let mut goods = goods::rows(
+                    kind,
+                    &buyer(health, &self.held, &self.parts, estate.larder(end), self.pockets.0.full(), *self.table),
+                    end.treats(kind),
+                );
                 if kind == Kind::Guns && self.boot.near {
                     goods.insert(0, goods::where_to(false));
                 }
@@ -197,8 +201,13 @@ pub(super) fn trade(
     (held, end, parts, rebate, boot): (Res<Held>, Res<wants::StoryEnd>, Res<wants::GunParts>, Res<wants::Rebate>, Res<wants::Boot>),
     mut player: Query<(Entity, &Body, &mut Health), With<Player>>,
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
-    (mut give, mut dress, mut sold): (MessageWriter<GiveWeapon>, MessageWriter<wants::Dress>, MessageWriter<wants::Sold>),
-    (fence, mut fenced): (Res<wants::Fence>, MessageWriter<wants::Fenced>),
+    (mut give, mut dress, mut sold, mut eats): (
+        MessageWriter<GiveWeapon>,
+        MessageWriter<wants::Dress>,
+        MessageWriter<wants::Sold>,
+        MessageWriter<wants::Eats>,
+    ),
+    (fence, table, mut fenced): (Res<wants::Fence>, Res<wants::Table>, MessageWriter<wants::Fenced>),
     mut out: Out,
 ) {
     let Some((Counter::Shop(i), id)) = desk.bought.clone() else { return };
@@ -226,7 +235,7 @@ pub(super) fn trade(
     let refused = if to_car {
         boot.room.refusal(item.gives)
     } else {
-        goods::refusal(item.gives, &buyer(&health, &held, &parts, holdings.0.larder(end.0), pockets.0.full()))
+        goods::refusal(item.gives, &buyer(&health, &held, &parts, holdings.0.larder(end.0), pockets.0.full(), *table))
     };
     if let Some(why) = refused {
         dialog.say(why);
@@ -251,7 +260,10 @@ pub(super) fn trade(
         _ if to_car => {}
         goods::Gives::Groceries(n) => holdings.0.meals += n,
         // The list is shut below, and they eat it here.
-        goods::Gives::Health(health) => living.eat(living::Bite { good: item.id, health, pocket: false }),
+        goods::Gives::Health(health) => {
+            living.eat(living::Bite { good: item.id, health, pocket: false });
+            eats.write(wants::Eats(item.id));
+        }
         goods::Gives::Packed(_) => pockets.0.put(item.id),
         goods::Gives::Vest => health.armour = goods::FULL_VEST.max(health.armour),
         goods::Gives::Plates => health.armour = goods::FULL_PLATES,

@@ -5,6 +5,7 @@
 //! Cost: one person who finds their way like an officer; a few searches a second at most, and nothing while they are at home.
 
 mod jobs;
+mod outings;
 mod piers;
 mod wheel;
 
@@ -77,9 +78,9 @@ struct Friend {
     about: &'static str,
     /// How well they shoot.
     skill: f32,
-    /// How far they see trouble coming.
     /// With cue and dart, at tennis and basketball, with the golf club, and at a table, from 0 to 1.
     games: [f32; 4],
+    /// How far they see trouble coming.
     eyes: f32,
     /// Health they can take.
     full: f32,
@@ -87,6 +88,9 @@ struct Friend {
     says: [&'static str; 3],
     /// After a game the player has won, and after one they have won.
     after: [&'static str; 2],
+    /// On the big wheel, at the top and afterwards; and when they eat with the player.
+    wheel: [&'static str; 2],
+    eats: &'static str,
 }
 const FRIENDS: [Friend; 3] = [
     Friend {
@@ -99,6 +103,8 @@ const FRIENDS: [Friend; 3] = [
         full: 120.0,
         says: ["Feet up. Finally.", "I used to fix clocks, you know.", "We should do this more often."],
         after: ["Beaten. I want another go.", "Still got it."],
+        wheel: ["You can see my old shop from here.", "Slow. I like slow."],
+        eats: "Same for me. On my own bill.",
     },
     Friend {
         name: "Robin",
@@ -110,6 +116,8 @@ const FRIENDS: [Friend; 3] = [
         full: 110.0,
         says: ["Nobody behind us. I checked.", "That pigeon has been here since noon.", "I sleep better since I know you."],
         after: ["I saw that coming. Too late.", "You blinked. I saw it."],
+        wheel: ["Nobody can sneak up on us here.", "I counted four police cars."],
+        eats: "I'll have what you have.",
     },
     Friend {
         name: "Kim",
@@ -121,6 +129,8 @@ const FRIENDS: [Friend; 3] = [
         full: 200.0,
         says: ["Good bench. Holds me.", "My mother thinks I sell carpets.", "You are all right, you."],
         after: ["Good game. You buy nothing today.", "Ha! Once more?"],
+        wheel: ["Does this thing carry two of me?", "Again? No? Next time."],
+        eats: "One of those. No, two.",
     },
 ];
 
@@ -149,6 +159,10 @@ struct Bond {
     /// The last day the two sat together, counted from 1; and the last one they played against each other.
     day: u32,
     played: u32,
+    /// The same for the big wheel, for a meal, and for the rounds they gave away.
+    rode: u32,
+    ate: u32,
+    gave: u32,
 }
 
 #[derive(Resource, Default)]
@@ -179,10 +193,16 @@ struct Now {
     shot: f32,
     /// Where the game goes on that they play against the player, which way they look there, and how fast they run.
     plays: Option<(Vec2, f32, f32)>,
+    /// They sit in the big wheel, which moves them.
+    aboard: bool,
+    /// What they are busy with, and until when.
+    moment: Option<(outings::Moment, f64)>,
     /// Seconds on the ground, and how long the player has been helping.
     down: Option<(f32, Option<f32>)>,
     warned: f64,
     lost: f32,
+    /// Where they stand though the player is far away, and for how long: they find no way.
+    stuck: (Vec3, f32),
     since: f64,
     rode: bool,
     /// The car they drive or are to drive.
@@ -209,6 +229,8 @@ impl Now {
             order: Order::Follow,
             walker: default(),
             plays: None,
+            aboard: false,
+            moment: None,
             walks: true,
             asked: 0.0,
             seat: 1,
@@ -218,6 +240,7 @@ impl Now {
             down: None,
             warned: 0.0,
             lost: 0.0,
+            stuck: default(),
             since: now,
             rode: false,
             wheel: None,
@@ -239,6 +262,14 @@ impl Partner {
     /// Whoever comes along with the player right now, and has nothing else to do.
     pub fn follows(&self) -> Option<Entity> {
         self.now.as_ref().filter(|n| n.order == Order::Follow && n.down.is_none() && n.foe.is_none()).map(|n| n.who)
+    }
+    /// Whether they sit in the big wheel.
+    pub fn aboard(&self) -> bool {
+        self.now.as_ref().is_some_and(|n| n.aboard)
+    }
+    /// Whether they have the same to eat as the player.
+    pub fn eats(&self) -> bool {
+        self.now.as_ref().is_some_and(|n| n.moment.is_some_and(|m| m.0 == outings::Moment::Eats))
     }
     /// Whether they are after somebody.
     pub fn fights(&self) -> bool {
@@ -277,6 +308,7 @@ impl Plugin for PartnerJoin {
                 (
                     (load, menu, comes, grudges, points_out).chain(),
                     (jobs::takings, jobs::covers, minds, jobs::lures, wheel::drives, looks_out, jobs::sits_with, jobs::plays_with).chain(),
+                    (outings::is_there, outings::rides_with, outings::has_the_same).chain(),
                 )
                     .chain()
                     .in_set(Phase::Think)
@@ -338,6 +370,8 @@ enum Pick {
     Bail(usize),
     /// The police are to follow them.
     Lure,
+    /// Rounds for the player's guns.
+    Rounds,
 }
 
 /// What the cars around allow. `drive` is the car they could drive, or why they cannot.
@@ -350,6 +384,8 @@ struct Offer {
     cash: i64,
     /// The police are after the player: whether there is a car to lead them away with.
     lure: Option<bool>,
+    /// Whether they can hand over rounds, or why not.
+    rounds: Option<Result<(), &'static str>>,
 }
 
 fn rows(p: &Partner, story: bool, hour: f64, offer: Offer) -> Vec<(Pick, MenuRow, String)> {
@@ -379,6 +415,10 @@ fn rows(p: &Partner, story: bool, hour: f64, offer: Offer) -> Vec<(Pick, MenuRow
             let share = jobs::half(n.take);
             let why = (offer.cash < share).then_some("You don't have that much on you.");
             rows.push(row(Pick::Split, "Split the money".into(), dollars(share), why, "Their half of what the two of you took."));
+        }
+        if let Some(can) = offer.rounds {
+            let note = "A few for each gun you carry. Once a day.";
+            rows.push(row(Pick::Rounds, "Any rounds to spare?".into(), String::new(), can.err(), note));
         }
         if let Some(car) = offer.lure {
             let why = (!car).then_some("There is no car for them here.");
@@ -445,6 +485,7 @@ fn say(out: &mut MessageWriter<Say>, friend: usize, text: &str) {
 }
 
 fn menu(
+    mut commands: Commands,
     mut p: ResMut<Partner>,
     (clock, step, wanted, held): (Res<Clock>, Res<Step>, Res<Wanted>, Res<Held>),
     mut desk: Desk,
@@ -485,6 +526,15 @@ fn menu(
         && !(my_seat.is_some() && seat.map(|s| s.car) == my_seat.map(|s| s.car))
     {
         offer.lure = Some(n.wheel.is_some() || seat.is_none() && a_car(&kept, &cars, b.at).is_some());
+    }
+    let day = clock.day + 1;
+    if let Some(n) = p.now.as_ref().filter(|n| n.order != Order::Leave && n.down.is_none()) {
+        let near = !seated && folk.get(n.who).is_ok_and(|f| f.1.is_none() && f.0.at.distance(me.at) < TALKS);
+        offer.rounds = Some(match () {
+            _ if p.bonds[n.friend].gave == day => Err("That was all they had today."),
+            _ if !near || n.moment.is_some() || n.aboard => Err("Not from here."),
+            _ => Ok(()),
+        });
     }
     let rows = rows(&p, !step.mission.is_empty(), hours(&clock), offer);
     let mut chosen = if ours { desk.menu.chosen.min(rows.len() - 1) } else { p.chosen };
@@ -585,6 +635,17 @@ fn menu(
                         n.lure = jobs::Lure::new(clock.seconds);
                         say(&mut desk.say, n.friend, "Get your head down. I'll take them for a drive.");
                     }
+                }
+                Pick::Rounds => {
+                    let friend = p.chosen_friend();
+                    p.bonds[friend].gave = day;
+                    if let Some(n) = &mut p.now {
+                        n.moment = Some((outings::Moment::Hands { got: false }, clock.seconds + outings::HANDS_OVER));
+                        for who in [n.who, my_id] {
+                            commands.entity(who).try_insert(Pastime::Take);
+                        }
+                    }
+                    say(&mut desk.say, friend, "Here. Don't waste them.");
                 }
                 Pick::Hold(holds) => {
                     if let Some(n) = &mut p.now {
@@ -740,8 +801,14 @@ fn comes(
         return;
     }
     // They lost each other: they come after, and are there again when the player has stopped somewhere.
-    let astray = far > LOST || (body.at.y - me.at.y).abs() > 6.0;
-    n.lost = if n.order == Order::Follow && astray && !rides && n.down.is_none() { n.lost + clock.dt } else { 0.0 };
+    let idle = rides || n.aboard || n.plays.is_some() || n.moment.is_some() || n.foe.is_some() || n.wheel.is_some() || seated.is_some();
+    n.stuck = if n.order == Order::Follow && !idle && far > 9.0 && body.at.distance(n.stuck.0) < 1.5 {
+        (n.stuck.0, n.stuck.1 + clock.dt)
+    } else {
+        (body.at, 0.0)
+    };
+    let astray = far > LOST || n.stuck.1 > 9.0 || (body.at.y - me.at.y).abs() > 6.0;
+    n.lost = if n.order == Order::Follow && astray && !rides && !n.aboard && n.down.is_none() { n.lost + clock.dt } else { 0.0 };
     if n.lost > 3.0 && !dead && (body.at.y - me.at.y).abs() > 6.0 && lifts.brings(&rooms, n.who, body.at, me.at) {
         // A minute, if need be: the towers are high.
         (n.lost, n.walker) = (-25.0, default());
@@ -754,7 +821,7 @@ fn comes(
         && let Some(at) = place(&town, &view, me.at, &plans(&cars, me.at), &mut p.dice)
     {
         teleport.write(Teleport { who: n.who, at, yaw: facing(flat(at), flat(me.at)) });
-        (n.lost, n.walker) = (0.0, default());
+        (n.lost, n.stuck, n.walker) = (0.0, default(), default());
         say(&mut talk, n.friend, "There you are. I had to take a cab.");
     }
 }
@@ -1040,7 +1107,13 @@ fn minds(
         (n.walker, n.asked) = (default(), 0.0);
     }
 
-    if sitting.has(n.who) {
+    if sitting.has(n.who) || n.aboard {
+        return;
+    }
+    // Eating, or handing something over.
+    if n.moment.is_some() && foe.is_none() {
+        act.set_if_neq(Act::Move);
+        *walk = Walk { way: Vec2::ZERO, speed: 0.0, face: Some(facing(at, mine)), jump: false };
         return;
     }
 
@@ -1048,7 +1121,7 @@ fn minds(
     if let Some((to, face, most)) = n.plays {
         let off = to - at;
         let gap = off.length();
-        let speed = if gap > 0.04 { (gap * 5.0).min(if gap > 3.0 { most.max(3.6) } else { most.min(3.6).max(1.7) }) } else { 0.0 };
+        let speed = if gap > 0.04 { (gap * 5.0).min(if gap > 3.0 { most.max(3.6) } else { most.clamp(1.7, 3.6) }) } else { 0.0 };
         // Straight there, or round what is between.
         let near = plans(&cars, body.at);
         let way = if gap < 0.8 || nav::clear(&town.solids, body.at, to, &near) {
@@ -1256,7 +1329,7 @@ fn save(mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>, p: Res<
 mod tests {
     use super::*;
 
-    const NONE: Offer = Offer { drive: None, away: false, cash: 0, lure: None };
+    const NONE: Offer = Offer { drive: None, away: false, cash: 0, lure: None, rounds: None };
 
     /// They have a mind of their own about whom to shoot.
     #[test]

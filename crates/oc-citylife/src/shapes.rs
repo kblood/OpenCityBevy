@@ -772,9 +772,12 @@ fn cabin(s: &mut Site) {
     s.block(vec3(0.0, 0.24, -0.42), vec3(1.25, 0.4, 0.42), 0x6b4d31);
     s.block(vec3(0.0, 0.42, -0.64), vec3(1.35, 0.9, 0.06), WHITE);
     s.block(vec3(0.0, 0.32, 0.63), vec3(1.35, 0.6, 0.06), WHITE);
+    // One side is whole, the one to the platform has a way in.
+    s.block(vec3(0.66, 0.34, 0.0), vec3(0.05, 0.64, 1.3), RED);
+    s.block(vec3(-0.66, 0.34, -0.36), vec3(0.05, 0.64, 0.58), RED);
+    s.block(vec3(-0.66, 0.34, 0.6), vec3(0.05, 0.64, 0.1), RED);
     for x in [-0.66, 0.66] {
-        s.block(vec3(x, 0.34, 0.0), vec3(0.05, 0.64, 1.3), RED);
-        s.block(vec3(x, 1.2, 0.0), vec3(0.06, 1.9, 0.06), STEEL);
+        s.block(vec3(x, 1.2, -0.1), vec3(0.06, 1.9, 0.06), STEEL);
     }
     s.round(vec3(0.0, wheel::HANG - 0.05, 0.0), vec3(1.7, 0.3, 0.3), RED);
 }

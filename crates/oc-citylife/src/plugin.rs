@@ -48,6 +48,7 @@ pub struct CitylifePlugin;
 impl Plugin for CitylifePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Built>().init_resource::<Lamps>().init_resource::<Stalls>().init_resource::<Rider>();
+        app.init_resource::<Company>().init_resource::<Shared>();
         app.init_resource::<Courts>().init_resource::<Joined>();
         app.init_resource::<Places>().init_resource::<ride::Wheel>();
         app.add_message::<News>().add_message::<Return>().add_message::<Witnessed>().add_message::<CallStopped>().add_message::<Shell>();

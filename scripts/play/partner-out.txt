@@ -1,0 +1,45 @@
+# With the friend to the diner, where they have the same, then rounds from their pocket.
+#   node scripts/smoke.mjs --play scripts/play/partner-out.txt --out test-results/partner-out
+# Look at: two who eat, the hand that takes the rounds.
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 13
+cash 300
+place 100.97 141 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 45
+walk 102.6 151.6
+put 102.0 0.16 152.2 0
+reads 5 MARROW DINER
+wait 1.5
+tap e
+wait 1
+shot 01-the-diner
+choose breakfast
+wait 0.4
+tap enter
+partner eats 4
+wait 1.5
+shot 02-both-eat
+wait 4
+tap backspace
+wait 1
+partner near 5
+partner meet
+wait 1
+reads 5 TALK TO KIM
+tap e
+wait 0.6
+shot 03-what-they-can-do
+choose rounds
+wait 0.5
+shot 04-hands-over
+wait 1.5

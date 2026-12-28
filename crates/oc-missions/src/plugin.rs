@@ -82,7 +82,8 @@ impl Plugin for MissionsPlugin {
             .add_message::<CarFetched>()
             .init_resource::<OwnCars>()
             .init_resource::<Laden>()
-            .init_resource::<Armed>();
+            .init_resource::<Armed>()
+            .init_resource::<Along>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));

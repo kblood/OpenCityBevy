@@ -938,6 +938,28 @@ fn a_cab_comes_drives_and_is_paid() {
     assert_eq!(game.ours(), 0);
 }
 
+/// The player sits in it already, and it stays until whoever goes with them does too.
+#[test]
+fn a_cab_waits_for_a_friend() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -60.0, -7.0);
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    assert!(game.until(90.0, |g| g.told("Your cab is here")));
+    let car = game.extra("cab");
+    let cab = game.at(car);
+    let near = Body { at: Vec3::new(cab.x + 4.0, 0.0, cab.y - 4.0), ..default() };
+    let friend = game.app.world_mut().spawn((near, Person { role: Role::Story, seed: 3 })).id();
+    game.app.insert_resource(Along(Some(friend)));
+    game.put(hero, cab.x, cab.y - 2.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(8.0);
+    assert!(game.app.world().get::<Seated>(hero).is_some() && game.at(car).distance(cab) < 0.5, "it left without them");
+    game.app.world_mut().entity_mut(friend).insert(Seated { car, seat: 1 });
+    assert!(game.until(90.0, |g| g.told("Hospital - $")), "at {}", game.at(hero));
+}
+
 /// It used to creep along the whole row and stop behind each of them.
 #[test]
 fn a_cab_drives_past_the_parked_cars_and_stops_beside_them() {

@@ -1,0 +1,45 @@
+# Basketball and mini golf against the friend.
+#   node scripts/smoke.mjs --play scripts/play/partner-sport.txt --out test-results/partner-sport
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 13
+cash 50
+place 118 50 0
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 45
+walk 112 43 20
+reads 20 AGAINST KIM
+tap r
+wait 3
+hold space 0.7
+wait 3
+shot 01-the-friend-too
+wait 3
+hold space 0.7
+wait 3
+shot 02-later
+tap e
+wait 1
+place 51 70 180
+partner near 45
+walk 51 66.8 20
+reads 20 AGAINST KIM
+tap r
+wait 8
+shot 03-the-first-tee
+hold space 0.8
+wait 6
+shot 04-their-putt
+wait 6
+shot 05-later
+tap e
+wait 1
+partner near 30

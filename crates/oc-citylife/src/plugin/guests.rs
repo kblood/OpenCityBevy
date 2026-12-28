@@ -46,7 +46,9 @@ pub(crate) struct Guest {
     /// So many of the places on the way in, [`Spot::by`], are behind them.
     legs: usize,
     /// It is we who hold them to their spot, and not the water or somebody else: only then may we let them go.
-    held: bool,
+    pub(super) held: bool,
+    /// On the way out of a cabin of the wheel, at the bottom.
+    pub(super) climbs: bool,
 }
 /// So near to one of the places on their way they turn to the next.
 const TURNS: f32 = 0.7;
@@ -71,6 +73,7 @@ impl Guest {
             progress: Progress::default(),
             legs: 0,
             held: false,
+            climbs: false,
         }
     }
 
@@ -228,11 +231,17 @@ pub(super) fn minds(
         if let Does::Cabin(c) = spot.does
             && *motion == Motion::Guided
         {
-            if g.state != State::There && wheel::at_gate(c as usize, wheel.angle) {
-                body.at = ride::gate(places.foot);
-                body.velocity = Vec3::ZERO;
-                *motion = Motion::Free;
-                g.held = false;
+            if g.climbs || g.state != State::There && wheel::at_gate(c as usize, wheel.angle) {
+                // They step down to the platform, and nobody is there at once.
+                g.climbs = true;
+                let to = ride::gate(places.foot) - body.at;
+                let step = to.clamp_length_max(1.7 * clock.dt);
+                (body.at, body.velocity) = (body.at + step, step / clock.dt.max(1e-3));
+                if to.length() < 0.05 {
+                    body.velocity = Vec3::ZERO;
+                    *motion = Motion::Free;
+                    (g.held, g.climbs) = (false, false);
+                }
             } else if g.state != State::There && body.at.distance(player) > 100.0 && g.glances(now) && eye.misses(&town.solids, body.at) {
                 out.commands.entity(e).try_despawn();
             }

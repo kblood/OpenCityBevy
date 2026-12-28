@@ -576,7 +576,7 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
         None => {}
     }
 
-    show.title = format!("Fishing · box {} of {BOX}", l.book.basket.len());
+    show.title = format!("Fishing · box {} of {}", l.book.basket.len(), l.book.room());
     show.text = match &game.stage {
         Stage::Ready if s.word.left > 0.0 => s.word.text.clone(),
         Stage::Ready => {

@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 /// So many fish fit into the box.
 pub const BOX: usize = 12;
+/// And so many more into the one a friend carries.
+pub const MORE: usize = 6;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -22,6 +24,9 @@ pub struct Book {
     pub squid: u32,
     pub bait: Bait,
     pub basket: Vec<Catch>,
+    /// A friend is there and carries a box too.
+    #[serde(skip)]
+    pub helped: bool,
     /// What the trawler's net brought up.
     pub hold: Vec<Catch>,
     /// Pots they carry, and those in the water.
@@ -102,7 +107,7 @@ impl Book {
 
     pub fn read(v: &serde_json::Value) -> Book {
         let mut book: Book = serde_json::from_value(v.clone()).unwrap_or_default();
-        for (fish, room) in [(&mut book.basket, BOX), (&mut book.hold, HOLD)] {
+        for (fish, room) in [(&mut book.basket, BOX + MORE), (&mut book.hold, HOLD)] {
             fish.retain(|c| c.kind < SPECIES.len() && c.kg.is_finite() && c.kg > 0.0);
             fish.truncate(room);
         }
@@ -139,9 +144,13 @@ impl Book {
         *old = old.max(catch.kg);
         record
     }
+    /// So many fish they can carry now.
+    pub fn room(&self) -> usize {
+        BOX + if self.helped { MORE } else { 0 }
+    }
     /// Puts a fish into the box, if there is room.
     pub fn keep(&mut self, catch: Catch) -> bool {
-        let room = self.basket.len() < BOX;
+        let room = self.basket.len() < self.room();
         if room {
             self.basket.push(catch);
         }

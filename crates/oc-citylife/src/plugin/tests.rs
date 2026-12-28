@@ -572,3 +572,54 @@ fn two_play_tennis_until_it_rains_and_leave_by_the_door() {
     assert!(left.iter().all(|far| far.is_some_and(|far| far < 1.0)), "from the door: {left:?}");
     assert_eq!((things(&mut g, Gear::Racket), things(&mut g, Gear::TennisBall)), (0, 0));
 }
+
+/// Two in one cabin: the wheel waits until both are in, nobody is suddenly somewhere else, and both step down again.
+#[test]
+fn a_friend_rides_beside_the_player() {
+    let mut g = Game::new(wheel::GATE, 0, 16.0);
+    let at = Vec3::new(wheel::GATE.x + 6.0, 0.0, wheel::GATE.y + 2.0);
+    let mind = (Act::Move, Walk::default(), Motion::Free);
+    let friend = g.app.world_mut().spawn((Body { at, ..default() }, Person { role: Role::Story, seed: 3 }, Owner("partner"), mind)).id();
+    g.app.insert_resource(Company(Some(friend)));
+    g.run(2.0);
+    let mut waits = 0;
+    while !g.prompt().starts_with("E  RIDE") {
+        g.app.update();
+        waits += 1;
+        assert!(waits < 1600, "no free cabin: {}", g.prompt());
+    }
+    g.press();
+    assert_eq!(g.told().paid, -2 * wheel::FARE);
+    let (me, mut last) = (g.me, [g.at(g.me), g.at(friend)]);
+    let mut both = |g: &mut Game, seconds: f32| {
+        for _ in 0..(seconds / DT) as usize {
+            // They walk where they are told to.
+            let goes = g.app.world().resource::<Shared>().goes;
+            let off = goes.map_or(Vec2::ZERO, |to| to - flat(g.at(friend)));
+            let speed = if off.length() > 0.2 { 2.0 } else { 0.0 };
+            *g.app.world_mut().get_mut::<Walk>(friend).unwrap() = Walk { way: off.normalize_or_zero(), speed, face: None, jump: false };
+            g.app.update();
+            let now = [g.at(me), g.at(friend)];
+            for (a, b) in now.iter().zip(last) {
+                // The small core knows no platform: that is the step it makes.
+                assert!((*a - b).with_y(0.0).length() < 0.35, "a hop from {b} to {a}");
+            }
+            last = now;
+        }
+        last
+    };
+    both(&mut g, 2.0);
+    assert!(g.app.world().resource::<Shared>().goes.is_some(), "the wheel waits");
+    let [a, b] = both(&mut g, 8.0);
+    assert_eq!(g.app.world().resource::<Shared>().aboard, Some(friend));
+    assert!((a.distance(b) - 0.6).abs() < 0.05, "{a} {b}");
+    both(&mut g, 32.0);
+    assert!(g.app.world().resource::<Shared>().high && g.app.world().get::<Posture>(friend).is_some());
+    g.press();
+    let ends = both(&mut g, 45.0);
+    assert_eq!(*g.app.world().resource::<Shared>(), Shared::default());
+    for (who, at) in [me, friend].into_iter().zip(ends) {
+        assert!(g.app.world().get::<Motion>(who) == Some(&Motion::Free) && g.app.world().get::<Posture>(who).is_none());
+        assert!(flat(at).distance(wheel::GATE) < 1.1, "{at}");
+    }
+}

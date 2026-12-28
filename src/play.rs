@@ -74,7 +74,7 @@
 //!   player, sit at the wheel of a car that stands, have a foe, or are down behind cover; `partner to x z`: the player's mark on the
 //!   map; `partner guilty`: whoever stands nearest to the player becomes a criminal,
 //!   `partner aims s`: looks at them; `partner covers|lures|sits [seconds]`: waits until they hold a keeper at gunpoint, lead the
-//!   police away, or sit beside the player; `partner watch s`: looks at the friend
+//!   police away, or sit beside the player; `partner aboard|eats [seconds]`: in the big wheel, or at a plate; `partner cab`: puts the player beside the cab they rang for; `partner watch s`: looks at the friend
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `angle seconds [fish]`: with the rod in the hands: throws, strikes and reels until a fish hangs on the hook, or this one
@@ -3222,6 +3222,16 @@ fn act(
                     }
                 });
                 done = Some(friend.is_some());
+            } else if word(1) == "cab" {
+                // Beside the cab that was rung for, on its right.
+                let marks = look.blips.0.iter().filter(|b| b.0.ends_with("cab")).map(|b| b.1.at);
+                let mark = marks.min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at)));
+                let near = |at: Vec3| w.cars.iter().min_by(|a, b| a.at.distance(at).total_cmp(&b.at.distance(at)));
+                if let Some(c) = mark.and_then(near) {
+                    let side = Vec2::new(-c.yaw.cos(), c.yaw.sin()) * (c.half.x + 1.2);
+                    place = Some((flat(c.at) + side, c.yaw));
+                }
+                done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
             } else if word(1) == "watch" {
                 let at = friend.and_then(|f| look.people.get(f).ok()).map(|p| p.1.at);
                 if let Some(at) = at {
@@ -3263,6 +3273,8 @@ fn act(
                     "fights" => look.partner.as_ref().is_some_and(|p| p.fights()),
                     "covers" => look.partner.as_ref().is_some_and(|p| p.covers()),
                     "lures" => look.partner.as_ref().is_some_and(|p| p.lures()),
+                    "aboard" => look.partner.as_ref().is_some_and(|p| p.aboard()),
+                    "eats" => look.partner.as_ref().is_some_and(|p| p.eats()),
                     "sits" => look.sitting.as_ref().is_some_and(|s| s.together()),
                     "ducks" => them.is_some_and(|p| *p.3 == Act::Cover),
                     _ => friend.is_none(),

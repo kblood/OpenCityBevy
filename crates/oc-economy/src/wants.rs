@@ -158,6 +158,12 @@ pub struct BackRoom {
 /// Somebody who is with the player holds a gun on this keeper: they keep their hands up, do as told, and phone nobody. **Core writes it.**
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Covered(pub Option<Entity>);
+/// Somebody is with the player who would eat with them: then they are never too full for it. **Core** writes it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Table(pub bool);
+/// The player eats this at the counter, now. Written here; whoever is with them may have the same.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Eats(pub &'static str);
 /// So much was robbed or had for what was stolen, and is in the wallet already. Written here for the tills, by **core** for the rest;
 /// whoever helped wants their part of it.
 #[derive(Message, Clone, Copy, Debug)]
