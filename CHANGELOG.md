@@ -4,6 +4,16 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.69 · 28 December 2026
+
+- One can tell that a car is locked: you pull at the handle, it gives a clunk, and LOCKED stands there with the kind of lock. An open door says so too, and fewer are left open.
+- One driver in four has locked themselves in. Break the window, or let them go.
+- Breaking into a car is simple and takes longer: hold one key to work quietly with the right tool, or hold fire and let go to break the window. Let go to wait while somebody looks; what is done stays done. Starting it without a key works the same way.
+- A flat bar wakes the alarm of a car that has one; picks do not, but one pick lasts for two cars only.
+- People at a car being opened wonder more the longer they see you at it, and calm down when you stop.
+- The small games of the hand are at the safes now: feel for three numbers on the dial, then draw five bolts in the order they are shown, at a calmer pace.
+- Alleys, passages and corners that see little of the sky are darker. Strong light fades out softly and is no longer cut off.
+
 ## 0.5.68 · 28 December 2026
 
 - Three more workshops: Plumb Line Motors, Second Gear Garage and Mudguard & Co. All four are marked on the map by their names.
