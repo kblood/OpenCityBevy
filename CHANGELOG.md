@@ -4,6 +4,16 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.74 · 28 December 2026
+
+More to do with a friend.
+
+- Let your friend drive. Choose "You drive" on the phone: they take the wheel and you ride along. They drive to your marker on the map, or just round the city without one. E has them stop at the kerb and drive on again. "Let me drive" gives you the wheel back.
+- Have them wait at the wheel, and ring "Pick me up" when you need them. They come to the street nearest to you, sound the horn and call you over. A car on your map shows where they are.
+- When there is no seat for them, on a bicycle for instance, they take a parked car and drive after you.
+- Point somebody out: aim at them and press E. Your friend goes for them, but not for people who did nothing or who gave up, and for the police only when they are after you already or your friend trusts you well.
+- Your friend takes cover behind a car in a gunfight, comes up to shoot, and shoots out of the window when you drive. "Hold your fire" makes them stop.
+
 ## 0.5.73 · 28 December 2026
 
 People remember you.
