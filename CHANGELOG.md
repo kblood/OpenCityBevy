@@ -4,6 +4,13 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.68 · 28 December 2026
+
+- Three more workshops: Plumb Line Motors, Second Gear Garage and Mudguard & Co. All four are marked on the map by their names.
+- The workshops mix twelve new colours, from Vanilla to Violet: 24 in all.
+- Your own van or box lorry can bear a name on its sides, up to twelve letters of your own.
+- There is a locker on the deck of your own trawler, cruiser and every other boat one can walk about on. It holds the same as the boots of your cars, and a change of clothes.
+
 ## 0.5.67 · 28 December 2026
 
 - Police boats haul whoever they caught out of the water and over the side, step by step.
