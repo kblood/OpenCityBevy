@@ -38,6 +38,9 @@ fn level(p: Vec2) -> Vec3 {
 
 // ---- roadblock ----------------------------------------------------------------------------------------------------------
 
+/// Metres a roadblock keeps off the army's own way to the player.
+const ASIDE: f32 = 30.0;
+
 /// Puts a roadblock on a road away from the player, or says why there is no place for it now.
 pub fn block_road(
     commands: &mut Commands,
@@ -56,7 +59,12 @@ pub fn block_road(
         let not = truck.or_else(car);
         not.inspect(|w| *why.borrow_mut().entry(*w).or_default() += 1).is_none()
     };
-    let plan = block::plan(&p.roads, flat(p.spot), heading, usable);
+    // Not where the tanks and the next trucks come along, unless no other place is free: they would stand before it too.
+    let start = p.depot.start;
+    let comes = p.has_depot.then(|| super::vehicles::way(p, solids, start.at, start.yaw, flat(p.spot))).flatten();
+    let aside = |b: &block::Block| comes.as_ref().is_none_or(|w| w.nearest(b.at).1 > ASIDE);
+    let plan = block::plan(&p.roads, flat(p.spot), heading, |b| aside(b) && usable(b));
+    let plan = plan.or_else(|_| block::plan(&p.roads, flat(p.spot), heading, usable));
     let mut plan = plan.map_err(|all| format!("{all} places near {:.0}, not free: {:?}", flat(p.spot), why.borrow()))?;
     // A tree or a lamp on the median closes its place by itself.
     let half = Vec2::new(block::BARRIER.x, block::BARRIER.z) / 2.0;

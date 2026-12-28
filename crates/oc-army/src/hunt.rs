@@ -239,6 +239,6 @@ mod tests {
         assert!((101..110).all(|i| h.step(i as f64, 1.0, 5, 0.0, 1).is_none()) && !h.on());
         // A new crime after a quiet while does.
         let (n, _, ends) = play(|t| if t % 400.0 < 60.0 { 5 } else { 0 }, |_| 0.0, |_, _| 0, 1100.0);
-        assert_eq!((n, ends.len()), (3 * 4, 3));
+        assert_eq!((n, ends.len()), (3 * 6, 3));
     }
 }

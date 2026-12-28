@@ -18,10 +18,11 @@ use serde::{Deserialize, Serialize};
 
 const OWNER: &str = "partner";
 const APP: &str = "partner";
-/// Below everything one can do at a place: the friend stands beside the player all the time.
-const RANK: u8 = 0;
+/// Above a chat with whoever passes, below what one does at a place; only when the player looks at them.
+const RANK: u8 = 2;
 const HELP_RANK: u8 = 18;
-const TALKS: f32 = 1.8;
+const TALKS: f32 = 3.8;
+const REACH: f32 = 2.4;
 /// How far behind the player they walk, and when they set off again.
 const KEEPS: f32 = 2.2;
 const SETS_OFF: f32 = 3.4;
@@ -42,6 +43,13 @@ const SHOOTS: f32 = 32.0;
 const GUN: &str = "pistol";
 /// Seconds between two warnings of the look-out.
 const WARNS: f64 = 14.0;
+
+/// The player stands near and turned towards them.
+fn looks_at(me: &Body, them: Vec3) -> bool {
+    let to = them - me.at;
+    let ahead = to.x * me.yaw.sin() + to.z * me.yaw.cos();
+    to.length() < TALKS && ahead > to.length() * 0.8
+}
 
 struct Friend {
     name: &'static str,
@@ -243,7 +251,7 @@ fn menu(
     let ours = desk.menu.owner == OWNER;
     if !ours {
         let near = p.now.as_ref().is_some_and(|n| {
-            n.order != Order::Leave && n.down.is_none() && n.foe.is_none() && folk.get(n.who).is_ok_and(|b| b.at.distance(me.at) < TALKS)
+            n.order != Order::Leave && n.down.is_none() && n.foe.is_none() && folk.get(n.who).is_ok_and(|b| looks_at(me, b.at))
         });
         let calm = !seated && !held.aiming && wanted.stars == 0 && desk.menu.owner.is_empty() && desk.pressed.focus == Focus::Game;
         let mut talks = false;
@@ -525,7 +533,7 @@ fn minds(
         *lies += clock.dt;
         *walk = Walk::default();
         act.set_if_neq(Act::Limp);
-        let near = body.at.distance(my.at) < TALKS && my_seat.is_none() && !dead;
+        let near = body.at.distance(my.at) < REACH && my_seat.is_none() && !dead;
         let line = format!("E  HELP {} UP", f.name.to_uppercase());
         if near && helps.is_none() {
             prompt.offer(HELP_RANK, line.clone());

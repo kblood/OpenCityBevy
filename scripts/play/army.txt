@@ -63,7 +63,7 @@ near army_heli 34
 gaze army_heli 2
 shot heli-2
 place 250 256 0
-roam 90 army_scout
+roam 55
 near army_scout 14
 gaze army_scout 1.5
 shot scout-driving

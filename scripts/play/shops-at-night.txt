@@ -38,14 +38,16 @@ stars 0
 
 # ---- the electronics shop next to it: with a pick
 theft pick
-put 56.97 0.16 139.3 0
+put 56.97 0.16 138.4 0
 wait 1.2
+hold w 1.2
+wait 0.6
 reads 3 PICK THE LOCK
 tap e
 wait 1
 shot 05-at-the-lock
 wait 8
-walk 56.97 143.0
+walk 56.97 143.0 12
 gate open
 wait 1.5
 shot 06-inside
@@ -56,12 +58,15 @@ put 67.97 0.16 146.0 180
 wait 1.0
 hour 22
 wait 1.0
-walk 67.97 138.0
+walk 67.97 138.0 12
 wait 1.5
 gate shut
+put 67.97 0.16 138.4 0
+wait 0.6
+hold w 1.2
 reads 3 CLOSED UNTIL 09:00
 hour 10
 wait 0.5
-walk 67.97 143.0
+walk 67.97 143.0 12
 gate open
 stars 0
