@@ -1,15 +1,36 @@
 //! Cars that will not start, cars that start for the wrong one, a race, and a boat.
 
-use super::{Trip, beaten, boards, brawl, drive_off, held_up, trip};
+use super::{Trip, beaten, boards, brawl, drive_off, drive_to, held_up, trip};
 use crate::{
     forward,
     memory::Feeling,
     set::somewhere,
     show::{Beat, Does, Drives, HERO, Pose, Scene, Seat, Show, Sign, Who, Wrong},
+    tale::Tale,
 };
+use glam::Vec2;
 
 /// Metres that a dead car has to roll until it lives.
 pub const ROLL: f32 = 13.0;
+
+/// The player pushes the first car, whose driver sits in it. True once it lives.
+pub(super) fn push(w: &mut Show, s: &Scene) -> bool {
+    let car = s.car(0);
+    let rear = car.at - forward(car.yaw) * 3.1;
+    w.point(rear, Sign::Goal);
+    if s.hero.on_foot() && s.hero.at.distance(rear) < 1.7 {
+        w.hold(s, "PUSH");
+        if s.hero.holding {
+            w.drives[0] = Drives::Pushed;
+            w.work += car.speed.max(0.0) * s.dt;
+        }
+    }
+    let lives = w.work > ROLL;
+    if lives {
+        w.sound("starter", car.at);
+    }
+    lives
+}
 
 pub fn stranded(w: &mut Show, s: &Scene) {
     let (car, t) = (s.car(0), w.t(s));
@@ -47,8 +68,7 @@ pub fn stranded(w: &mut Show, s: &Scene) {
         }
         Beat::Work => {
             w.does[0] = Does::Sit { car: 0, seat: 0 };
-            let rear = car.at - forward(car.yaw) * 3.1;
-            w.point(rear, Sign::Goal);
+            w.point(car.at - forward(car.yaw) * 3.1, Sign::Goal);
             if s.person(0).seat != Seat::Own(0, 0) {
                 w.clock += s.dt;
                 if w.clock > 14.0 {
@@ -56,15 +76,7 @@ pub fn stranded(w: &mut Show, s: &Scene) {
                 }
                 return;
             }
-            if s.hero.on_foot() && s.hero.at.distance(rear) < 1.7 {
-                w.hold(s, "PUSH");
-                if s.hero.holding {
-                    w.drives[0] = Drives::Pushed;
-                    w.work += car.speed.max(0.0) * s.dt;
-                }
-            }
-            if w.work > ROLL {
-                w.sound("starter", car.at);
+            if push(w, s) {
                 w.say(s, 0, "It lives! Here, for your poor back!");
                 w.pay(30, "For a push");
                 drive_off(w, s, (150.0, 600.0), 10.0, false);
@@ -319,12 +331,22 @@ pub fn stake(times: u32) -> i64 {
     (100 + 50 * i64::from(times)).min(300)
 }
 
+/// In [`Show::sum`]: nobody pays.
+const HONOUR: i64 = 1;
 /// So far from where one stood is a false start, and so near is back at the line.
 const JUMP: f32 = 2.0;
 const BACK: f32 = 4.5;
 
+/// Whether a finish is worth the race.
+fn worth(from: Vec2, to: &Vec2) -> bool {
+    (250.0..1600.0).contains(&from.distance(*to))
+}
+
 pub fn racer(w: &mut Show, s: &Scene) {
-    let (car, t, stake) = (s.car(0), w.t(s), stake(w.times));
+    // Whoever lost the last one names the finish; the money stays the same.
+    let last = w.old.filter(|_| w.tale == Tale::Rematch);
+    let (car, t, stake) = (s.car(0), w.t(s), stake(w.times.saturating_sub(u32::from(last.is_some()))));
+    let honour = w.sum == HONOUR;
     if car.hero {
         w.say(s, 0, "That is not how one wins a race!");
         return w.finish_with("took the car", 0, Feeling::Grudge, 0.7);
@@ -335,18 +357,33 @@ pub fn racer(w: &mut Show, s: &Scene) {
             w.point(car.at, Sign::Someone);
             if s.hero.drives() && s.off(0) < 17.0 && s.hero.speed < 10.0 {
                 w.sound("honk", car.at);
-                w.say(s, 0, if w.times == 0 { "Does that thing have a second gear?" } else { "You again! This time with luck?" });
+                let line = match last.map(|k| k.feeling) {
+                    Some(Feeling::Victor) => "Back for more? You name the finish. Put a mark on your map. I name the winner.",
+                    Some(_) => "You! I have slept badly since. Same finish, and this time I know the corners.",
+                    None if w.times == 0 => "Does that thing have a second gear?",
+                    None => "You again! This time with luck?",
+                };
+                w.say(s, 0, line);
                 w.to(s, Beat::Ask);
             }
         }
         Beat::Ask => {
             w.point(car.at, Sign::Someone);
-            let ready = s.hero.drives() && s.off(0) < 16.0 && s.hero.cash >= stake;
-            if ready && w.tap(s, format!("RACE FOR ${stake}")) {
-                if drive_off(w, s, (420.0, 850.0), 0.0, true) {
+            let ready = s.hero.drives() && s.off(0) < 16.0;
+            let money = ready && s.hero.cash >= stake && w.tap(s, format!("RACE FOR ${stake}"));
+            let proud = ready && last.is_some() && w.hold(s, "RACE FOR THE HONOUR");
+            if money || proud {
+                w.sum = if proud { HONOUR } else { 0 };
+                let mine = s.lay.marker.filter(|_| last.is_some_and(|k| k.feeling == Feeling::Victor));
+                let named = mine.or(last.and_then(|k| k.place)).filter(|p| worth(car.at, p));
+                if named.is_some_and(|to| drive_to(w, s, to, 0.0)) || drive_off(w, s, (420.0, 850.0), 0.0, true) {
                     w.drives[0] = Drives::Rest;
                     w.goal = w.line.last().copied();
-                    w.notice("First at the mark on the map wins. Any road you like.");
+                    w.notice(match named {
+                        Some(_) if mine.is_some() => "Your mark is the finish. Any road you like.",
+                        Some(_) => "The same finish as last time. You have seen which way they take.",
+                        None => "First at the mark on the map wins. Any road you like.",
+                    });
                     w.to(s, Beat::Wait);
                 } else {
                     w.finish("no road");
@@ -401,17 +438,24 @@ pub fn racer(w: &mut Show, s: &Scene) {
             w.clock = if s.hero.drives() { 0.0 } else { w.clock + s.dt };
             let gives_up = w.clock > 15.0 || t > 170.0 && s.hero.at.distance(goal) > car.at.distance(goal);
             if s.hero.drives() && s.hero.at.distance(goal) < 14.0 {
-                w.pay(stake, "Won a race");
                 w.sound("won", goal);
-                w.notice(format!("You won ${stake}."));
-                w.finish_with("won", 0, Feeling::Grudge, if stake >= 200 { 0.4 } else { 0.0 });
+                if honour {
+                    w.say(s, 0, "All right. You are faster. I shall tell everybody it was the tyres.");
+                    w.notice("You won. For the honour.");
+                } else {
+                    w.pay(stake, "Won a race");
+                    w.notice(format!("You won ${stake}."));
+                }
+                // A big stake may cost more than a race.
+                let sore = !honour && stake >= 200 && w.dice.chance(0.25);
+                w.finish_with("won", 0, if sore { Feeling::Grudge } else { Feeling::Rival }, if sore { 1.0 } else { 0.8 });
             } else if gives_up || !broken && car.left < 9.0 && t > 5.0 {
-                let owed = stake.min(s.hero.cash);
+                let owed = if honour { 0 } else { stake.min(s.hero.cash) };
                 w.pay(-owed, "Lost a race");
                 w.sound("lost", s.hero.at);
                 w.say(s, 0, "Second place! They give medals for that. I do not.");
-                w.notice(format!("You lost ${owed}."));
-                w.finish("lost");
+                w.notice(if honour { "You lost. Only the honour.".into() } else { format!("You lost ${owed}.") });
+                w.finish_with("lost", 0, Feeling::Victor, 0.7);
             } else if broken {
                 w.notice("The other car is out. Nobody owes anybody.");
                 w.finish("the other one broke down");

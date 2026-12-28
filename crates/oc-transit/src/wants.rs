@@ -3,6 +3,13 @@
 use crate::bus::Lamp;
 use bevy::prelude::*;
 
+/// Seconds until the ferry next leaves each landing, from north to south, and how long its round takes. Written by this crate.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Departures {
+    pub leaves: [f32; 3],
+    pub round: f32,
+}
+
 // ---- others answer ------------------------------------------------------------------------------------------------------
 
 /// One box of [`Blocks`], with the same fields as the economy's.

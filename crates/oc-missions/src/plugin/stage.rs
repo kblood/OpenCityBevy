@@ -92,6 +92,7 @@ pub struct Stage<'w, 's> {
     pub set_truce: MessageWriter<'w, SetTruce>,
     pub memory: MessageWriter<'w, Memory>,
     pub fetch: MessageWriter<'w, FetchCar>,
+    pub fare: MessageWriter<'w, FareDone>,
 }
 
 /// The player in this frame.

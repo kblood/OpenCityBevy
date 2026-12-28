@@ -31,6 +31,8 @@ const SHORES: [(Vec2, Vec2, Vec2); 3] = [
     (Vec2::new(606.0, 228.0), Vec2::new(684.0, 258.0), Vec2::new(633.0, 236.0)),
     (Vec2::new(604.0, -236.0), Vec2::new(700.0, -228.0), Vec2::new(656.0, -216.0)),
 ];
+/// The ferry's stages that one reaches by road, Market Pier and Harbor Pier. The joined game checks them.
+pub const QUAYS: [Vec2; 2] = [Vec2::new(653.2, 55.0), Vec2::new(653.2, 415.0)];
 /// Where one stands to use each cash machine, and which way along z its wall looks. They are the places of the crate that hangs
 /// them there; the joined game checks that.
 const MACHINES: [(Vec2, f32); 12] = [

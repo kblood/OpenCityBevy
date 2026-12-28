@@ -57,16 +57,23 @@ impl Plugin for TransitPlugin {
             leave,
         );
         app.init_resource::<Elsewhere>().init_resource::<Work>().init_resource::<WorkGoal>().add_message::<AskWork>();
+        app.init_resource::<Departures>();
         app.init_resource::<Office>().init_resource::<Lights>().init_resource::<Hangline>().add_message::<Blocks>().add_systems(
             Update,
             (
                 think.chain().in_set(Phase::Think),
                 (buses::drive, trams::carry).in_set(Phase::Move),
                 (riders::hear, shifts::hear, ferries::hear).chain().in_set(Phase::React),
-                (blips, shifts::mark).chain().in_set(Phase::Show),
+                (blips, shifts::mark, timetable).chain().in_set(Phase::Show),
             )
                 .run_if(resource_exists::<Town>),
         );
+    }
+}
+
+fn timetable(office: Res<Office>, mut board: ResMut<Departures>) {
+    if !office.routes.is_empty() {
+        *board = Departures { leaves: [0, 1, 2].map(|i| office.ferry.trip.leaves(i)), round: ferry::Trip::round() };
     }
 }
 

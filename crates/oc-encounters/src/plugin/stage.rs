@@ -130,6 +130,7 @@ impl Stage<'_, '_> {
             free: !me.dead && street && self.pressed.focus == Focus::Game && me.hero.ride.is_none_or(|r| r.wheels),
             mission: self.mission(),
             stars: self.stars(),
+            broke: false,
         }
     }
     /// Whom of these the player holds a gun on.
