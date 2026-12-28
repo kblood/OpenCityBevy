@@ -23,6 +23,7 @@ use oc_hideouts::wants::Carries;
 use oc_hud::wants::{Bar, Bars, Drawing, GameCard, SetMarker};
 use oc_leisure::{
     fish, golf, hoops,
+    lights::Lamp,
     plugin::Leisure,
     pool, range,
     wants::{AppShut, Grip, Hips, Laden, MarkMap, OnPhone, OpenApp, Partner, Playing, Prop},
@@ -319,6 +320,19 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
                 disc(&mut out, middle + Vec3::Z * (0.002 + 0.006 * i as f32), range::RINGS[2 - i].0, plain(hex));
             }
         }
+        Prop::Lamp(lamp) => {
+            let hex = match lamp {
+                Lamp::Off => 0x3a3630,
+                Lamp::On => 0xffd23a,
+                Lamp::Right => 0x4ae06a,
+                Lamp::Wrong => 0xff3a2a,
+            };
+            let paint = if lamp == Lamp::Off { plain(hex) } else { plain(hex).code(LAMP) };
+            out.block(Vec3::Z * -0.05, Vec3::new(0.26, 0.26, 0.06), plain(0x1c1a18));
+            disc(&mut out, Vec3::ZERO, 0.1, paint);
+            // On a stick beside the board, which falls back freely.
+            out.block(Vec3::new(0.0, -0.95, -0.09), Vec3::new(0.05, 1.9, 0.04), plain(0x2a2826));
+        }
         Prop::Hole => disc(&mut out, Vec3::ZERO, 0.022, plain(0x101010)),
         Prop::Sails => {
             for i in 0..4 {
@@ -444,6 +458,65 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
                 }
             }
             out.block(Vec3::Z * -0.008, Vec3::new(edge * 1.5, edge * 1.5, 0.016), plain(0x141214));
+        }
+        Prop::Disc(side) => {
+            let (hex, rim) = if side == 0 { (0xe8b83a, 0xc08a20) } else { (0xc83a32, 0x8e241e) };
+            // Eight sides of a flat drum, with a ring on both faces.
+            for k in 0..4 {
+                let round = Mat3::from_rotation_z(k as f32 * TAU / 8.0);
+                out.cuboid(Vec3::ZERO, Vec3::new(0.035, 0.0145, 0.012), round, 0x3f, plain(rim), plain(rim));
+            }
+            for z in [0.013, -0.013] {
+                let k = if z > 0.0 { 1.0 } else { -1.0 };
+                for i in 0..12 {
+                    let at = |i: usize| {
+                        let (s, c) = (i as f32 * TAU / 12.0).sin_cos();
+                        Vec3::new(c * 0.027, s * 0.027 * k, z)
+                    };
+                    out.triangle([Vec3::Z * z, at(i), at(i + 1)], [Vec2::ZERO; 3], plain(hex));
+                }
+            }
+        }
+        Prop::Card(n) => {
+            use oc_leisure::{
+                font,
+                tables::{rank, suit},
+            };
+            const HALF: Vec3 = Vec3::new(0.055, 0.0012, 0.0775);
+            /// Hearts, diamonds, spades and clubs, seven dots wide.
+            const SUITS: [[u8; 7]; 4] = [
+                [0b0110110, 0b1111111, 0b1111111, 0b0111110, 0b0011100, 0b0001000, 0],
+                [0b0001000, 0b0011100, 0b0111110, 0b1111111, 0b0111110, 0b0011100, 0b0001000],
+                [0b0001000, 0b0011100, 0b0111110, 0b1111111, 0b1111111, 0b0001000, 0b0011100],
+                [0b0011100, 0b0011100, 0b1101011, 0b1111111, 0b1101011, 0b0001000, 0b0011100],
+            ];
+            out.block(Vec3::ZERO, HALF * 2.0, plain(0xf2eee2));
+            // Its back lies below. Layers nearer than this to each other flicker at arm's length.
+            out.block(Vec3::Y * -0.0027, Vec3::new(0.098, 0.003, 0.143), plain(0x2a4a86));
+            out.block(Vec3::Y * -0.0057, Vec3::new(0.07, 0.003, 0.115), plain(0x6f8cc0));
+            out.block(Vec3::Y * -0.0087, Vec3::new(0.046, 0.003, 0.09), plain(0x2a4a86));
+            let ink = plain(if suit(n) < 2 { 0xb82a28 } else { 0x1c1c22 });
+            let text = match rank(n) {
+                11 => "J".to_owned(),
+                12 => "Q".into(),
+                13 => "K".into(),
+                14 => "A".into(),
+                r => r.to_string(),
+            };
+            let mut dots = |x: f32, z: f32, long: f32, dot: f32| {
+                out.block(Vec3::new(x, 0.0027, z), Vec3::new(long * dot, 0.003, dot), ink);
+            };
+            const DOT: f32 = 0.0098;
+            let left = -(font::width(&text) as f32) * DOT / 2.0;
+            for (column, row, long) in font::runs(&text) {
+                dots(left + (column as f32 + long as f32 / 2.0) * DOT, -0.058 + row as f32 * DOT, long as f32, DOT);
+            }
+            const SMALL: f32 = 0.0078;
+            for (row, line) in SUITS[suit(n) as usize].into_iter().enumerate() {
+                for column in (0..7).filter(|c| line >> (6 - c) & 1 == 1) {
+                    dots((column as f32 - 3.0) * SMALL, 0.014 + row as f32 * SMALL, 1.0, SMALL);
+                }
+            }
         }
         Prop::Dart => {
             bar(&mut out, 0.004, -0.05, 0.0, plain(0xc8ccd0));

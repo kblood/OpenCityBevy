@@ -15,7 +15,7 @@
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
 //!   somebody has said it; tells where the patrol cars are, and fails when none stays near
-//! - `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `steer x z [speed]`: straight at a point over open ground, `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
 //! - `fight role n seconds [marked|kneeling|seated]` (only those whom the map marks as enemies, or medics at a patient, or people in
@@ -2160,6 +2160,23 @@ fn act(
             let over = there || t > number(5, f32::MAX);
             let vain = t > 300.0 || w.me.seated.is_none() || play.told.lost();
             done = if over { Some(true) } else { vain.then_some(false) };
+        }
+        "steer" => {
+            // Straight at a point over open ground, past the lanes: among cones a metre is much.
+            done = w.car().map_or(Some(false), |own| {
+                let (ahead, way) = (Vec2::new(own.yaw.sin(), own.yaw.cos()), to - flat(own.at));
+                let side = way.normalize_or_zero().dot(Vec2::new(-ahead.y, ahead.x));
+                if side.abs() > 0.05 {
+                    hands.keys.push(if side > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
+                }
+                let (speed, pace) = (flat(own.velocity).dot(ahead), number(3, 3.0));
+                if speed < pace {
+                    hands.keys.push(KeyCode::KeyW);
+                } else if speed > pace + 0.4 {
+                    hands.keys.push(KeyCode::Space);
+                }
+                if way.dot(ahead) < 0.5 { Some(true) } else { (t > 60.0).then_some(false) }
+            });
         }
         "hound" => {
             let dog = look.hounds.iter().map(|b| (b.at.distance(w.me.at), b.at)).min_by(|a, b| a.0.total_cmp(&b.0));

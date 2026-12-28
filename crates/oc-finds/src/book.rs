@@ -30,6 +30,9 @@ pub struct Book {
     pub met: bool,
     /// Her car has been fetched.
     pub car: bool,
+    /// The best at each thing of the driving yard, 0 before the first time, and the day that last paid for it.
+    pub yard: [f32; 3],
+    pub yard_paid: [u32; 3],
     /// Ways, money and arrests are counted by **tally**.
     pub crimes: u32,
 }
@@ -96,6 +99,21 @@ impl Book {
         crate::trials::MEDALS.into_iter().filter(|m| Some(*m) > had && Some(*m) <= has).map(Medal::pays).sum()
     }
 
+    /// A run in the yard on this day: whether it is the best so far, and the dollars.
+    pub fn yard(&mut self, which: usize, score: f32, good: bool, day: u32) -> (bool, i64) {
+        let best = self.yard[which];
+        let new = good && (best == 0.0 || crate::yard::better(which, score, best));
+        if new {
+            // 0 stands for none.
+            self.yard[which] = score.max(0.1);
+        }
+        let pays = good && self.yard_paid[which] != day + 1;
+        if pays {
+            self.yard_paid[which] = day + 1;
+        }
+        (new, if pays { crate::yard::PAYS[which] } else { 0 })
+    }
+
     /// Everything there is to do, in percent. 100 only when nothing is left.
     pub fn done(&self, missions: Missions) -> u32 {
         let part = |have: u32, of: u32| if of == 0 { 0.0 } else { f64::from(have.min(of)) / f64::from(of) };
@@ -129,6 +147,10 @@ impl Book {
             };
             page.push((c.name.into(), right));
         }
+        for (i, best) in self.yard.iter().enumerate().filter(|y| *y.1 > 0.0) {
+            let name = ["Parking test", "Stop at the lines", "The slow lane"][i];
+            page.push((name.into(), crate::yard::told(i, *best).to_lowercase()));
+        }
         page.push(("Crimes".into(), self.crimes.to_string()));
         page
     }
@@ -138,6 +160,7 @@ impl Book {
         self.found &= (1 << crickets::COUNT) - 1;
         self.jumps.retain(|k, far| (*k as usize) < RAMPS.len() && far.is_finite() && *far > 0.0);
         self.times.retain(|k, time| (*k as usize) < COURSES.len() && time.is_finite() && *time > 0.0);
+        self.yard = self.yard.map(|y| if y.is_finite() { y.max(0.0) } else { 0.0 });
         self
     }
 }

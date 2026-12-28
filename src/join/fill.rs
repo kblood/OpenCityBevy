@@ -22,6 +22,7 @@ use oc_finds::{
     ramps::{self, RAMPS},
     reach,
     trials::{self, COURSES},
+    yard,
 };
 use oc_hideouts::{
     layout::LAYOUTS,
@@ -125,6 +126,7 @@ fn others(city: &World) -> Vec<(&'static str, Obb)> {
     put("the farm", oc_farm::solids::solids());
     put("the horses", oc_horses::places::solids());
     put("a ramp", ramps::solids().collect());
+    put("the driving yard", yard::parts().iter().filter_map(|p| p.obb()).collect());
     put("the zoo", oc_zoo::build::solids().collect());
     all
 }
@@ -185,6 +187,7 @@ fn places(folder: &Path) -> Vec<(&'static str, Vec3)> {
     put("a cricket", CRICKETS.iter().filter(|c| c.at.y < 1.0).map(|c| flat(c.at)).collect());
     let gates = COURSES.iter().filter(|c| c.kind == trials::Kind::Land).flat_map(|c| c.gates);
     put("a gate of a course", gates.map(|g| Vec2::new(g[0], g[2])).collect());
+    put("a cone of the driving yard", yard::cones().into_iter().chain(yard::STARTS).map(|p| flat(yard::place(p))).collect());
     let clear = RAMPS.iter().filter(|r| r.base < 1.0).flat_map(|r| {
         let from = -(r.length() + 35.0);
         (0..=80).flat_map(move |i| [-1.5, 0.0, 1.5].map(|left| r.place(from + i as f32, left)))

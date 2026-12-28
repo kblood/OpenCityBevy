@@ -4,6 +4,7 @@
 //! What it costs: twice a second it looks through forty crickets, fifteen ramps and seven courses; each frame it only reads the
 //! player, the car and the few things that are near, and nothing goes through all entities.
 
+mod drive;
 mod race;
 mod seek;
 mod tally;
@@ -15,6 +16,7 @@ use crate::{
     jumps::Watch,
     trials::Run,
     wants::{Beside, Facts, GATES, Gate, Given, Launch, Pace, Page, Scene},
+    yard::{Cones, Go},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -37,7 +39,7 @@ impl Plugin for FindsPlugin {
             .init_resource::<Now>()
             .add_systems(
                 Update,
-                (seek::look_round, seek::hands, seek::odile, race::jumps, race::trials)
+                (seek::look_round, seek::hands, seek::odile, race::jumps, race::trials, drive::yard)
                     .chain()
                     .in_set(Phase::Think)
                     .run_if(resource_exists::<Town>),
@@ -57,8 +59,8 @@ pub(crate) struct Now {
     /// Seconds until the nearest cricket chirps again, and how often one has.
     chirp: f32,
     chirps: u32,
-    /// What the map shows, a bit each: crickets, ramps, trials and Odile.
-    marks: [u64; 4],
+    /// What the map shows, a bit each: crickets, ramps, trials, Odile and the yard.
+    marks: [u64; 5],
     odile: Option<Entity>,
     /// She talks until then.
     talks: f64,
@@ -67,6 +69,9 @@ pub(crate) struct Now {
     /// Which way the camera looks at the jump that is on, if it is worth a look.
     show: Option<f32>,
     run: Option<Run>,
+    /// The driving yard, while it is near.
+    cones: Cones,
+    go: Option<Go>,
     crimes: Vec<(CrimeKind, f64)>,
     menu: bool,
 }

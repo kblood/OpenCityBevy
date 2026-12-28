@@ -6,6 +6,7 @@ use crate::{
     ramps::RAMPS,
     trials::{COURSES, Medal},
     wants::CRICKETS as DRAWN,
+    yard,
 };
 
 /// Metres from which a cricket is drawn, and from which it is heard.
@@ -81,6 +82,7 @@ pub(crate) fn look_round(
     mark(&mut blips, "cricket", &mut now.marks[0], found, BlipIcon::Find, |k| CRICKETS[k].at);
     mark(&mut blips, "ramp", &mut now.marks[1], ramps, BlipIcon::Sport, foot);
     mark(&mut blips, "trial", &mut now.marks[2], trials, BlipIcon::Sport, |k| COURSES[k].start());
+    mark(&mut blips, "yard", &mut now.marks[4], 1, BlipIcon::Sport, |_| yard::place(yard::STARTS[0]));
     mark(&mut blips, "odile", &mut now.marks[3], 1, BlipIcon::Find, |_| ODILE_AT.0);
 
     // They come and go where nobody sees it.

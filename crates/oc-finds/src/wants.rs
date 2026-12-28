@@ -62,6 +62,8 @@ pub struct Scene {
     pub gates: Vec<Gate>,
     /// A time trial is on.
     pub trial: bool,
+    /// The cones of the driving yard while it is near: where, and which way one lies that was knocked over.
+    pub cones: Vec<(Vec3, Option<f32>)>,
 }
 
 /// The lines of the statistics page, new whenever a menu opens. **Core** hands them to the HUD.

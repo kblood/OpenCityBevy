@@ -412,6 +412,106 @@ fn tennis_goes_on_as_long_as_somebody_is_there() {
 }
 
 #[test]
+fn every_table_plays_its_game_to_the_end() {
+    use crate::{
+        places::{HOST, PLAYER, TABLES, THEY},
+        pool::Side,
+        wants::Partner,
+    };
+    for (which, key) in ["four", "pairs", "cards"].into_iter().enumerate() {
+        let mut t = Test::new(over(TABLES[which] + PLAYER + Vec2::Y * 0.2, 0.0), 15);
+        t.run(5);
+        let before = t.get::<Wallet>().cash;
+        t.tap(Action::Interact, 1);
+        let paid = if which == 2 { FEE } else { 0 };
+        assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, before - paid));
+        let rival = t.get::<Leisure>().posts[HOST].who().unwrap();
+        let mut turns = [0; 2];
+        for n in 0..60_000 {
+            assert!(n < 59_999, "{key} never ends: {turns:?}");
+            let (over, turn, ready, target, hand) = {
+                let l = t.get::<Leisure>();
+                let Some(Session { game: Game::Table(seat), .. }) = &l.session else { panic!("it is gone") };
+                let table = &seat.table;
+                // Always the first that is free.
+                let target = (0..table.places()).find(|i| table.can(*i)).map(|i| table.at(i));
+                (table.over, table.turn, table.ready(), target, seat.hand)
+            };
+            if over.is_some() {
+                break;
+            }
+            let there = flat(t.app.world().get::<Body>(rival).unwrap().at).distance(TABLES[which] + THEY) < 0.2;
+            if let (true, true, Some(to)) = (ready && there, turn == Side::Me, target) {
+                let to = Vec2::new(to.x, if which == 0 { hand.y } else { to.z });
+                let off = to - hand;
+                if off.length() > 0.02 {
+                    t.get_mut::<Pressed>().step = Vec2::new(off.x, -off.y).clamp_length_max(0.05) * 20.0;
+                    t.run(1);
+                    t.get_mut::<Pressed>().step = Vec2::ZERO;
+                } else {
+                    t.tap(Action::Fire, 1);
+                    turns[0] += 1;
+                }
+            } else {
+                turns[1] += usize::from(ready && there);
+            }
+            assert_eq!(t.get::<Partner>().0.map(|p| p.0), Some(rival));
+            t.run(1);
+        }
+        assert!(turns[0] >= 2 && turns[1] > 20, "{key}: {turns:?}");
+        t.run(2);
+        let won = t.get::<Wallet>().cash - (before - paid);
+        assert!([0, FEE, 2 * FEE].contains(&won), "{won}");
+        assert_eq!(won > 0, t.get::<Leisure>().book.best(key).is_some());
+        let shown = match &t.get::<Leisure>().session {
+            Some(Session { game: Game::Table(seat), .. }) if which > 0 => Prop::Card(seat.table.cards[0].face),
+            _ => Prop::Disc(1),
+        };
+        assert!(t.place(shown).is_some());
+        t.tap(Action::Interact, 1);
+        assert_eq!((t.plays().0, t.get::<Partner>().0), (false, None));
+    }
+}
+
+#[test]
+fn the_lights_of_the_range_are_followed_for_a_prize() {
+    use crate::lights::{ALL, Lamp, PRIZE};
+    let mut t = Test::new(over(places::LIGHTS_DESK, 0.0), 15);
+    t.run(5);
+    assert!(t.get::<Prompt>().text.contains("FOLLOW THE LIGHTS"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, 15));
+    let mut lit = 0;
+    for n in 0..6000 {
+        assert!(n < 5999, "it never ends");
+        let aim = {
+            let Some(Session { game: Game::Lights(g), result, .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+            if result.is_some() {
+                assert_eq!(g.total, ALL);
+                break;
+            }
+            g.left().map(|_| g.boards[g.order[g.hit]].at)
+        };
+        lit += t.all(Prop::Lamp(Lamp::On)).len();
+        let floor = t.get::<Leisure>().floors.range;
+        let Some(to) = aim else {
+            t.run(1);
+            continue;
+        };
+        let mut view = t.get_mut::<View>();
+        view.forward = (to + Vec3::Y * floor - view.eye).normalize();
+        t.tap(Action::Fire, 1);
+    }
+    t.run(2);
+    // Each lamp for 0.6 seconds.
+    assert!(lit as f32 * DT > ALL as f32 * 0.5, "{lit}");
+    assert_eq!((t.get::<Wallet>().cash, t.get::<Leisure>().book.best("lights")), (15 + PRIZE, Some(ALL)));
+    assert_eq!(t.all(Prop::Target).len(), crate::range::BOARDS);
+    t.tap(Action::Interact, 1);
+    assert!(!t.plays().0);
+}
+
+#[test]
 fn darts_go_by_turns_until_somebody_has_nothing_left() {
     use crate::{
         darts::{FROM, field, wants},

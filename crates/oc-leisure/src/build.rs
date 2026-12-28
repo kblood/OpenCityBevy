@@ -4,9 +4,10 @@
 use crate::{
     font, golf,
     hoops::{self, BOARD_Z, RIM},
-    places::{ARCADE, CABINETS, COURT, KEEPERS, PIERS, POOL, STALL},
+    places::{ARCADE, CABINETS, COURT, KEEPERS, PIERS, POOL, STALL, TABLES, TABLES_AT, TOP},
     pool,
     range::{self, STAND},
+    tables::{COLUMNS, FOOT, HOLE, ROWS},
 };
 use glam::{Vec2, Vec3};
 use std::f32::consts::FRAC_PI_4;
@@ -190,6 +191,39 @@ fn arcade(y: f32) -> Vec<Block> {
     k.out
 }
 
+/// Three high tables under a light roof, open all round. On the first stands the rack for four in a row.
+fn tables(y: f32) -> Vec<Block> {
+    let mut k = Kit::new(y);
+    let c = TABLES_AT;
+    k.paint(c, 0.0, (8.2, 0.02, 3.8), 0x5c5648);
+    for (x, z) in [(-3.95, -1.75), (3.95, -1.75), (3.95, 1.75), (-3.95, 1.75)] {
+        k.put(c + Vec2::new(x, z), 0.0, (0.14, 2.8, 0.14), DARK);
+    }
+    k.put(c, 2.8, (8.4, 0.1, 4.0), 0x7a4a34);
+    k.paint(c, 2.72, (5.6, 0.06, 0.16), 0xfff0c0);
+    k.sign("TABLE GAMES", c + Vec2::new(0.0, 1.9), 2.92, 0.11, Side::South, 0x2c4460, AMBER);
+    for (i, t) in TABLES.into_iter().enumerate() {
+        k.put(t, 0.0, (0.5, 0.05, 0.5), DARK);
+        k.put(t, 0.05, (0.12, TOP - 0.1, 0.12), DARK);
+        k.put(t, TOP - 0.05, (1.3, 0.05, 0.8), WOOD);
+        if i > 0 {
+            k.paint(t, TOP - 0.004, (1.22, 0.005, 0.72), [0, 0x2a6448, 0x6a2c34][i]);
+        }
+    }
+    let (t, bar, deep) = (TABLES[0], 0.012, 0.05);
+    let (wide, high) = (COLUMNS as f32 * HOLE, ROWS as f32 * HOLE);
+    for i in 0..=COLUMNS {
+        k.paint(t + Vec2::new(i as f32 * HOLE - wide / 2.0, 0.0), TOP, (bar, FOOT + high, deep), 0x2f5fa8);
+    }
+    for i in 0..ROWS {
+        k.paint(t, TOP + FOOT + i as f32 * HOLE - bar / 2.0, (wide, bar, deep), 0x2f5fa8);
+    }
+    for side in [-1.0, 1.0] {
+        k.paint(t + Vec2::new(side * wide / 2.0, 0.0), TOP, (0.05, 0.02, 0.26), 0x2f5fa8);
+    }
+    k.out
+}
+
 /// A roof over the table, walls to the north and the west, and open to the park.
 fn table(y: f32) -> Vec<Block> {
     let mut k = Kit::new(y);
@@ -292,6 +326,7 @@ fn shooting(y: f32) -> Vec<Block> {
     k.put(s + Vec2::new(0.0, 1.1), 3.0, (9.8, 0.14, 5.0), GREEN);
     k.paint(s + Vec2::new(0.0, 1.0), 2.9, (2.4, 0.08, 0.2), 0xfff0c0);
     k.sign("AIR GUN RANGE", s + Vec2::new(0.0, 3.65), 3.2, 0.13, Side::South, DARK, AMBER);
+    k.sign("LIGHTS", s + Vec2::new(-3.0, -0.52), 0.42, 0.045, Side::South, DARK, AMBER);
     // Earth behind the boards, walls at the sides, and a rail under the boards.
     k.put(Vec2::new(s.x, range::BACK - 1.0), 0.0, (24.0, 4.5, 2.0), 0x6e5a3e);
     k.put(Vec2::new(s.x, range::BACK + 0.6), 0.0, (24.0, 1.2, 1.2), 0x7a6646);
@@ -345,6 +380,7 @@ pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
         ("leisure/golf".to_owned(), course(ground(golf::COURSE))),
         ("leisure/arcade".to_owned(), arcade(ground(ARCADE))),
         ("leisure/pool".to_owned(), table(ground(POOL))),
+        ("leisure/tables".to_owned(), tables(ground(TABLES_AT))),
         ("leisure/court".to_owned(), court(ground(COURT))),
         ("leisure/range".to_owned(), shooting(ground(Vec2::new(STAND.x, STAND.z)))),
         ("leisure/stall".to_owned(), stall(ground(STALL))),
