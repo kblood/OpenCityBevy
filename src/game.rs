@@ -171,12 +171,18 @@ const BAKES: [fn(&City) -> Image; 3] = [
     },
 ];
 
+/// With the huts of the lifts on its roofs, and room for the flat on a top storey.
+fn upstairs(mut city: City) -> City {
+    oc_interiors::lifts::raise(&mut city, &oc_interiors::rooms());
+    city
+}
+
 /// On its own threads.
 #[cfg(not(target_arch = "wasm32"))]
 fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
     std::thread::spawn(move || {
         let city = match City::read(&source) {
-            Ok(city) => Arc::new(city),
+            Ok(city) => Arc::new(upstairs(city)),
             Err(e) => {
                 let _ = send.send(Loaded::Failed(e));
                 return;
@@ -210,7 +216,7 @@ fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
     use crate::web::work::later;
     later("the city's files", move || {
         let city = match City::read(&source) {
-            Ok(city) => Arc::new(city),
+            Ok(city) => Arc::new(upstairs(city)),
             Err(e) => {
                 let _ = send.send(Loaded::Failed(e));
                 return;

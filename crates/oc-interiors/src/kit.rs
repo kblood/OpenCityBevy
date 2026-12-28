@@ -652,6 +652,18 @@ impl Kit<'_> {
         self.plain(s, [0.86, 0.96], [1.05, 1.25], [0.0, 0.03], STEEL);
         self.part(s, [0.89, 0.93], [1.13, 1.17], [0.03, 0.04], (0xf0b04a, Skin::Glow), FRONT);
     }
+    /// The door of somebody's flat: always shut, with a number, an eye and a mat.
+    pub fn flat_door(&mut self, s: Spot, number: &str) {
+        self.part(s, [-0.57, 0.57], [0.0, 2.2], [0.0, 0.05], (self.style.trim, Skin::Plain), OPEN);
+        self.part(s, [-0.47, 0.47], [0.01, 2.1], [0.05, 0.07], (0x7a4a2c, Skin::Boards), OPEN);
+        for u in [[0.2, 0.85], [1.1, 1.45]] {
+            self.part(s, [-0.33, 0.33], u, [0.07, 0.08], (0x8a5a38, Skin::Boards), OPEN | UNDER);
+        }
+        self.plain(s, [0.34, 0.41], [0.97, 1.04], [0.07, 0.14], 0xc9a94e);
+        self.plain(s, [-0.02, 0.02], [1.56, 1.6], [0.07, 0.085], 0xc9a94e);
+        self.text(Self::before(s, 0.075), 1.8, number, 0.022, (0xc9a94e, Skin::Plain));
+        self.part(s, [-0.4, 0.4], [0.0, 0.015], [0.2, 0.7], (0x5a4430, Skin::Plain), TOP);
+    }
     /// Letter boxes in rows.
     pub fn letter_boxes(&mut self, s: Spot, columns: usize) {
         let w = columns as f32 * 0.17;

@@ -20,8 +20,10 @@ fn town() -> Option<&'static (World, Vec<Room>)> {
             println!("SKIPPED: no city export");
             return None;
         }
-        let mut world = World::from_city(&City::read(&folder).unwrap());
+        let mut city = City::read(&folder).unwrap();
         let rooms = rooms();
+        lifts::raise(&mut city, &rooms);
+        let mut world = World::from_city(&city);
         world.add(solids(&rooms));
         // The houses that are not the city's own.
         let blocks = oc_economy::buildings::all(|_| 0.0).into_iter().filter(|b| b.0.starts_with("house/"));
@@ -43,6 +45,12 @@ fn stands(world: &World, floor: f32, p: Vec2) -> bool {
     world.slide(p, RADIUS, floor + STEP, floor + TALL).1.is_none()
 }
 
+/// Just inside its door, or before that of the lift.
+fn way_in(room: &Room) -> Vec2 {
+    let lift = || room.at(room.cabin().unwrap(), (room.depth() - lifts::DEEP - 0.7).max(0.8));
+    room.doors.first().map_or_else(lift, |d| room.at((d[0] + d[1]) / 2.0, 0.8))
+}
+
 /// Rays from eye height in many directions end within the room or at its walls: no sky, no rain, and no camera outside. Only an
 /// open door lets them out, and only under its lintel, which every door must have.
 #[test]
@@ -52,7 +60,7 @@ fn every_room_is_closed_upwards() {
     for room in rooms {
         let (half, deep) = (room.half(), room.depth());
         // Just inside the door, where nothing stands.
-        let floor = world.ground(room.at((room.doors[0][0] + room.doors[0][1]) / 2.0, 0.8), 1.0, 0.0);
+        let floor = world.ground(way_in(room), room.floor + 1.0, 0.0);
         if (floor - room.floor).abs() > 0.03 {
             faults.push(format!("{}: the floor is at {floor}, not {}", room.name, room.floor));
         }
@@ -142,12 +150,18 @@ fn the_way_is_free_in_every_room() {
         let place = |i: usize, k: usize| room.at((i as f32 + 0.5) * grid - room.half(), (k as f32 + 0.5) * grid - 1.5);
         let mut reached = vec![false; wide * long];
         let mut queue: VecDeque<(usize, usize)> = VecDeque::new();
-        let start = (((room.doors[0][0] + room.doors[0][1]) / 2.0 + room.half()) / grid) as usize;
-        if !stands(world, room.floor, place(start, 4)) {
-            faults.push(format!("{}: something stands before the door at {}", room.name, place(start, 4)));
+        // From the street, or upstairs from the way in.
+        let first = if room.upstairs() {
+            let l = room.from(way_in(room));
+            (((l.x + room.half()) / grid) as usize, ((l.y + 1.5) / grid) as usize)
+        } else {
+            ((((room.doors[0][0] + room.doors[0][1]) / 2.0 + room.half()) / grid) as usize, 4)
+        };
+        if !stands(world, room.floor, place(first.0, first.1)) {
+            faults.push(format!("{}: something stands before the door at {}", room.name, place(first.0, first.1)));
         }
-        reached[4 * wide + start] = true;
-        queue.push_back((start, 4));
+        reached[first.1 * wide + first.0] = true;
+        queue.push_back(first);
         while let Some((i, k)) = queue.pop_front() {
             for (a, b) in [(i.wrapping_sub(1), k), (i + 1, k), (i, k.wrapping_sub(1)), (i, k + 1)] {
                 if a < wide && b < long && !reached[b * wide + a] && stands(world, room.floor, place(a, b)) {
@@ -160,7 +174,11 @@ fn the_way_is_free_in_every_room() {
         for (i, door) in room.doors.iter().enumerate() {
             goals.push((format!("door {i}"), room.at((door[0] + door[1]) / 2.0, 0.8), 0.2));
         }
-        for shop in shops.iter().filter(|s| room.holds(s.counter)) {
+        // Into the lift, up to its back wall.
+        if let Some(a) = room.cabin() {
+            goals.push(("the lift".into(), room.at(a, room.depth() - 0.6), 0.2));
+        }
+        for shop in shops.iter().filter(|s| !room.upstairs() && room.holds(s.counter)) {
             goals.push((format!("the counter of {}", shop.id), shop.counter, 0.2));
             if !stands(world, room.floor, shop.keeper) {
                 faults.push(format!("{}: no room for the keeper at {}", room.name, shop.keeper));
@@ -177,7 +195,7 @@ fn the_way_is_free_in_every_room() {
                 }
             }
         }
-        for h in oc_economy::house::HOUSES.iter().filter(|h| room.holds(h.at(0.0, h.deep / 2.0))) {
+        for h in oc_economy::house::HOUSES.iter().filter(|h| h.floor == room.floor && room.holds(h.at(0.0, h.deep / 2.0))) {
             goals.extend(h.things().map(|t| (format!("{:?}", t.does), h.reach(&t), 0.15)));
             // One can sit down and wash there, too.
             let within = h.things().map(|t| (t.does, h.spot(&t).0));
@@ -190,7 +208,7 @@ fn the_way_is_free_in_every_room() {
         let marks = LAYOUTS.iter().flat_map(|l| &l.marks).filter(|(_, p)| (p.y - room.floor).abs() < 0.5);
         let marks = marks.map(|(name, p)| (name.to_string(), Vec2::new(p.x, p.z), 0.35));
         goals.extend(marks.filter(|(_, p, _)| room.holds(*p)));
-        goals.extend(missions.iter().filter(|p| room.holds(**p)).map(|p| ("a mission".to_string(), *p, 0.35)));
+        goals.extend(missions.iter().filter(|p| !room.upstairs() && room.holds(**p)).map(|p| ("a mission".to_string(), *p, 0.35)));
         asked += goals.len();
         for (what, at, near) in goals {
             let hit = (0..wide * long).any(|n| reached[n] && place(n % wide, n / wide).distance(at) < near);
@@ -207,7 +225,7 @@ fn the_way_is_free_in_every_room() {
 #[test]
 fn a_room_knows_its_directions() {
     let rooms = rooms();
-    for room in &rooms {
+    for room in rooms.iter().filter(|r| r.kind != Kind::Roof) {
         let p = room.at(1.5, 2.0);
         assert!(room.holds(p) && room.from(p).distance(Vec2::new(1.5, 2.0)) < 1e-3, "{}", room.name);
         for door in &room.doors {
@@ -221,7 +239,8 @@ fn a_room_knows_its_directions() {
     // No two rooms share a place.
     for (i, a) in rooms.iter().enumerate() {
         for b in &rooms[..i] {
-            assert!(a.low.cmpge(b.high).any() || b.low.cmpge(a.high).any(), "{} and {}", a.name, b.name);
+            let over = a.floor >= b.ceiling || b.floor >= a.ceiling;
+            assert!(over || a.low.cmpge(b.high).any() || b.low.cmpge(a.high).any(), "{} and {}", a.name, b.name);
         }
     }
 }
@@ -295,16 +314,17 @@ fn a_real_door_hangs_in_every_doorway() {
     use oc_city::export::SOLID;
     let rooms = rooms();
     let doors = doors::doors(&rooms);
-    let built = |r: &Room| matches!(r.kind, Kind::Garage | Kind::Cabin | Kind::House);
+    let built = |r: &Room| matches!(r.kind, Kind::Garage | Kind::Cabin | Kind::House | Kind::Landing | Kind::Roof);
     let ways: usize = rooms.iter().filter(|r| !built(r)).map(|r| r.doors.len()).sum();
-    assert_eq!(doors.len(), ways);
+    let stops: usize = lifts::shafts(&rooms).iter().map(|s| s.stops.len()).sum();
+    assert_eq!((stops, doors.len()), (92 * 3 + 7 * 2, ways + stops));
     assert!(ways > 120, "{ways}");
     let Some((world, _)) = town() else { return };
     let here = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
     let city = City::read(&std::env::var_os("OC_CITY").map_or_else(here, Into::into)).unwrap();
     let boxes: Vec<_> = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| b.flags & SOLID == 0).collect();
     let (mut faults, mut painted) = (Vec::new(), 0);
-    for d in &doors {
+    for d in doors.iter().filter(|d| !rooms[d.room].upstairs() && d.style != doors::Style::Lift) {
         let name = rooms[d.room].name;
         for b in &boxes {
             let (c, s) = (Vec3::from(b.centre), Vec3::from(b.size));
@@ -394,8 +414,33 @@ fn leaves_shut_the_opening_and_leave_it() {
         for way in [1.0, -1.0] {
             for [a, b] in ends(&doors::Leaf { open: 1.0, way, stays: 0.0 }) {
                 assert!(a.x.abs().min(b.x.abs()) > 0.4, "{a} {b}");
-                assert!(d.style == doors::Style::Slides || b.y * way < -0.8, "{b}");
+                assert!(matches!(d.style, doors::Style::Slides | doors::Style::Lift) || b.y * way < -0.8, "{b}");
             }
         }
     }
+}
+
+// ---- the lifts ------------------------------------------------------------------------------------------------------------
+
+/// A shaft's stops are over each other, but for the few steps between the hall and the hut, and one is moved from cabin to cabin
+/// without turning: all of them open to the same side.
+#[test]
+fn every_lift_goes_up_where_it_stands() {
+    let rooms = rooms();
+    let shafts = lifts::shafts(&rooms);
+    assert_eq!(shafts.len(), 92 + 7);
+    for shaft in &shafts {
+        let stops: Vec<&Room> = shaft.stops.iter().map(|s| &rooms[s.room]).collect();
+        let cabin = |r: &Room| r.at(r.cabin().unwrap(), r.depth() - lifts::DEEP / 2.0);
+        for pair in stops.windows(2) {
+            assert!(pair[1].floor > pair[0].ceiling && pair[0].out == pair[1].out, "{}", pair[0].name);
+            assert!(cabin(pair[0]).distance(cabin(pair[1])) < 25.0, "{} {}", cabin(pair[0]), cabin(pair[1]));
+        }
+        assert_eq!(stops.last().unwrap().kind, Kind::Roof);
+    }
+    // The one flat that is for sale is behind a door of its landing.
+    let flat = rooms.iter().find(|r| r.kind == Kind::Apartment).unwrap();
+    let landing = rooms.iter().find(|r| r.kind == Kind::Landing && !r.doors.is_empty()).unwrap();
+    let ways = [flat, landing].map(|r| r.at((r.doors[0][0] + r.doors[0][1]) / 2.0, 0.0));
+    assert!(ways[0].distance(ways[1]) < 0.25, "{ways:?}");
 }

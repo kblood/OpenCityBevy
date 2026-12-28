@@ -89,7 +89,9 @@ const STONE: u32 = 0x8d8a82;
 pub const WREN: &str = "wren-flat";
 /// Nobody can buy this one: somebody lives there.
 pub const STRANGER: &str = "strangers-house";
-pub const HOUSES: [House; 6] = [
+/// On the top storey of a block of flats: one takes the lift.
+pub const ALDER: &str = "alder";
+pub const HOUSES: [House; 7] = [
     // The room beside the first garage, by the inner sides of its walls.
     House { id: WREN, front: Vec2::new(224.435, 15.58), out: -1.0, wide: 6.77, deep: 12.74, floor: CURB, built: None },
     House {
@@ -138,6 +140,8 @@ pub const HOUSES: [House; 6] = [
         floor: RAISED,
         built: Some(Colours { walls: 0xa9b7a4, trim: 0xf2eee2, roof: 0x5a4a42, door: 0x8a2f36 }),
     },
+    // Its door is on the landing, and its windows look to the street.
+    House { id: ALDER, front: Vec2::new(344.5, 167.64), out: 1.0, wide: 12.0, deep: 10.02, floor: 17.06, built: None },
 ];
 pub fn find(id: &str) -> Option<&'static House> {
     HOUSES.iter().find(|h| h.id == id)
@@ -161,6 +165,10 @@ impl House {
         let (a, b) = (self.at(-self.half(), 0.0), self.at(self.half(), self.deep));
         (a.min(b), a.max(b))
     }
+    /// Whether somebody whose feet are here is in it, and not on another storey.
+    pub fn has(&self, at: Vec3) -> bool {
+        (at.y - self.floor).abs() < 1.5 && self.holds(Vec2::new(at.x, at.z))
+    }
     pub fn holds(&self, p: Vec2) -> bool {
         let l = self.from(p);
         l.x.abs() < self.half() && (0.0..self.deep).contains(&l.y)
@@ -179,6 +187,18 @@ impl House {
                 thing(Coffee, -w, 5.2, Faces::Right),
                 thing(Shower, -w + 0.55, d - 0.55, Faces::Door),
                 thing(Tv, -w, 3.2, Faces::Right),
+            ];
+        }
+        if self.id == ALDER {
+            // The windows are in the back wall, so everything but the television stands at the others.
+            return [
+                thing(Bed, -w + 0.6, 1.05, Faces::Back),
+                thing(Wardrobe, -w, 3.2, Faces::Right),
+                thing(Guns, w, 2.6, Faces::Left),
+                thing(Fridge, w, 4.4, Faces::Left),
+                thing(Coffee, w, 5.9, Faces::Left),
+                thing(Shower, w - 0.55, 0.55, Faces::Back),
+                thing(Tv, 0.0, d, Faces::Door),
             ];
         }
         [

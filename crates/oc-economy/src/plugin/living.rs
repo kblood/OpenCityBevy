@@ -116,10 +116,10 @@ impl Doing {
 /// The house one is in, if it is theirs, and the thing before them.
 fn before(at: Vec3, estate: &Estate) -> Option<(usize, house::Thing)> {
     let p = flat(at);
-    let (i, h) = HOUSES.iter().enumerate().find(|(_, h)| h.holds(p) && estate.homes.contains(h.id))?;
+    let (i, h) = HOUSES.iter().enumerate().find(|(_, h)| h.has(at) && estate.homes.contains(h.id))?;
     let near = |t: &house::Thing| h.reach(t).distance(p);
     let t = h.things().into_iter().min_by(|a, b| near(a).total_cmp(&near(b)))?;
-    (near(&t) < REACH && at.y < 2.0).then_some((i, t))
+    (near(&t) < REACH).then_some((i, t))
 }
 
 fn line(does: Does, estate: &Estate) -> String {
@@ -471,5 +471,5 @@ pub(super) fn leaf_key(h: &House) -> String {
 /// Whether this home is one that is walked into, or a hall for cars: its door has no list for its owner.
 pub(super) fn no_list(home: usize) -> bool {
     let id = HOMES[home].id;
-    id == HALL || house::find(id).is_some_and(|h| h.built.is_some())
+    id == HALL || house::find(id).is_some_and(|h| h.built.is_some() || h.id == house::ALDER)
 }

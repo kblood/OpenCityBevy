@@ -5,6 +5,7 @@
 
 use super::{
     closed::{Closed, Goals},
+    lifts::Lifts,
     rooms::Rooms,
     shapes::dress,
     solids::{edit, key},
@@ -18,7 +19,11 @@ use crate::{
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use oc_contract::{Body, Clock, Person, Phase, PlaySound, Player, Role, Seated, Town, View, Wanted};
-use oc_interiors::doors::{self, Door, Leaf, Style, Walker};
+use oc_economy::{house, plugin::Holdings};
+use oc_interiors::{
+    Kind,
+    doors::{self, Door, Leaf, Style, Walker},
+};
 use std::collections::HashMap;
 
 /// Doors farther from the player than this stay shut, and nothing stops at them.
@@ -58,20 +63,26 @@ impl Doors {
         self.0.iter().map(|h| &h.door)
     }
     /// How far the door nearest to a place is open.
-    pub fn open_at(&self, at: Vec2) -> Option<f32> {
-        let near = self.0.iter().min_by(|a, b| a.door.middle.distance(at).total_cmp(&b.door.middle.distance(at)))?;
-        (near.door.middle.distance(at) < 6.0).then_some(near.leaf.open)
+    pub fn open_at(&self, at: Vec3) -> Option<f32> {
+        let far = |h: &Hung| Vec3::new(h.door.middle.x, h.door.low, h.door.middle.y).distance(at);
+        let near = self.0.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        (far(near) < 6.0).then_some(near.leaf.open)
+    }
+    /// Whether the door of the lift in this room is quite shut.
+    pub fn shut(&self, room: usize) -> bool {
+        self.0.iter().all(|h| h.door.room != room || h.door.style != Style::Lift || h.leaf.open == 0.0)
     }
 }
 
 type Folk<'w, 's> =
     Query<'w, 's, (&'static Body, Option<&'static Person>), (Or<(With<Person>, With<oc_police::wants::Dog>)>, Without<Seated>)>;
 
-fn swing(
+pub fn swing(
     mut town: ResMut<Town>,
     game: Option<ResMut<Game>>,
     (clock, view, wanted): (Res<Clock>, Option<Res<View>>, Res<Wanted>),
     (closed, rooms, goals): (Res<Closed>, Res<Rooms>, Goals),
+    (lifts, holdings): (Res<Lifts>, Option<Res<Holdings>>),
     mut doors: ResMut<Doors>,
     folk: Folk,
     hero: Query<&Body, With<Player>>,
@@ -107,15 +118,28 @@ fn swing(
             }
             continue;
         }
-        let locked = closed.locked(d.door.room, &rooms.0[d.door.room], clock.hour, &goals);
+        // The flat on the top storey is for its owner.
+        let mine = || holdings.as_ref().is_some_and(|h| h.0.homes.contains(house::ALDER));
+        let room = &rooms.0[d.door.room];
+        let locked = closed.locked(d.door.room, room, clock.hour, &goals) || room.kind == Kind::Apartment && !mine();
         let beside = || who.iter().filter(|(w, _)| Vec2::new(w.at.x, w.at.z).distance_squared(d.door.middle) < 36.0);
-        let from = beside().find_map(|(w, key)| d.door.wants(w).filter(|from| *from < 0.0 || *key || !locked));
+        let from = if d.door.style == Style::Lift {
+            lifts.opens(d.door.room).then_some(1.0)
+        } else {
+            beside().find_map(|(w, key)| d.door.wants(w).filter(|from| *from < 0.0 || *key || !locked))
+        };
         // Nor does it shut in the picture's face, while one still looks in from the street.
         let looks = |v: &View| d.door.between(v.eye, me.at + Vec3::Y * 1.4);
         let blocked = beside().any(|(w, _)| d.door.blocks(&d.leaf, w.at)) || view.as_deref().is_some_and(looks);
         let was = d.leaf.open;
         if d.leaf.tick(from, blocked, clock.dt) && (was == 0.0 || d.leaf.open == 0.0) {
-            let (name, volume) = if d.door.style == Style::Slides { ("tram_door", 0.5) } else { ("door", 0.8) };
+            let (name, volume) = if d.door.style == Style::Slides {
+                ("tram_door", 0.5)
+            } else if d.door.style == Style::Lift {
+                ("bus_door", 0.35)
+            } else {
+                ("door", 0.8)
+            };
             let at = Vec3::new(d.door.middle.x, d.door.low + 1.0, d.door.middle.y);
             sounds.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
         }
@@ -247,7 +271,8 @@ mod tests {
     fn doors_are_as_large_as_their_solids_and_cheap() {
         for d in doors::doors(&Rooms::default().0) {
             let size = d.size();
-            assert!(size.x > 0.8 && size.x < 1.3 && size.y > 2.0 && size.y < 2.9, "{size}");
+            let least = if d.style == Style::Lift { 0.5 } else { 0.8 };
+            assert!(size.x > least && size.x < 1.3 && size.y > 2.0 && size.y < 2.9, "{size}");
             assert!(mesh(&d, false).triangles() < 90);
             let solid = d.solid();
             assert!(solid.top() > d.low + size.y && solid.bottom() < d.low + 0.01);

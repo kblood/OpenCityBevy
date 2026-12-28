@@ -508,7 +508,8 @@ fn room_of(at: vec3<f32>) -> u32 {
         let top = rooms[i + 1u].x;
         if (top <= 0.0) { break; }
         let walls = rooms[i];
-        if (at.y < top + 0.05 && all(at.xz > walls.xy) && all(at.xz < walls.zw)) { return i; }
+        // Upstairs there is another storey below.
+        if (at.y < top + 0.05 && at.y > abs(rooms[i + 1u].w) - 1.15 && all(at.xz > walls.xy) && all(at.xz < walls.zw)) { return i; }
     }
     return 9u;
 }

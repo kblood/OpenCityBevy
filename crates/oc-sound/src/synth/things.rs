@@ -422,6 +422,33 @@ pub fn tram_door() -> Vec<f32> {
     lift(wave, 0.55)
 }
 
+/// The motor of a lift far up, and the rails that go by.
+pub fn lift_hum() -> Vec<f32> {
+    let wave = around(2.0, band(241, 0.12, 0.015), |t, n| {
+        let motor = buzz(58.0, t, &[0.6, 0.35, 0.2, 0.1]) + 0.1 * sine(349.0, t);
+        motor * 0.4 + n * (0.7 + 0.6 * pulse(1.5, t, 6.0))
+    });
+    lift(wave, 0.5)
+}
+/// One clear note: it is there.
+pub fn lift_bell() -> Vec<f32> {
+    let wave = make(1.4, |t| (ring(1175.0, t, 3.6) + 0.35 * ring(2350.0, t, 6.0)) * envelope(t, 1.4, 0.003, 0.2));
+    lift(wave, 0.5)
+}
+/// Knuckles on a door, three times.
+pub fn knock() -> Vec<f32> {
+    let mut wood = band(242, 0.2, 0.02);
+    let wave = make(0.9, |t| {
+        let hits = [0.02, 0.22, 0.42].map(|at| {
+            let since = t - at;
+            if since > 0.0 { (-since * 38.0).exp() * (since * 900.0).min(1.0) } else { 0.0 }
+        });
+        let hit: f32 = hits.iter().sum();
+        (sine(168.0, t) * 0.7 + sine(411.0, t) * 0.25 + wood() * 1.6) * hit
+    });
+    lift(wave, 0.6)
+}
+
 /// A small ferry says that it leaves.
 pub fn ferry_horn() -> Vec<f32> {
     let mut breath = band(231, 0.2, 0.03);

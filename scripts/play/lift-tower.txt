@@ -1,0 +1,35 @@
+# The lift of an office tower, to its roof and down again, in the rain.
+#   node scripts/smoke.mjs --play scripts/play/lift-tower.txt --out test-results/lift-tower
+# Look at: the wall of the lifts in the hall, the city from 107 m, no rain in the hut and rain before it.
+title off
+guard
+weather rain
+hour 17
+place 186.6 344.0 180
+wait 2.5
+shot 01-hall
+walk 186.58 345.0 4
+reads 5 E  CALL THE LIFT
+tap e
+gate open 6
+walk 186.58 343.0 6
+turn 0 0.1
+reads 5 E  LIFT
+wait 0.5
+shot 02-inside
+tap e
+wait 0.4
+choose Roof
+wait 3
+shot 03-riding
+storey 107.36 16
+gate open 8
+wait 0.5
+shot 04-it-opens
+walk 195.58 337.0 8
+turn 0 0.2
+wait 0.8
+shot 05-the-view
+turn 180 0.1
+wait 0.8
+shot 06-the-hut

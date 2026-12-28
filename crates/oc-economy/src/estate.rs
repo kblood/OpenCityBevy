@@ -241,7 +241,8 @@ impl Estate {
             let note = match home.id {
                 HALL => format!("Nothing but{}", cars.trim_start_matches(" and")),
                 id if house::find(id).is_some() => {
-                    format!("A bed, a kitchen, a cabinet for weapons{}", if cars.is_empty() { " and a shower" } else { &cars })
+                    let up = if id == house::ALDER { "Fifth floor, a view. " } else { "" };
+                    format!("{up}A bed, a kitchen, a cabinet for weapons{}", if cars.is_empty() { " and a shower" } else { &cars })
                 }
                 _ => format!("A bed, a save{cars}"),
             };

@@ -270,6 +270,9 @@ pub const SOUNDS: &[Sound] = &[
     once("bus_bell", Made(things::bus_bell), Vehicles, 2, 0.4, 0.02, 2.0, 12.0).at_most(2),
     lasting("tram", Made(things::tram), Vehicles, 1, 0.45, 8.0, 90.0).at_most(3),
     once("tram_door", Made(things::tram_door), Vehicles, 2, 0.5, 0.03, 4.0, 35.0).at_most(3),
+    lasting("lift", Made(things::lift_hum), Effects, 1, 0.4, 2.0, 14.0).at_most(1),
+    once("lift_bell", Made(things::lift_bell), Effects, 2, 0.45, 0.0, 2.5, 22.0).at_most(2),
+    once("knock", Made(things::knock), Effects, 2, 0.6, 0.04, 2.0, 25.0).at_most(1),
     once("ferry_horn", Made(things::ferry_horn), Vehicles, 2, 0.7, 0.02, 15.0, 350.0).carries(40.0, 700.0).at_most(1),
     lasting("bike_bell", Made(things::bike_bell), Vehicles, 2, 0.5, 3.0, 45.0).at_most(3),
     // The wetland.

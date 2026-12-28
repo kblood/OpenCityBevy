@@ -264,7 +264,8 @@ pub(super) fn deals(
         }
         (Counter::Home(i), "buy") => {
             estate.homes.insert(HOMES[i].id.into());
-            out.answer(format!("YOURS · {}", HOMES[i].name), true);
+            let way = if HOMES[i].id == crate::house::ALDER { " · take the lift to the fifth floor" } else { "" };
+            out.answer(format!("YOURS · {}{way}", HOMES[i].name), true);
             if living::no_list(i) {
                 desk.shut(&mut menu, &mut pressed);
             }
