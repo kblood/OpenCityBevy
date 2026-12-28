@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.67 · 28 December 2026
+
+- Police boats haul whoever they caught out of the water and over the side, step by step.
+- The lorries in the traffic carry the names of the city's shops, one shop to a colour. Paint one over, and the name is gone.
+- What you work with is in your hands: the flat bar, the picks, the key reader, the cutters and the drill.
+- Somebody who rings shows on the phone's screen, with their name and the key that answers.
+- Boats bear only their own name; the old ones under it are gone, and no letters go missing at a distance.
+- From behind a trawler or a cruiser you see over the wheelhouse and the nets.
+- Street races: drive off during the count and you are called back to the line. The second time ends the race.
+- A car alarm that has gone quiet is ready again while the car is still locked, and one that is hooting cannot be set off twice.
+- The dealer calls the Vireo Coupé and the Tolvan Box Truck by the names on their doors.
+
 ## 0.5.66 · 28 December 2026
 
 - A wall too high to climb is caught at the top of a jump: you hang by the hands, go aside along the edge, pull yourself up, or let go. Low walls are taken faster at a run.
