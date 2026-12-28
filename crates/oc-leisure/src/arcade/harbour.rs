@@ -276,8 +276,8 @@ mod tests {
     /// Steers for the next gate, and round what lies before it.
     fn skipper(g: &Harbour) -> f32 {
         let gate = g.things.iter().find(|t| matches!(t.kind, Kind::Gate(_)) && t.done.is_none()).map_or(80.0, |t| t.at.x);
-        let near = g.things.iter().filter(|t| !matches!(t.kind, Kind::Gate(_)));
-        let near = near.filter(|t| (-4.0..34.0).contains(&(t.at.y - g.run)) && (t.at.x - g.x).abs() < 17.0).next();
+        let mut near = g.things.iter().filter(|t| !matches!(t.kind, Kind::Gate(_)));
+        let near = near.find(|t| (-4.0..34.0).contains(&(t.at.y - g.run)) && (t.at.x - g.x).abs() < 17.0);
         let to = near.map_or(gate, |t| if g.x < t.at.x && t.at.x > 40.0 || t.at.x > 120.0 { t.at.x - 22.0 } else { t.at.x + 22.0 });
         ((to - g.x) * 0.2).clamp(-1.0, 1.0)
     }

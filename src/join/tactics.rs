@@ -110,7 +110,8 @@ fn words(sign: &police::Sign) -> String {
         police::SignOf::Legs => "trousers".into(),
         police::SignOf::Head => "hat or hair".into(),
         police::SignOf::Mask => return "Masked".into(),
-        police::SignOf::Car(model) => oc_economy::dealer::name_of(model),
+        // The police write a boat's kind before its model.
+        police::SignOf::Car(model) => oc_economy::dealer::name_of(model.strip_prefix("boat ").unwrap_or(model)),
     };
     let mut colour = sign.colour.to_owned();
     colour[..1].make_ascii_uppercase();

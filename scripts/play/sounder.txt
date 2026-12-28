@@ -19,7 +19,8 @@ place 626.4 55 0
 wait 1
 board skerry_speedboat 30
 wait 0.5
-sail 760 40 12
+sail 632 80 8
+sail 760 100 12
 shot echo-03-open-sea
 sail 1000 -160 14
 sail 1100 -260 10

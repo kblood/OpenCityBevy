@@ -83,7 +83,7 @@ impl Roofs {
             let gap = self.pace(0.0) * self.chance.between(0.26, wide);
             let from = last.to + gap;
             let long = self.chance.between(70.0, 150.0);
-            let chimney = (long > 100.0 && self.chance.unit() < 0.25 + 0.08 * self.level as f32).then(|| from + long * 0.6);
+            let chimney = (long > 100.0 && self.chance.unit() < 0.25 + 0.08 * self.level as f32).then_some(from + long * 0.6);
             let ink = self.chance.roll() as usize % ROOFS.len();
             self.roofs.push(Roof { from, to: from + long, top, ink, chimney });
             // Lamps over the gap, or along the roof.
@@ -190,7 +190,7 @@ impl Cabinet for Roofs {
             let (x, high) = (k * 22 - far, 26 + (hash(k, 3) % 34) as i32);
             c.rect(x, STREET as i32 - high, 17, high, [86, 58, 100]);
             for w in 0..high / 7 {
-                if hash(k, w + 9) % 3 != 0 {
+                if !hash(k, w + 9).is_multiple_of(3) {
                     c.rect(x + 3 + (hash(k, w) % 9) as i32, STREET as i32 - high + 3 + w * 7, 2, 2, [240, 190, 110]);
                 }
             }

@@ -287,7 +287,7 @@ fn tank(dive: Res<Dive>, mut tank: ResMut<Tank>) {
 /// What the sounder tells, in one line.
 fn echo(e: &EchoGauge) -> String {
     match e.far {
-        Some((far, side)) => format!("{} M DEEP · ECHO {far} M {side}", e.deep),
+        Some((far, side)) => format!("{} M · ECHO {far} M {side}", e.deep),
         None => format!("{} M DEEP", e.deep),
     }
 }

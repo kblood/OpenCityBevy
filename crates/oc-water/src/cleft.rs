@@ -130,7 +130,7 @@ pub fn door_at(at: Vec3) -> Option<usize> {
     let chest = at + Vec3::Y * 1.0;
     DOORS.iter().position(|d| {
         let gap = d.middle() - chest;
-        flat(gap).length() < 1.5 && gap.y.abs() < 1.6
+        flat(gap).length() < 2.0 && gap.y.abs() < 1.6
     })
 }
 impl Dive {

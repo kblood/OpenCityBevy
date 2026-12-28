@@ -49,8 +49,15 @@ fn eye(floor: f32) -> Vec3 {
 }
 /// Where to look to see a place of the board: the way, and how far up.
 fn look(p: Vec2, floor: f32) -> (f32, f32, f32) {
-    let way = (spot(p, floor) - eye(floor)).normalize();
+    towards(eye(floor), spot(p, floor))
+}
+fn towards(from: Vec3, to: Vec3) -> (f32, f32, f32) {
+    let way = (to - from).normalize();
     (yaw_of(flat(way)), way.y.asin(), 0.8)
+}
+/// From where one watches the other throw, and what is in the middle then.
+fn aside(floor: f32) -> (Vec3, Vec3) {
+    (over(POOL + Vec2::new(0.5, 1.2), floor + 1.75), over(POOL + Vec2::new(-2.7, 2.15), floor + 1.45))
 }
 
 impl Leisure {
@@ -105,8 +112,13 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
                     format!("You got {brought}. They throw.")
                 });
                 (m.since, m.late) = (0.0, 0.0);
-                let (n, times) = if side == Side::Me { wants(m.game.left_of(side)) } else { (25, 2) };
-                s.face = Some(look(field(n, times), floor));
+                s.face = Some(if side == Side::Me {
+                    let (n, times) = wants(m.game.left_of(side));
+                    look(field(n, times), floor)
+                } else {
+                    let (from, to) = aside(floor);
+                    towards(from, to)
+                });
             }
             News::Over(winner) => {
                 let end = if winner == Side::Me {
@@ -171,16 +183,20 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
         _ if mine => {
             let what = match (n, times) {
                 (n, 1) => format!("{n}"),
-                (n, _) => format!("triple {n}, the inner thin ring"),
+                (n, _) => format!("triple {n}, in the inner thin ring"),
             };
-            format!("{{fire}}: throw   {{aim}}: hold your breath   Try {what}")
+            format!("Try {what}. {{fire}}: throw. {{aim}}: hold your breath.")
         }
         _ => "They throw.".into(),
     };
     show.cross = mine && s.result.is_none();
     // The whole board, and closer while one aims.
-    let fov = if mine && now.keys.steady { 17.0 } else { 26.0 };
-    show.camera = Some(Camera { anchor: eye(floor) + now.view.forward.normalize_or(Vec3::NEG_X), back: 1.0, fov });
+    let (from, fov) = match mine {
+        true if now.keys.steady => (eye(floor), 17.0),
+        true => (eye(floor), 26.0),
+        false => (aside(floor).0, 42.0),
+    };
+    show.camera = Some(Camera { anchor: from + now.view.forward.normalize_or(Vec3::NEG_X), back: 1.0, fov });
 
     let hands = [(now.body, mine, m.threw[0]), (rival, !mine, m.threw[1])]
         .map(|(body, throws, ago)| if throws || ago < 0.6 { arm(body, ago) } else { rests(body) });
