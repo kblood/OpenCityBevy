@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     phone::{App, Facts, Key, Order, Phone},
-    wants::AppOpened,
+    wants::{AppOpened, Calling},
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -107,7 +107,8 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 }
 
 /// By now everybody has offered what they have to offer in this frame, and a call covers nothing of it.
-pub fn hint(mut desk: ResMut<Desk>, mut prompt: ResMut<Prompt>, clock: Res<Clock>) {
+pub fn hint(mut desk: ResMut<Desk>, mut prompt: ResMut<Prompt>, mut calling: ResMut<Calling>, clock: Res<Clock>) {
+    calling.set_if_neq(Calling(desk.phone.call.as_ref().filter(|_| desk.rings && !desk.phone.open).map(|c| c.from.clone())));
     if !prompt.text.is_empty() {
         desk.hinted_at = clock.seconds;
     } else if desk.rings

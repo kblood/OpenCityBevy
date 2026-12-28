@@ -19,7 +19,7 @@ use oc_theft::{
     Dice,
     games::{Ease, Game, Keys, Word},
     plugin::Theft,
-    wants::{Easier, Rehearsal, Working},
+    wants::{Easier, Gear, Rehearsal, Working},
 };
 use serde::{Deserialize, Serialize};
 
@@ -503,6 +503,11 @@ fn work(
                 title: title.into(),
                 hint: format!("{} · {{interact}}: leave it", job.game.hint()),
                 parts: job.game.picture(),
+                gear: match job.task {
+                    Task::Drill => Some(Gear::Drill),
+                    Task::Alarm => Some(Gear::Cutters),
+                    _ => None,
+                },
                 ..default()
             };
         }

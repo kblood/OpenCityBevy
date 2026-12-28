@@ -329,6 +329,7 @@ fn work(
         title: job.title.clone(),
         hint: format!("{} · {LEAVE}", job.game.hint()),
         parts: job.game.picture(),
+        gear: None,
     };
 }
 

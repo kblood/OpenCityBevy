@@ -865,10 +865,12 @@ fn a_call_waits_until_the_player_is_free() {
     for (why, set) in taken {
         let mut game = with_others();
         assert!(game.until(30.0, |g| g.res::<Prompt>().text == CALLS), "{why}: {}", game.res::<Prompt>().text);
+        assert_eq!(game.res::<Calling>().0.as_deref(), Some("Ada Bell"));
         set(game.app.world_mut(), true);
         // The goal of others is seen a frame later, and the phone looks twice a second.
         game.wait(0.7);
         assert!(game.res::<Prompt>().text.is_empty() && game.res::<Desk>().phone.call.is_none(), "{why}");
+        assert_eq!(game.res::<Calling>().0, None);
         assert!(!game.until(30.0, |g| g.res::<Desk>().phone.call.is_some()), "{why}: nobody rings");
         set(game.app.world_mut(), false);
         assert!(game.until(6.0, |g| g.res::<Prompt>().text == CALLS), "{why}: free again");

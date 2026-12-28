@@ -33,6 +33,10 @@ fn tune((tuned, trying): Seen<'_>) -> Option<&Tune> {
 pub fn hide(seen: Seen) -> Option<u32> {
     tune(seen).and_then(Tune::hide)
 }
+/// Whether there are pictures on it.
+pub fn printed(seen: Seen) -> bool {
+    tune(seen).is_some_and(|t| t.decals.iter().any(Option::is_some))
+}
 pub fn paint(vehicle: &Vehicle, seen: Seen) -> u32 {
     seen.1.map_or(vehicle.paint, |t| t.paint)
 }
@@ -240,7 +244,7 @@ pub(crate) fn parcel_van(b: &mut Builder, body: &[[f32; 8]], model: &str) {
         let surface =
             oc_city::lettering::Surface::new(body, Vec3::new(side * 1.01, 1.78, -1.4), Vec3::NEG_Z * side, Vec3::Y, Vec2::new(3.1, 0.3));
         for (x, word) in [(-1.1, "WREN"), (1.1, "POST")] {
-            surface.write(word, Vec2::new(0.74, 0.25), Vec2::X * x, 0.006, |t| b.triangle(t, [Vec2::ZERO; 3], ink));
+            surface.write(word, Vec2::new(0.74, 0.25), Vec2::X * x, 0.03, |t| b.triangle(t, [Vec2::ZERO; 3], ink));
         }
     }
 }
@@ -448,7 +452,7 @@ mod tests {
         for ([a, c, d], _, _) in b.faces() {
             let normal = (c - a).cross(d - a);
             assert!(normal.x * a.x > 0.0);
-            assert!((a.x.abs() - 1.066).abs() < 0.001);
+            assert!((a.x.abs() - 1.09).abs() < 0.001);
             halves[usize::from(a.x > 0.0) * 2 + usize::from(a.z > -1.4)] += 1;
         }
         assert!(halves.iter().all(|&n| n > 20), "{halves:?}");

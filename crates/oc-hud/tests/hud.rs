@@ -127,6 +127,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         sought: SoughtShown {
             signs: vec![("Red Mote Hatch".into(), true), ("Orange top".into(), false), ("Blue trousers".into(), true)],
             known: true,
+            call: None,
         },
         goal: GoalShown {
             text: "Lose the police and bring the van to the harbour garage".into(),
@@ -565,7 +566,7 @@ fn what_no_longer_fits_is_struck_out_and_gives_way_to_the_wheel() {
     let city = small_city();
     let p = Places::of(640, 360);
     let drawn = |fits: bool, known: bool| {
-        let sought = SoughtShown { signs: vec![("Orange top".into(), fits)], known };
+        let sought = SoughtShown { signs: vec![("Orange top".into(), fits)], known, call: None };
         let mut c = Canvas::new(640, 360);
         draw(&mut c, &city, &Shown { sought, ..Default::default() }, None);
         c.dots

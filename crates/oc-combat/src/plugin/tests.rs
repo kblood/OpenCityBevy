@@ -144,6 +144,25 @@ fn an_arrest_stops_pickups_from_the_first_frame() {
     assert!(s.app.world().get::<Pickup>(cash).is_some());
 }
 
+/// Hauled out of the water into a boat: that is seen to its end, but not for ever.
+#[test]
+fn it_stays_light_while_the_police_haul_somebody_aboard() {
+    for (hauls, ends) in [(0.0, 2.6), (4.0, 5.8), (30.0, 10.8)] {
+        let mut s = Street::new(vec![]);
+        s.app.world_mut().entity_mut(s.player).insert(if hauls > 0.0 { Motion::Guided } else { Motion::Free });
+        s.send(Cuffed { who: s.player });
+        let mut t = 0.0f32;
+        while s.watch(0.1, |t: &Teleport| t.at).is_empty() {
+            t += 0.1;
+            if t > hauls {
+                s.app.world_mut().entity_mut(s.player).insert(Motion::Free);
+            }
+            assert!(t < 12.0, "never at the station");
+        }
+        assert!((t - ends).abs() < 0.4, "{hauls} s: after {t} s, not {ends}");
+    }
+}
+
 impl Street {
     /// Somebody of that role dies there, with this in the hand. Tells what lies about then, but for the boxes at the start.
     fn falls(&mut self, role: Role, z: f32, weapon: Option<(&str, u32)>) -> Vec<Loot> {

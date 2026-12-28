@@ -149,6 +149,10 @@ pub struct Sought {
     pub known: bool,
 }
 
+/// Who rings the player at this moment, while the phone is not out. **Core** passes it on from the missions.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Calling(pub Option<String>);
+
 /// Named bars over the prompt: a witness's call to the police, struggling out of cuffs, picking a lock. Every system has its own
 /// key and removes it when done; the first is shown. Written by **police, people and missions**.
 #[derive(Resource, Clone, Debug, Default)]

@@ -15,11 +15,56 @@ shot 2-boat-comes
 wait 5
 gaze harbour_patrol 1
 shot 3-beside
-# Lifted aboard before it gets dark.
-until car 20
+# Hauled over the side before it gets dark.
+reads 25 got you
 wait 0.4
-shot 4-taken
-until foot 15
+shot 4-taken-00
+wait 0.4
+shot 4-taken-01
+wait 0.4
+shot 4-taken-02
+wait 0.4
+shot 4-taken-03
+wait 0.4
+shot 4-taken-04
+wait 0.4
+shot 4-taken-05
+wait 0.4
+shot 4-taken-06
+wait 0.4
+shot 4-taken-07
+wait 0.4
+shot 4-taken-08
+wait 0.4
+shot 4-taken-09
+wait 0.4
+shot 4-taken-10
+wait 0.4
+shot 4-taken-11
+wait 0.4
+shot 4-taken-12
+wait 0.4
+shot 4-taken-13
+wait 0.4
+shot 4-taken-14
+wait 0.4
+shot 4-taken-15
+wait 0.4
+shot 4-taken-16
+wait 0.4
+shot 4-taken-17
+wait 0.4
+shot 4-taken-18
+wait 0.4
+shot 4-taken-19
+wait 0.4
+shot 4-taken-20
+wait 0.4
+shot 4-taken-21
+wait 0.4
+shot 4-taken-22
+wait 0.4
+shot 4-taken-23
 wait 8
 state
 # Five stars, and the crew has to warn first.

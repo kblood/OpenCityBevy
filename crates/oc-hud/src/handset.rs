@@ -154,6 +154,32 @@ pub fn draw(s: &Sheet, c: &mut Canvas) {
     c.text(p.hint.x, p.hint.y + 1, &cut(&s.hint, p.hint.w), 1, DIM);
 }
 
+/// The upper part of the phone while it rings in a pocket: who it is, and the key that answers.
+pub fn rings(c: &mut Canvas, a: Area, who: &str, key: &str) {
+    let wide = (width(who).max(width("is calling")) + 40).clamp(96, a.w.max(96)).min(a.w);
+    // The lower edge of the phone is out of sight.
+    let a = Area::new(a.x + a.w - wide, a.y, wide, a.h.min(56));
+    let below = |by: i32| Area::new(a.x + by, a.y + by, a.w - 2 * by, a.h - by);
+    soft(c, below(0), 5, EDGE);
+    soft(c, below(1), 4, SHELL);
+    let glass = below(CASE);
+    soft(c, glass, 2, GLASS);
+    soft(c, Area::new(glass.x + 6, glass.y + 6, 17, 17), 5, ink_of(who));
+    let first: String = who.chars().take(1).collect();
+    c.text(glass.x + 6 + (18 - width(&first)) / 2, glass.y + 10, &first, 1, WHITE);
+    let room = glass.w - 32;
+    c.text(glass.x + 28, glass.y + 6, &cut(who, room), 1, WHITE);
+    c.text(glass.x + 28, glass.y + 6 + LINE, &cut("is calling", room), 1, DIM);
+    let answer = Area::new(glass.x + 6, glass.y + 30, glass.w - 12, 14);
+    soft(c, answer, 3, [40, 132, 74, 255]);
+    let text = cut(&if key.is_empty() { "Answer".into() } else { format!("{key}  Answer") }, answer.w - 6);
+    c.text(answer.x + (answer.w - width(&text)) / 2, answer.y + 4, &text, 1, WHITE);
+}
+
+fn ink_of(name: &str) -> Ink {
+    COLOURS[name.bytes().map(usize::from).sum::<usize>() % COLOURS.len()]
+}
+
 /// A name, and under it what belongs to it.
 fn line(c: &mut Canvas, a: Area, row: &Row, chosen: bool, person: bool) {
     if chosen {
@@ -161,7 +187,7 @@ fn line(c: &mut Canvas, a: Area, row: &Row, chosen: bool, person: bool) {
     }
     let mut x = a.x + 4;
     if person && a.h > 16 {
-        let ink = COLOURS[row.text.bytes().map(usize::from).sum::<usize>() % COLOURS.len()];
+        let ink = ink_of(&row.text);
         soft(c, Area::new(x, a.y + 3, 15, 15), 4, if row.greyed { FAINT } else { ink });
         let first: String = row.text.chars().take(1).collect();
         c.text(x + (16 - width(&first)) / 2, a.y + 6, &first, 1, WHITE);

@@ -709,6 +709,8 @@ pub struct Dash {
 pub struct SoughtShown {
     pub signs: Vec<(String, bool)>,
     pub known: bool,
+    /// Who rings, and the key to answer: the phone looks up in the same place, as nobody rings who is wanted.
+    pub call: Option<(String, String)>,
 }
 
 /// A mark on the board of a game's card, which is one wide and one high, from its upper left corner.
@@ -1107,6 +1109,9 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
 }
 
 fn draw_sought(c: &mut Canvas, a: Area, s: &SoughtShown) {
+    if let Some((who, key)) = s.call.as_ref().filter(|_| s.signs.is_empty()) {
+        return crate::handset::rings(c, a, who, key);
+    }
     if s.signs.is_empty() || a.h < 2 * LINE + 4 {
         return;
     }

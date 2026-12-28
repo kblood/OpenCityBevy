@@ -130,7 +130,8 @@ impl Range {
                     if what != "person" {
                         let entity = commands.spawn_empty().id();
                         let (model, keeper) = (model.into(), Keeper::Civilian);
-                        send.car.write(MakeCar { entity, owner, model, paint: 0xc8482e, keeper, at, yaw, motion: Motion::Free });
+                        let paint = u32::from_str_radix(word(6), 16).unwrap_or(0xc8482e);
+                        send.car.write(MakeCar { entity, owner, model, paint, keeper, at, yaw, motion: Motion::Free });
                         self.made.push(entity);
                     }
                     if what != "car" {
