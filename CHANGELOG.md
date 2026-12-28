@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.78 · 28 December 2026
+
+Two new friends, and houses that look lived in.
+
+- Sami opens locks. Point out a parked car or a shut shop, and Sami walks over, takes out the picks and opens it while you keep watch. Sami stops when an officer looks that way, and takes care of the alarm of a car.
+- Jo drives like the devil: faster than the others when you are in a hurry, and far harder to catch when drawing the police off.
+- A friend at the wheel brakes for cars that come from the side at a crossing.
+- The blocks of flats have balconies with flowers and washing, shutters, small awnings and cooling units. Every house has its own style.
+- The way to a mark leads through shut doors now, and guards and officers find their way through them too.
+- A police car that is stuck in the traffic is left behind, and its crew goes on foot.
+- Rivals of the story arrive by road.
+
 ## 0.5.77 · 28 December 2026
 
 Nobody is safe on the fifth floor.
