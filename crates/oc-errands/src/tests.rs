@@ -38,7 +38,7 @@ fn quests(p: &Person, done: usize) -> Quests {
 fn every_quest_is_a_mission_that_they_ask_for_one_after_the_other() {
     let mut ids = BTreeSet::new();
     for p in everybody() {
-        assert!((2..=3).contains(&p.quests.len()), "{}", p.id);
+        assert!((2..=3).contains(&p.quests.iter().filter(|q| !q.is_extra()).count()), "{}", p.id);
         let mut before: Option<&str> = None;
         for q in p.quests {
             assert!(ids.insert(q.id), "{} twice", q.id);
@@ -46,7 +46,9 @@ fn every_quest_is_a_mission_that_they_ask_for_one_after_the_other() {
             assert_eq!((m["name"].as_str(), m["giver"].as_str()), (Some(q.name), Some(p.name)), "{}", q.id);
             assert_eq!((m["asked_by"].as_str(), m["giver_seed"].as_u64()), (Some(p.id), Some(p.seed.into())), "{}", q.id);
             let after: Vec<&str> = m["after"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            assert_eq!(after, before.into_iter().collect::<Vec<_>>(), "{}", q.id);
+            // An extra one may wait for how the one before it ended.
+            let before_it: Vec<&str> = after.iter().map(|a| if q.is_extra() { a.split('/').next().unwrap() } else { a }).collect();
+            assert_eq!(before_it, before.into_iter().collect::<Vec<_>>(), "{}", q.id);
             assert_eq!(who_asks(q.id), Some(p));
             before = Some(q.id);
         }
@@ -170,6 +172,9 @@ fn a_scene_stands_while_it_should() {
     let done: BTreeSet<String> = ["whose-bay/swimmers".to_string()].into();
     let on = |id: &str, playing| scenes::all().find(|s| s.id == id).unwrap().is_on(&done, playing);
     assert!(on("swimmers", None) && !on("hire", None));
+    // Mr Pim is in one place at a time.
+    let swims = |playing| on("pim-nine", playing);
+    assert!(swims(None) && swims(Some(("keys", 0))) && !swims(Some(("last-metres", 0))) && !on("pim-swims", None));
     // The swan is there from the first word on and drifts by itself in the end; its seat goes with whoever sat on it.
     assert!(!on("swan", None) && (0..5).all(|n| on("swan", Some(("deep-end", n)))) && !on("swan", Some(("whose-bay", 1))));
     assert!(on("swan-seat", Some(("deep-end", 2))) && !on("swan-seat", Some(("deep-end", 3))));
@@ -226,7 +231,7 @@ fn everybodys_quests_are_offered_one_by_one_and_then_the_favour() {
             let facts = Facts { ledger: &ledger, quests: &quests, now: 30.0 };
             let mut talk = Talk::new(p, &facts, n);
             assert_eq!(talk.rows(&facts)[0], Ask::Quest, "{}", p.id);
-            assert!(!talk.rows(&facts).contains(&Ask::Favour));
+            assert_eq!(talk.rows(&facts).contains(&Ask::Favour), p.quests[n].is_extra() && !p.favour.always());
             assert_eq!(talk.take(&facts), Come::Stays);
             assert_eq!(talk.note, p.quests[n].offer);
             // Not now, and once more.

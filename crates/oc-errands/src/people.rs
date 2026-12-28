@@ -93,6 +93,12 @@ pub struct Quest {
     /// How it went, for the phone: by `mission/tag`, or by the mission's own id. The first that fits counts.
     pub ends: &'static [(&'static str, &'static str)],
 }
+impl Quest {
+    /// It comes after all the others and not in every city, so the favour does not wait for it.
+    pub fn is_extra(&self) -> bool {
+        self.id == "last-metres"
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Looks {
@@ -203,7 +209,7 @@ impl Person {
         self.day.iter().chain(self.moved.iter().flat_map(|m| &m.1))
     }
     pub fn is_done(&self, done: &BTreeSet<String>) -> bool {
-        self.quests.iter().all(|q| done.contains(q.id))
+        self.quests.iter().all(|q| q.is_extra() || done.contains(q.id))
     }
 }
 

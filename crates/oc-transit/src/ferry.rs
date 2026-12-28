@@ -120,6 +120,15 @@ impl Trip {
     pub fn late(&self) -> bool {
         self.gone > 2.0 * Self::seconds(self.leg) + 30.0
     }
+    /// Seconds until it next leaves a landing.
+    pub fn leaves(&self, landing: usize) -> f32 {
+        let left = if self.lies() && self.from() == landing { self.stands } else { STANDS };
+        self.eta(landing) + left
+    }
+    /// How long a whole round takes, by the timetable.
+    pub fn round() -> f32 {
+        (0..4).map(|leg| Self::seconds(leg) + STANDS).sum()
+    }
     /// Seconds until it lies at a landing.
     pub fn eta(&self, landing: usize) -> f32 {
         if self.lies() && self.from() == landing {

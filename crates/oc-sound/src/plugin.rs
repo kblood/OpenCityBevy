@@ -16,7 +16,7 @@ use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Tank, Volumes, Wields};
+use crate::wants::{Bulletin, Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Tank, Volumes, Wields};
 use bank::Bank;
 #[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
@@ -56,6 +56,7 @@ impl Plugin for SoundPlugin {
             .init_resource::<Score>()
             .add_message::<Lightning>()
             .add_message::<RadioNews>()
+            .add_message::<Bulletin>()
             .add_message::<Utter>()
             .insert_resource(Studio::new(quiet))
             .init_resource::<voices::Talk>()

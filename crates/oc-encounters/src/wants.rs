@@ -41,6 +41,12 @@ pub struct StartTale {
     pub id: String,
 }
 
+/// Somebody got out of the player's taxi, with this face. Now and then their bag did not. **Core sends it** after a fare is paid.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Forgot {
+    pub seed: u32,
+}
+
 /// A scene began or ended. Written by this crate.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct EncounterNews {

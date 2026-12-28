@@ -96,6 +96,8 @@ impl Station {
 #[derive(Debug, Default)]
 pub struct News {
     waiting: VecDeque<RadioNews>,
+    /// Who is looked for, see [`crate::wants::Bulletin`].
+    pub sought: Option<String>,
     flash: Option<Flash>,
     /// Seconds of music before the next.
     rest: f32,
@@ -110,6 +112,8 @@ struct Flash {
 const FADE: f32 = 0.3;
 const RETURN: f32 = 1.0;
 const UNDER: f32 = 0.35;
+/// Seconds of music before a bulletin, however short the time since the last news.
+const SOON: f32 = 4.0;
 /// Older ones are forgotten.
 const KEPT: usize = 4;
 
@@ -153,6 +157,13 @@ impl News {
             return None;
         }
         self.rest = (self.rest - dt).max(0.0);
+        // It would be old by the time the music has had its turn.
+        if self.sought.is_some() && self.rest < 60.0 - SOON && quiet && music > 8.0 {
+            let text = self.sought.take()?;
+            let seconds = reading(&text);
+            self.flash = Some(Flash { at: 0.0, seconds });
+            return Some((text, seconds));
+        }
         // The track must last until the music is back.
         if self.rest > 0.0 || !quiet || music < 20.0 || self.waiting.is_empty() {
             return None;
@@ -259,6 +270,14 @@ mod tests {
         assert_eq!(until(&mut news, 90.0, true, 50.0), None);
         assert!(until(&mut news, 90.0, true, 30.0).is_some());
         // Turned off in the middle.
+        news.cut();
+        assert!(!news.on() && news.level() == 1.0);
+        // Whoever is looked for does not wait for a minute of music, and is forgotten once nobody looks for them.
+        news.add(RadioNews { station: "rustline".into(), text: "later".into() });
+        news.rest = 60.0;
+        news.sought = Some("red car".into());
+        let ((text, _), after) = until(&mut news, 90.0, true, 10.0).unwrap();
+        assert!(text == "red car" && (3.0..6.0).contains(&after) && news.sought.is_none(), "{after}");
         news.cut();
         assert!(!news.on() && news.level() == 1.0);
     }

@@ -81,7 +81,7 @@ impl SaveFile {
                 crate::garage::Place::Street { at, yaw } => in_world(*at) && yaw.is_finite(),
                 _ => true,
             };
-            need(name && place && (0.0..=1.0).contains(&car.shape), "a car")?;
+            need(name && place && (0.0..=1.0).contains(&car.shape) && car.bent.abs() < 0.5, "a car")?;
         }
         Ok(())
     }

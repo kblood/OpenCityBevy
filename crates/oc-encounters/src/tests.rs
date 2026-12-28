@@ -89,24 +89,27 @@ struct Toy {
     said: Vec<String>,
     crimes: Vec<(Wrong, Who)>,
     reported: bool,
+    lay: Lay,
 }
 
 fn somebody(feeling: Feeling) -> Known {
-    Known { tale: Tale::Purse, seed: 4, looks: 77, feeling, wait: 0.0 }
+    Known { tale: Tale::Purse, seed: 4, looks: 77, feeling, wait: 0.0, place: None }
 }
 
 impl Toy {
     /// The player starts where the scene does not see them yet.
     fn new(tale: Tale, by_car: bool, seed: u64) -> Toy {
-        let mut dice = Dice(seed);
+        let dice = Dice(seed);
         let hero = match tale {
             Tale::Adrift => Vec2::new(590.0, 20.0),
             // Eighty metres from one of the machines, which hang in the real city.
             Tale::Cashpoint => Vec2::new(487.0, -52.0),
             _ => Vec2::new(450.0, 7.0),
         };
-        let feeling = if tale == Tale::Grudge { Feeling::Grudge } else { Feeling::Thanks };
-        let old = matches!(tale, Tale::Thanks | Tale::Grudge).then(|| somebody(feeling));
+        let old = tale.has_past().then(|| tale.stranger(4, 77));
+        Toy::with(tale, by_car, dice, hero, seed, old)
+    }
+    fn with(tale: Tale, by_car: bool, mut dice: Dice, hero: Vec2, seed: u64, old: Option<Known>) -> Toy {
         let ring = if by_car { BY_CAR } else { ON_FOOT };
         // As the plugin does: when one place does not do, another.
         let found = (0..60).find_map(|_| {
@@ -129,12 +132,21 @@ impl Toy {
             said: Vec::new(),
             crimes: Vec::new(),
             reported: false,
+            lay: Lay::default(),
         }
     }
 
     fn step(&mut self) {
         self.now += f64::from(DT);
-        self.show.step(&Scene { now: self.now, dt: DT, hero: self.hero, people: &self.people, cars: &self.cars, ways: ways() });
+        self.show.step(&Scene {
+            now: self.now,
+            dt: DT,
+            hero: self.hero,
+            people: &self.people,
+            cars: &self.cars,
+            ways: ways(),
+            lay: &self.lay,
+        });
         (self.hero.press, self.hero.holding, self.hero.speed) = (Press::None, false, 0.0);
         for order in std::mem::take(&mut self.show.out) {
             match order {
@@ -142,6 +154,14 @@ impl Toy {
                 Order::Pay { amount, .. } => self.hero.cash += amount,
                 Order::Crime { wrong, by, .. } => self.crimes.push((wrong, by)),
                 Order::Report => self.reported = true,
+                Order::Board { car, .. } => {
+                    self.hero.ride = Some(Ride { wheels: true, drives: false, free: None, ours: Some(car) });
+                    (self.cars[car].hero, self.cars[car].guest) = (true, true);
+                }
+                Order::Alight => {
+                    self.hero.ride = None;
+                    self.cars.iter_mut().for_each(|c| (c.hero, c.guest) = (false, false));
+                }
                 Order::Notice(_) | Order::Sound(..) | Order::Loose(_) => {}
             }
         }
@@ -157,7 +177,7 @@ impl Toy {
     }
     fn car(&mut self, i: usize) {
         let c = &mut self.cars[i];
-        if c.hero {
+        if c.hero && !c.guest {
             (c.at, c.speed) = (self.hero.at, self.hero.speed);
             return;
         }
@@ -174,6 +194,9 @@ impl Toy {
             c.left = (length(line) - self.along).max(0.0);
         } else {
             c.at += forward(c.yaw) * c.speed * DT;
+        }
+        if c.guest {
+            (self.hero.at, self.hero.speed) = (c.at, c.speed);
         }
     }
     fn person(&mut self, i: usize) {
@@ -304,6 +327,16 @@ fn whoever_does_nothing_loses_nothing_and_it_ends() {
             // From afar.
             let mut far = Toy::new(tale, by_car, 3);
             far.hero.at = Vec2::new(450.0, 1000.0);
+            if tale == Tale::Bag {
+                // That one is on their own back seat.
+                assert_eq!((far.ends(), far.earned()), ("left it lying", 0));
+                continue;
+            }
+            if tale == Tale::Again {
+                // And that one looks for them.
+                assert_eq!((far.ends(), far.earned()), ("nobody came", 0));
+                continue;
+            }
             assert_eq!(far.ends(), "nobody came", "{tale:?}");
             assert!(far.said.is_empty() && !far.show.met, "{tale:?}");
             // And close by, looking on.
@@ -745,6 +778,138 @@ fn collectors_photographers_and_old_friends() {
     assert_eq!((toy.how(), toy.earned()), ("made up for it", -60));
 }
 
+/// Up to the car that has come for the player, and in. Whoever has to go all the way round the park does not come in time.
+fn picked_up(seed: u64, text: &str, lay: Lay) -> Toy {
+    let mut toy = Toy::new(Tale::Again, false, seed);
+    toy.lay = lay;
+    if !toy.until(90.0, |g| g.show.beat == Beat::Ask) {
+        return toy;
+    }
+    let at = toy.cars[0].at;
+    toy.go(at + Vec2::Y * 2.0, 5.0);
+    toy.press(text);
+    assert!(toy.until(5.0, |g| g.show.beat == Beat::Ride), "{:?}", toy.show.end);
+    toy
+}
+
+#[test]
+fn the_car_that_was_pushed_comes_back_and_takes_the_player_along() {
+    let known = Tale::Again.stranger(4, 77);
+    // The same car as on the day it died.
+    let toy = Toy::new(Tale::Again, false, 1);
+    let (model, paint) = set::own_car(Tale::Stranded, known.looks);
+    assert_eq!((toy.show.set.cars[0].model, toy.show.set.cars[0].paint), (model, paint));
+
+    let mark = Vec2::new(200.0, 0.0);
+    let lay = Lay { marker: Some(mark), ..Lay::default() };
+    let ride = |seed| {
+        let mut toy = picked_up(seed, "TO YOUR MARK", lay.clone());
+        toy.until(300.0, |g| matches!(g.show.beat, Beat::Wait | Beat::Work));
+        toy
+    };
+    let mut toy = some(ride, |t| t.show.beat == Beat::Wait);
+    assert!(toy.hero.at.distance(mark) < 25.0, "{}", toy.hero.at);
+    // Out by themselves, if the player does not.
+    assert_eq!(toy.ends(), "was given a lift");
+    assert!(toy.hero.on_foot() && toy.earned() == 0);
+
+    // It dies on the way, and wants to be pushed again.
+    let mut toy = some(ride, |t| t.show.beat == Beat::Work);
+    toy.hero.ride = None;
+    (toy.cars[0].hero, toy.cars[0].guest) = (false, false);
+    toy.until(60.0, |g| {
+        g.hero.at = g.cars[0].at - forward(g.cars[0].yaw) * 3.1;
+        g.hero.holding = true;
+        g.show.beat == Beat::Ask
+    });
+    assert_eq!(toy.show.beat, Beat::Ask, "{:?}", toy.show.end);
+
+    // To the workshop without a mark; and somebody else's wheel is not the player's.
+    let lay = Lay { workshops: vec![mark], ..Lay::default() };
+    let mut toy = picked_up(2, "TO THE WORKSHOP", lay);
+    toy.hero.ride = Some(Ride { wheels: true, drives: true, free: None, ours: Some(0) });
+    toy.step();
+    assert_eq!(toy.how(), "took the car");
+}
+
+#[test]
+fn a_racer_wants_another_go() {
+    let goal = Vec2::new(100.0, 398.0);
+    let again = |feeling, seed| {
+        let old = Known { place: Some(goal), feeling, ..Tale::Rematch.stranger(4, 77) };
+        let mut toy = Toy::with(Tale::Rematch, true, Dice(seed), Vec2::new(450.0, 7.0), seed, Some(old));
+        toy.show.times = 1;
+        toy
+    };
+    let mut toy = again(Feeling::Rival, 5);
+    toy.go_to(0, 9.0);
+    // For the same money as the last time, and to the same place.
+    toy.press("RACE FOR $100");
+    assert!(toy.show.goal.is_some_and(|g| g.distance(goal) < 12.0), "{:?}", toy.show.goal);
+
+    // The one who won lets the player choose, and may race for nothing at all.
+    let mark = Vec2::new(150.0, 400.0);
+    let mut toy = again(Feeling::Victor, 5);
+    toy.lay.marker = Some(mark);
+    toy.go_to(0, 9.0);
+    toy.press("HONOUR");
+    let end = toy.show.goal.expect("a finish");
+    assert!(end.distance(mark) < 12.0, "{end}");
+    assert!(toy.until(10.0, |g| g.show.beat == Beat::Race), "it never starts");
+    toy.until(200.0, |g| {
+        g.towards(end, 28.0, 0.5);
+        false
+    });
+    assert_eq!((toy.how(), toy.earned()), ("won", 0));
+    assert!(matches!(toy.feels(), None | Some(Feeling::Rival)));
+}
+
+#[test]
+fn a_guitar_catches_the_ferry_or_does_not() {
+    let ride = |leaves: f32, knocks: u32| {
+        let mut toy = Toy::new(Tale::Ferry, true, 3);
+        toy.lay = Lay { leaves: [leaves; 2], round: 290.0, ..Lay::default() };
+        toy.go_to(0, 6.0);
+        toy.press("TO THE FERRY");
+        toy.wait(3.0);
+        toy.hero.knocks += knocks;
+        toy.wait(0.5);
+        toy
+    };
+    let there = |toy: &mut Toy| {
+        let goal = toy.show.goal.expect("a quay");
+        toy.until(200.0, |g| g.towards(goal, 16.0, 6.0));
+        toy.wait(30.0);
+    };
+    for (knocks, pay) in [(0, 70), (2, 46)] {
+        let mut toy = ride(200.0, knocks);
+        there(&mut toy);
+        assert_eq!((toy.how(), toy.earned()), ("caught the ferry", pay));
+    }
+    // A boat that leaves before anybody could be there is not the one: the next one is.
+    let toy = ride(10.0, 0);
+    assert!((280.0..300.0).contains(&toy.show.work), "{}", toy.show.work);
+    let mut toy = ride(200.0, 0);
+    let first = toy.show.goal;
+    assert!(toy.until(230.0, |g| g.show.beat == Beat::Ask), "{:?}", toy.show.end);
+    toy.press("ANOTHER SKIPPER");
+    assert_ne!(toy.show.goal, first);
+    there(&mut toy);
+    assert_eq!((toy.how(), toy.earned()), ("found another boat", 35));
+}
+
+#[test]
+fn what_lay_on_the_back_seat() {
+    let mut toy = Toy::new(Tale::Bag, true, 1);
+    toy.press("RING");
+    toy.go_to(0, 5.0);
+    toy.press("HAND OVER THE BAG");
+    assert_eq!((toy.how(), toy.earned()), ("brought the bag", plays::FOUND));
+    let mut toy = Toy::new(Tale::Bag, true, 1);
+    toy.press("KEEP THE BAG");
+    assert!((60..=180).contains(&toy.earned()) && toy.how() == "kept the bag");
+}
+
 // ---- who remembers, and when something happens --------------------------------------------------------------------------
 
 #[test]
@@ -752,7 +917,7 @@ fn a_few_people_are_remembered_and_saved() {
     let mut memory = Memory::default();
     for i in 0..MOST as u32 + 2 {
         let feeling = if i % 2 == 0 { Feeling::Thanks } else { Feeling::Grudge };
-        memory.add(Known { tale: Tale::Drunk, seed: i, looks: i, feeling, wait: 10.0 * i as f32 });
+        memory.add(Known { tale: Tale::Drunk, seed: i, looks: i, feeling, wait: 10.0 * i as f32, place: None });
     }
     assert_eq!(memory.known.len(), MOST);
     assert!(memory.due(Feeling::Thanks).is_none());
@@ -768,7 +933,8 @@ fn a_few_people_are_remembered_and_saved() {
     assert_eq!(Memory::load(Some(&serde_json::json!({ "nonsense": 1 }))), Memory::default());
 }
 
-const NOW: Now = Now { hour: 14.0, rain: 0.0, district: District::Downtown, by_car: false, free: true, mission: false, stars: 0 };
+const NOW: Now =
+    Now { hour: 14.0, rain: 0.0, district: District::Downtown, by_car: false, free: true, mission: false, stars: 0, broke: false };
 
 #[test]
 fn something_happens_now_and_then_and_never_the_same_twice() {
@@ -787,7 +953,7 @@ fn something_happens_now_and_then_and_never_the_same_twice() {
         }
         let Some(tale) = d.pick(&now, &memory) else { continue };
         assert!(d.may(tale, &now, &memory) && last != Some(tale));
-        assert!(!matches!(tale, Tale::Thanks | Tale::Grudge | Tale::Photo), "nobody has a reason for {tale:?}");
+        assert!(!tale.has_past() && tale != Tale::Photo, "nobody has a reason for {tale:?}");
         d.begun(tale);
         d.ended(true, false);
         last = Some(tale);
@@ -796,7 +962,7 @@ fn something_happens_now_and_then_and_never_the_same_twice() {
     }
     assert!(pauses[0] >= 99.0 && pauses[1..].iter().all(|p| *p >= 149.0));
     for (tale, n) in ALL.into_iter().zip(count) {
-        assert_eq!(n == 0, matches!(tale, Tale::Thanks | Tale::Grudge | Tale::Photo), "{tale:?} {n} times");
+        assert_eq!(n == 0, tale.has_past() || tale == Tale::Photo, "{tale:?} {n} times");
     }
     memory.add(somebody(Feeling::Grudge));
     assert!(d.may(Tale::Grudge, &NOW, &memory) && !d.may(Tale::Thanks, &NOW, &memory));

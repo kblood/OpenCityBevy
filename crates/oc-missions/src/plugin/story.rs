@@ -116,6 +116,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
     save_cars(&story.run, desk, st);
     let mut sight = look(&story, desk, st, hero);
+    sight.hand = gives_a_hand(&story.run, &sight, st);
     sight.skip = scene::skips(&story.run, st, hero, std::mem::take(&mut desk.skipped));
     sight.chosen = scene::choice(&story.run, story.run.mission.pay(desk.done.get(&story.run.mission.id).copied().unwrap_or(0)), st);
     let events = story.run.step(&sight);
@@ -527,6 +528,7 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
         at: hero.at(),
         yaw: hero.pose.yaw,
         speed: hero.pose.speed,
+        riding: hero.car.is_some(),
         height: st.height(hero.car.unwrap_or(hero.id)),
         looking: looks(story, st),
         down: hero.dead || desk.heard.setback == Some(false),
@@ -575,6 +577,21 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
         }
     }
     s
+}
+
+/// How near one has to be to give somebody in the water a hand.
+const HAND: f32 = 3.5;
+/// Whether the player gives whoever swims beside them a hand. It is offered all the time, asked for or not: from a boat only when they ask,
+/// or nobody could get off it beside them.
+fn gives_a_hand(run: &Run, s: &Sight, st: &mut Stage) -> bool {
+    let What::Follow { who, swim: Some(_), .. } = &run.now().what else { return false };
+    let asks = run.swimming.asks.is_some();
+    let near = s.people.get(who).is_some_and(|p| !p.dead && p.height < sea::SEA - 0.8 && p.at.distance(s.at) < HAND);
+    if !near || !asks && (s.riding || run.tags.contains(crate::mission::HELPED)) {
+        return false;
+    }
+    let name = &run.mission.people[who].name;
+    st.offer(if asks { 28 } else { 4 }, &format!("Give {name} a hand"))
 }
 
 /// The player has what a `look` goal is about in the middle of the picture, and nothing is in between.
@@ -995,10 +1012,21 @@ fn waits(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &Hero, i
     let run = &story.run;
     let Some(at) = st.at(e.entity) else { return };
     let off = hero.off(at);
-    if let What::Follow { who, radius, .. } = &run.now().what
+    if let What::Follow { who, radius, swim, .. } = &run.now().what
         && *who == e.id
     {
         let to = run.spots()[0];
+        if swim.is_some() {
+            let t = run.swimming;
+            let on = off <= radius + 5.0 && t.asks.is_none() && t.rocks <= 0.0 && at.distance(to) > 1.0;
+            let way = if on { (to - at).normalize_or_zero() } else { Vec2::ZERO };
+            let face = (!on).then(|| heading(hero.at() - at));
+            if let Ok((mut walk, mut act)) = st.limbs.get_mut(e.entity) {
+                *walk = Walk { way, speed: if on { 1.35 } else { 0.0 }, face, ..default() };
+                act.set_if_neq(Act::Move);
+            }
+            return;
+        }
         // They wait for the player before they are out of reach, and look back.
         if off > radius + 5.0 {
             e.stand(st, heading(hero.at() - at), Act::Move);

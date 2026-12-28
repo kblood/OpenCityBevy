@@ -9,12 +9,12 @@ use crate::{
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use oc_city::collide::World as Solids;
-use oc_contract::{Body, Clock, Person, Phase, Player, Town, View};
+use oc_contract::{Body, Clock, Person, Phase, Player, Seated, Town, View, Wanted};
 use oc_interiors::Room;
 use oc_water::{swim::Way, wants as water};
 use {
     oc_army::wants as army, oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts, oc_hud::wants as hud,
-    oc_police::wants as police,
+    oc_police::wants as police, oc_sound::wants::Bulletin,
 };
 
 pub struct TacticsJoin;
@@ -22,7 +22,7 @@ impl Plugin for TacticsJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, reach, smoke).in_set(Between::Begin))
             .add_systems(Update, hidden.in_set(Between::Begin).run_if(resource_exists::<Town>))
-            .add_systems(Update, sought.in_set(Phase::Show))
+            .add_systems(Update, (sought, bulletin).in_set(Phase::Show))
             .add_systems(Update, (dog, torches).in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -116,6 +116,70 @@ fn words(sign: &police::Sign) -> String {
     let mut colour = sign.colour.to_owned();
     colour[..1].make_ascii_uppercase();
     format!("{colour} {of}")
+}
+
+/// Seconds until a witness has reached the radio, and between two bulletins.
+const RINGS_UP: f64 = 6.0;
+const REPEATS: f64 = 40.0;
+
+/// What the radio in the car says of the player: exactly what somebody has seen of them, so it also tells what nobody has.
+fn bulletin(
+    (clock, wanted, from): (Res<Clock>, Res<Wanted>, Res<police::Described>),
+    player: Query<(), (With<Player>, With<Seated>)>,
+    mut radio: MessageWriter<Bulletin>,
+    mut told: Local<String>,
+    // What is known now, and since when; and when the next may come.
+    mut news: Local<(String, f64)>,
+    mut next: Local<f64>,
+) {
+    if wanted.stars == 0 || from.signs.is_empty() {
+        if !news.0.is_empty() {
+            radio.write(Bulletin(None));
+        }
+        (*news, *next) = default();
+        told.clear();
+        return;
+    }
+    let now = clock.seconds;
+    let text = witness(&from.signs);
+    if text != news.0 {
+        *news = (text, now);
+    }
+    if news.0 != *told && now - news.1 > RINGS_UP && now > *next && !player.is_empty() {
+        radio.write(Bulletin(Some(news.0.clone())));
+        told.clone_from(&news.0);
+        *next = now + REPEATS;
+    }
+}
+/// The words of a bulletin.
+fn witness(signs: &[police::Sign]) -> String {
+    let a = |thing: &str| if thing.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    let with = |s: &police::Sign, what: &str| format!("{} {what}", s.colour);
+    let mut car = None;
+    let mut worn = Vec::new();
+    for s in signs {
+        match &s.of {
+            police::SignOf::Car(_) => {
+                let words = words(s);
+                car = Some(words[..1].to_lowercase() + &words[1..]);
+            }
+            police::SignOf::Top => worn.push(format!("{} {}", a(s.colour), with(s, "top"))),
+            police::SignOf::Legs => worn.push(with(s, "trousers")),
+            police::SignOf::Head => worn.push(with(s, "hat or hair")),
+            police::SignOf::Mask => worn.push("a mask".into()),
+        }
+    }
+    let worn = match &worn[..] {
+        [] => None,
+        [one] => Some(one.clone()),
+        [most @ .., last] => Some(format!("{} and {last}", most.join(", "))),
+    };
+    match (car, worn) {
+        (Some(car), Some(worn)) => format!("The police are looking for {} {car}. A witness saw the driver: {worn}.", a(&car)),
+        (Some(car), None) => format!("The police are looking for {} {car}. Nobody saw the driver.", a(&car)),
+        (None, Some(worn)) => format!("The police are looking for somebody with {worn}. Nobody saw a car."),
+        (None, None) => String::new(),
+    }
 }
 
 fn reach(from: Res<police::OutOfReach>, mut to: ResMut<combat::OutOfReach>) {
@@ -350,6 +414,42 @@ mod tests {
         app.world_mut().resource_mut::<hideouts::Lamps>().0 = vec![bulb];
         assert_eq!(seen(&mut app), (0, 0));
         assert_eq!(app.world().resource::<hideouts::Lamps>().0, [bulb]);
+    }
+
+    /// The radio tells what a witness saw and no more, once, and is silent as soon as nobody looks for the player.
+    #[test]
+    fn the_radio_says_what_a_witness_saw() {
+        let sign = |of, colour| police::Sign { of, colour, fits: true };
+        let car = sign(police::SignOf::Car("mote_hatch".into()), "orange");
+        let clothes = [sign(police::SignOf::Top, "green"), sign(police::SignOf::Legs, "black"), sign(police::SignOf::Mask, "")];
+        assert_eq!(witness(std::slice::from_ref(&car)), "The police are looking for an orange Mote Hatch. Nobody saw the driver.");
+        let on_foot = "The police are looking for somebody with a green top, black trousers and a mask. Nobody saw a car.";
+        assert_eq!(witness(&clothes), on_foot);
+
+        let mut app = App::new();
+        app.init_resource::<Clock>().init_resource::<Wanted>().init_resource::<police::Described>().add_message::<Bulletin>();
+        app.add_systems(Update, bulletin);
+        let me = app.world_mut().spawn(Player).id();
+        let run = |app: &mut App, seconds: usize| {
+            let mut said = Vec::new();
+            for _ in 0..seconds {
+                app.world_mut().resource_mut::<Clock>().seconds += 1.0;
+                app.update();
+                said.extend(app.world_mut().resource_mut::<Messages<Bulletin>>().drain().map(|b| b.0));
+            }
+            said
+        };
+        app.world_mut().resource_mut::<Wanted>().stars = 2;
+        app.world_mut().resource_mut::<police::Described>().signs = clothes.to_vec();
+        assert!(run(&mut app, 60).is_empty(), "nobody hears it in the street");
+        app.world_mut().entity_mut(me).insert(Seated { car: Entity::PLACEHOLDER, seat: 0 });
+        assert_eq!(run(&mut app, 60), [Some(on_foot.to_string())]);
+        app.world_mut().resource_mut::<police::Described>().signs.push(car);
+        assert!(
+            matches!(&run(&mut app, 60)[..], [Some(text)] if text.contains("an orange Mote Hatch") && text.contains("driver: a green top"))
+        );
+        app.world_mut().resource_mut::<Wanted>().stars = 0;
+        assert_eq!(run(&mut app, 60), [None]);
     }
 
     #[test]

@@ -149,6 +149,12 @@ pub struct OwnedCar {
     /// A workshop gave it papers and a plate since. It is his like any other, but the dealer knows such papers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub registered: bool,
+    /// Its frame is bent, see [`Bent`](crate::wants::Bent).
+    #[serde(default, skip_serializing_if = "is_straight")]
+    pub bent: f32,
+}
+fn is_straight(bent: &f32) -> bool {
+    *bent == 0.0
 }
 impl OwnedCar {
     /// His own: bought, or registered since.
@@ -185,7 +191,7 @@ pub struct Arriving {
 impl Fleet {
     pub fn add(&mut self, model: &str, paint: u32, shape: f32, place: Place) -> u32 {
         let id = 1 + self.cars.iter().map(|c| c.id).max().unwrap_or(0);
-        self.cars.push(OwnedCar { id, model: model.into(), paint, shape, place, stolen: false, registered: false });
+        self.cars.push(OwnedCar { id, model: model.into(), paint, shape, place, stolen: false, registered: false, bent: 0.0 });
         id
     }
     pub fn get(&self, id: u32) -> Option<&OwnedCar> {

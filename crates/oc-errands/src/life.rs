@@ -149,9 +149,9 @@ pub enum Standing {
     Gone,
 }
 pub fn standing(p: &Person, ledger: &Ledger, quests: &Quests) -> Standing {
-    match p.quests.iter().filter(|q| quests.done.contains(q.id)).count() {
+    match p.quests.iter().filter(|q| !q.is_extra() && quests.done.contains(q.id)).count() {
         _ if ledger.get(p.id).gone => Standing::Gone,
-        n if n == p.quests.len() => Standing::Done,
+        _ if p.is_done(&quests.done) => Standing::Done,
         n => Standing::Open(n),
     }
 }

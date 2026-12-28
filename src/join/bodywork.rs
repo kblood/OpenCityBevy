@@ -62,7 +62,7 @@ impl Plugin for BodyworkJoin {
         app.init_resource::<Laid>().insert_resource(kept_clear());
         app.configure_sets(Update, AtCar.after(Between::Begin).before(hideouts::Hands).run_if(core::playing));
         app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes, leaves, shields).in_set(Between::Begin));
-        app.add_systems(Update, (doors, held, answer, haul).in_set(Between::Answer));
+        app.add_systems(Update, (doors, held, answer, haul, frames).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
         app.add_message::<oc_vehicles::wants::ChangeSolids>().add_message::<police::HoldDoor>();
         app.add_systems(
@@ -77,6 +77,20 @@ impl Plugin for BodyworkJoin {
         );
         let draw = ((draw, swing).chain(), underside::show).after(stage::show_cars).in_set(Phase::Show);
         app.add_systems(Update, draw.run_if(resource_exists::<Stage>).run_if(resource_exists::<Town>));
+    }
+}
+
+/// The dealer and the workshops know whose frame is bent, and the vehicles how that steers.
+fn frames(
+    mut commands: Commands,
+    bent: Query<(Entity, &oc_economy::wants::Bent), Changed<oc_economy::wants::Bent>>,
+    mut straight: RemovedComponents<oc_economy::wants::Bent>,
+) {
+    for car in straight.read() {
+        commands.entity(car).try_remove::<oc_vehicles::wants::Crooked>();
+    }
+    for (car, b) in &bent {
+        commands.entity(car).try_insert(oc_vehicles::wants::Crooked(b.0));
     }
 }
 

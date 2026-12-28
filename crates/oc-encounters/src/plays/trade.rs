@@ -109,6 +109,48 @@ pub fn wallet(w: &mut Show, s: &Scene) {
     }
 }
 
+/// What the owner of a bag gives for it.
+pub const FOUND: i64 = 40;
+
+/// It lies on the player's back seat, and its owner has got out.
+pub fn bag(w: &mut Show, s: &Scene) {
+    let (t, me, name) = (w.t(s), s.person(0).at, w.name(0));
+    if w.beat == Beat::Open {
+        w.stand(0, me + w.spot.road, Pose::Plain);
+        if !w.flag && t > 1.5 {
+            w.flag = true;
+            w.notice(format!("Something slides about on the back seat: a bag. The tag says {name}."));
+        }
+        w.aside = true;
+        if t > 2.0 && w.tap(s, format!("RING {}", name.to_uppercase())) {
+            w.sound("phone", s.hero.at);
+            w.notice(format!("{name}: \"My bag! Do not look in it! I have not moved from the spot!\""));
+            w.to(s, Beat::Carry);
+        } else if t > 2.0 && w.hold(s, "KEEP THE BAG") {
+            let inside = w.dice.between(60.0, 180.0) as i64;
+            w.pay(inside, "A forgotten bag");
+            w.notice(format!("${inside}, a sandwich and a photograph of somebody's dog."));
+            w.finish_with("kept the bag", 0, Feeling::Grudge, 0.8);
+        } else if t > 120.0 {
+            w.finish_with("left it lying", 0, Feeling::Grudge, 0.25);
+        }
+        return;
+    }
+    let pose = if s.off(0) < 25.0 { Pose::Talk } else { Pose::Phone };
+    w.stand(0, s.hero.at, pose);
+    w.point(me, Sign::Goal);
+    // Through the window will do.
+    let near = s.off(0) < if s.hero.on_foot() { 3.2 } else { 6.5 } && s.hero.speed < 2.0;
+    w.aside = !near;
+    if near && w.tap(s, "HAND OVER THE BAG") {
+        w.say(s, 0, "And the sandwich is still in it! Here. No, take it. You are a saint with a meter.");
+        w.pay(FOUND, "Finder's reward");
+        w.finish_with("brought the bag", 0, Feeling::Thanks, 0.8);
+    } else if t > 400.0 {
+        w.finish_with("kept the bag", 0, Feeling::Grudge, 0.8);
+    }
+}
+
 const COIN: i64 = 5;
 
 pub fn busker(w: &mut Show, s: &Scene) {

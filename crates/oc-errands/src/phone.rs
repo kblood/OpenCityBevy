@@ -56,7 +56,7 @@ fn state(p: &'static Person, facts: &Facts) -> String {
         Standing::Done => "friend".into(),
         _ if life.is_away(facts.now) => "in hospital".into(),
         _ if !life.met => "not met".into(),
-        Standing::Open(n) => format!("{n} of {}", p.quests.len()),
+        Standing::Open(n) => format!("{n} of {}", p.quests.iter().filter(|q| !q.is_extra()).count()),
     }
 }
 

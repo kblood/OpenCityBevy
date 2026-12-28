@@ -93,6 +93,7 @@ How to read it:
 | Check-out | `check-out.json` | 100 | 3–6 | 17–33 | once |  |
 | Loose Ends | `loose-ends.json` | 100 | 3–6 | 17–33 | once |  |
 | The Man Who Loses Things | `the-man-who-loses-things.json` | 100 | 3–6 | 17–33 | once |  |
+| The Last Metres | `last-metres.json` | 100 | 3–6 | 17–33 | once |  |
 | Whose Bay | `whose-bay.json` | 100; one choice +90 | 3–6 | 17–33 | once |  |
 | Buoy, Oh Buoy | `buoy-oh-buoy.json` | 110 | 3–6 | 18–37 | once |  |
 | If It Rattles | `if-it-rattles.json` | 110 | 3–6 | 18–37 | once |  |

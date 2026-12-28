@@ -280,6 +280,33 @@ pub fn holds(condition: &str, tags: &BTreeSet<String>) -> bool {
     }
 }
 
+/// Somebody who has only just learnt to swim. Waves put them off, and a hand is there for when they ask for it. All lines are spoken by
+/// somebody, `"Mr Pim: ..."`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Swim {
+    /// Whoever moves faster than this beside them makes waves, m/s.
+    pub calm: f32,
+    /// Said along the way, spread evenly.
+    pub says: Vec<String>,
+    /// When the first waves come.
+    pub waves: String,
+    /// Asks for a hand.
+    pub asks: String,
+    /// Has got the hand that they asked for.
+    pub thanks: String,
+    /// Has got one that they did not ask for.
+    pub unasked: String,
+}
+impl Swim {
+    fn lines(&self) -> impl Iterator<Item = &String> {
+        self.says.iter().chain([&self.waves, &self.asks, &self.thanks, &self.unasked])
+    }
+}
+/// The tags of a mission in which somebody who swims asked for a hand, and in which they got one that they did not ask for.
+pub const ASKED: &str = "asked";
+pub const HELPED: &str = "helped";
+
 /// One way to go on. The tag is kept with the finished mission, so that others can come `after` `mission/tag`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -325,6 +352,9 @@ pub enum What {
         to: Place,
         #[serde(default = "nine")]
         radius: f32,
+        /// They swim there, straight on, and by themselves if they can.
+        #[serde(default)]
+        swim: Option<Swim>,
     },
     /// Catch somebody who runs or drives away: be within `radius` for `hold` seconds.
     Chase {
@@ -605,7 +635,8 @@ impl Mission {
                 return Err(wrong("the helicopter only flies for three stars".into()));
             }
             let lines: &[String] = if let What::Talk { lines, .. } = &goal.what { lines } else { &[] };
-            if let Some(line) = goal.says.iter().chain(lines).find(|l| !l.contains(": ")) {
+            let swim = if let What::Follow { swim, .. } = &goal.what { swim.as_ref() } else { None };
+            if let Some(line) = goal.says.iter().chain(lines).chain(swim.into_iter().flat_map(Swim::lines)).find(|l| !l.contains(": ")) {
                 return Err(wrong(format!("nobody says \"{line}\"")));
             }
             let people: Vec<&String> = match &goal.what {
@@ -622,7 +653,8 @@ impl Mission {
             for tag in goal.conditions().map(|w| w.trim_start_matches('!')) {
                 let chosen =
                     self.goals[..n].iter().any(|g| matches!(&g.what, What::Choice { picks, .. } if picks.iter().any(|p| p.tag == tag)));
-                if tag != SEEN && !tag.contains('/') && !chosen {
+                let swum = self.goals[..n].iter().any(|g| matches!(g.what, What::Follow { swim: Some(_), .. }));
+                if tag != SEEN && !tag.contains('/') && !chosen && !(swum && [ASKED, HELPED].contains(&tag)) {
                     return Err(wrong(format!("nobody can have chosen {tag} yet")));
                 }
             }
@@ -696,6 +728,7 @@ impl Mission {
                     all.push((name, to, car.as_ref().map_or(foot, |c| self.ground(c))));
                 }
                 What::Lead { to, .. } | What::Take { at: to, .. } if sail(to) => all.push((name, to, Ground::Boat)),
+                What::Follow { to, swim: Some(_), .. } => all.push((name, to, Ground::Swim)),
                 What::Follow { to, .. } | What::Lead { to, .. } => all.push((name, to, foot)),
                 What::Escape { to, from, .. } => all.push((name, to, driven(from, n).unwrap_or(Ground::Car))),
                 What::LoseWanted { hint: Some(to), .. } => all.push((name, to, Ground::Car)),

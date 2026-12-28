@@ -1,6 +1,7 @@
 //! The plugin in the made-up town, with a few lines of core.
 
 use super::*;
+use crate::memory::{Feeling, Known};
 use crate::show::Beat;
 use bevy::ecs::message::Messages;
 use bevy::tasks::AsyncComputeTaskPool;
@@ -37,6 +38,7 @@ fn small_core(
     mut get_in: MessageReader<GetIn>,
     mut get_out: MessageReader<GetOut>,
     mut bodies: Query<(&mut Body, &Walk), Without<Seated>>,
+    mut wheels: Query<&mut Vehicle>,
     (view, mut heard): (Res<View>, ResMut<Heard>),
 ) {
     let mut seen = |at: Vec3| {
@@ -56,9 +58,13 @@ fn small_core(
     }
     for m in get_in.read() {
         commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+        if let Ok(mut v) = wheels.get_mut(m.car) {
+            v.seats[usize::from(m.seat)] = Some(m.who);
+        }
     }
     for m in get_out.read() {
         commands.entity(m.who).remove::<Seated>();
+        wheels.iter_mut().for_each(|mut v| v.seats.iter_mut().filter(|s| **s == Some(m.who)).for_each(|s| *s = None));
     }
     for (mut b, w) in &mut bodies {
         b.velocity = Vec3::new(w.way.x, 0.0, w.way.y) * w.speed;
@@ -276,7 +282,7 @@ fn whoever_is_hurt_ends_it_and_a_save_keeps_the_grudge() {
     game.run(0.2);
     assert_eq!(game.heard().news.last().and_then(|n| n.ended), Some("the player turned on them"));
 
-    let known = Known { tale: Tale::Busker, seed: 3, looks: 9, feeling: Feeling::Grudge, wait: 500.0 };
+    let known = Known { tale: Tale::Busker, seed: 3, looks: 9, feeling: Feeling::Grudge, wait: 500.0, place: None };
     game.app.world_mut().resource_mut::<Street>().memory = Memory { known: vec![known] };
     game.send(Saving);
     game.run(0.1);
@@ -298,6 +304,71 @@ fn left_alone_it_comes_by_itself_but_not_in_a_mission() {
     game.app.world_mut().resource_mut::<Goal>().text.clear();
     game.run(150.0);
     assert!(!game.heard().news.is_empty(), "nothing ever happens");
+}
+
+/// Puts the player on their feet beside the first car of the scene.
+fn stand_at_the_car(game: &mut Game) {
+    let c = game.street().on.as_ref().expect("a scene").cars[0].seen;
+    let at = c.at - crate::left(crate::forward(c.yaw)) * 2.0;
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at = Vec3::new(at.x, 0.0, at.y);
+    game.run(0.2);
+}
+
+#[test]
+fn the_player_rides_along_and_the_driver_keeps_the_wheel() {
+    let mut game = Game::new();
+    game.app.world_mut().resource_mut::<Lay>().marker = Some(Vec2::new(200.0, 0.0));
+    game.begin("again");
+    // The small core moves no cars: straight to the question.
+    game.app.world_mut().resource_mut::<Street>().on.as_mut().unwrap().show.beat = Beat::Ask;
+    stand_at_the_car(&mut game);
+    assert!(game.prompt().contains("RIDE ALONG TO YOUR MARK"), "{}", game.prompt());
+    game.hold(0.2);
+    game.run(1.0);
+    let seat = game.app.world().get::<Seated>(game.me).copied();
+    assert_eq!(seat.map(|s| s.seat), Some(1));
+    let on = game.street().on.as_ref().expect("still on");
+    assert_eq!((on.show.beat, on.people[0].seen.seat), (Beat::Ride, Seat::Own(0, 0)));
+    assert!(on.cars[0].seen.guest);
+    let car = on.cars[0].life.entity;
+    assert!(game.app.world().get::<Pedals>(car).is_some_and(|p| p.drive > 0.1), "nobody drives");
+
+    // The police come in between: it stops, and the car does not vanish from under the player.
+    game.send(MissionStarted { id: "m1".into() });
+    game.run(1.0);
+    assert!(game.street().on.is_none() && game.app.world().get_entity(car).is_ok());
+    assert!(game.app.world().get::<Pedals>(car).is_some_and(|p| p.drive <= 0.0));
+}
+
+#[test]
+fn a_forgotten_bag_waits_until_the_shift_is_over() {
+    let mut game = Game::new();
+    game.app.world_mut().resource_mut::<Goal>().text = "Pick up the fare".into();
+    for _ in 0..30 {
+        game.send(Forgot { seed: 4242 });
+    }
+    game.run(5.0);
+    assert!(game.street().bag.is_some() && game.street().on.is_none());
+    game.app.world_mut().resource_mut::<Goal>().text.clear();
+    game.run(5.0);
+    let on = game.street().on.as_ref().expect("somebody misses a bag");
+    assert_eq!((on.show.tale, on.people[0].face), (Tale::Bag, 4242));
+    assert!(game.prompt().contains("KEEP THE BAG"), "{}", game.prompt());
+}
+
+#[test]
+fn who_owes_a_lift_comes_when_the_car_has_died() {
+    let mut game = Game::new();
+    let known = Known { tale: Tale::Stranded, seed: 3, looks: 9, feeling: Feeling::Thanks, wait: 0.0, place: None };
+    game.app.world_mut().resource_mut::<Street>().memory = Memory { known: vec![known] };
+    let at = Body { at: Vec3::new(440.0, 0.0, 2.0), ..default() };
+    let car = game.app.world_mut().spawn((at, Vehicle { shape: 0.1, ..default() }, Pedals::default())).id();
+    game.app.world_mut().entity_mut(game.me).insert(Seated { car, seat: 0 });
+    game.run(0.2);
+    assert!(game.street().on.is_none());
+    game.app.world_mut().entity_mut(game.me).remove::<Seated>();
+    game.run(8.0);
+    assert_eq!(game.street().on.as_ref().map(|on| on.show.tale), Some(Tale::Again));
 }
 
 fn walks_far_away(game: &mut Game) {
@@ -333,7 +404,7 @@ fn the_dead_do_not_come_back() {
     game.begin("busker");
     let who = game.heard().people[0];
     let looks = game.street().on.as_ref().unwrap().show.set.people[0].seed;
-    let known = Known { tale: Tale::Busker, seed: 3, looks, feeling: Feeling::Grudge, wait: 500.0 };
+    let known = Known { tale: Tale::Busker, seed: 3, looks, feeling: Feeling::Grudge, wait: 500.0, place: None };
     let other = Known { looks: looks ^ 1, ..known };
     game.app.world_mut().resource_mut::<Street>().memory = Memory { known: vec![known, other] };
     game.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });

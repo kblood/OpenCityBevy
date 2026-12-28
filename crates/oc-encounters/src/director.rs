@@ -2,7 +2,7 @@
 
 use crate::{
     dice::Dice,
-    memory::{Feeling, Memory},
+    memory::Memory,
     tale::{ALL, By, Sky, Tale},
     ways::District,
 };
@@ -19,6 +19,8 @@ pub struct Now {
     /// A mission or a job is on.
     pub mission: bool,
     pub stars: u8,
+    /// On foot, not long after the player's car broke down.
+    pub broke: bool,
 }
 
 /// Seconds of play before the first one, between two, and after one that the player never came near.
@@ -69,11 +71,7 @@ impl Director {
 
     pub fn may(&self, tale: Tale, now: &Now, memory: &Memory) -> bool {
         let rule = tale.rule();
-        let old = match tale {
-            Tale::Thanks => memory.due(Feeling::Thanks).is_some(),
-            Tale::Grudge => memory.due(Feeling::Grudge).is_some(),
-            _ => true,
-        };
+        let old = !tale.has_past() || memory.reason(tale).is_some();
         old && !now.mission
             && now.stars == 0
             && now.free
@@ -101,6 +99,10 @@ impl Director {
             let mut weight = rule.weight;
             if rule.sky == Sky::RatherWet && now.rain > 0.2 {
                 weight *= 3.0;
+            }
+            // Whoever owes the player a lift comes when one is needed.
+            if tale == Tale::Again && now.broke {
+                weight *= 20.0;
             }
             if self.before == Some(tale) {
                 weight *= 0.3;

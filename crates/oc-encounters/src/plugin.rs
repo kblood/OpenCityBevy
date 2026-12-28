@@ -12,11 +12,11 @@ mod tests;
 use crate::{
     dice::Dice,
     director::Director,
-    memory::{Feeling, Known, Memory},
+    memory::Memory,
     place::{self, BY_CAR, CLEAR, ON_FOOT},
-    plays::ROLL,
+    plays::{self, ROLL},
     set::{self, CARS, PEOPLE},
-    show::{Does, Order, Pose, Press, Scene, Seat, Show, Sign, Who, Wrong},
+    show::{Does, Lay, Order, Pose, Press, Scene, Seat, Show, Sign, Who, Wrong},
     tale::{ALL, Needs, Tale},
     wants::*,
     ways::Ways,
@@ -48,6 +48,12 @@ const EVERY: f64 = 0.5;
 const TRIES: usize = 3;
 /// People and cars on their way out. No new scene while there are more.
 const MOST: usize = 10;
+/// So much of a car is left when it does not go on, and so many seconds later somebody may still come by.
+const WORN: f32 = 0.25;
+const BROKE: f64 = 90.0;
+/// One guest in so many leaves something on the back seat, and hopes for so many seconds.
+const FORGETS: f32 = 0.3;
+const HOPES: f64 = 900.0;
 /// Metres a second into something, from which on a guest minds.
 const KNOCK: f32 = 4.0;
 
@@ -55,8 +61,12 @@ const KNOCK: f32 = 4.0;
 pub struct EncountersPlugin;
 impl Plugin for EncountersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Blocks>().add_message::<Reported>().add_message::<StartTale>().add_message::<EncounterNews>();
-        app.init_resource::<Street>();
+        app.add_message::<Blocks>()
+            .add_message::<Reported>()
+            .add_message::<StartTale>()
+            .add_message::<Forgot>()
+            .add_message::<EncounterNews>();
+        app.init_resource::<Street>().init_resource::<Lay>();
         let town = resource_exists::<Town>;
         // Before any shop or machine looks at the use key: some of them do not ask whose line is shown.
         app.add_systems(Update, takes_the_key.after(Phase::Input).before(Phase::Think).run_if(town));
@@ -127,6 +137,10 @@ pub(crate) struct Street {
     /// When to see again whether the boxes can go.
     tidy: f64,
     asked: Option<(Tale, f64)>,
+    /// Whose bag lies on the back seat, and until when they still hope.
+    bag: Option<(u32, f64)>,
+    /// The car the player was in last, and when.
+    rode: Option<(Entity, f64)>,
     why: Why,
     key: Key,
 }
@@ -146,6 +160,8 @@ impl Default for Street {
             look: 0.0,
             tidy: 0.0,
             asked: None,
+            bag: None,
+            rode: None,
             why: Why::default(),
             key: Key::default(),
         }
@@ -176,6 +192,8 @@ fn think(
     mut asked: MessageReader<StartTale>,
     mut started: MessageReader<MissionStarted>,
     mut setbacks: MessageReader<Setback>,
+    mut forgot: MessageReader<Forgot>,
+    lay: Res<Lay>,
 ) {
     let g = &mut *street;
     let Some(ways) = g.ways.clone() else { return };
@@ -186,8 +204,22 @@ fn think(
         return;
     }
     g.memory.tick(dt);
-    let around = st.around(&me, &ways);
-    let due = g.director.tick(&around, dt);
+    if let Some(car) = me.car {
+        g.rode = Some((car, now));
+    }
+    let mut around = st.around(&me, &ways);
+    around.broke =
+        me.car.is_none() && g.rode.is_some_and(|(car, when)| now - when < BROKE && st.wheels.get(car).is_ok_and(|(v, _)| v.shape < WORN));
+    // Who owes the player a lift does not wait until it is their turn.
+    let rescue = around.broke && g.director.may(Tale::Again, &around, &g.memory);
+    let due = g.director.tick(&around, dt) || rescue;
+    for f in forgot.read() {
+        if g.bag.is_none() && g.dice.chance(FORGETS) {
+            g.bag = Some((f.seed, now + HOPES));
+        }
+    }
+    g.bag = g.bag.filter(|b| now < b.1);
+    let bag = g.bag.is_some() && around.free && !around.mission && around.stars == 0;
 
     let setback = setbacks.read().count() > 0 || me.dead;
     let other = started.read().count() > 0 || around.mission || setback;
@@ -202,7 +234,7 @@ fn think(
         if other || hunted || g.asked.is_some() {
             on.show.call_off();
         }
-        on.step(&mut st, &ways, me, &mut g.key);
+        on.step(&mut st, &ways, me, &mut g.key, &lay);
         if on.show.end.is_some() {
             wind_up(g, &mut st, now);
         }
@@ -215,9 +247,9 @@ fn think(
             info!("no place for the encounter {}: {}; {out} on their way out{left}", tale.id(), g.why);
             g.asked = None;
         }
-        if (due || g.asked.is_some()) && now >= g.look && g.left.is_none() && g.people.len() + g.cars.len() < MOST {
+        if (due || bag || g.asked.is_some()) && now >= g.look && g.left.is_none() && g.people.len() + g.cars.len() < MOST {
             g.look = now + EVERY;
-            search(g, &mut st, &ways, &me, &around);
+            search(g, &mut st, &ways, &me, &around, bag, rescue);
         }
     }
     // After the end of the scene, which sets a pause of its own.
@@ -230,15 +262,18 @@ fn think(
 }
 
 /// Looks for a scene that fits the hour and a place for it that nobody sees, and begins.
-fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::director::Now) {
-    let forced = g.asked.map(|a| a.0);
-    let Some(tale) = forced.or_else(|| g.director.pick(around, &g.memory)) else { return };
+fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::director::Now, bag: bool, rescue: bool) {
+    let forced = g.asked.map(|a| a.0).or(bag.then_some(Tale::Bag));
+    let Some(tale) = forced.or(rescue.then_some(Tale::Again)).or_else(|| g.director.pick(around, &g.memory)) else { return };
     let rule = tale.rule();
     let ring = if me.hero.drives() { BY_CAR } else { ON_FOOT };
-    let feeling = if tale == Tale::Grudge { Feeling::Grudge } else { Feeling::Thanks };
-    let mut old = matches!(tale, Tale::Thanks | Tale::Grudge).then(|| g.memory.due(feeling).copied()).flatten();
-    if forced.is_some() && old.is_none() {
-        old = Some(Known { tale: Tale::Purse, seed: g.dice.roll() >> 1, looks: g.dice.roll() >> 1, feeling, wait: 0.0 });
+    let mut old = g.memory.reason(tale).copied();
+    if forced.is_some() && old.is_none() && tale.has_past() {
+        let mut known = tale.stranger(g.dice.roll() >> 1, g.dice.roll() >> 1);
+        if let Some((face, _)) = g.bag.filter(|_| tale == Tale::Bag) {
+            (known.seed, known.looks) = (face, face);
+        }
+        old = Some(known);
     }
     let ahead = if me.hero.speed > 1.0 { Some(crate::forward(me.hero.yaw)) } else { None };
     for _ in 0..TRIES {
@@ -264,6 +299,10 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
             g.why.parts += 1;
             continue;
         };
+        if tale == Tale::Again && !set.cars.first().is_some_and(|c| plays::comes(ways, (c.at, c.yaw), me.hero.at)) {
+            g.why.parts += 1;
+            continue;
+        }
         if !free(st, &set) || tale == Tale::Stranded && !rolls(st, &set) {
             g.why.taken += 1;
             continue;
@@ -276,6 +315,9 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
         g.on = Some(On::raise(show, st));
         g.key = Key::default();
         g.asked = None;
+        if tale == Tale::Bag {
+            g.bag = None;
+        }
         g.director.begun(tale);
         let at = st.ground(spot.at);
         st.news.write(EncounterNews { id: tale.id(), at, ended: None });
@@ -325,7 +367,7 @@ impl On {
         On { show, people, cars, knocks: 0, bricks }
     }
 
-    fn step(&mut self, st: &mut Stage, ways: &Ways, me: Me, key: &mut Key) {
+    fn step(&mut self, st: &mut Stage, ways: &Ways, me: Me, key: &mut Key, lay: &Lay) {
         let mut hero = me.hero;
         for c in &mut self.cars {
             c.sense(st, &me);
@@ -342,7 +384,7 @@ impl On {
 
         let people: Vec<_> = self.people.iter().map(|p| p.seen).collect();
         let cars: Vec<_> = self.cars.iter().map(|c| c.seen).collect();
-        self.show.step(&Scene { now: st.now(), dt: st.dt(), hero, people: &people, cars: &cars, ways });
+        self.show.step(&Scene { now: st.now(), dt: st.dt(), hero, people: &people, cars: &cars, ways, lay });
         for order in std::mem::take(&mut self.show.out) {
             self.carry_out(order, st, &me);
         }
@@ -401,6 +443,12 @@ impl On {
                 st.bricks(LOOSE, &bricks);
             }
             Order::Report => _ = st.report.write(Reported),
+            Order::Board { car, seat } => {
+                if let Some(c) = self.cars.get(car) {
+                    st.get_in.write(GetIn { who: me.id, car: c.life.entity, seat, force: false });
+                }
+            }
+            Order::Alight => _ = st.get_out.write(GetOut { who: me.id, dive: false }),
         }
     }
 }
@@ -610,6 +658,7 @@ fn saves(
     }
     blips.0.remove(MARK);
     (g.left, g.asked, g.look, g.key) = (None, None, 0.0, Key::default());
+    (g.bag, g.rode) = (None, None);
     g.times = [0; ALL.len()];
     g.memory = Memory::load(parts.0.get(US));
     g.director = Director::new(u64::from(g.dice.roll()));

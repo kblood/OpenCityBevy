@@ -163,7 +163,12 @@ impl Actor {
         {
             let seat = seated.map_or(Seat::None, |s| {
                 let ours = cars.iter().position(|c| c.life.entity == s.car);
-                if me.car == Some(s.car) { Seat::Guest } else { ours.map_or(Seat::None, |i| Seat::Own(i, s.seat)) }
+                match ours {
+                    // The player may ride along with us.
+                    Some(i) if me.car != Some(s.car) || cars[i].seen.guest => Seat::Own(i, s.seat),
+                    _ if me.car == Some(s.car) => Seat::Guest,
+                    _ => Seat::None,
+                }
             });
             self.seen = Seen { at: flat(body.at), yaw: body.yaw, dead, seat, ..self.seen };
             // Whoever is in other hands takes no part any more, and only those hands move them.
@@ -213,7 +218,9 @@ impl Actor {
         // Where they want to sit, if anywhere.
         let seat = match self.does {
             Does::Ride => me.car.zip(me.hero.ride.and_then(|r| r.free)),
-            Does::Sit { car, seat } => cars.get(car).filter(|c| !c.seen.hero && !c.life.gone).map(|c| (c.life.entity, seat)),
+            Does::Sit { car, seat } => {
+                cars.get(car).filter(|c| (!c.seen.hero || c.seen.guest) && !c.life.gone).map(|c| (c.life.entity, seat))
+            }
             _ => None,
         };
         let sits = st.bodies.get(self.life.entity).ok().and_then(|b| b.3.copied());
@@ -448,7 +455,7 @@ impl Wagon {
             let (seats, shape) = st.wheels.get(self.life.entity).map_or(([None; 4], 1.0), |w| (w.0.seats, w.0.shape));
             self.driven = seats[0].is_some_and(|d| d != me.id && st.bodies.get(d).is_ok_and(|b| !b.4));
             let hero = seats.contains(&Some(me.id));
-            self.seen = CarSeen { at: flat(body.at), yaw: body.yaw, speed, shape, hero, ..self.seen };
+            self.seen = CarSeen { at: flat(body.at), yaw: body.yaw, speed, shape, hero, guest: hero && self.driven, ..self.seen };
         }
         (self.seen.there, self.seen.gone, self.seen.left) = (self.life.there, self.life.gone, self.driver.left());
     }
@@ -476,7 +483,13 @@ impl Wagon {
         }
     }
     pub fn act(&mut self, st: &mut Stage, ways: &Ways, drives: Drives) {
-        if !self.life.there || self.life.gone || self.life.lost || self.seen.hero || self.afloat || self.seen.shape <= 0.0 {
+        if !self.life.there
+            || self.life.gone
+            || self.life.lost
+            || self.seen.hero && !self.seen.guest
+            || self.afloat
+            || self.seen.shape <= 0.0
+        {
             return;
         }
         let now = st.now();
@@ -513,6 +526,11 @@ impl Wagon {
         if self.life.gone {
             st.commands.entity(self.life.entity).try_despawn();
             return Fate::Lost;
+        }
+        if self.seen.guest && !self.life.lost {
+            // Stops, and lets the player out in their own time.
+            self.act(st, ways, Drives::Rest);
+            return Fate::Here;
         }
         if self.seen.hero || self.life.lost {
             // Nobody else puts out our warning lights, or the horn of an alarm.

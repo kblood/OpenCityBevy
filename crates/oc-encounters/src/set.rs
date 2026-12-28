@@ -4,7 +4,7 @@ use crate::{
     dice::Dice,
     heading,
     memory::Known,
-    place::Spot,
+    place::{QUAYS, Spot},
     tale::Tale::{self, *},
     ways::{Ways, along},
 };
@@ -78,6 +78,12 @@ const NAMES: [&str; 23] = [
 ];
 const PAINTS: [u32; 8] = [0xc8402f, 0x3d6fb0, 0xe0ddd0, 0x3a3f46, 0xd9a02c, 0x4c7a58, 0x7a2f4a, 0x2f8f8a];
 const ORDINARY: [&str; 4] = ["mote_hatch", "linden_saloon", "halden_suv", "vireo_coupe"];
+const FAST: [&str; 2] = ["skarv_gt", "vireo_coupe"];
+/// Everybody keeps their car: it follows from who they are, so it is the same one when they come back.
+pub fn own_car(tale: Tale, looks: u32) -> (&'static str, u32) {
+    let models: &[&str] = if matches!(tale, Racer | Rematch) { &FAST } else { &ORDINARY };
+    (models[looks as usize % models.len()], PAINTS[(looks >> 5) as usize % PAINTS.len()])
+}
 /// Of the longest of them.
 const HALF: f32 = 2.5;
 pub const VAN_HALF: f32 = 3.85;
@@ -183,10 +189,11 @@ pub fn build(tale: Tale, spot: Spot, ways: &Ways, old: Option<&Known>, dice: &mu
             b.crook(behind, here, DARK);
         }
         Stranded => {
-            let model = b.any_car();
-            b.car(model, 0.0);
             let at = b.at(-1.0, 0.0);
-            b.person(at, spot.at).home = Some((0, 0));
+            let p = b.person(at, spot.at);
+            p.home = Some((0, 0));
+            let (model, paint) = own_car(tale, p.seed);
+            b.car(model, 0.0).paint = paint;
         }
         Thief => {
             let model = b.any_car();
@@ -229,11 +236,27 @@ pub fn build(tale: Tale, spot: Spot, ways: &Ways, old: Option<&Known>, dice: &mu
             let lies = b.place(ways, (45.0, 120.0))?;
             (b.set.goal, b.set.loose) = (Some(lies), vec![parcel(lies)]);
         }
-        Racer => {
-            let model = if b.dice.chance(0.5) { "skarv_gt" } else { "vireo_coupe" };
-            b.car(model, 0.0);
+        Racer | Again | Rematch => {
             let p = b.person(spot.at, spot.at + spot.way);
             (p.sits, p.home) = (Some((0, 0)), Some((0, 0)));
+            if tale != Racer {
+                let known = old?;
+                (p.name, p.seed) = (name(known.seed), known.looks);
+            }
+            let (model, paint) = own_car(tale, p.seed);
+            b.car(model, 0.0).paint = paint;
+        }
+        Ferry => {
+            let at = b.at(0.0, -0.4);
+            b.person(at, at + road).look = Some(STAGE);
+            let far = |q: &Vec2| (260.0..1300.0).contains(&q.distance(spot.at));
+            let quay = QUAYS.into_iter().filter(far).min_by(|p, q| p.distance(spot.at).total_cmp(&q.distance(spot.at)))?;
+            b.set.goal = Some(ways.lane(quay, None)?.at);
+        }
+        Bag => {
+            let known = old?;
+            let p = b.person(here, here + road);
+            (p.name, p.seed) = (name(known.seed), known.looks);
         }
         Adrift => {
             let (boat, home) = spot.water?;

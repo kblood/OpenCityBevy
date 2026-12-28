@@ -26,7 +26,7 @@ const CORE: &str = "core";
 /// The cars on the dealer's stands.
 #[derive(Resource, Default)]
 pub struct Lot {
-    stands: [Option<Entity>; 6],
+    pub(super) stands: [Option<Entity>; 6],
 }
 #[derive(Resource, Default)]
 pub struct Shutters {
@@ -296,7 +296,7 @@ pub(super) fn deal(
         }
         Counter::Shop(i) if SHOPS[i].kind == Kind::Dealer => {
             let standing: Vec<Vec2> = cars.iter().map(|c| flat(c.0.at)).collect();
-            let row = match check(dealer::list(&staff.sold, &standing, wanted.stars > 0)) {
+            let row = match check(dealer::list(&staff.sold, &staff.gone, &standing, wanted.stars > 0)) {
                 Ok(row) => row,
                 Err(why) => return dialog.say(why),
             };
@@ -316,11 +316,7 @@ pub(super) fn deal(
                 return dialog.say("Not on its stand yet");
             };
             if wallet.spend(row.price) {
-                let id = garaged.fleet.add(&v.model, v.paint, v.shape, Place::Street { at: body.at, yaw: body.yaw });
-                garaged.out.insert(id);
-                v.keeper = Keeper::Player;
-                commands.entity(car).remove::<OnStand>().try_insert(Mine(id));
-                (lot.stands[n], staff.sold[n]) = (None, true);
+                hand_over((car, n), body, &mut v, &mut garaged, (&mut *lot, &mut *staff), &mut commands);
                 dialog.say(format!("The {} on stand {} is yours", dealer::name_of(&v.model), n + 1));
                 out.play("till", body.at);
                 disk.autosave();
@@ -352,6 +348,52 @@ pub(super) fn deal(
             }
         }
         _ => {}
+    }
+}
+
+/// The car on stand `n` is paid for: from now on it is his, with all that it has been through.
+pub(super) fn hand_over(
+    (car, n): (Entity, usize),
+    body: &Body,
+    v: &mut Vehicle,
+    garaged: &mut Garaged,
+    (lot, staff): (&mut Lot, &mut keepers::Staff),
+    commands: &mut Commands,
+) {
+    let id = garaged.fleet.add(&v.model, v.paint, v.shape, Place::Street { at: body.at, yaw: body.yaw });
+    garaged.fleet.get_mut(id).expect("just added").bent = dealer::past(n, staff.gone[n]).bent;
+    garaged.out.insert(id);
+    v.keeper = Keeper::Player;
+    commands.entity(car).remove::<(OnStand, trial::Trial)>().try_insert(Mine(id));
+    (lot.stands[n], staff.sold[n]) = (None, true);
+}
+
+/// A workshop has had it: its frame is straight again.
+pub(super) fn straight(
+    mut commands: Commands,
+    mut fixed: MessageReader<wants::Fix>,
+    cars: Query<Option<&Mine>, With<wants::Bent>>,
+    mut garaged: ResMut<Garaged>,
+) {
+    for f in fixed.read() {
+        let Ok(mine) = cars.get(f.car) else { continue };
+        commands.entity(f.car).try_remove::<wants::Bent>();
+        if let Some(car) = mine.and_then(|m| garaged.fleet.get_mut(m.0)) {
+            car.bent = 0.0;
+        }
+    }
+}
+
+/// A new one on a stand is as used as its card says.
+pub(super) fn wear(mut commands: Commands, staff: Res<keepers::Staff>, mut cars: Query<(Entity, &OnStand, &mut Vehicle), With<Fresh>>) {
+    for (car, &OnStand(n), mut v) in &mut cars {
+        let past = dealer::past(n, staff.gone[n]);
+        v.shape = past.shape;
+        let mut car = commands.entity(car);
+        car.try_remove::<Fresh>();
+        if past.bent != 0.0 {
+            car.try_insert(wants::Bent(past.bent));
+        }
     }
 }
 
@@ -413,6 +455,9 @@ pub(super) fn fleet(
         if fresh {
             (v.shape, v.paint) = (car.shape, car.paint);
             commands.entity(entity).remove::<Fresh>();
+            if car.bent != 0.0 {
+                commands.entity(entity).try_insert(wants::Bent(car.bent));
+            }
         }
         (car.shape, car.paint) = (v.shape.clamp(0.0, 1.0), v.paint);
         let still_kept = matches!(&car.place, Place::Garage { id, .. } if garage::find(id).is_some_and(|g| g.within(at)));
@@ -542,11 +587,14 @@ pub(super) fn lot(
         let (at, yaw) = dealer::stand(i);
         let near = |p: Vec2| p.distance(at) < 2.5;
         let taken = cars.iter().any(|c| near(flat(c.1.at))) || garaged.fleet.cars.iter().filter_map(|c| c.stands()).any(|(p, _)| near(p));
-        staff.sold[i] &= away < RESTOCK || taken;
+        if staff.sold[i] && away >= RESTOCK && !taken {
+            staff.sold[i] = false;
+            staff.gone[i] += 1;
+        }
         if staff.sold[i] || taken || away > LOT_NEAR {
             continue;
         }
-        let entity = commands.spawn(OnStand(i)).id();
+        let entity = commands.spawn((OnStand(i), Fresh)).id();
         let (model, at) = (model.to_string(), grounded(&town, at));
         make.write(MakeCar { entity, owner: OWNER, model, paint, keeper: Keeper::Civilian, at, yaw, motion: Motion::Still });
         lot.stands[i] = Some(entity);
@@ -573,7 +621,7 @@ pub(super) fn yours(
 pub(super) fn taken(
     mut commands: Commands,
     mut got_in: MessageReader<GotIn>,
-    stands: Query<&OnStand>,
+    stands: Query<&OnStand, Without<trial::Trial>>,
     mut lot: ResMut<Lot>,
     mut staff: ResMut<keepers::Staff>,
 ) {

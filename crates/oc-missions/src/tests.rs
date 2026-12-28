@@ -125,9 +125,22 @@ impl World {
                 self.s.at = self.s.cars[car].at;
                 self.s.driving = Some(car.clone());
             }
-            What::Follow { who, .. } => {
-                self.s.people.get_mut(who).unwrap().at = spot;
-                self.s.at = spot + Vec2::X * 3.0;
+            What::Follow { who, swim, .. } => {
+                let friend = self.s.people.get_mut(who).unwrap();
+                friend.at = spot;
+                self.s.hand = false;
+                if swim.is_some() {
+                    // By themselves, with a hand when they ask for one, or with one before that.
+                    friend.height = sea::SEA - 1.4;
+                    if self.way.1 && !self.run.tags.contains(crate::mission::ASKED) {
+                        friend.at -= Vec2::X * 30.0;
+                        self.run.swimming.breath = -1.0;
+                        self.s.hand = self.run.swimming.asks.is_some();
+                    } else {
+                        self.s.hand = !self.way.1 && self.way.2 == 1;
+                    }
+                }
+                self.s.at = friend.at + Vec2::X * 3.0;
             }
             What::Chase { who, stay, .. } => {
                 let runner = self.s.people.get_mut(who).unwrap();
@@ -716,6 +729,70 @@ fn too_far_away_is_a_warning_before_it_is_the_end() {
     assert!(world.failed(9.0).is_some_and(|why| why.starts_with("You lost ")));
 }
 
+/// Mr Pim swims to the buoy: undisturbed he gets there by himself; waves make him ask, and then he waits for a hand; one that he did not
+/// ask for is remembered.
+#[test]
+fn whoever_swims_minds_the_waves_and_asks_for_a_hand() {
+    let mission = &missions()["last-metres"];
+    let n = mission.goals.iter().position(|g| matches!(g.what, What::Follow { swim: Some(_), .. })).unwrap();
+    let begin = || {
+        let mut world = World::new(mission, WAYS[0]);
+        world.play_to(n);
+        let to = world.run.spots()[0];
+        let at = to - Vec2::X * 60.0;
+        world.s.people.get_mut("pim").unwrap().at = at;
+        world.s.people.get_mut("pim").unwrap().height = sea::SEA - 1.4;
+        (world.s.at, world.s.dt, world.s.hand) = (at + Vec2::X * 3.0, 0.1, false);
+        (world, to)
+    };
+    // One tenth of a second, with him so much farther on.
+    let said = std::cell::RefCell::new(Vec::new());
+    let step = |world: &mut World, on: f32| {
+        world.s.people.get_mut("pim").unwrap().at.x += on;
+        world.s.at.x += on;
+        let events = world.run.step(&world.s);
+        said.borrow_mut().extend(events.into_iter().filter_map(|e| if let Event::Say(_, text) = e { Some(text) } else { None }));
+    };
+    let end = |world: &World| world.run.now().when.clone().unwrap();
+
+    let (mut world, _) = begin();
+    for _ in 0..800 {
+        if world.run.goal == n {
+            step(&mut world, 0.12);
+        }
+    }
+    assert_eq!(end(&world), "!helped & !asked");
+    let What::Follow { swim: Some(rules), .. } = &mission.goals[n].what else { unreachable!() };
+    assert!(rules.says.iter().all(|l| said.borrow().iter().any(|s: &String| l.ends_with(s.as_str()))), "{said:?}");
+
+    let (mut world, to) = begin();
+    (world.s.speed, world.s.riding) = (6.0, true);
+    (0..60).for_each(|_| step(&mut world, 0.0));
+    assert!(world.run.swimming.asks.is_some());
+    let waiting = world.run.swimming;
+    (world.s.speed, world.s.hand) = (0.0, true);
+    step(&mut world, 0.0);
+    world.s.hand = false;
+    assert_eq!(world.run.swimming.asks, None);
+    world.s.people.get_mut("pim").unwrap().at = to;
+    world.s.at = to;
+    (0..5).for_each(|_| step(&mut world, 0.0));
+    assert_eq!(end(&world), "asked & !helped");
+
+    let (mut world, _) = begin();
+    world.run.swimming = waiting;
+    (0..500).for_each(|_| step(&mut world, 0.0));
+    assert!(matches!(&world.run.state, State::Failed(why) if why.contains("nobody came")), "{:?}", world.run.state);
+
+    let (mut world, to) = begin();
+    world.s.hand = true;
+    step(&mut world, 0.0);
+    world.s.people.get_mut("pim").unwrap().at = to;
+    world.s.at = to;
+    (0..5).for_each(|_| step(&mut world, 0.0));
+    assert_eq!(end(&world), "helped");
+}
+
 #[test]
 fn what_was_chosen_and_seen_changes_the_goals_and_the_pay() {
     let mission = &missions()["courtesy-call"];
@@ -862,7 +939,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo swim";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();

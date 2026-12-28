@@ -14,6 +14,18 @@ use glam::Vec2;
 
 // ---- what a scene sees --------------------------------------------------------------------------------------------------
 
+/// What the city knows and we do not. Everything works without it, only poorer.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Lay {
+    /// The player's own mark on the map.
+    pub marker: Option<Vec2>,
+    pub workshops: Vec<Vec2>,
+    /// Seconds until the ferry next leaves each of [`crate::place::QUAYS`], and how long its round takes; 0 when it does not run.
+    pub leaves: [f32; 2],
+    pub round: f32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Press {
     #[default]
@@ -94,6 +106,8 @@ pub struct CarSeen {
     pub shape: f32,
     /// The player sits in it.
     pub hero: bool,
+    /// They do, and somebody else drives.
+    pub guest: bool,
     /// Metres left of the line it drives.
     pub left: f32,
 }
@@ -104,6 +118,7 @@ pub struct Scene<'a> {
     pub people: &'a [Seen],
     pub cars: &'a [CarSeen],
     pub ways: &'a Ways,
+    pub lay: &'a Lay,
 }
 impl Scene<'_> {
     pub fn person(&self, i: usize) -> Seen {
@@ -226,6 +241,13 @@ pub enum Order {
     Loose(Vec<Brick>),
     /// Somebody rang the police and gave a description of the player.
     Report,
+    /// The player gets into one of our cars, beside or behind its driver.
+    Board {
+        car: usize,
+        seat: u8,
+    },
+    /// The player gets out.
+    Alight,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sign {
@@ -295,6 +317,8 @@ pub struct Show {
     pub clock: f32,
     pub sum: i64,
     pub flag: bool,
+    /// Hard knocks since a guest got in who minds each of them.
+    pub bumps: u32,
     /// How far a job of the hands has come, in seconds.
     pub work: f32,
     /// Where each of the three cups stands, and which two change places.
@@ -343,7 +367,8 @@ impl Show {
             beat: Beat::Open,
             since: now,
             began: now,
-            met: false,
+            // What lies on the player's back seat is with them from the start.
+            met: tale == Tale::Bag,
             does,
             drives: [Drives::Rest; CARS],
             line: Vec::new(),
@@ -352,6 +377,7 @@ impl Show {
             clock: 0.0,
             sum: 0,
             flag: false,
+            bumps: 0,
             work: 0.0,
             places: [0, 1, 2],
             pair: (0, 1),
@@ -384,7 +410,10 @@ impl Show {
         let near = (0..self.set.people.len()).map(|i| s.off(i)).fold(f32::INFINITY, f32::min);
         self.met |= near < 24.0;
         let lost = if s.hero.drives() { LOST_BY_CAR } else { LOST };
-        let far = near > lost && s.cars.iter().all(|c| c.at.distance(s.hero.at) > lost) && !matches!(self.beat, Beat::Carry | Beat::Race);
+        let far = near > lost
+            && s.cars.iter().all(|c| c.at.distance(s.hero.at) > lost)
+            && !matches!(self.beat, Beat::Carry | Beat::Race)
+            && self.tale != Tale::Bag;
         let busy = matches!(self.beat, Beat::Carry | Beat::Ride | Beat::Race | Beat::Chase | Beat::Fight);
         let longest = if busy { 2.0 * LONGEST } else { LONGEST };
         if s.now - self.began > longest || far || !self.met && s.now - self.began > UNSEEN {
@@ -542,6 +571,7 @@ impl Show {
         let p = self.set.people.get(who)?;
         // Who came back once and still feels the same remembers the first time.
         let tale = self.old.map_or(self.tale, |k| k.tale);
-        Some(Known { tale, seed: set::name_seed(p.name), looks: p.seed, feeling, wait })
+        let place = self.goal.filter(|_| matches!(feeling, Feeling::Rival | Feeling::Victor));
+        Some(Known { tale, seed: set::name_seed(p.name), looks: p.seed, feeling, wait, place })
     }
 }

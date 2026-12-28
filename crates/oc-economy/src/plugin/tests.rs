@@ -126,7 +126,7 @@ impl Game {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
         messages!(app: MakePerson, MakeCar, Release, GetOut, Teleport, Pay, GiveWeapon, Attack, Notice, Say, PlaySound, Effect, SaveRequest);
-        messages!(app: GotIn, GotOut, Crash, Alarm, Crime, MissionStarted, MissionEnded, Saving, Restored);
+        messages!(app: GetIn, GotIn, GotOut, Crash, Alarm, Crime, MissionStarted, MissionEnded, Saving, Restored);
         use Phase::*;
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Wanted>().init_resource::<Held>().init_resource::<View>().init_resource::<Pressed>();
@@ -570,6 +570,64 @@ fn a_car_he_was_given_waits_where_he_left_it() {
     g.walk_to(Vec2::ZERO);
     let [(again, id)] = g.mine()[..] else { panic!("one car") };
     assert!(again != car && id == mine.0 && !g.heard("towed"));
+}
+
+/// The car on this stand, once it stands there.
+fn on_stand(g: &mut Game, n: usize) -> Entity {
+    g.res::<cars::Lot>().stands[n].expect("it stands there")
+}
+
+#[test]
+fn a_car_is_tried_before_it_is_bought() {
+    let mut g = Game::new("trial", dealer::stand(1).0 + Vec2::new(-1.6, 0.0));
+    g.res_mut::<Wallet>().cash = 1_000;
+    g.run(0.5);
+    let car = on_stand(&mut g, 1);
+    let past = dealer::past(1, 0);
+    assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().shape, past.shape);
+    assert_eq!(g.app.world().get::<wants::Bent>(car), Some(&wants::Bent(past.bent)));
+    assert!(g.res::<Prompt>().text.contains("TRY THE VIREO"), "{}", g.res::<Prompt>().text);
+    g.press(&[Action::Interact]);
+    assert!(g.app.world().get::<trial::Trial>(car).is_some());
+    // Out of the lot and back: it is nobody's theft.
+    g.drive(car, Vec2::new(214.0, 200.0));
+    assert!(g.res::<Heard>().crimes.is_empty() && g.app.world().get::<OnStand>(car).is_some());
+    g.drive(car, Vec2::new(214.0, 272.0));
+    let me = g.me;
+    g.app.world_mut().write_message(GetOut { who: me, dive: false });
+    g.run(0.3);
+    let world = g.app.world();
+    assert!(world.get::<trial::Trial>(car).is_none() && world.get::<trial::Tried>(car).is_some());
+    assert_eq!((world.get::<Owner>(car).unwrap().0, world.get::<Vehicle>(car).unwrap().keeper), (OWNER, Keeper::Civilian));
+    assert_eq!(g.cash(), 1_000, "it has no new dents");
+    // It is bought where it stands.
+    g.walk_to(Vec2::new(212.4, 272.0));
+    assert!(g.res::<Prompt>().text.contains("BUY THE VIREO"), "{}", g.res::<Prompt>().text);
+    g.press(&[Action::Interact]);
+    g.run(0.2);
+    assert_eq!(g.cash(), 1_000 - dealer::asks(1, 0));
+    assert_eq!(g.mine().len(), 1);
+    assert_eq!(g.res::<Garaged>().fleet.cars[0].bent, past.bent);
+    // A workshop straightens it.
+    g.app.world_mut().write_message(wants::Fix { car, paint: None });
+    g.run(0.2);
+    assert!(g.app.world().get::<wants::Bent>(car).is_none() && g.res::<Garaged>().fleet.cars[0].bent == 0.0);
+}
+
+#[test]
+fn who_keeps_the_car_he_tried_has_stolen_it() {
+    let mut g = Game::new("kept", dealer::stand(0).0 + Vec2::new(-1.6, 0.0));
+    g.run(0.5);
+    let car = on_stand(&mut g, 0);
+    g.press(&[Action::Interact]);
+    g.drive(car, Vec2::new(214.0, 200.0));
+    g.run(dealer::TRIAL_SECONDS - 20.0);
+    assert!(g.heard("wants his car back") && g.res::<Heard>().crimes.is_empty());
+    g.run(25.0);
+    assert!(matches!(g.res::<Heard>().crimes[..], [Crime { kind: CrimeKind::CarTheft, .. }]));
+    assert!(g.app.world().get::<OnStand>(car).is_none());
+    // They are far away: the next one has come already, with a past of its own.
+    assert_eq!(g.res::<keepers::Staff>().gone[0], 1);
 }
 
 #[test]

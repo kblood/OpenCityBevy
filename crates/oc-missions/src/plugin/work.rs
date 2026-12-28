@@ -13,7 +13,7 @@ use crate::{
     phone::Order,
     race::{self, GATES, Race},
     taxi::{self, Shift},
-    wants::{Douse, Ignite},
+    wants::{Douse, FareDone, Ignite},
 };
 use bevy::prelude::*;
 use oc_city::export::City;
@@ -103,6 +103,11 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 
 // ---- taxi ---------------------------------------------------------------------------------------------------------------
 
+/// Who hails for the nth fare, after so many others in a row.
+fn face(n: usize, streak: u32) -> u32 {
+    (n as u32).wrapping_mul(7919).wrapping_add(streak)
+}
+
 fn taxi(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut shift: Shift, car: Entity) {
     let rider = desk.troupe.get(Job::Work, "rider").map(|e| (e.entity, e.there));
     let sight = taxi::Sight {
@@ -117,7 +122,7 @@ fn taxi(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut shift: Shift, car: Ent
     match shift.step(sight) {
         Some(taxi::Event::Fare(n)) => {
             let fare = &shift.fares[n];
-            let seed = (n as u32).wrapping_mul(7919) + shift.streak;
+            let seed = face(n, shift.streak);
             let new = NewPerson {
                 id: "rider",
                 role: Role::Story,
@@ -144,6 +149,7 @@ fn taxi(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut shift: Shift, car: Ent
             let tip = if price.tip > 0 { format!(", ${} of it a tip", price.tip) } else { String::new() };
             st.tell(format!("Fare ${}{tip}", price.all()), false);
             desk.troupe.dismiss(Job::Work, st.now());
+            st.fare.write(FareDone { seed: face(shift.fare, shift.streak - 1) });
         }
         Some(taxi::Event::Over(why)) => {
             st.tell(format!("{why} You earned ${}.", shift.earned), true);

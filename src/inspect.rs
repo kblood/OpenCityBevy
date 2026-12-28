@@ -15,7 +15,7 @@ use oc_economy::{
 use oc_fuel::{plugin::Tank, tank, wants::Uses};
 use oc_hud::wants::GameCard;
 use oc_missions::wants::{AppOpened, PhoneApp, PhoneApps};
-use oc_vehicles::{damage::Damage, facts};
+use oc_vehicles::{damage::Damage, facts, wants::Crooked};
 use oc_workshop::{tune::Tune, wants::Tuned};
 
 const APP: &str = "scanner";
@@ -176,7 +176,7 @@ type Hero = (Entity, &'static Body, &'static Act, Has<Seated>, Has<Dead>);
 type CarSeen = (
     (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Built),
     (Option<&'static Damage>, Option<&'static Tuned>, Option<&'static Tank>),
-    (Option<&'static Parked>, Option<&'static Mine>, Option<&'static oc_theft::wants::Guarded>),
+    (Option<&'static Parked>, Option<&'static Mine>, Option<&'static oc_theft::wants::Guarded>, Option<&'static Crooked>),
 );
 
 fn bonnet(
@@ -206,7 +206,7 @@ fn bonnet(
         (far < if was == Some(*car) { LEAVES } else { REACH }).then_some(far)
     };
     let near = cars.iter().filter_map(|c| Some((nose(&c)?, c))).min_by(|a, b| a.0.total_cmp(&b.0));
-    let Some((_, ((car, body, v, _, built), (damage, tuned, tank), (parked, ..)))) = near else { return };
+    let Some((_, ((car, body, v, _, built), (damage, tuned, tank), (parked, .., crooked)))) = near else { return };
     if was != Some(car) {
         if parked.is_some_and(|p| p.locked) {
             prompt.offer(1, LOCKED);
@@ -236,7 +236,12 @@ fn bonnet(
     // One that nobody of ours has driven yet has a full tank.
     let full = tank::of(&v.model).litres;
     let fuel = uses.0.then(|| tank.map_or((full, full), |t| (t.litres, t.full)));
-    looking.card = Some((dealer::name_of(&v.model), engine(model, &figures, damage, tune, fuel), ""));
+    let mut text = engine(model, &figures, damage, tune, fuel);
+    if let Some(Crooked(pull)) = crooked {
+        // The first line of all: it is what the price does not say.
+        text.insert_str(0, if *pull > 0.0 { "FRAME BENT, pulls to the left\n" } else { "FRAME BENT, pulls to the right\n" });
+    }
+    looking.card = Some((dealer::name_of(&v.model), text, ""));
 }
 
 fn scan(
@@ -284,7 +289,7 @@ fn scan(
     let before = looking.aims.map_or(0.0, |a| a.1);
     looking.aims = best.map(|car| (car, time));
     let hint = "{phone}: put it away";
-    let Some(Ok(((_, b, v, ..), _, (parked, mine, guarded)))) = best.map(|car| cars.get(car)) else {
+    let Some(Ok(((_, b, v, ..), _, (parked, mine, guarded, _)))) = best.map(|car| cars.get(car)) else {
         looking.card = Some(("Car scanner".into(), "Look at a car near by.".into(), hint));
         return;
     };

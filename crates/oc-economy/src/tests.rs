@@ -195,6 +195,25 @@ fn the_dealer_pays_a_share_and_half_without_papers() {
     assert_eq!((dealer::name_of("tallow_sprint").as_str(), dealer::list_price("tallow_sprint")), ("Tallow Racer", 160));
 }
 
+/// No car is so cheap that a workshop and he would pay more for it together, and each reason for a price is on the card.
+#[test]
+fn a_used_car_costs_what_it_has_been_through() {
+    for (i, s) in dealer::STANDS.iter().enumerate() {
+        for sold in 0..6 {
+            let (past, asks) = (dealer::past(i, sold), dealer::asks(i, sold));
+            let mended = |shape| dealer::worth(&Offer { model: s.0, shape, owned: true, police: false, wanted: false, today: 0 });
+            assert!(mended(past.shape) < asks && mended(1.0) < asks + 90, "{} {sold}: {asks}", s.1);
+            assert_eq!(past.bent != 0.0, past.card.contains("bent"));
+            assert_eq!(past.shape < 0.95 || past.bent != 0.0, asks < s.2, "{} {sold}", s.1);
+            assert_ne!(past, dealer::past((i + 1) % 6, sold), "two alike side by side");
+        }
+    }
+    // Known to those who have bought here before: the first one costs what the list says.
+    assert_eq!(dealer::asks(0, 0), 240);
+    assert_eq!([dealer::scratched(0, 0.9, 0.9), dealer::scratched(0, 0.9, 0.8), dealer::scratched(5, 1.0, 0.5)], [0, 15, 345]);
+    assert!(dealer::on_lot(dealer::stand(0).0) && dealer::on_lot(dealer::stand(5).0) && !dealer::on_lot(Vec2::new(214.0, 250.0)));
+}
+
 #[test]
 fn a_new_car_is_never_put_into_another() {
     let at = |x, z| dealer::yard_free(&[dealer::DELIVERY.at + Vec2::new(x, z)]);
@@ -251,7 +270,8 @@ fn garages_fill_up_and_keep_each_car_once() {
     assert_eq!(fleet.refusal(&GARAGES[1], &Arriving { shape: 0.0, ..ok }), Some("Too wrecked to keep"));
 
     // A list from a file with the same number twice, one bay taken twice and a garage that is no more.
-    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place, stolen: false, registered: false };
+    let car =
+        |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place, stolen: false, registered: false, bent: 0.0 };
     let lost = Place::Garage { id: "pulled-down".into(), bay: 0 };
     let fleet = Fleet::tidy(vec![car(1, kept(0)), car(1, kept(0)), car(0, kept(0)), car(4, lost)]);
     let ids: HashSet<u32> = fleet.cars.iter().map(|c| c.id).collect();
@@ -550,8 +570,16 @@ impl Drop for Folder {
     }
 }
 fn sample() -> SaveFile {
-    let car =
-        |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0x34776d, shape: 0.75, place, stolen: false, registered: false };
+    let car = |id, place| OwnedCar {
+        id,
+        model: "mote_hatch".into(),
+        paint: 0x34776d,
+        shape: 0.75,
+        place,
+        stolen: false,
+        registered: false,
+        bent: 0.0,
+    };
     SaveFile {
         schema: SCHEMA.into(),
         version: VERSION,

@@ -10,6 +10,7 @@ mod pockets;
 mod saving;
 #[cfg(test)]
 mod tests;
+mod trial;
 
 pub use cars::{offer, papers};
 pub use estate::Holdings;
@@ -112,7 +113,7 @@ impl Plugin for EconomyPlugin {
                     cars::fleet,
                     cars::fetch,
                     estate::aircraft,
-                    cars::lot,
+                    (cars::lot, cars::wear, cars::straight, trial::offer, trial::drive, trial::back).chain(),
                     (cars::shutters, living::leaves).chain(),
                     cars::leave,
                     keepers::staff,

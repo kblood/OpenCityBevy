@@ -1,6 +1,9 @@
 //! What can happen in the street, and when and where it may.
 
-use crate::ways::District::{self, *};
+use crate::{
+    memory::{Feeling, Known},
+    ways::District::{self, *},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tale {
@@ -44,12 +47,20 @@ pub enum Tale {
     Thanks,
     /// Somebody from before who has not forgotten the other thing.
     Grudge,
+    /// The driver whose car the player woke: it still runs, and there is a seat in it.
+    Again,
+    /// The street racer once more.
+    Rematch,
+    /// A musician whose band is on the boat already.
+    Ferry,
+    /// What a passenger left on the back seat.
+    Bag,
 }
 use Tale::*;
 
-pub const ALL: [Tale; 20] = [
+pub const ALL: [Tale; 24] = [
     Purse, Stranded, Thief, Quarrel, Hitcher, Late, Drunk, Shoplifter, Parcel, Racer, Adrift, Shakedown, Van, Busker, Cups, Wallet,
-    Cashpoint, Photo, Thanks, Grudge,
+    Cashpoint, Photo, Thanks, Grudge, Again, Rematch, Ferry, Bag,
 ];
 
 /// Where it takes place.
@@ -135,7 +146,26 @@ impl Tale {
             // These two come only when somebody has a reason, and then before all others.
             Thanks => Rule { by: By::Foot, ..rule("thanks", Needs::Pavement, &[], (7.0, 23.0), 6.0) },
             Grudge => Rule { by: By::Foot, ..rule("grudge", Needs::Pavement, &[], (0.0, 24.0), 6.0) },
+            Again => Rule { by: By::Foot, ..rule("again", Needs::Kerb, &[], (6.0, 24.0), 7.0) },
+            Rematch => Rule { by: By::Car, ..rule("rematch", Needs::Lights, &[], (9.0, 3.0), 6.0) },
+            Ferry => Rule { by: By::Car, ..rule("ferry", Needs::Pavement, LANDS, (15.0, 23.0), 1.4) },
+            // Never by chance: only after somebody has paid and gone.
+            Bag => rule("bag", Needs::Pavement, &[], (0.0, 24.0), 0.0),
         }
+    }
+    /// Only for somebody whom the player has met before.
+    pub fn has_past(self) -> bool {
+        matches!(self, Thanks | Grudge | Again | Rematch | Bag)
+    }
+    /// Somebody made up who would have a reason for it, when a test or a mission asks and nobody has one.
+    pub fn stranger(self, seed: u32, looks: u32) -> Known {
+        let (tale, feeling) = match self {
+            Grudge => (Purse, Feeling::Grudge),
+            Again => (Stranded, Feeling::Thanks),
+            Rematch => (Racer, Feeling::Rival),
+            _ => (Purse, Feeling::Thanks),
+        };
+        Known { tale, seed, looks, feeling, wait: 0.0, place: None }
     }
     pub fn id(self) -> &'static str {
         self.rule().id

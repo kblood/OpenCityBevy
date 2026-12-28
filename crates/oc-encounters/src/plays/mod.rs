@@ -1,6 +1,7 @@
 //! The scenes. Each is a small machine: a [`Beat`](crate::show::Beat) says where it is, and every frame it says what everybody
 //! does, what the player may choose, and when it is over.
 
+mod again;
 mod old;
 mod rides;
 mod road;
@@ -10,14 +11,16 @@ mod van;
 
 pub(crate) use road::ROLL;
 #[cfg(test)]
-pub(crate) use road::stake;
-#[cfg(test)]
 pub(crate) use van::{BAG, SAFE};
+#[cfg(test)]
+pub(crate) use {road::stake, trade::FOUND};
 
 use crate::{
     show::{Beat, Does, Drives, Scene, Seat, Show, Sign},
     tale::Tale,
+    ways::{Ways, length},
 };
+use glam::Vec2;
 
 pub fn play(w: &mut Show, s: &Scene) {
     match w.tale {
@@ -29,7 +32,10 @@ pub fn play(w: &mut Show, s: &Scene) {
         Tale::Stranded => road::stranded(w, s),
         Tale::Thief => road::thief(w, s),
         Tale::Quarrel => road::quarrel(w, s),
-        Tale::Racer => road::racer(w, s),
+        Tale::Racer | Tale::Rematch => road::racer(w, s),
+        Tale::Again => again::again(w, s),
+        Tale::Ferry => rides::ferry(w, s),
+        Tale::Bag => trade::bag(w, s),
         Tale::Adrift => road::adrift(w, s),
         Tale::Hitcher => rides::hitcher(w, s),
         Tale::Late => rides::late(w, s),
@@ -112,6 +118,29 @@ fn beaten(s: &Scene, who: usize) -> bool {
 }
 fn held_up(s: &Scene, who: usize) -> bool {
     s.hero.aims == Some(who) && s.off(who) < 15.0
+}
+
+/// The first car takes the road to this place.
+fn drive_to(w: &mut Show, s: &Scene, to: Vec2, pace: f32) -> bool {
+    let car = s.car(0);
+    let Some(line) = route(s.ways, (car.at, car.yaw), to) else { return false };
+    w.road(line);
+    w.drives[0] = Drives::Line { pace, stop: true };
+    true
+}
+
+/// The shortest way there for a car.
+fn route(ways: &Ways, (at, yaw): (Vec2, f32), to: Vec2) -> Option<Vec<Vec2>> {
+    let from = ways.lane(at, Some(yaw))?;
+    // Either side of the street will do: the one that is reached first.
+    let sides = std::iter::once(None).chain((0..4).map(|quarter| Some(quarter as f32 * std::f32::consts::FRAC_PI_2)));
+    let ends = sides.filter_map(|yaw| ways.lane(to, yaw).filter(|on| on.at.distance(to) < 45.0));
+    ends.filter_map(|on| ways.road(from, on)).min_by(|a, b| length(a).total_cmp(&length(b)))
+}
+
+/// Whether a car gets to the player before they give up waiting, and without a detour through streets so far away that nothing moves.
+pub fn comes(ways: &Ways, car: (Vec2, f32), to: Vec2) -> bool {
+    route(ways, car, to).is_some_and(|line| length(&line) < 300.0 && line.iter().all(|p| p.distance(to) < 135.0))
 }
 
 /// The first car drives off into the town, whoever sits in it.

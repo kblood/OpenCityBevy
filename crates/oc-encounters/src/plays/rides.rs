@@ -3,6 +3,7 @@
 use super::{Trip, boards, brawl, trip};
 use crate::{
     memory::Feeling,
+    place::QUAYS,
     show::{Beat, Does, HERO, Lines, Pose, Scene, Seat, Show, Sign, Who, Wrong},
 };
 
@@ -182,6 +183,114 @@ pub fn late(w: &mut Show, s: &Scene) {
             w.finish("drove badly");
         }
         Trip::Left => w.finish("left them"),
+    }
+}
+
+/// What the drive to the boat is worth, and what each knock takes off it: a guitar hears everything.
+pub const BOAT: i64 = 70;
+pub const BUMP: i64 = 12;
+/// In [`Show::sum`]: the boat has gone, and it is the other quay now.
+const OTHER: i64 = 1;
+
+pub fn ferry(w: &mut Show, s: &Scene) {
+    let t = w.t(s);
+    let quay = w.goal.map_or(0, |g| usize::from(QUAYS[1].distance(g) < QUAYS[0].distance(g)));
+    match w.beat {
+        Beat::Open => {
+            w.stand(0, s.hero.at, if s.off(0) < 26.0 { Pose::Talk } else { Pose::Guitar });
+            w.point(s.person(0).at, Sign::Someone);
+            if !w.flag && s.off(0) < 28.0 {
+                w.flag = true;
+                w.say(s, 0, "Stop! The band is on the ferry, and I am the band!");
+            }
+            if boards(w, s, 0, "DRIVE THEM TO THE FERRY") {
+                let needs = curtain(w.goal.map_or(0.0, |g| g.distance(s.hero.at)));
+                // The boat that one can still catch.
+                w.work = s.lay.leaves[quay];
+                if s.lay.round <= 0.0 {
+                    w.work = needs + 10.0;
+                }
+                while w.work < needs {
+                    w.work += s.lay.round.max(1.0);
+                }
+                w.flag = false;
+                w.notice(format!("The ferry leaves in {} seconds. Mind the guitar.", w.work as i64));
+                w.say(s, 0, "Fast, but gently! She is from 1961 and hears everything!");
+            } else if w.flag && s.off(0) > 90.0 {
+                w.finish("drove past");
+            }
+        }
+        Beat::Ride => {
+            if s.person(0).seat == Seat::Guest {
+                w.work -= s.dt;
+                if s.hero.knocks > w.count + w.bumps {
+                    w.bumps = s.hero.knocks - w.count;
+                    let line = ["That was the G string!", "She is out of tune now. So am I.", "Do you hear that? That is a crack!"];
+                    w.say(s, 0, line[w.bumps as usize % 3]);
+                }
+                if !w.flag && t > 8.0 {
+                    w.flag = true;
+                    w.chat(
+                        s,
+                        &[
+                            (0, "Every evening we play on the last boats. For the commuters."),
+                            (HERO, "Do they like it?"),
+                            (0, "They cannot get off. It is the best audience there is."),
+                        ],
+                    );
+                }
+                if w.work < 0.0 && w.sum != OTHER {
+                    w.hush();
+                    w.say(s, 0, "There she goes. With my drummer on her.");
+                    return w.to(s, Beat::Ask);
+                }
+            }
+            let pay = |full: i64, bump: i64| (full - bump * i64::from(w.bumps)).max(5);
+            let (first, second) = (pay(BOAT, BUMP), pay(BOAT / 2, BUMP / 2));
+            match trip(w, s, 0) {
+                Trip::On => {}
+                Trip::There if w.sum == OTHER => {
+                    w.say(s, 0, "That one with the beard looks as if he likes music. Thank you!");
+                    w.pay(second, "Another skipper");
+                    w.to(s, Beat::Round);
+                }
+                Trip::There => {
+                    let line = if w.bumps == 0 { "In time, and in tune!" } else { "In time! In tune is something else." };
+                    w.say(s, 0, line);
+                    w.pay(first, "In time for the ferry");
+                    w.to(s, Beat::Round);
+                }
+                Trip::Shaken => {
+                    w.say(s, 0, "She has no strings left! Let us out, both of us!");
+                    w.finish("drove badly");
+                }
+                Trip::Left => w.finish("left them"),
+            }
+        }
+        // The boat has gone.
+        Beat::Ask => {
+            w.does[0] = Does::Ride;
+            if w.tap(s, "LOOK FOR ANOTHER SKIPPER") {
+                let other = s.ways.lane(QUAYS[1 - quay], None).map(|on| on.at);
+                w.goal = other.or(w.goal);
+                w.sum = OTHER;
+                w.notice("There are more boats at the other pier.");
+                // The knocks so far still count.
+                w.to(s, Beat::Ride);
+            } else if w.hold(s, "LEAVE THEM HERE") || t > 25.0 {
+                w.say(s, 0, "I shall play for the gulls, then. They pay in fish.");
+                w.finish("missed the boat");
+            } else if s.person(0).seat != Seat::Guest && t > 4.0 {
+                w.finish("left them");
+            }
+        }
+        // Out, and down to the water with it.
+        _ => {
+            w.does[0] = Does::Go { to: QUAYS[quay], speed: 2.6 };
+            if t > 14.0 || s.person(0).at.distance(QUAYS[quay]) < 3.0 {
+                w.finish_with(if w.sum == OTHER { "found another boat" } else { "caught the ferry" }, 0, Feeling::Thanks, 0.7);
+            }
+        }
     }
 }
 

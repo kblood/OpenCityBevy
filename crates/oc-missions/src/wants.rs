@@ -82,6 +82,12 @@ pub struct AirCall {
     pub velocity: Vec2,
 }
 
+/// A taxi fare has paid and gets out. Written by this crate; the seed is the one of their face.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct FareDone {
+    pub seed: u32,
+}
+
 /// Something for a radio station to say between two songs, after a mission. **Sound answers**; it keeps the last few.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct RadioNews {

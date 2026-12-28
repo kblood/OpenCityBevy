@@ -6,6 +6,7 @@ use crate::{
     blast,
     damage::{News, Stage},
     facts::Facts,
+    wants::Crooked,
 };
 
 /// Seconds a wreck and a broken-down car stay, how long nobody may have looked, and how far away the player must be.
@@ -247,7 +248,7 @@ pub(super) fn burn(
     clock: Res<Clock>,
     view: Option<Res<View>>,
     mut ticks: Local<u32>,
-    mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Damage, &mut Handling, &mut Track, &Owner)>,
+    mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Damage, &mut Handling, &mut Track, &Owner, Option<&Crooked>)>,
     players: Query<(), With<Player>>,
     mut explosions: MessageWriter<Blast>,
     mut of_cars: MessageWriter<CarBlast>,
@@ -259,9 +260,9 @@ pub(super) fn burn(
     }
     *ticks = ticks.wrapping_add(1);
     let eye = view.map_or(Vec3::ZERO, |v| v.eye);
-    for (id, body, mut car, mut damage, mut handling, mut track, owner) in &mut cars {
+    for (id, body, mut car, mut damage, mut handling, mut track, owner, crooked) in &mut cars {
         let facts = facts::of(&car.model);
-        if car.shape > track.shape + 0.005 {
+        if car.shape > 0.0 && (car.shape - track.shape).abs() > 0.005 {
             // Somebody repaired it, or set how used it is.
             let version = damage.version + 1;
             *damage = Damage::used(facts, car.shape);
@@ -273,7 +274,9 @@ pub(super) fn burn(
         let damage = damage.bypass_change_detection();
         let news = damage.step(facts, track.speed, dt);
         tell(&news, body, &mut out);
-        handling.set_if_neq(damage.handling(facts, *ticks));
+        let mut now = damage.handling(facts, *ticks);
+        now.pull = (now.pull + crooked.map_or(0.0, |c| c.0)).clamp(-0.35, 0.35);
+        handling.set_if_neq(now);
 
         let engine = outside(body, facts.engine);
         track.puff -= dt;
