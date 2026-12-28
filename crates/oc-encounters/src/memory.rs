@@ -78,7 +78,14 @@ impl Memory {
     }
 
     pub fn save(&self) -> serde_json::Value {
-        let line = |k: &Known| Line { tale: k.tale.id().into(), name: k.seed, looks: k.looks, feels: k.feeling, wait: k.wait as u32, place: k.place.map(|p| p.round().as_ivec2().into()) };
+        let line = |k: &Known| Line {
+            tale: k.tale.id().into(),
+            name: k.seed,
+            looks: k.looks,
+            feels: k.feeling,
+            wait: k.wait as u32,
+            place: k.place.map(|p| p.round().as_ivec2().into()),
+        };
         serde_json::json!(self.known.iter().map(line).collect::<Vec<_>>())
     }
     /// What cannot be read is forgotten.
@@ -86,7 +93,14 @@ impl Memory {
         let lines: Vec<Line> = part.and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         let known = lines.into_iter().filter_map(|l| {
             let tale = Tale::by_id(&l.tale)?;
-            Some(Known { tale, seed: l.name, looks: l.looks, feeling: l.feels, wait: l.wait as f32, place: l.place.map(|[x, z]| Vec2::new(x as f32, z as f32)) })
+            Some(Known {
+                tale,
+                seed: l.name,
+                looks: l.looks,
+                feeling: l.feels,
+                wait: l.wait as f32,
+                place: l.place.map(|[x, z]| Vec2::new(x as f32, z as f32)),
+            })
         });
         Memory { known: known.take(MOST).collect() }
     }

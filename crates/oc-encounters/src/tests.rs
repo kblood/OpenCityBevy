@@ -138,7 +138,15 @@ impl Toy {
 
     fn step(&mut self) {
         self.now += f64::from(DT);
-        self.show.step(&Scene { now: self.now, dt: DT, hero: self.hero, people: &self.people, cars: &self.cars, ways: ways(), lay: &self.lay });
+        self.show.step(&Scene {
+            now: self.now,
+            dt: DT,
+            hero: self.hero,
+            people: &self.people,
+            cars: &self.cars,
+            ways: ways(),
+            lay: &self.lay,
+        });
         (self.hero.press, self.hero.holding, self.hero.speed) = (Press::None, false, 0.0);
         for order in std::mem::take(&mut self.show.out) {
             match order {
@@ -925,7 +933,8 @@ fn a_few_people_are_remembered_and_saved() {
     assert_eq!(Memory::load(Some(&serde_json::json!({ "nonsense": 1 }))), Memory::default());
 }
 
-const NOW: Now = Now { hour: 14.0, rain: 0.0, district: District::Downtown, by_car: false, free: true, mission: false, stars: 0, broke: false };
+const NOW: Now =
+    Now { hour: 14.0, rain: 0.0, district: District::Downtown, by_car: false, free: true, mission: false, stars: 0, broke: false };
 
 #[test]
 fn something_happens_now_and_then_and_never_the_same_twice() {

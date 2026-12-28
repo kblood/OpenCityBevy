@@ -448,7 +448,8 @@ impl Map {
     /// needs a lane.
     fn way_out(&self, solids: &World, from: Vec2, radius: f32) -> bool {
         const STEP: f32 = 0.5;
-        const FAR: f32 = 60.0;
+        // The water's edge on the beach lies 75 m from the nearest pavement.
+        const FAR: f32 = 80.0;
         let foot = radius < 1.0;
         let pavements = self.steps.iter().enumerate().flat_map(|(a, s)| s.iter().map(move |(b, _)| (self.walks[a], self.walks[*b])));
         let lanes = self.lanes.iter().flat_map(|l| l.line.windows(2).map(|p| (p[0], p[1])));

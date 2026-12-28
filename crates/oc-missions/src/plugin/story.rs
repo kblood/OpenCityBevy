@@ -587,7 +587,7 @@ fn gives_a_hand(run: &Run, s: &Sight, st: &mut Stage) -> bool {
     let What::Follow { who, swim: Some(_), .. } = &run.now().what else { return false };
     let asks = run.swimming.asks.is_some();
     let near = s.people.get(who).is_some_and(|p| !p.dead && p.height < sea::SEA - 0.8 && p.at.distance(s.at) < HAND);
-    if !near || !asks && (s.riding || run.tags.contains(HELPED)) {
+    if !near || !asks && (s.riding || run.tags.contains(crate::mission::HELPED)) {
         return false;
     }
     let name = &run.mission.people[who].name;

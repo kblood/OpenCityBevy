@@ -58,7 +58,11 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Goal>()
             .init_resource::<RaceStreet>()
             .init_resource::<StopLines>();
-        app.add_message::<FareDone>().add_message::<RadioNews>().add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>();
+        app.add_message::<FareDone>()
+            .add_message::<RadioNews>()
+            .add_message::<Reserve>()
+            .add_message::<Reserved>()
+            .add_message::<Unreserve>();
         app.add_message::<PlaceThing>()
             .add_message::<SetAlarm>()
             .add_message::<SetTruce>()

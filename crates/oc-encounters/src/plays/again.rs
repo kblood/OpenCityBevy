@@ -63,7 +63,10 @@ pub fn again(w: &mut Show, s: &Scene) {
             w.clock += s.dt;
             if off < 22.0 && (stands || car.left < 6.0) && w.clock > 1.0 && s.hero.on_foot() {
                 w.sound("honk", car.at);
-                w.chat(s, &[(0, "It is you! And look: it still runs!"), (0, "Get in, I owe you one. The brakes are new. Newish. Do you dare?")]);
+                w.chat(
+                    s,
+                    &[(0, "It is you! And look: it still runs!"), (0, "Get in, I owe you one. The brakes are new. Newish. Do you dare?")],
+                );
                 w.to(s, Beat::Ask);
             } else if t > 100.0 {
                 w.finish("did not catch up");

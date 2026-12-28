@@ -270,7 +270,8 @@ fn garages_fill_up_and_keep_each_car_once() {
     assert_eq!(fleet.refusal(&GARAGES[1], &Arriving { shape: 0.0, ..ok }), Some("Too wrecked to keep"));
 
     // A list from a file with the same number twice, one bay taken twice and a garage that is no more.
-    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place, stolen: false, registered: false, bent: 0.0 };
+    let car =
+        |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place, stolen: false, registered: false, bent: 0.0 };
     let lost = Place::Garage { id: "pulled-down".into(), bay: 0 };
     let fleet = Fleet::tidy(vec![car(1, kept(0)), car(1, kept(0)), car(0, kept(0)), car(4, lost)]);
     let ids: HashSet<u32> = fleet.cars.iter().map(|c| c.id).collect();
@@ -569,8 +570,16 @@ impl Drop for Folder {
     }
 }
 fn sample() -> SaveFile {
-    let car =
-        |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0x34776d, shape: 0.75, place, stolen: false, registered: false, bent: 0.0 };
+    let car = |id, place| OwnedCar {
+        id,
+        model: "mote_hatch".into(),
+        paint: 0x34776d,
+        shape: 0.75,
+        place,
+        stolen: false,
+        registered: false,
+        bent: 0.0,
+    };
     SaveFile {
         schema: SCHEMA.into(),
         version: VERSION,

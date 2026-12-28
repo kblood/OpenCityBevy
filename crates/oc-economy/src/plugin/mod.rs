@@ -6,11 +6,11 @@ mod estate;
 mod keepers;
 mod living;
 mod parked;
-mod trial;
 mod pockets;
 mod saving;
 #[cfg(test)]
 mod tests;
+mod trial;
 
 pub use cars::{offer, papers};
 pub use estate::Holdings;

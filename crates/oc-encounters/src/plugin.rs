@@ -61,7 +61,11 @@ const KNOCK: f32 = 4.0;
 pub struct EncountersPlugin;
 impl Plugin for EncountersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Blocks>().add_message::<Reported>().add_message::<StartTale>().add_message::<Forgot>().add_message::<EncounterNews>();
+        app.add_message::<Blocks>()
+            .add_message::<Reported>()
+            .add_message::<StartTale>()
+            .add_message::<Forgot>()
+            .add_message::<EncounterNews>();
         app.init_resource::<Street>().init_resource::<Lay>();
         let town = resource_exists::<Town>;
         // Before any shop or machine looks at the use key: some of them do not ask whose line is shown.
@@ -204,8 +208,8 @@ fn think(
         g.rode = Some((car, now));
     }
     let mut around = st.around(&me, &ways);
-    around.broke = me.car.is_none()
-        && g.rode.is_some_and(|(car, when)| now - when < BROKE && st.wheels.get(car).is_ok_and(|(v, _)| v.shape < WORN));
+    around.broke =
+        me.car.is_none() && g.rode.is_some_and(|(car, when)| now - when < BROKE && st.wheels.get(car).is_ok_and(|(v, _)| v.shape < WORN));
     // Who owes the player a lift does not wait until it is their turn.
     let rescue = around.broke && g.director.may(Tale::Again, &around, &g.memory);
     let due = g.director.tick(&around, dt) || rescue;

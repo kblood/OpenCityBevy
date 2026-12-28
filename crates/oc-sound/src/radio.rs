@@ -270,6 +270,8 @@ mod tests {
         assert_eq!(until(&mut news, 90.0, true, 50.0), None);
         assert!(until(&mut news, 90.0, true, 30.0).is_some());
         // Turned off in the middle.
+        news.cut();
+        assert!(!news.on() && news.level() == 1.0);
         // Whoever is looked for does not wait for a minute of music, and is forgotten once nobody looks for them.
         news.add(RadioNews { station: "rustline".into(), text: "later".into() });
         news.rest = 60.0;

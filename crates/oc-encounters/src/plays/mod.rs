@@ -11,9 +11,9 @@ mod van;
 
 pub(crate) use road::ROLL;
 #[cfg(test)]
-pub(crate) use {road::stake, trade::FOUND};
-#[cfg(test)]
 pub(crate) use van::{BAG, SAFE};
+#[cfg(test)]
+pub(crate) use {road::stake, trade::FOUND};
 
 use crate::{
     show::{Beat, Does, Drives, Scene, Seat, Show, Sign},

@@ -28,8 +28,12 @@ pub struct Trial {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Tried;
 
-type OnLot<'w, 's> =
-    Query<'w, 's, (Entity, &'static Body, &'static mut Vehicle, &'static OnStand, Has<Tried>), (Without<Trial>, Without<Player>, Without<cars::Fresh>)>;
+type OnLot<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Body, &'static mut Vehicle, &'static OnStand, Has<Tried>),
+    (Without<Trial>, Without<Player>, Without<cars::Fresh>),
+>;
 
 fn price(n: usize, staff: &keepers::Staff) -> i64 {
     dealer::asks(n, staff.gone[n])
@@ -93,7 +97,13 @@ pub(super) fn offer(
         v.keeper = Keeper::Player;
         commands.entity(car).try_insert(Trial { since: clock.seconds, shape: v.shape, sat: false, out: false, reminded: false });
         get_in.write(GetIn { who: hero, car, seat: 0, force: false });
-        dealer_says(&mut say, format!("{}. Says so on the card. Round the block and back, three minutes.", dealer::past(n, staff.gone[n]).card.replace(" · ", ", ")));
+        dealer_says(
+            &mut say,
+            format!(
+                "{}. Says so on the card. Round the block and back, three minutes.",
+                dealer::past(n, staff.gone[n]).card.replace(" · ", ", ")
+            ),
+        );
     }
 }
 
@@ -138,7 +148,10 @@ pub(super) fn drive(
             dealer_says(&mut say, "That dent was not on the card.");
         } else if trial.out {
             let bent = dealer::past(n, staff.gone[n]).bent != 0.0;
-            dealer_says(&mut say, if bent { "It likes corners. Some of them. That's why it's cheap." } else { "Well? Straight as a ruler, isn't it?" });
+            dealer_says(
+                &mut say,
+                if bent { "It likes corners. Some of them. That's why it's cheap." } else { "Well? Straight as a ruler, isn't it?" },
+            );
         }
         v.keeper = Keeper::Civilian;
         release.write(Release { entity: car, to: OWNER });

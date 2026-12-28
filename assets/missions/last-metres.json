@@ -13,17 +13,17 @@
     "pim": { "name": "Mr Pim", "seed": 7120, "at": [594.0, -236.0], "yaw": 1.5708, "does": "waits" }
   },
   "cars": {
-    "ski": { "name": "Juno's jet ski", "model": "gannet_jetski", "paint": "#e8642f", "at": [668.0, -262.0], "yaw": 1.5708, "spare": true, "lent": true }
+    "ski": { "name": "Juno's jet ski", "model": "gannet_jetski", "paint": "#e8642f", "at": [668.0, -262.0], "yaw": 1.5708, "spare": true }
   },
   "goals": [
     { "goal": "talk", "with": ["juno"], "text": "Talk to Juno.",
       "lines": [
-        "Juno: Lesson twelve. Mr Pim swims to the ninth buoy, and I stay on land and bite my whistle.",
+        "Juno: Lesson twelve. Mr Pim swims to the ninth buoy. I stay on land and bite my whistle.",
         "Remy: And what do I do?",
         "Juno: You stay beside him. No waves. No helping. If he asks for a hand, he gets one.",
         "Juno: You can swim, or take my jet ski. The ski is faster. That's what's wrong with it."
       ] },
-    { "goal": "follow", "who": "pim", "to": [628.0, -246.0], "radius": 9.0, "text": "Go down to the water with Mr Pim.",
+    { "goal": "follow", "who": "pim", "to": [609.0, -240.0], "radius": 9.0, "text": "Go down to the water with Mr Pim.",
       "says": [
         "Mr Pim: Good morning. I've had a light breakfast and I've written to my sister.",
         "Remy: Only to the buoy, Mr Pim.",
@@ -54,7 +54,7 @@
     { "goal": "talk", "when": "asked & !helped", "with": ["pim"], "radius": 9.0, "text": "Hear what Mr Pim has to say to the buoy.",
       "lines": [
         "Mr Pim: Good morning, buoy.",
-        "Mr Pim: I asked for a hand. In the middle of the sea, out loud. I've never done that on land.",
+        "Mr Pim: I asked for a hand. In the middle of the sea. Loudly. I've never done that on land.",
         "Remy: How was it?",
         "Mr Pim: There was a hand. I'll have to write to my sister again."
       ] },

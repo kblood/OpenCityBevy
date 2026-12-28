@@ -430,7 +430,7 @@ mod tests {
         app.init_resource::<Clock>().init_resource::<Wanted>().init_resource::<police::Described>().add_message::<Bulletin>();
         app.add_systems(Update, bulletin);
         let me = app.world_mut().spawn(Player).id();
-        let mut run = |app: &mut App, seconds: usize| {
+        let run = |app: &mut App, seconds: usize| {
             let mut said = Vec::new();
             for _ in 0..seconds {
                 app.world_mut().resource_mut::<Clock>().seconds += 1.0;
@@ -445,7 +445,9 @@ mod tests {
         app.world_mut().entity_mut(me).insert(Seated { car: Entity::PLACEHOLDER, seat: 0 });
         assert_eq!(run(&mut app, 60), [Some(on_foot.to_string())]);
         app.world_mut().resource_mut::<police::Described>().signs.push(car);
-        assert!(matches!(&run(&mut app, 60)[..], [Some(text)] if text.contains("an orange Mote Hatch") && text.contains("driver: a green top")));
+        assert!(
+            matches!(&run(&mut app, 60)[..], [Some(text)] if text.contains("an orange Mote Hatch") && text.contains("driver: a green top"))
+        );
         app.world_mut().resource_mut::<Wanted>().stars = 0;
         assert_eq!(run(&mut app, 60), [None]);
     }

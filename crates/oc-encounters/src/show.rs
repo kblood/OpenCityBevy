@@ -410,7 +410,10 @@ impl Show {
         let near = (0..self.set.people.len()).map(|i| s.off(i)).fold(f32::INFINITY, f32::min);
         self.met |= near < 24.0;
         let lost = if s.hero.drives() { LOST_BY_CAR } else { LOST };
-        let far = near > lost && s.cars.iter().all(|c| c.at.distance(s.hero.at) > lost) && !matches!(self.beat, Beat::Carry | Beat::Race) && self.tale != Tale::Bag;
+        let far = near > lost
+            && s.cars.iter().all(|c| c.at.distance(s.hero.at) > lost)
+            && !matches!(self.beat, Beat::Carry | Beat::Race)
+            && self.tale != Tale::Bag;
         let busy = matches!(self.beat, Beat::Carry | Beat::Ride | Beat::Race | Beat::Chase | Beat::Fight);
         let longest = if busy { 2.0 * LONGEST } else { LONGEST };
         if s.now - self.began > longest || far || !self.met && s.now - self.began > UNSEEN {

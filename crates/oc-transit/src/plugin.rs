@@ -19,7 +19,7 @@ use crate::{
     right,
     roads::{Roads, Route, Rule},
     tram,
-    wants::{AskWork, Block, Blocks, Elsewhere, Hangline, Lights, Work, WorkGoal},
+    wants::{AskWork, Block, Blocks, Departures, Elsewhere, Hangline, Lights, Work, WorkGoal},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::Obb;

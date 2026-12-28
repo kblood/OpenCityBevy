@@ -8,9 +8,9 @@ use crate::{
     run::{line_seconds, parts},
     sea,
     wants::{
-        AirUnit, AppOpened, Armed, BackToPhone, Caught, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, Laden, MapMark, Memory,
-        Noticed, Occupied, OwnCars, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StopLines,
-        StoryEnd, Unarmed, Unreserve,
+        AirUnit, AppOpened, Armed, BackToPhone, Caught, DepotRules, Douse, FareDone, FetchCar, Film, Hideouts, Ignite, Kept, Laden,
+        MapMark, Memory, Noticed, Occupied, OwnCars, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted,
+        Step, StopLines, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};

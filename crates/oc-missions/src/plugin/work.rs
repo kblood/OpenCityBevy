@@ -13,7 +13,7 @@ use crate::{
     phone::Order,
     race::{self, GATES, Race},
     taxi::{self, Shift},
-    wants::{Douse, Ignite},
+    wants::{Douse, FareDone, Ignite},
 };
 use bevy::prelude::*;
 use oc_city::export::City;

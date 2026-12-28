@@ -385,11 +385,7 @@ pub(super) fn straight(
 }
 
 /// A new one on a stand is as used as its card says.
-pub(super) fn wear(
-    mut commands: Commands,
-    staff: Res<keepers::Staff>,
-    mut cars: Query<(Entity, &OnStand, &mut Vehicle), With<Fresh>>,
-) {
+pub(super) fn wear(mut commands: Commands, staff: Res<keepers::Staff>, mut cars: Query<(Entity, &OnStand, &mut Vehicle), With<Fresh>>) {
     for (car, &OnStand(n), mut v) in &mut cars {
         let past = dealer::past(n, staff.gone[n]);
         v.shape = past.shape;

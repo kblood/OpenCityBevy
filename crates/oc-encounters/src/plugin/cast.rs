@@ -218,7 +218,9 @@ impl Actor {
         // Where they want to sit, if anywhere.
         let seat = match self.does {
             Does::Ride => me.car.zip(me.hero.ride.and_then(|r| r.free)),
-            Does::Sit { car, seat } => cars.get(car).filter(|c| (!c.seen.hero || c.seen.guest) && !c.life.gone).map(|c| (c.life.entity, seat)),
+            Does::Sit { car, seat } => {
+                cars.get(car).filter(|c| (!c.seen.hero || c.seen.guest) && !c.life.gone).map(|c| (c.life.entity, seat))
+            }
             _ => None,
         };
         let sits = st.bodies.get(self.life.entity).ok().and_then(|b| b.3.copied());
@@ -481,7 +483,13 @@ impl Wagon {
         }
     }
     pub fn act(&mut self, st: &mut Stage, ways: &Ways, drives: Drives) {
-        if !self.life.there || self.life.gone || self.life.lost || self.seen.hero && !self.seen.guest || self.afloat || self.seen.shape <= 0.0 {
+        if !self.life.there
+            || self.life.gone
+            || self.life.lost
+            || self.seen.hero && !self.seen.guest
+            || self.afloat
+            || self.seen.shape <= 0.0
+        {
             return;
         }
         let now = st.now();

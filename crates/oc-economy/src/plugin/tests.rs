@@ -625,7 +625,9 @@ fn who_keeps_the_car_he_tried_has_stolen_it() {
     assert!(g.heard("wants his car back") && g.res::<Heard>().crimes.is_empty());
     g.run(25.0);
     assert!(matches!(g.res::<Heard>().crimes[..], [Crime { kind: CrimeKind::CarTheft, .. }]));
-    assert!(g.app.world().get::<OnStand>(car).is_none() && g.res::<keepers::Staff>().sold[0]);
+    assert!(g.app.world().get::<OnStand>(car).is_none());
+    // They are far away: the next one has come already, with a past of its own.
+    assert_eq!(g.res::<keepers::Staff>().gone[0], 1);
 }
 
 #[test]
