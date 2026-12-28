@@ -20,6 +20,7 @@ pub mod cash;
 pub mod chart;
 pub mod chat;
 pub mod citylife;
+pub mod closed;
 pub mod copter;
 pub mod custody;
 pub mod cycling;
@@ -43,6 +44,7 @@ pub mod lamplight;
 pub mod lately;
 pub mod leisure;
 pub mod marks;
+pub mod partner;
 pub(crate) mod pilots;
 #[cfg(test)]
 mod places;
@@ -106,7 +108,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(winter::WinterJoin);
         app.add_plugins(custody::CustodyJoin);
         app.add_plugins(turf::TurfJoin);
-        app.add_plugins((doors::DoorsJoin, sitting::SittingJoin));
+        app.add_plugins((doors::DoorsJoin, closed::ClosedJoin, sitting::SittingJoin, partner::PartnerJoin));
         app.add_plugins((fuel::FuelJoin, cash::CashJoin, lately::LatelyJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())

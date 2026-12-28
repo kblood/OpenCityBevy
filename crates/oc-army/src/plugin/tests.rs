@@ -170,9 +170,9 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
     g.run(20.0);
     assert!(g.hunt.is_empty(), "nothing at four stars");
     g.wanted(5, true);
-    g.run(20.0);
+    g.run(6.0);
     assert_eq!((g.hunt.len(), g.all::<Ride>().len()), (1, 0), "news first, trucks later");
-    g.run(15.0);
+    g.run(10.0);
     assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len()), (2, 8));
     let green = |g: &Game, e: Entity| {
         let [_, red, green, blue] = g.app.world().get::<Vehicle>(e).unwrap().paint.to_be_bytes();
@@ -235,11 +235,12 @@ fn a_soldier_of_the_team_speaks_the_warning() {
     g.wanted(5, true);
     for _ in 0..2400 {
         g.run(0.05);
-        let warns = |u: &Utter| matches!(u.what, Cue::Drop | Cue::LastWarning);
+        // The helicopter warns too, with its loudspeaker.
+        let team = g.all::<Trooper>();
+        let warns = |u: &Utter| matches!(u.what, Cue::Drop | Cue::LastWarning) && team.contains(&u.who);
         if let Some(u) = g.take::<Utter>().into_iter().find(warns) {
             let what = if g.said.iter().any(|s| s.contains("Weapon down")) { Cue::Drop } else { Cue::LastWarning };
             assert_eq!(u.what, what, "{:?}", g.said);
-            assert!(g.all::<Trooper>().contains(&u.who));
             return;
         }
     }

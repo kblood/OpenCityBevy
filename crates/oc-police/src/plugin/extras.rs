@@ -11,8 +11,11 @@ use crate::{
 use bevy::prelude::*;
 use oc_contract::{Blip, BlipIcon, Blips, Body, Clock, Dead, Keeper, Owner, Seated, Town, View};
 
-/// Roadblocks in one hunt.
-const BLOCKS: u32 = 4;
+/// Roadblocks in one hunt, and how many may stand at once: one ahead of the suspect, one on the way back.
+const BLOCKS: u32 = 12;
+const AT_ONCE: usize = 2;
+/// Seconds between the one and the other.
+const BETWEEN: f64 = 9.0;
 
 pub fn roadblock(
     mut commands: Commands,
@@ -29,7 +32,9 @@ pub fn roadblock(
     let Some(mark) = p.mark.clone() else { return };
     let here = flat(mark.at);
     let (eye, forward) = view.map_or((mark.at, Vec3::Z), |v| (v.eye, v.forward));
-    if let Some(block) = &p.block {
+    let level = &p.level;
+    let mut gone = vec![];
+    for (i, block) in p.blocks.iter().enumerate() {
         for c in p.cars.iter().filter(|c| c.keeper != Keeper::Police && c.velocity.length() > 1.0 && !p.spiked.contains(&c.who)) {
             if c.plan.at.distance(block.plan.strip.at) > 12.0 {
                 continue;
@@ -42,9 +47,9 @@ pub fn roadblock(
                 break;
             }
         }
-        let over = p.level.stars() < roadblock::FROM_STARS
+        let over = level.stars() < roadblock::FROM_STARS
             || now - block.since > roadblock::LIFETIME
-            || p.level.last_known().is_some_and(|l| block.plan.past(flat(l)) > roadblock::PASSED);
+            || level.last_known().is_some_and(|l| block.plan.past(flat(l)) > roadblock::PASSED);
         let hidden = block.plan.at.distance(here) > 80.0 && !force::in_picture(eye, forward, block.plan.at, 240.0);
         if over && hidden {
             commands.entity(block.strip).try_despawn();
@@ -55,22 +60,30 @@ pub fn roadblock(
                     unit.out = false;
                 }
             }
-            red.0.clear();
-            (p.block, p.next_block) = (None, now + roadblock::COOLDOWN);
+            gone.push(i);
         }
-        return;
+    }
+    for i in gone.into_iter().rev() {
+        p.blocks.remove(i);
+        red.0.clear();
+        red.0.extend(p.blocks.iter().flat_map(|b| b.plan.lanes.iter().cloned()));
+        p.next_block = now + roadblock::COOLDOWN;
     }
     // Only for a driver whose way they know.
     let stars = p.level.stars();
     let chase = matches!(p.level.state(), State::Pursuit | State::Search);
-    if stars < roadblock::FROM_STARS || !chase || !mark.drives() || p.blocks_made >= BLOCKS || now < p.next_block || p.busted.is_some() {
+    let enough = p.blocks.len() >= AT_ONCE || p.blocks_made >= BLOCKS || now < p.next_block;
+    if stars < roadblock::FROM_STARS || !chase || !mark.drives() || enough || p.busted.is_some() {
         return;
     }
     let (Some(lead), Some(heading)) = (p.level.last_known(), p.level.heading()) else { return };
     p.next_block = now + 2.0;
+    // The second shuts the way back.
+    let heading = if p.blocks.is_empty() { heading } else { crate::wrap(heading + std::f32::consts::PI) };
     let fits = |b: &roadblock::Block| {
         b.at.distance(here) > 45.0
             && force::hold_back(&p.fronts, here, b.at).is_none()
+            && p.blocks.iter().all(|o| o.plan.at.distance(b.at) > 60.0)
             && b.cars.iter().all(|c| vacant(&p.cars, &town.solids, eye, forward, c.at, c.yaw))
             && !force::in_picture(eye, forward, b.strip.at, 90.0)
     };
@@ -86,8 +99,13 @@ pub fn roadblock(
     let lying = commands.spawn((body, Owner(POLICE), SpikeStrip { shape: shapes::strip(strip.length) })).id();
     red.0.extend(plan.lanes.iter().cloned());
     p.blocks_made += 1;
-    out.radio("Roadblock in place ahead of the suspect.");
-    p.block = Some(Standing { plan, since: now, strip: lying, cars });
+    out.radio(if p.blocks.is_empty() {
+        "Roadblock in place ahead of the suspect."
+    } else {
+        "The road behind the suspect is shut as well."
+    });
+    p.blocks.push(Standing { plan, since: now, strip: lying, cars });
+    p.next_block = now + BETWEEN;
 }
 
 /// An officer this far from their car has a mark of their own.

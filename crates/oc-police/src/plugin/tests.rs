@@ -608,8 +608,9 @@ fn five_stars_bring_a_roadblock_that_goes_when_it_is_over() {
     g.run(1.0);
     assert_eq!(g.count::<SpikeStrip>(), 1);
     assert_eq!(g.app.world().resource::<RedLanes>().0.len(), 2);
+
     // Over the spikes.
-    let strip = g.app.world().resource::<Police>().block.as_ref().unwrap().plan.strip.at;
+    let strip = g.app.world().resource::<Police>().blocks[0].plan.strip.at;
     let mut body = g.app.world_mut().get_mut::<Body>(car).unwrap();
     (body.at, body.velocity) = (Vec3::new(strip.x - 3.0, 0.0, strip.y), Vec3::new(12.0, 0.0, 0.0));
     g.run(0.5);

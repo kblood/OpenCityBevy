@@ -1,0 +1,67 @@
+# A shop is locked outside its hours: the lock can be picked, or the glass broken, which wakes the alarm; and from inside one gets out.
+#   node scripts/smoke.mjs --play scripts/play/shops-at-night.txt --out test-results/shops-at-night
+# Look at: the glass gone out of the door, the player at the lock and at the till.
+title off
+guard
+weather clear
+hour 2
+
+# ---- the pizza place: no picks, so the glass
+put 45.97 0.16 138.4 0
+wait 1.2
+hold w 1.2
+wait 0.6
+gate shut
+reads 3 CLOSED UNTIL 11:00
+shot 01-locked
+tap e
+reads 3 THE ALARM RINGS
+shot 02-broken
+walk 45.97 143.0
+walk 45.97 152.6 12
+reads 4 EMPTY THE TILL
+tap e
+wait 0.3
+hold space 3.4
+reads 4 The till of
+shot 03-the-till
+walk 45.97 146.0
+turn 180 0.1
+wait 0.6
+shot 04-the-door-from-inside
+walk 45.97 138.0
+wait 1.5
+gate shut
+wait 6
+state
+stars 0
+
+# ---- the electronics shop next to it: with a pick
+theft pick
+put 56.97 0.16 139.3 0
+wait 1.2
+reads 3 PICK THE LOCK
+tap e
+wait 1
+shot 05-at-the-lock
+wait 8
+walk 56.97 143.0
+gate open
+wait 1.5
+shot 06-inside
+
+# ---- inside when it shuts
+hour 12
+put 67.97 0.16 146.0 180
+wait 1.0
+hour 22
+wait 1.0
+walk 67.97 138.0
+wait 1.5
+gate shut
+reads 3 CLOSED UNTIL 09:00
+hour 10
+wait 0.5
+walk 67.97 143.0
+gate open
+stars 0

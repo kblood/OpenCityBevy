@@ -504,7 +504,8 @@ fn search(
     let at = flat(body.at);
     if let Some(post) = cop.post {
         if go(solids, cars, body, cop, walk, post, officer::DRAWN_WALK, now, dt, plans) {
-            let to = p.block.as_ref().map(|b| b.plan.yaw + std::f32::consts::PI);
+            let near = |b: &&super::Standing| b.plan.at.distance(at);
+            let to = p.blocks.iter().min_by(|a, b| near(a).total_cmp(&near(b))).map(|b| b.plan.yaw + std::f32::consts::PI);
             *walk = Walk { face: to, ..Walk::default() };
         }
         return;

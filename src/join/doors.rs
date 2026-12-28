@@ -1,9 +1,10 @@
 //! The front doors of the shops, the flats and the towers, see [`oc_interiors::doors`]: they open for the player, for passers-by and
-//! for the police, and are solid while they are shut.
+//! for the police, and are solid while they are shut. A shop's is locked outside its hours, see `closed`; from inside it opens all the same.
 //!
 //! Cost: only the doors near the player move, some ten at a time; the others hang there shut and are drawn like the street's things.
 
 use super::{
+    closed::{Closed, Goals},
     rooms::Rooms,
     shapes::dress,
     solids::{edit, key},
@@ -16,7 +17,7 @@ use crate::{
     stage::{Drawn, Patch, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
-use oc_contract::{Body, Clock, Person, Phase, PlaySound, Player, Seated, Town, View};
+use oc_contract::{Body, Clock, Person, Phase, PlaySound, Player, Role, Seated, Town, View, Wanted};
 use oc_interiors::doors::{self, Door, Leaf, Style, Walker};
 use std::collections::HashMap;
 
@@ -34,7 +35,7 @@ impl Plugin for DoorsJoin {
 pub struct DoorsPlugin;
 impl Plugin for DoorsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (hang, turn).chain().in_set(Phase::Show).run_if(resource_exists::<Stage>));
+        app.add_systems(Update, (hang, turn, panes).chain().in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
 }
 
@@ -53,6 +54,9 @@ impl FromWorld for Doors {
     }
 }
 impl Doors {
+    pub fn all(&self) -> impl Iterator<Item = &Door> {
+        self.0.iter().map(|h| &h.door)
+    }
     /// How far the door nearest to a place is open.
     pub fn open_at(&self, at: Vec2) -> Option<f32> {
         let near = self.0.iter().min_by(|a, b| a.door.middle.distance(at).total_cmp(&b.door.middle.distance(at)))?;
@@ -60,12 +64,14 @@ impl Doors {
     }
 }
 
-type Folk<'w, 's> = Query<'w, 's, (&'static Body, Has<Player>), (Or<(With<Person>, With<oc_police::wants::Dog>)>, Without<Seated>)>;
+type Folk<'w, 's> =
+    Query<'w, 's, (&'static Body, Option<&'static Person>), (Or<(With<Person>, With<oc_police::wants::Dog>)>, Without<Seated>)>;
 
 fn swing(
     mut town: ResMut<Town>,
     game: Option<ResMut<Game>>,
-    (clock, view): (Res<Clock>, Option<Res<View>>),
+    (clock, view, wanted): (Res<Clock>, Option<Res<View>>, Res<Wanted>),
+    (closed, rooms, goals): (Res<Closed>, Res<Rooms>, Goals),
     mut doors: ResMut<Doors>,
     folk: Folk,
     hero: Query<&Body, With<Player>>,
@@ -81,9 +87,16 @@ fn swing(
     if !doors.0.iter().any(|d| near(d) || d.solid || d.leaf.open > 0.0) {
         return;
     }
-    let who: Vec<Walker> = (folk.iter())
+    let goals = goals.all();
+    // The staff have a key, and the police get in after somebody.
+    let has_key = |p: Option<&Person>| match p.map(|p| p.role) {
+        Some(Role::Shopkeeper) => true,
+        Some(Role::Officer) | None => wanted.stars > 0,
+        _ => false,
+    };
+    let who: Vec<(Walker, bool)> = (folk.iter())
         .filter(|(b, _)| b.at.distance_squared(me.at) < (NEAR + 6.0) * (NEAR + 6.0))
-        .map(|(b, _)| Walker { at: b.at, velocity: Vec2::new(b.velocity.x, b.velocity.z) })
+        .map(|(b, p)| (Walker { at: b.at, velocity: Vec2::new(b.velocity.x, b.velocity.z) }, b.at != me.at && has_key(p)))
         .collect();
     let mut changes: Vec<(usize, bool)> = Vec::new();
     for (i, d) in doors.bypass_change_detection().0.iter_mut().enumerate() {
@@ -94,11 +107,12 @@ fn swing(
             }
             continue;
         }
-        let beside = || who.iter().filter(|w| Vec2::new(w.at.x, w.at.z).distance_squared(d.door.middle) < 36.0);
-        let from = beside().find_map(|w| d.door.wants(w));
+        let locked = closed.locked(d.door.room, &rooms.0[d.door.room], clock.hour, &goals);
+        let beside = || who.iter().filter(|(w, _)| Vec2::new(w.at.x, w.at.z).distance_squared(d.door.middle) < 36.0);
+        let from = beside().find_map(|(w, key)| d.door.wants(w).filter(|from| *from < 0.0 || *key || !locked));
         // Nor does it shut in the picture's face, while one still looks in from the street.
         let looks = |v: &View| d.door.between(v.eye, me.at + Vec3::Y * 1.4);
-        let blocked = beside().any(|w| d.door.blocks(&d.leaf, w.at)) || view.as_deref().is_some_and(looks);
+        let blocked = beside().any(|(w, _)| d.door.blocks(&d.leaf, w.at)) || view.as_deref().is_some_and(looks);
         let was = d.leaf.open;
         if d.leaf.tick(from, blocked, clock.dt) && (was == 0.0 || d.leaf.open == 0.0) {
             let (name, volume) = if d.door.style == Style::Slides { ("tram_door", 0.5) } else { ("door", 0.8) };
@@ -129,9 +143,9 @@ struct Hangs {
     leaf: usize,
 }
 
-fn mesh(door: &Door) -> Builder {
+fn mesh(door: &Door, broken: bool) -> Builder {
     let mut out = Builder::default();
-    for (centre, size, colour, glass) in door.boxes() {
+    for (centre, size, colour, glass) in door.boxes().into_iter().filter(|b| !(broken && b.3)) {
         let layer = if door.style == Style::Wood { Layer::Boards } else { Layer::Plain };
         let paint = if glass { Paint::new(colour, Layer::Glass).code(PANE) } else { Paint::new(colour, layer) };
         // Of a pane only the two broad sides.
@@ -149,13 +163,45 @@ fn hang(mut commands: Commands, stage: Res<Stage>, doors: Res<Doors>, mut meshes
     if std::mem::replace(&mut *done, true) {
         return;
     }
-    let mut known: HashMap<(Style, IVec2), Drawn> = HashMap::new();
+    let mut known: HashMap<(Style, IVec2), (Drawn, Handle<Mesh>)> = HashMap::new();
     for (door, d) in doors.0.iter().enumerate() {
         let size = (d.door.size() * 1000.0).round().as_ivec2();
-        let drawn = known.entry((d.door.style, size)).or_insert_with(|| dress(&stage, &mut meshes, mesh(&d.door).finish()));
+        let (drawn, broken) = known.entry((d.door.style, size)).or_insert_with(|| {
+            let whole = dress(&stage, &mut meshes, mesh(&d.door, false).finish());
+            (whole, meshes.add(mesh(&d.door, true).finish().0))
+        });
+        let panes = Panes { whole: drawn.0.0.clone(), broken: broken.clone() };
         for (leaf, at) in d.door.leaves(&d.leaf).into_iter().enumerate() {
             let patch = Patch { centre: d.door.middle, detail: true, gone: false };
-            commands.spawn((drawn.clone(), place(at), MeshTag::new(TAG_DETAIL), patch, Hangs { door, leaf }, Visibility::Hidden));
+            commands.spawn((
+                drawn.clone(),
+                place(at),
+                MeshTag::new(TAG_DETAIL),
+                patch,
+                Hangs { door, leaf },
+                panes.clone(),
+                Visibility::Hidden,
+            ));
+        }
+    }
+}
+
+/// What is left of a door when its glass is on the floor.
+#[derive(Component, Clone)]
+struct Panes {
+    whole: Handle<Mesh>,
+    broken: Handle<Mesh>,
+}
+fn panes(closed: Res<Closed>, doors: Res<Doors>, mut leaves: Query<(&Hangs, &Panes, &mut Mesh3d)>, mut was: Local<bool>) {
+    let any = doors.0.iter().any(|d| closed.smashed(d.door.room));
+    if !any && !std::mem::replace(&mut *was, any) {
+        return;
+    }
+    *was = any;
+    for (h, panes, mut mesh) in &mut leaves {
+        let wants = if closed.smashed(doors.0[h.door].door.room) { &panes.broken } else { &panes.whole };
+        if mesh.0 != *wants {
+            mesh.0 = wants.clone();
         }
     }
 }
@@ -202,7 +248,7 @@ mod tests {
         for d in doors::doors(&Rooms::default().0) {
             let size = d.size();
             assert!(size.x > 0.8 && size.x < 1.3 && size.y > 2.0 && size.y < 2.9, "{size}");
-            assert!(mesh(&d).triangles() < 90);
+            assert!(mesh(&d, false).triangles() < 90);
             let solid = d.solid();
             assert!(solid.top() > d.low + size.y && solid.bottom() < d.low + 0.01);
         }
