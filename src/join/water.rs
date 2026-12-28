@@ -324,7 +324,9 @@ pub(crate) fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>,
     let own = player.single().ok().and_then(|s| boats.get(s.car).ok());
     game.ride = own.map(|(craft, body)| {
         let half = yard.0[craft.kind].model.half();
-        Ride { at: body.at, yaw: body.yaw, velocity: body.velocity, up: 1.9 + half.z * 0.05, back: half.z * 1.3 + 3.0 }
+        // Over the wheelhouse and what stands behind it.
+        let up = (1.9 + half.z * 0.05).max(half.y * 1.44 + 0.7);
+        Ride { at: body.at, yaw: body.yaw, velocity: body.velocity, up, back: half.z * 1.3 + 3.0 }
     });
 }
 

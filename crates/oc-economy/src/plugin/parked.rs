@@ -213,8 +213,12 @@ pub(super) fn broken_into(
 }
 
 /// Lamps and horn of a car with its alarm on.
-pub(super) fn blare(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Blare)>) {
-    for (entity, body, mut v, mut b) in &mut cars {
+pub(super) fn blare(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Blare, Option<&mut Parked>)>,
+) {
+    for (entity, body, mut v, mut b, parked) in &mut cars {
         if !b.driven && v.seats[0].is_some() && body.velocity.length() > 1.0 {
             (b.driven, b.until) = (true, b.until.min(clock.seconds + DRIVEN));
         }
@@ -224,6 +228,10 @@ pub(super) fn blare(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(
         (v.lights, v.horn, v.blinker) = (beat(0.34), beat(0.62), if on { 2 } else { 0 });
         if !on {
             commands.entity(entity).remove::<Blare>();
+            // Still shut, it is ready for the next one.
+            if let Some(mut p) = parked.filter(|p| p.locked) {
+                p.alarmed = true;
+            }
         }
     }
 }

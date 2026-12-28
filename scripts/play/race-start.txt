@@ -1,0 +1,28 @@
+# A race at the lights: whoever drives before the count is over is called back, and drives the second time.
+#   node scripts/smoke.mjs --play scripts/play/race-start.txt --out test-results/race-start
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+place 250 260 90
+steal mote_hatch
+wait 1
+encounter racer
+meet-event 90 9 hop
+hold space 2
+reads 5 RACE FOR
+tap e
+wait 1
+hold w 1.8
+reads 3 Back to the line
+shot 01-false-start
+hold s 2.2
+wait 0.5
+shot 02-back
+reads 12 Three!
+shot 03-again
+wait 6
+state

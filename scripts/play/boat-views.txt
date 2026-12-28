@@ -1,0 +1,36 @@
+# The water ahead can be seen from behind every boat with a wheelhouse, whatever stands on its deck.
+#   node scripts/smoke.mjs --play scripts/play/boat-views.txt --out test-results/boat-views
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place 636 55 0
+wait 1
+boat cormorant_trawler 645 90 0
+board cormorant_trawler 30
+until car 20
+turn 0 0.2
+wait 5
+shot 01-cormorant_trawler
+state
+place 636 55 0
+wait 1
+boat heron_cruiser 645 90 0
+board heron_cruiser 30
+until car 20
+turn 0 0.2
+wait 5
+shot 02-heron_cruiser
+state
+place 636 55 0
+wait 1
+boat harbour_patrol 645 90 0
+board harbour_patrol 30
+until car 20
+turn 0 0.2
+wait 5
+shot 03-harbour_patrol
+state

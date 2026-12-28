@@ -525,6 +525,30 @@ fn a_race_is_won_or_lost_for_the_stake() {
         });
         toy
     };
+    let jump = |back: bool| {
+        let mut toy = Toy::new(Tale::Racer, true, 5);
+        toy.go_to(0, 9.0);
+        toy.press("RACE FOR $100");
+        toy.wait(1.5);
+        let line = toy.hero.at;
+        toy.hero.at += Vec2::Y * 6.0;
+        toy.wait(0.2);
+        assert_eq!((toy.show.beat, toy.show.end.is_none()), (Beat::Round, true), "a false start");
+        toy.wait(4.0);
+        assert_eq!(toy.show.beat, Beat::Round, "nobody drives before the player is back");
+        if back {
+            toy.hero.at = line;
+            assert!(toy.until(5.0, |g| g.show.beat == Beat::Race), "counted down anew");
+        } else {
+            toy.hero.at = line;
+            toy.wait(1.5);
+            toy.hero.at += Vec2::Y * 6.0;
+            toy.wait(0.2);
+            assert_eq!((toy.how(), toy.earned()), ("jumped the start twice", 0));
+        }
+    };
+    jump(true);
+    jump(false);
     let won = race(28.0);
     assert_eq!((won.how(), won.earned()), ("won", 100));
     let lost = race(1.0);

@@ -268,10 +268,12 @@ impl Out<'_> {
     }
 }
 
-/// An alarm goes off once, whatever set it off: after a crash there is none left for the lock to wake.
-fn spent(mut cars: Query<&mut Guarded, Added<Blare>>) {
-    for mut g in &mut cars {
-        g.0.alarm = false;
+/// An alarm that is on cannot be woken, whatever set it off. Once it is quiet, and the car still locked, it is ready again.
+fn spent(mut cars: Query<&mut Guarded>, on: Query<Entity, Added<Blare>>, mut quiet: RemovedComponents<Blare>) {
+    for (car, ready) in quiet.read().map(|e| (e, true)).chain(on.iter().map(|e| (e, false))) {
+        if let Ok(mut g) = cars.get_mut(car) {
+            g.0.alarm = ready && g.0.locked;
+        }
     }
 }
 
@@ -562,7 +564,19 @@ mod tests {
         let [quiet, loud] = [0, 1].map(|_| app.world_mut().spawn(Guarded(armed)).id());
         app.world_mut().entity_mut(loud).insert(Blare::default());
         app.update();
-        let alarm = |car| app.world().get::<Guarded>(car).unwrap().0.alarm;
-        assert!(alarm(quiet) && !alarm(loud));
+        let alarm = |app: &App, car| app.world().get::<Guarded>(car).unwrap().0.alarm;
+        assert!(alarm(&app, quiet) && !alarm(&app, loud));
+        app.world_mut().entity_mut(loud).remove::<Blare>();
+        app.update();
+        assert!(alarm(&app, loud), "quiet again, it is ready for the next one");
+    }
+
+    #[test]
+    fn the_dealer_calls_a_car_what_its_door_does() {
+        use oc_economy::dealer::{BIKES, CATALOGUE, STANDS};
+        let sold = STANDS.map(|s| s.0).into_iter().chain(CATALOGUE.map(|c| c.0)).chain(BIKES.map(|b| b.0));
+        for facts in sold.filter_map(oc_vehicles::facts::find) {
+            assert_eq!(oc_economy::dealer::name_of(facts.id), facts.name);
+        }
     }
 }

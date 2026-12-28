@@ -319,6 +319,10 @@ pub fn stake(times: u32) -> i64 {
     (100 + 50 * i64::from(times)).min(300)
 }
 
+/// So far from where one stood is a false start, and so near is back at the line.
+const JUMP: f32 = 2.0;
+const BACK: f32 = 4.5;
+
 pub fn racer(w: &mut Show, s: &Scene) {
     let (car, t, stake) = (s.car(0), w.t(s), stake(w.times));
     if car.hero {
@@ -356,6 +360,20 @@ pub fn racer(w: &mut Show, s: &Scene) {
             if let Some(goal) = w.goal {
                 w.point(goal, Sign::Goal);
             }
+            // Whoever still rolls up to the line may stop first.
+            if t < 1.0 {
+                w.line_up = s.hero.at;
+            } else if s.hero.at.distance(w.line_up) > JUMP {
+                w.sound("honk", car.at);
+                if w.flag {
+                    w.say(s, 0, "Twice! Go and race a clock, it does not mind.");
+                    return w.finish("jumped the start twice");
+                }
+                w.flag = true;
+                w.say(s, 0, "Hey! I was still counting. Back to the line!");
+                w.notice("False start. Back to where you stood. The next one ends it.");
+                return w.to(s, Beat::Round);
+            }
             let words = ["Three!", "Two!", "One!"];
             if let Some(word) = words.get(w.count as usize).filter(|_| t >= w.count as f32) {
                 w.say(s, 0, *word);
@@ -364,6 +382,16 @@ pub fn racer(w: &mut Show, s: &Scene) {
             if t >= 3.0 {
                 w.sound("honk", car.at);
                 w.to(s, Beat::Race);
+            }
+        }
+        Beat::Round => {
+            w.point(w.line_up, Sign::Goal);
+            if s.hero.drives() && s.hero.at.distance(w.line_up) < BACK && s.hero.speed < 1.5 {
+                w.count = 0;
+                w.to(s, Beat::Wait);
+            } else if broken || s.off(0) > 90.0 || t > 45.0 {
+                w.say(s, 0, "Then I win. That was easy.");
+                w.finish("declined");
             }
         }
         _ => {

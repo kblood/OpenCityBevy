@@ -25,11 +25,11 @@ const YARD: Bay = Bay::new(214.0, 272.0, 4.0, 6.2, std::f32::consts::PI);
 /// Model, name, list price and paint of the car on each stand, cheapest first.
 pub const STANDS: [(&str, &str, i64, u32); 6] = [
     ("mote_hatch", "Mote Hatch", 240, 0x8a3b32),
-    ("vireo_coupe", "Vireo Coupe", 560, 0xc9bfa6),
+    ("vireo_coupe", "Vireo Coupé", 560, 0xc9bfa6),
     ("linden_saloon", "Linden Saloon", 640, 0x2f4c6b),
     ("halden_suv", "Halden SUV", 720, 0x5b6b3a),
     ("skarv_gt", "Skarv GT", 980, 0x6b6f74),
-    ("tolvan_box", "Tolvan Box", 1150, 0x3e5a5e),
+    ("tolvan_box", "Tolvan Box Truck", 1150, 0x3e5a5e),
 ];
 /// Model, name and list price of the bikes: from his catalogue, too.
 pub const BIKES: [(&str, &str, i64); 4] = [

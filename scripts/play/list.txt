@@ -301,3 +301,5 @@ play/boat-hulls.txt 120
 play/lorry-names.txt 90
 play/phone-rings.txt 150
 play/tools-in-hand.txt 150
+play/boat-views.txt 200
+play/race-start.txt 200

@@ -300,6 +300,8 @@ pub struct Show {
     /// Where each of the three cups stands, and which two change places.
     pub places: [usize; 3],
     pub pair: (usize, usize),
+    /// Where the player stood when a race was counted down.
+    pub line_up: Vec2,
 
     pub tap: Option<String>,
     pub hold: Option<String>,
@@ -353,6 +355,7 @@ impl Show {
             work: 0.0,
             places: [0, 1, 2],
             pair: (0, 1),
+            line_up: Vec2::ZERO,
             tap: None,
             hold: None,
             aside: false,
