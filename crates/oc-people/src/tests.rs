@@ -1510,7 +1510,7 @@ fn open_doors_make_a_car_larger_on_their_side() {
     let car = Car { id: 1, at: Vec2::new(10.0, 20.0), way: Vec2::Y, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) };
     let r = right(Vec2::Y);
     let (behind, ahead) = (car.at - Vec2::Y * 2.7, car.at + Vec2::Y * 2.7);
-    let open = car.clone().opened(crate::wants::Opened { right: 0.8, left: 0.0, behind: 0.7 });
+    let open = car.opened(crate::wants::Opened { right: 0.8, left: 0.0, behind: 0.7 });
     assert!(car.gap(behind) > 0.4 && open.gap(behind) < 0.0);
     assert!((open.gap(ahead) - car.gap(ahead)).abs() < 1e-4);
     assert!(open.gap(car.at + r * 1.5) < 0.0 && (open.gap(car.at - r * 1.5) - 0.6).abs() < 1e-4);

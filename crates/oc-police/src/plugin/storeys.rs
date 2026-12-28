@@ -88,7 +88,9 @@ impl Storeys {
         if let (Some((i, k)), Some(at), false) = (known, lead, ridden || seen.is_some()) {
             // Nobody but the suspect has called it yet.
             let lift = &self.lifts[i];
-            self.shown = Some(lift.at).filter(|_| self.turn == 0 && flat(lift.stops[k].cabin).distance(flat(at)) < VANISHED).or(self.shown);
+            if self.turn == 0 && flat(lift.stops[k].cabin).distance(flat(at)) < VANISHED {
+                self.shown = Some(lift.at);
+            }
         }
         let wants = known.map(|(i, k)| (i, sought(k, self.shown, self.lifts[i].stops.len(), self.turn)));
         if wants != self.wants {
