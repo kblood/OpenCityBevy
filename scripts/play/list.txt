@@ -300,6 +300,8 @@ play/arcade.txt 200
 play/duels.txt 200
 play/swims.txt 400
 play/boat-hulls.txt 120
+play/boat-lights.txt 150
+play/boat-anchor.txt 120
 play/lorry-names.txt 90
 play/phone-rings.txt 150
 play/tools-in-hand.txt 150
@@ -337,3 +339,5 @@ play/flat-owner.txt 180
 play/partner-locks.txt 220
 play/partner-fast.txt 200
 play/windows.txt 60
+play/story-26-below.txt 480
+play/story-30-lobby.txt 480

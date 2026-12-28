@@ -1148,6 +1148,7 @@ fn move_boats(
     bay.owed += clock.dt;
     let eye = people.iter().find(|p| p.4).map(|p| p.0.at);
     runs.clear();
+    let mut weighed = false;
     for (entity, craft, vehicle, pedals, _) in &boats {
         let mut boat = craft.boat;
         // Somebody else may have mended or hurt it.
@@ -1155,15 +1156,28 @@ fn move_boats(
         let empty = vehicle.seats.iter().all(Option::is_none);
         let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > ASLEEP));
         let steered = vehicle.seats[0].is_some_and(|who| people.get(who).is_ok_and(|p| !p.5));
+        let mine = steered && vehicle.seats[0].is_some_and(|who| people.get(who).is_ok_and(|p| p.4));
         let helm = if steered { Helm { drive: pedals.drive, steer: pedals.steer, brake: pedals.handbrake } } else { Helm::default() };
         // Lets go when the skipper wants to; ties up or anchors when it lies still without one, or when they hold the brake.
         if boat.tied.is_some() && (helm.drive != 0.0 || helm.steer != 0.0) {
             boat.tied = None;
+            weighed |= mine && !berths::alongside(flat(boat.at));
         } else if boat.tied.is_none() && (!steered || helm.brake) && flat(boat.velocity).length() < 0.5 && !boat.sunk {
             boat.tied = Some((flat(boat.at), boat.yaw));
+            if mine && helm.brake && !berths::alongside(flat(boat.at)) {
+                notice.write(Notice { text: "ANCHOR DOWN".into(), big: false, answer: true });
+                let [.., bow] = yard.0[craft.kind].model.lanterns();
+                let at = boat.at + boat.turned() * bow.with_y(0.0);
+                effect.write(Effect { kind: Fx::Splash, at, way: Vec3::Y * 2.0, size: 0.4 });
+                sound.write(PlaySound { name: "plunge".into(), at: Some(at), volume: 0.5, pitch: 1.5 });
+            }
         }
         let riders = vehicle.seats.map(|s| s.is_some());
         runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, news: Vec::new() });
+    }
+
+    if weighed {
+        notice.write(Notice { text: "ANCHOR UP".into(), big: false, answer: true });
     }
 
     while bay.owed > TICK - 1e-6 {

@@ -60,6 +60,10 @@ pub(super) struct Told {
     climb: f32,
     /// Steps that went wrong: after some of them a story script stops, for the rest is no use.
     wrong: usize,
+    /// The city did not offer the mission that comes next.
+    broken: bool,
+    /// When `next` last did something for the player.
+    sent: f32,
     /// It plays a mission. Every other script goes on whatever went wrong.
     story: bool,
     /// It has a mission to win, so a lost one ends its drives.
@@ -75,13 +79,23 @@ pub(super) struct Told {
 impl Told {
     pub fn of(script: &std::path::Path) -> Told {
         let name = script.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let mission = ["main-", "end-", "side-", "story-"].iter().any(|kind| name.starts_with(kind));
+        let mission = ["main-", "end-", "side-", "story-", "whole-"].iter().any(|kind| name.starts_with(kind));
         Told { story: name.starts_with("story-"), mission, ..Told::default() }
     }
 
     /// The mission is lost, and the script did not wait for that with `lost`.
     pub fn lost(&self) -> bool {
         self.mission && self.end == Some(false)
+    }
+
+    /// How this mission ended, if it is the one that began last.
+    pub fn over(&self, id: &str) -> Option<bool> {
+        self.end.filter(|_| !id.is_empty() && self.began == id)
+    }
+
+    pub fn forget(&mut self) {
+        self.end = None;
+        self.began.clear();
     }
 
     /// Tells of every step: how long it took, and what was left of its time.
@@ -218,6 +232,45 @@ impl Told {
                 }
                 if self.began == word(1) { Some(true) } else { (t > 20.0).then_some(false) }
             }
+            "next" => {
+                if first {
+                    self.began.clear();
+                    (self.end, self.wrong, self.sent) = (None, 0, 0.0);
+                    self.broken = false;
+                    println!("{:7.1}  NEXT {}", w.clock.seconds, word(1));
+                }
+                let ring = w.blips.0.get(&format!("missions/{}", word(1))).map(|b| flat(b.at));
+                let there = ring.is_some_and(|r| r.distance(w.at()) < 1.5) && w.me.seated.is_none();
+                if self.began == word(1) {
+                    Some(!self.broken)
+                } else if t > 90.0 {
+                    if !std::mem::replace(&mut self.broken, true) {
+                        println!("{:7.1}  NEXT {} IS NOT OFFERED, ring {ring:?}", w.clock.seconds, word(1));
+                        tale.start.write(StartAt { id: word(1).into(), tags: words.iter().skip(2).map(|t| t.to_string()).collect() });
+                    }
+                    if w.prompt.text.starts_with("E  START") && t % 1.0 < 0.12 {
+                        hands.keys.push(KeyCode::KeyE);
+                    }
+                    (t > 110.0).then_some(false)
+                } else {
+                    if w.wanted.stars > 0 && t > 15.0 && t - self.sent > 5.0 {
+                        println!("{:7.1}  NEXT with {} stars, taken away", w.clock.seconds, w.wanted.stars);
+                        self.sent = t;
+                        send.calm.write(oc_police::wants::ClearStars);
+                    } else if let Some(ring) =
+                        ring.filter(|_| !there && w.wanted.stars == 0 && w.me.act != Act::Cuffed && t - self.sent > 4.0)
+                    {
+                        self.sent = t;
+                        play.land = Some((ring, 0.0));
+                    }
+                    if !w.menu.owner.is_empty() && t % 2.0 < 0.1 {
+                        hands.keys.push(KeyCode::Backspace);
+                    } else if there && w.prompt.text.starts_with("E  START") && t % 1.0 < 0.12 {
+                        hands.keys.push(KeyCode::KeyE);
+                    }
+                    None
+                }
+            }
             "encounter" => {
                 if first {
                     self.met = "";
@@ -336,12 +389,14 @@ impl Told {
             }
             "reach" | "onto" | "alongside" | "hop" => {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
+                // In the middle of a long game the way may be any, and what is let go by here is missing for all steps that follow.
+                let most = number(1, 60.0) * if play.chapter.0.is_empty() || word(0) == "reach" { 1.0 } else { 3.0 };
                 if there || self.end == Some(false) {
                     Some(there)
-                } else if t > number(1, 60.0) {
+                } else if t > most {
                     // Out of time: a car is brought to a stop first, or it rolls on into whatever is there.
                     let rolls = word(0) != "reach" && boat.is_none() && craft.is_none();
-                    let rolls = rolls && t < number(1, 60.0) + 6.0 && w.car().is_some_and(|c| c.velocity.length() > 1.0);
+                    let rolls = rolls && t < most + 6.0 && w.car().is_some_and(|c| c.velocity.length() > 1.0);
                     if rolls {
                         hands.keys.push(KeyCode::Space);
                     }

@@ -356,6 +356,12 @@ mod game {
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct OwnHelm(pub Option<Entity>);
 
+    /// Whether a boat's lanterns burn: the key turns round what the dark decides for the player, others light them when somebody is at
+    /// the helm. **Core** asks it for the light ahead of the bow.
+    pub fn lanterns_burn(vehicle: &oc_contract::Vehicle, own: bool, dark: bool) -> bool {
+        if own { vehicle.lights != dark } else { dark && (vehicle.lights || vehicle.seats[0].is_some()) }
+    }
+
     /// The camera is under water. **Written here** just before `Phase::Show`, also in a pause; **core** calls [`Murk::dim`] on its
     /// look before it gives it to its materials, so that quay walls and boats fade in the same green, and lays `sound` over the
     /// sounds if it likes.

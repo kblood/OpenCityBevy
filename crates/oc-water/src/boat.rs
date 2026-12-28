@@ -155,6 +155,27 @@ impl Model {
     pub fn top(&self) -> f32 {
         (self.size.y - self.waterline).max(0.3)
     }
+    /// Where the side lamps, red to the left and green to the right, the white one over the stern and the lantern of the bow sit: on the
+    /// hull's outside, as the vertices say.
+    pub fn lanterns(&self) -> [Vec3; 4] {
+        let (half, no_part) = (self.half(), Vec::new());
+        let hull = self.part("hull").map_or(&no_part, |p| &p.vertices);
+        let within = |from: f32, to: f32| {
+            hull.iter().map(|v| Vec3::new(v[0], v[1], v[2])).filter(move |p| p.z >= from * half.z && p.z <= to * half.z)
+        };
+        let side = |way: f32| {
+            let out = within(0.15, 0.6).map(|p| p.x * way).fold(0.2, f32::max);
+            // The highest of those that stick out about as far.
+            let rim = within(0.15, 0.6).filter(|p| p.x * way > out - 0.08).max_by(|a, b| a.y.total_cmp(&b.y));
+            rim.map_or(Vec3::new(out * way, self.top(), half.z * 0.4), |p| Vec3::new(out * way, p.y, p.z))
+        };
+        let end = |from: f32, to: f32, way: f32| {
+            let tip = within(from, to).map(|p| p.z * way).fold(half.z * 0.8, f32::max);
+            let top = within(from, to).filter(|p| p.z * way > tip - 0.35).max_by(|a, b| a.y.total_cmp(&b.y));
+            top.map_or(Vec3::new(0.0, self.top(), tip * way), |p| p.with_x(0.0))
+        };
+        [side(1.0), side(-1.0), end(-1.2, -0.6, -1.0), end(0.6, 1.2, 1.0)]
+    }
     pub fn part(&self, name: &str) -> Option<&Part> {
         self.parts.iter().find(|p| p.name == name)
     }

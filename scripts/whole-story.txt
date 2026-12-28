@@ -1,0 +1,43 @@
+# All 32 main missions in one game, each from where the one before left the player: money, weapons, cars, the city and what was chosen.
+# The ways between them are cut short, and some of the chained scripts have help of their own (`guard`).
+# Not on the list, as it takes longer than a step of the farm:
+#   OpenCityBevy.exe --play scripts/whole-story.txt --hurry --out test-results/whole --limit 5400
+# Look for: NEXT, NOT OFFERED, MISSION, STATE.
+films off
+new-game
+wait 2
+weather clear
+chain play/main-01-final-notice
+chain play/main-02-loose-pages
+chain play/main-03-light-fingers
+chain play/main-04-standing-guard
+chain play/end-glass-invoice
+chain play/main-06-office-hours
+chain play/main-07-courtesy-call
+chain play/main-08-last-address
+chain play/end-night-manifest
+chain play/main-10-quiet-exit
+chain play/story-11
+chain play/main-12-breathing-room
+chain play/main-13-open-house
+chain play/story-14
+chain play/main-15-customer-survey
+chain play/main-16-shallow-end
+chain play/main-17-office-supplies
+chain play/main-18-cleaning-rota
+chain play/main-19-getaway-arithmetic
+chain play/story-20-quiet
+chain play/main-21-paid-in-full
+chain play/story-22
+chain play/story-23
+chain play/main-24-interview-room
+chain play/main-25-stewardship
+chain play/story-26-below
+chain play/story-27
+chain play/main-28-dead-air
+chain play/story-29-quiet
+chain play/story-30-lobby
+chain play/story-31
+chain play/story-32-burn
+state
+memory end

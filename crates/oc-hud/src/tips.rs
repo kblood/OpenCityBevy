@@ -41,7 +41,7 @@ pub const CAR_KEYS: Tip<'static> = Tip {
 pub const BOAT_KEYS: Tip<'static> = Tip {
     id: "car-keys",
     title: "At the wheel",
-    text: "{forward}, {back}: more or less speed\nUnder sail {forward} hoists and hauls in, {back} eases and lowers\n{lights}: lights\n\
+    text: "{forward}, {back}: more or less speed\nUnder sail {forward} hoists and hauls in, {back} eases and lowers\n{handbrake}: brake, then the anchor\n{lights}: lights\n\
            {horn}: horn\n{radio}, {last-radio}: radio\n{camera}: camera\n{car-look-behind}: look behind\n{enter}: leave the wheel\n\
            {car-keys}: this list again",
 };

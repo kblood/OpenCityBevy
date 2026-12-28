@@ -1,0 +1,95 @@
+# The lanterns of the boats by night: each kind from the side and from behind, the light ahead of the bow, and the key that puts it out.
+#   node scripts/smoke.mjs --play scripts/play/boat-lights.txt --out test-results/boat-lights
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 23
+place 626.4 55.4 0
+wait 2
+board skerry_speedboat 25
+until car 8
+stars 0
+wait 2
+shot 01-at-the-helm
+state
+hold w 5
+shot 02-under-way
+wait 1
+tap l
+wait 0.5
+shot 03-put-out
+tap l
+wait 0.5
+hold w 2
+shot 04-lit-again
+state
+place 644 55 0
+wait 1
+boat cormorant_trawler 658 80 0
+side 60 9
+wait 1
+shot 05-cormorant_trawler
+side 200 9
+wait 0.6
+shot 06-cormorant_trawler-stern
+boat harbour_patrol 658 80 0
+side 60 7
+wait 1
+shot 07-harbour_patrol
+side 200 7
+wait 0.6
+shot 08-harbour_patrol-stern
+boat harbour_rib 658 80 0
+side 60 6
+wait 1
+shot 09-harbour_rib
+side 200 6
+wait 0.6
+shot 10-harbour_rib-stern
+boat heron_cruiser 658 80 0
+side 60 7
+wait 1
+shot 11-heron_cruiser
+side 200 7
+wait 0.6
+shot 12-heron_cruiser-stern
+boat skerry_speedboat 658 80 0
+side 60 5
+wait 1
+shot 13-skerry_speedboat
+side 200 5
+wait 0.6
+shot 14-skerry_speedboat-stern
+boat gannet_jetski 658 80 0
+side 60 3
+wait 1
+shot 15-gannet_jetski
+side 200 3
+wait 0.6
+shot 16-gannet_jetski-stern
+boat otter_rowboat 658 80 0
+side 60 4
+wait 1
+shot 17-otter_rowboat
+side 200 4
+wait 0.6
+shot 18-otter_rowboat-stern
+boat reed_airboat 658 80 0
+side 60 5
+wait 1
+shot 19-reed_airboat
+side 200 5
+wait 0.6
+shot 20-reed_airboat-stern
+boat tern_sloop 658 80 0
+side 60 7
+wait 1
+shot 21-tern_sloop
+side 200 7
+wait 0.6
+shot 22-tern_sloop-stern
+side off
+state

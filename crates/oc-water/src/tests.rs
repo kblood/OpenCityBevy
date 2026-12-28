@@ -1174,3 +1174,17 @@ fn a_diver_ducks_out_of_the_cabin() {
     }
     assert!(ship.local(at).z > -10.0, "{}", ship.local(at));
 }
+
+#[test]
+fn every_boat_carries_its_lanterns_on_its_own_hull() {
+    for m in FLEET.iter() {
+        let [red, green, stern, bow] = m.lanterns();
+        let half = m.half();
+        assert!(red.x > 0.25 * half.x && green.x < -0.25 * half.x, "{}: {red} {green}", m.id);
+        assert!((red.x + green.x).abs() < 0.2, "{}: {red} {green}", m.id);
+        assert!(stern.z < -0.5 * half.z && bow.z > 0.5 * half.z, "{}: {stern} {bow}", m.id);
+        for at in [red, green, stern, bow] {
+            assert!(at.abs().cmple(Vec3::new(half.x + 0.3, m.size.y + 1.6, half.z + 0.6)).all() && at.y > 0.0, "{}: {at}", m.id);
+        }
+    }
+}

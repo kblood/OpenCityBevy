@@ -37,7 +37,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
 use oc_air::wants::{AirMesh, Skins};
-use oc_contract::{Cast, Clock, Filming, Focus, Phase, Pressed, Vehicle, View};
+use oc_contract::{Body, Cast, Clock, Filming, Focus, Phase, Player, Pressed, Seated, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
 use oc_hud::{
@@ -47,7 +47,10 @@ use oc_hud::{
 use oc_police::wants::Helicopter;
 use oc_sky::{look::ROWS, wants as sky};
 use oc_vehicles::{bike::Bike, damage::Damage, dent::dent};
-use oc_water::{plugin::Water, wants::Shine};
+use oc_water::{
+    plugin::{Craft, Water, Yard},
+    wants::{Shine, lanterns_burn},
+};
 use std::path::PathBuf;
 
 /// Wheels turn only this near the camera, and dents show.
@@ -467,6 +470,7 @@ fn show_world(
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
     cars: Query<&Vehicle>,
     helicopters: Query<&Helicopter>,
+    (player, boats, yard): (Query<&Seated, With<Player>>, Query<(&Craft, &Body, &Vehicle)>, Option<Res<Yard>>),
     mut patches: Query<(&Patch, &mut Visibility)>,
 ) {
     let eye = game.eye_transform();
@@ -499,6 +503,17 @@ fn show_world(
         let nose = v.car.position + turn * Vec3::new(0.0, 0.7, fleet.models[v.model].z[1]);
         rows[7] = nose.extend(light.look.lamps.max(0.25));
         rows[8] = (turn * Vec3::new(0.0, -0.10, 1.0)).normalize().extend(0.0);
+    }
+    if let (Some(yard), Ok(seat)) = (yard, player.single())
+        && let Ok((craft, body, vehicle)) = boats.get(seat.car)
+        && lanterns_burn(vehicle, seat.seat == 0, dark)
+    {
+        let mut boat = craft.boat;
+        (boat.at, boat.yaw) = (body.at, body.yaw);
+        let turn = boat.turned();
+        let bow = yard.0[craft.kind].model.lanterns()[3];
+        rows[7] = (body.at + turn * (bow + Vec3::new(0.0, 0.45, 0.15))).extend(light.look.lamps.max(0.25));
+        rows[8] = (turn * Vec3::new(0.0, -0.07, 1.0)).normalize().extend(0.0);
     }
     if let Some(h) = helicopters.iter().find(|h| h.lit) {
         // The last of the sky's spots of light is lent to the searchlight.

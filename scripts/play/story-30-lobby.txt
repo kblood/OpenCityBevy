@@ -1,0 +1,29 @@
+# Mission 30, Completion Day, through the lobby: the uniforms from the pavement, and the grey car to the back of the tower in one piece.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission completion-day dead-air/tess
+wait 2
+onto 150 everybody looks
+until menu 20
+choose through the lobby
+reach 5 fetch the uniforms
+place 530 -13.7 90
+walk 540 -13.7
+shot uniforms
+tap e
+reach 12 grey car
+board linden_saloon 60
+drive 480 -4.1 5 through
+drive 446 80 12 through
+taxi 450.3 87 3 5
+taxi 464 90.5 4 5
+taxi 480 93 5 5
+hold space 2
+onto 20 call the diner
+shot parked
+won 60
+wait 3
+state

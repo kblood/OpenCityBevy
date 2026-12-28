@@ -1,0 +1,30 @@
+# Mission 26, Guest List, from below: the folder, the yacht, and a jet ski that has to be hidden at the seaplane dock.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission guest-list
+onto 90 follow the party planner
+tail 24 read the folder
+walk 607 36
+face 610.6 0.9 38 6
+reach 40 call iona
+reach 60 good look at the white yacht
+walk 612 51
+face 628.6 0.5 51 4
+until menu 40
+choose from below
+reach 5 yellow jet ski
+place 634 54 90
+board gannet_jetski 60
+reach 5 hide it
+shot on-the-ski
+sail 680 120 9
+sail 676 226 8 stop
+sail 662 226 5 stop
+shot hidden
+won 90
+wait 3
+shot paid
+state

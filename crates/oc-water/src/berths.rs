@@ -82,6 +82,12 @@ pub const BERTHS: [Berth; 12] = [
     at("otter_rowboat", (LAKE.x - JETTY_HALF, 577.2), (-1.0, 0.0), 0.0, Whose::Somebodys, 0xb8863c),
 ];
 
+/// Whether a boat here lies by something it is moored to, and not at its anchor.
+pub fn alongside(p: Vec2) -> bool {
+    let quay = (606.0..656.0).contains(&p.x) && PONTOONS.iter().any(|z| (p.y - z).abs() < 6.5);
+    quay || (606.0..668.0).contains(&p.x) && (p.y - MOLE).abs() < 10.0 || p.distance(Vec2::new(LAKE.x, 577.0)) < 8.0
+}
+
 /// A round through the bay, sailed again and again.
 #[derive(Clone, Copy, Debug)]
 pub struct Route {

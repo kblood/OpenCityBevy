@@ -96,7 +96,11 @@
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
-//!   try; `won s`, `lost s`: waits for its end; a lost mission ends every `drive` that comes before `lost`
+//!   try; `chain name`: the script of that name, from the folder of this one, but from where the last one left the player: without its own start,
+//!   and with `next id` for `mission id`: set down in the ring of that mission, which the city has to offer by now, and started
+//!   there; one that is not offered within 90 s is a step that failed, and is started like any other; a lost mission is played again, up to three
+//!   times in all, and what went wrong on the way to one that was won does not count;
+//!   `won s`, `lost s`: waits for its end; a lost mission ends every `drive` that comes before `lost`
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
 //!   car; `over s`: waits for its end; `see-out s WORDS|WORDS`: runs after its mark until then, with E at each hint with such words;
@@ -561,6 +565,8 @@ struct Play {
     /// Set down before a goal instead of driving all the way, and where to.
     skip: bool,
     jump: Option<(Vec2, f32)>,
+    /// The same on foot.
+    land: Option<(Vec2, f32)>,
     flips: u32,
     /// Wounds close at once.
     guard: bool,
@@ -596,6 +602,8 @@ struct Play {
     shakes: bool,
     done: bool,
     failed: Vec<String>,
+    /// The chained script being played: its mission, all its steps, how often it was tried, and how many steps had failed before it.
+    chapter: (String, Vec<String>, u32, usize),
     /// The messages so far, with their times.
     heard: Vec<(f64, String)>,
     /// The end of the last frame, and how long each took, while they run free.
@@ -1883,7 +1891,11 @@ fn act(
     play.told.watch(&mut look.tale, &look.goal, now);
     play.told.air(&mut look.tale, me.at, look.wanted.stars, now);
 
+    if play.told.over(&play.chapter.0) == Some(false) {
+        play.again(now);
+    }
     let Some(line) = play.steps.front().cloned() else {
+        play.turn_page(now, "");
         if play.pending.load(Ordering::SeqCst) == 0 {
             finish(play, &mut send);
         }
@@ -1957,6 +1969,22 @@ fn act(
         "" | "#" => done = Some(true),
         "wait" => done = (t >= number(1, 1.0)).then_some(true),
         "log" => done = Some(true),
+        // The steps are through and the mission is still on: something in it went by, so it is played again too.
+        "chapter"
+            if first
+                && play.chapter.2 < TRIES
+                && play.told.over(&play.chapter.0).is_none()
+                && play.chapter.1.len() > 1
+                && !play.expects_loss() =>
+        {
+            play.again(w.clock.seconds);
+            play.steps.push_front("wait 0".into());
+            done = Some(true);
+        }
+        "chapter" => {
+            play.turn_page(w.clock.seconds, word(1));
+            done = Some(true);
+        }
         "police" => {
             // Where the patrol cars are, every four seconds.
             if t % 4.0 < dt {
@@ -3577,7 +3605,7 @@ fn act(
         play.say(now, format!("(set down at {to:.0})"));
         send.teleport.write(Teleport { who: seat.car, at: Vec3::new(to.x, 0.2, to.y), yaw });
     }
-    if let Some((to, yaw)) = place {
+    if let Some((to, yaw)) = place.or(play.land.take()) {
         game.place(to, yaw);
     }
     if let Some(ok) = done {
@@ -3604,6 +3632,58 @@ fn act(
     }
     if hands.turn != Vec2::ZERO && !play.pad.on {
         send.mouse.write(MouseMotion { delta: Vec2::new(-hands.turn.x, hands.turn.y) / 0.0025 });
+    }
+}
+
+/// How often a chained mission is played before the story goes on without it, as a player would try it again.
+const TRIES: u32 = 3;
+
+impl Play {
+    /// The next chained script begins. What went wrong on the way to a mission that was won in the end does not count.
+    fn turn_page(&mut self, now: f64, id: &str) {
+        let (old, _, tries, before) = std::mem::take(&mut self.chapter);
+        if !old.is_empty() {
+            let won = self.told.over(&old) == Some(true);
+            println!("{now:7.1}  CHAPTER {old} {} at try {tries}", if won { "WON" } else { "NOT WON" });
+            if won {
+                self.failed.truncate(before);
+            } else {
+                self.failed.push(format!("{now:.0} chapter {old}"));
+            }
+        }
+        if !id.is_empty() {
+            let its = self.steps.iter().enumerate().take_while(|(i, l)| *i == 0 || !l.starts_with("chapter ")).skip(1);
+            self.chapter = (id.into(), its.map(|l| l.1.clone()).collect(), 1, self.failed.len());
+        }
+    }
+
+    fn expects_loss(&self) -> bool {
+        self.chapter.1.iter().any(|l| l.starts_with("lost"))
+    }
+
+    /// The mission of this chapter is lost: from its start again, or on to the next.
+    fn again(&mut self, now: f64) {
+        // A script that waits for that goes on.
+        if self.expects_loss() {
+            return;
+        }
+        let rest = self.steps.iter().position(|l| l.starts_with("chapter ")).unwrap_or(self.steps.len());
+        self.steps.drain(..rest);
+        (self.t, self.first) = (0.0, true);
+        if self.chapter.2 >= TRIES {
+            let id = self.chapter.0.clone();
+            self.turn_page(now, "");
+            println!("{now:7.1}  GIVEN UP {id}");
+            return;
+        }
+        self.chapter.2 += 1;
+        println!("{now:7.1}  AGAIN {}, try {}", self.chapter.0, self.chapter.2);
+        self.told.forget();
+        for line in self.chapter.1.iter().rev() {
+            self.steps.push_front(line.clone());
+        }
+        // Until the hospital or the police have let the player go.
+        self.steps.push_front("wait 6".into());
     }
 }
 
@@ -3758,6 +3838,31 @@ fn listen(
     }
 }
 
+/// The steps of a script, with those of the ones that it chains.
+fn steps(script: &str, file: &dyn Fn(&str) -> String) -> VecDeque<String> {
+    let lines = |of: &str| -> Vec<String> {
+        of.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect()
+    };
+    let mut out = VecDeque::new();
+    for line in lines(script) {
+        let Some(name) = line.strip_prefix("chain ") else {
+            out.push_back(line);
+            continue;
+        };
+        let theirs = lines(&file(name));
+        let from = theirs.iter().position(|l| l.starts_with("mission ")).unwrap_or_else(|| panic!("no mission in {name}"));
+        let id = theirs[from].split(' ').nth(1).unwrap_or("");
+        out.push_back(format!("chapter {id}"));
+        out.extend(["state", "guard off", "nocuffs off", "unseen off"].map(String::from));
+        // What it set up for itself is what the player has by now, or has not.
+        let kept = ["give", "guard", "nocuffs", "unseen", "hour", "weather"];
+        out.extend(theirs[..from].iter().filter(|l| kept.contains(&l.split(' ').next().unwrap_or(""))).cloned());
+        out.push_back(format!("next {id}"));
+        out.extend(theirs[from + 1..].iter().cloned());
+    }
+    out
+}
+
 pub struct PlayPlugin {
     pub script: PathBuf,
     /// Where pictures go.
@@ -3791,7 +3896,7 @@ impl Plugin for PlayPlugin {
         app.insert_resource(oc_theft::wants::NoGuards(!locks))
             .insert_resource(TimeUpdateStrategy::ManualDuration(step))
             .insert_resource(Play {
-                steps: script.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect(),
+                steps: steps(&script, &|name| fs::read_to_string(self.script.with_file_name(format!("{name}.txt"))).unwrap_or_default()),
                 t: 0.0,
                 first: true,
                 depth: None,
@@ -3833,6 +3938,7 @@ impl Plugin for PlayPlugin {
                 counts: false,
                 skip: false,
                 jump: None,
+                land: None,
                 flips: 0,
                 round: None,
                 gas: 0.0,
@@ -3864,6 +3970,7 @@ impl Plugin for PlayPlugin {
                 shakes: false,
                 done: false,
                 failed: Vec::new(),
+                chapter: Default::default(),
                 heard: Vec::new(),
                 fast: None,
                 made: Vec::new(),

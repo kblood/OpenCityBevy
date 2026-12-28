@@ -1,0 +1,31 @@
+# The anchor: down with the brake once the boat lies still, its chain at the bow, and up again as soon as one sails on.
+#   node scripts/smoke.mjs --play scripts/play/boat-anchor.txt --out test-results/boat-anchor
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place 626.4 55.4 0
+wait 2
+board skerry_speedboat 25
+until car 8
+stars 0
+bring 720 90 90
+wait 3
+hold w 2
+hold space 7
+reads 5 anchor down
+turn 130 -8
+wait 1
+shot 01-down
+turn 25 0
+wait 1
+shot 02-chain
+state
+turn -155 8
+hold w 1
+reads 5 anchor up
+shot 03-up
+state

@@ -258,6 +258,10 @@ struct Stage {
     dry: Vec<Dry>,
     /// A lamp of the police boat's bar.
     lamps: [Handle<Mesh>; 2],
+    /// The lanterns of each kind: red, green, white over the stern and in the bow.
+    lanterns: Vec<Handle<Mesh>>,
+    /// And the chain from its bow, down into the water.
+    chains: Vec<Handle<Mesh>>,
     foam: Handle<Mesh>,
     shape: Shape,
 }
@@ -414,8 +418,30 @@ fn set_stage(
         s
     };
     let lamps = [lamp(0.41, 0xff3020), lamp(-0.41, 0x3060ff)].map(|s| meshes.add(mesh(&s, fixed)));
+    let lanterns = |k: &Kind| {
+        let mut s = Shape::default();
+        let size = 0.035 + 0.006 * k.model.size.z;
+        for (at, colour) in k.model.lanterns().into_iter().zip([0xff2418, 0x20f060, 0xfff4d8, 0xfff0c0]) {
+            let (low, high) = (at - Vec3::new(size, 0.02, size), at + Vec3::new(size, size * 1.6, size));
+            s.block(low, high, 0.0, (colour, mesh::GLOW));
+        }
+        meshes.add(mesh(&s, fixed))
+    };
+    let lanterns = yard.0.iter().map(lanterns).collect();
+    let chain = |k: &Kind| {
+        let mut s = Shape::default();
+        let bow = k.model.lanterns()[3];
+        for i in 0..28 {
+            let at = Vec3::new(0.14, bow.y - 0.12 - 0.13 * i as f32, bow.z + 0.02 + 0.045 * i as f32);
+            // Every other link stands across.
+            let half = if i % 2 == 0 { Vec3::new(0.045, 0.085, 0.02) } else { Vec3::new(0.02, 0.085, 0.045) };
+            s.block(at - half, at + half, 0.0, (0x7c8288, mesh::PLAIN));
+        }
+        meshes.add(mesh(&s, fixed))
+    };
+    let chains = yard.0.iter().map(chain).collect();
     let dry = yard.0.iter().map(|k| Dry::of(&k.model)).collect();
-    commands.insert_resource(Stage { material, soft, pane, parts, dry, lamps, foam, shape: Shape::default() });
+    commands.insert_resource(Stage { material, soft, pane, parts, dry, lamps, lanterns, chains, foam, shape: Shape::default() });
 }
 
 /// What stands on the stage for one boat.
@@ -423,6 +449,8 @@ struct Shown {
     root: Entity,
     parts: Vec<Entity>,
     lamps: Option<[Entity; 2]>,
+    lanterns: Entity,
+    chain: Entity,
     wake: Wake,
     inscription: Option<(String, u32)>,
     /// Left out of a sequence's picture.
@@ -440,6 +468,7 @@ type Pieces<'w, 's> = Query<'w, 's, (&'static mut Transform, &'static mut Visibi
 fn fleet(
     stage: Option<Res<Stage>>,
     (clock, view, yard, helm): (Res<Clock>, Res<View>, Res<Yard>, Res<OwnHelm>),
+    (shine, player): (Res<Shine>, Query<Entity, With<Player>>),
     boats: Query<(Entity, &Craft, &Body, &Vehicle, &Pedals, Has<Cast>)>,
     filming: Option<Res<Filming>>,
     mut fleet: ResMut<Fleet>,
@@ -458,10 +487,15 @@ fn fleet(
         stays
     });
     let filming = filming.map_or_else(default, |f| *f);
+    // When the street lamps are lit.
+    let dark = shine.rows[14].x > 0.35;
+    let player = player.single().ok();
     for (entity, craft, body, vehicle, pedals, cast) in &boats {
         let m = &yard.0[craft.kind].model;
         let mut tag = vehicle.paint & 0x00ff_ffff;
-        if vehicle.lights || vehicle.seats[0].is_some() {
+        let own = player.is_some() && vehicle.seats[0] == player;
+        let burn = lanterns_burn(vehicle, own, dark);
+        if burn || !own && vehicle.seats[0].is_some() {
             tag |= TAG_LAMPS;
         }
         if pedals.handbrake {
@@ -482,7 +516,9 @@ fn fleet(
             };
             let parts = stage.parts[craft.kind].iter().zip(&m.parts).map(|(mesh, part)| piece(mesh, &part.name)).collect();
             let lamps = (m.id == "harbour_patrol").then(|| [0, 1].map(|k| piece(&stage.lamps[k], "lamp")));
-            Shown { root, parts, lamps, wake: Wake::default(), away: false, inscription: None }
+            let lanterns = piece(&stage.lanterns[craft.kind], "lanterns");
+            let chain = piece(&stage.chains[craft.kind], "chain");
+            Shown { root, parts, lamps, lanterns, chain, wake: Wake::default(), away: false, inscription: None }
         });
         let boat = Boat { at: body.at, yaw: body.yaw, ..craft.boat };
         shown.away = filming.hides(cast);
@@ -510,6 +546,13 @@ fn fleet(
             }
             let (translation, rotation, scale) = boat.part_drawn(m, part);
             place.set_if_neq(Transform { translation, rotation, scale });
+        }
+        if let Ok((_, mut seen, _)) = pieces.get_mut(shown.lanterns) {
+            seen.set_if_neq(if burn { Visibility::Inherited } else { Visibility::Hidden });
+        }
+        if let Ok((_, mut seen, _)) = pieces.get_mut(shown.chain) {
+            let anchored = craft.boat.tied.is_some() && !craft.boat.sunk && !crate::berths::alongside(flat(body.at));
+            seen.set_if_neq(if anchored { Visibility::Inherited } else { Visibility::Hidden });
         }
         // Red, blue, dark, three times a second.
         let beat = ((clock.seconds * 6.0) as u64 % 4) as usize;

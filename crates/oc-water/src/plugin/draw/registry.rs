@@ -164,6 +164,7 @@ mod tests {
         world.insert_resource(yard);
         world.init_resource::<Clock>();
         world.init_resource::<OwnHelm>();
+        world.init_resource::<Shine>();
         world.init_resource::<Fleet>();
         world.insert_resource(View { eye: Vec3::ZERO, ..default() });
         world.run_system_once(set_stage).unwrap();
