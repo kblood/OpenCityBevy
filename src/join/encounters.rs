@@ -2,7 +2,7 @@
 //! and parcels are built in [`super::solids`] and [`super::shapes`].
 
 use crate::core::Between;
-use bevy::{math::Vec2, prelude::*};
+use bevy::prelude::*;
 use oc_encounters::{
     show::Lay,
     wants::{Forgot, Looks, Reported},
