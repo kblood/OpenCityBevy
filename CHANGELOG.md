@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.76 · 28 December 2026
+
+A day out with a friend.
+
+- Play against your friend: tennis, pool, darts, basketball, golf, the mugs at the fair and the table games. They walk over, take their turns and keep their own score.
+- Ride the big wheel together, side by side. The wheel now stops while people climb in and out, and everybody steps in and down instead of jumping there.
+- A cab waits until your friend has got in too, and you both get out at the other end.
+- Eat at a counter and your friend has the same.
+- "Any rounds to spare?" Once a day your friend hands you some for the gun you hold.
+- With a friend beside you there is room for six more fish.
+- A friend who gets stuck far away finds their way back to you.
+
 ## 0.5.75 · 28 December 2026
 
 Two for one job.
