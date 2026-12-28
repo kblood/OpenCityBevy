@@ -557,6 +557,8 @@ pub enum Act {
     Flinch,
     Cower,
     HandsUp,
+    /// Face down on the floor with the hands beside the head, as told. The head is ahead.
+    Lie,
     Cuffed,
     Talk,
     CallPhone,

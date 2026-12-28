@@ -1,7 +1,10 @@
 //! The guards of the bank and the jeweller: each walks up and down between the door and the counter, looks round, and has a mind of their own when there is a
 //! robbery. Most put their hands up; some go for their gun.
 
-use super::rob::{clear, floor};
+use super::{
+    customers::OnTheFloor,
+    rob::{clear, floor},
+};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 use oc_economy::{
@@ -12,7 +15,7 @@ use oc_economy::{
 use oc_figures::wants::Colours;
 use oc_theft::Dice;
 
-const OWNER: &str = "guards";
+pub const OWNER: &str = "guards";
 /// Comes to work while the player is this far from the shop, and goes home beyond the last.
 const COMES: [f32; 2] = [24.0, 70.0];
 const LEAVES: f32 = 95.0;
@@ -143,7 +146,7 @@ impl Out<'_> {
 type Hero = (Entity, &'static Body, &'static Act, Has<Dead>);
 
 fn minds(
-    (mut watches, town, clock): (ResMut<Watches>, Res<Town>, Res<Clock>),
+    (mut watches, town, clock, lie): (ResMut<Watches>, Res<Town>, Res<Clock>, Res<OnTheFloor>),
     player: Query<Hero, With<Player>>,
     mut guards: Query<(&Body, &mut Act, &mut Walk, Has<Dead>), Without<Player>>,
     (mut crimes, mut alarms): (MessageReader<Crime>, MessageReader<Alarm>),
@@ -234,9 +237,11 @@ fn minds(
                 }
             }
             Mood::HandsUp => {
-                pose = Act::HandsUp;
-                face = Some(facing(flat(body.at), flat(my.at)));
-                w.since = if aimed { 0.0 } else { w.since + clock.dt };
+                // On the floor with all the others, when the player says so.
+                let lies = near && lie.holds(body.at, clock.seconds);
+                pose = if lies { Act::Lie } else { Act::HandsUp };
+                face = Some(if lies { body.yaw } else { facing(flat(body.at), flat(my.at)) });
+                w.since = if aimed || lies { 0.0 } else { w.since + clock.dt };
                 // The moment nobody looks they reach for the phone.
                 if w.since > 5.0 || far > SEES {
                     pose = Act::CallPhone;

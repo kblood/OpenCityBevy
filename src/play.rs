@@ -92,14 +92,14 @@
 //! - `prowl hideout/mark|x y z [run|hush|loud|armed]`: through a hideout past the eyes of its guards, or running, or past the eyes
 //!   and putting those to sleep who stand with their back to it; `loud` runs and `armed` is like `hush`, but once the alarm is on both
 //!   shoot at whichever guard comes into sight before they go on; `defend s`: shoots like that until nobody has come for 3 s;
-//!   `face x y z s`: looks at a place
+//!   `face x y z s`: looks at a place; `captive s`: at the nearest who has given up, no keeper
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
 //!   try; `chain name`: the script of that name, from the folder of this one, but from where the last one left the player: without its own start,
 //!   and with `next id` for `mission id`: set down in the ring of that mission, which the city has to offer by now, and started
 //!   there; one that is not offered within 90 s is a step that failed, and is started like any other; a lost mission is played again, up to three
-//!   times in all, and what went wrong on the way to one that was won does not count;
+//!   times in all, the last with `guard`, and what went wrong on the way to one that was won does not count;
 //!   `won s`, `lost s`: waits for its end; a lost mission ends every `drive` that comes before `lost`
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
@@ -965,7 +965,7 @@ impl Play {
                 }
             }
         } else if let Some((id, false, true)) = block
-            && (5.0..18.0).contains(&gap)
+            && (3.0..18.0).contains(&gap)
             && soul > 25.0
             && pose.at.distance(to) > 60.0
             && let Some(bike) = w.cars.iter().find(|c| c.id == id && c.half.x < 0.55)
@@ -2158,6 +2158,15 @@ fn act(
             play.prowl = prowl;
             play.part = if first || shoots { 0.0 } else { play.part + w.dt };
             done = (play.part > 3.0 || t > number(1, 30.0)).then_some(true);
+        }
+        "captive" => {
+            let gave = |m: &&Man| !m.dead && m.role != Role::Shopkeeper && matches!(m.act, Act::HandsUp | Act::Cower) && m.id != me_id;
+            let near = |m: &&Man| m.at.distance_squared(w.me.at);
+            let one = w.people.iter().filter(gave).min_by(|a, b| near(a).total_cmp(&near(b))).filter(|m| m.at.distance(w.me.at) < 14.0);
+            if let Some(m) = one {
+                play.look(&w, &mut hands, m.at + Vec3::Y * 1.1);
+            }
+            done = (t > number(1, 1.0)).then_some(one.is_some());
         }
         "face" => {
             if let Some(to) = prowl::goal(&words) {
@@ -3644,7 +3653,11 @@ impl Play {
         let (old, _, tries, before) = std::mem::take(&mut self.chapter);
         if !old.is_empty() {
             let won = self.told.over(&old) == Some(true);
-            println!("{now:7.1}  CHAPTER {old} {} at try {tries}", if won { "WON" } else { "NOT WON" });
+            println!(
+                "{now:7.1}  CHAPTER {old} {} at try {tries}{}",
+                if won { "WON" } else { "NOT WON" },
+                if tries == TRIES { ", its wounds closing" } else { "" }
+            );
             if won {
                 self.failed.truncate(before);
             } else {
@@ -3681,6 +3694,12 @@ impl Play {
         self.told.forget();
         for line in self.chapter.1.iter().rev() {
             self.steps.push_front(line.clone());
+        }
+        // The last time with wounds that close, so that the story goes on: after the lines of the script that say otherwise.
+        if self.chapter.2 == TRIES
+            && let Some(i) = self.steps.iter().position(|l| l.starts_with("next "))
+        {
+            self.steps.insert(i, "guard".into());
         }
         // Until the hospital or the police have let the player go.
         self.steps.push_front("wait 6".into());

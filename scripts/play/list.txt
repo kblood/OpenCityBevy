@@ -281,6 +281,7 @@ play/astra-boats.txt 200
 play/astra-paint.txt 300
 play/shops.txt 300
 play/robbery.txt 300
+play/robbery-customers.txt 120
 play/robbery-gun.txt 300
 play/robbery-bank.txt 300
 play/robbery-jeweller.txt 300

@@ -113,6 +113,7 @@ fn doing(act: Act, pastime: Option<Pastime>) -> Doing {
         Act::Flinch => Doing::Flinch,
         Act::Cower => Doing::Cower,
         Act::HandsUp => Doing::HandsUp,
+        Act::Lie => Doing::Lie,
         Act::Cuffed => Doing::Cuffed,
         Act::Talk => Doing::Talk,
         Act::CallPhone => Doing::CallPhone,

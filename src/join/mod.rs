@@ -23,6 +23,7 @@ pub mod citylife;
 pub mod closed;
 pub mod copter;
 pub mod custody;
+pub mod customers;
 pub mod cycling;
 pub mod den;
 pub mod doors;
@@ -101,7 +102,15 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
-        app.add_plugins((theft::TheftJoin, rob::RobJoin, guard::GuardJoin, burgle::BurgleJoin, tools::ToolsJoin, firms::FirmsJoin));
+        app.add_plugins((
+            theft::TheftJoin,
+            rob::RobJoin,
+            guard::GuardJoin,
+            customers::CustomersJoin,
+            burgle::BurgleJoin,
+            tools::ToolsJoin,
+            firms::FirmsJoin,
+        ));
         app.add_plugins(beasts::BeastsJoin);
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);

@@ -24,6 +24,8 @@ pub enum Doing {
     HandsUp,
     /// On both knees with the hands up.
     Kneel,
+    /// Face down, the hands beside the head.
+    Lie,
     Cuffed,
     Talk,
     CallPhone,

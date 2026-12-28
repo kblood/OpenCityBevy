@@ -1,0 +1,35 @@
+# The bank with people in it: the customers go from thing to thing, and with a gun one orders the whole room to the floor.
+#   node scripts/smoke.mjs --play scripts/play/robbery-customers.txt --out test-results/robbery-customers
+# Look at: somebody else than the staff inside; hands up, cowering or running; everybody face down; up again and away later.
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+place 89.97 128 0
+wait 3
+walk 89.97 145.5
+wait 1
+shot 01-from-the-door
+wait 9
+shot 02-they-shop
+give pistol 40
+wait 0.5
+grip aim
+wait 1.2
+shot 03-the-gun
+captive 1.5
+reads 2 DOWN ON THE FLOOR
+tap e
+wait 2.6
+shot 04-on-the-floor
+grip off
+wait 5
+shot 05-still-there
+state
+walk 89.97 141
+walk 89.97 129
+wait 8
+shot 06-they-come-out
+state
+stars 0

@@ -485,6 +485,10 @@ impl Figure {
         if !(n.doing.free() || n.doing == Doing::GetOut) || place != Place::Ground {
             self.rising = None;
         }
+        if self.doing == Doing::Lie && n.doing.free() && place == Place::Ground {
+            // Up again over the hands and knees, on the spot.
+            (self.rising, self.t, self.twist, self.shift) = (Some("recover-front"), 0.0, 0.0, Vec3::ZERO);
+        }
         let rise = self.rising.map_or(1.0, |_| smooth((self.t / RISE_SECONDS - 0.25) / 0.7));
         let at = n.at + self.shift * (1.0 - rise);
         let load = self.load(n);
@@ -813,7 +817,7 @@ impl Figure {
             _ if n.water.is_some() || load.is_some() => "",
             Doing::CallPhone => "phone",
             _ if n.gun.is_some() && !n.wields.is_empty() => n.wields,
-            Doing::HandsUp | Doing::Kneel | Doing::Cuffed | Doing::Cower | Doing::Talk => "",
+            Doing::HandsUp | Doing::Kneel | Doing::Lie | Doing::Cuffed | Doing::Cower | Doing::Talk => "",
             Doing::Sit | Doing::GetIn | Doing::GetOut | Doing::Limp => "",
             Doing::Film { .. } | Doing::Umbrella(_) | Doing::Guitar | Doing::Eat { .. } | Doing::Jog => "",
             Doing::Snack | Doing::Take | Doing::Patch => "",
@@ -869,6 +873,7 @@ impl Figure {
             Doing::Cower => "cower",
             Doing::HandsUp => "hands-up",
             Doing::Kneel => "kneel-up",
+            Doing::Lie => "lie",
             Doing::Cuffed => "cuffed",
             Doing::Talk => "talk",
             Doing::CallPhone => "phone",
@@ -934,7 +939,7 @@ impl Figure {
         let two = matches!(self.hold(), Some(Hold::Long | Hold::Bat));
         let round = |fists: bool| matches!(load, Some(Load::Thing(h)) if h.fists == fists);
         let flat = matches!(load, Some(Load::Box(_))) || round(false) || self.rising.is_some() || n.water.is_some();
-        let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Kneel | Doing::Cower | Doing::Talk);
+        let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Kneel | Doing::Lie | Doing::Cower | Doing::Talk);
         for (i, g) in self.grip.iter_mut().enumerate() {
             let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. })) || round(true);
             let closed = fist || grips || busy.grips(i) || if i == self.armed { holds } else { two || holds && n.doing.aim().is_some() };

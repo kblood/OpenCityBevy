@@ -293,6 +293,7 @@ fn everybody(folk: &Folk, cars: &[Car<Entity>], now: f64) -> Vec<Someone<Entity>
             (Some((c, seat)), _) => Pose::Seat(c.hips(seat, p.body.at)),
             _ if p.dead.is_some() || p.fight.down(now) => Pose::Lying,
             (_, Some(head)) => Pose::Low(head),
+            _ if *p.act == Act::Lie => Pose::Lying,
             _ if p.kneels => Pose::Kneeling,
             _ => Pose::Standing,
         };

@@ -1562,6 +1562,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 (Doing::Cower, ""),
                 (Doing::HandsUp, ""),
                 (Doing::Kneel, ""),
+                (Doing::Lie, ""),
                 (Doing::Cuffed, ""),
                 (Doing::Talk, ""),
                 (Doing::CallPhone, ""),
