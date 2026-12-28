@@ -38,7 +38,7 @@ fn posture(
             (playing && arms > 0.05).then(|| poses::reaching(arms))
         }
         Does::Play { who, .. } if joined.is_some_and(|m| m.id == g.venue) => {
-            let arm = joined.filter(|m| m.side != who).map(|m| m.arm)?;
+            let arm = joined.filter(|m| !m.both && m.side != who).map(|m| m.arm)?;
             let stands = flat(body.velocity).length() < 1.2;
             arm.map(poses::swinging).or_else(|| stands.then(poses::ready))
         }

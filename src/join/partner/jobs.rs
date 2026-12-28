@@ -6,6 +6,7 @@
 
 use super::{super::rob::Robberies, super::sitting::Sitting, *};
 use oc_economy::wants as economy;
+use oc_leisure::wants as fun;
 use oc_police::wants as police;
 
 /// So near the player a keeper with their hands up is one the two of them rob.
@@ -217,6 +218,51 @@ pub(super) fn sits_with(
         p.bonds[friend].day = day;
         p.bond(friend, 3);
         say(&mut talk, friend, ends);
+    }
+}
+
+/// So near the player they are asked for a game, and so long they go on with one that has begun.
+const ASKED: f32 = 14.0;
+/// The games for fun learn who is there to play against, and we learn where they are to go.
+pub(super) fn plays_with(
+    mut p: ResMut<Partner>,
+    clock: Res<Clock>,
+    (mut friend, goes): (ResMut<fun::Friend>, Res<fun::FriendGoes>),
+    mut over: MessageReader<fun::Friendly>,
+    player: Query<(&Body, Has<Seated>), With<Player>>,
+    folk: Query<(&Body, Has<Seated>, Has<Dead>), Without<Player>>,
+    mut talk: MessageWriter<Say>,
+) {
+    let p = &mut *p;
+    let who = p.follows();
+    let runs = goes.0.is_some();
+    let ready = who.zip(player.single().ok()).filter(|(who, (me, seated))| {
+        // A course of golf is long, and so is a court.
+        let far = if runs { 60.0 } else { ASKED };
+        !seated && folk.get(*who).is_ok_and(|(b, rides, dead)| !rides && !dead && b.at.distance(me.at) < far)
+    });
+    let Some(n) = &mut p.now else {
+        friend.set_if_neq(fun::Friend(None));
+        return;
+    };
+    let f = &FRIENDS[n.friend];
+    friend.set_if_neq(fun::Friend(ready.map(|(who, _)| fun::Mate { who, name: f.name, skill: f.games })));
+    if ready.is_none() || !runs {
+        if n.plays.take().is_some() {
+            n.walker = default();
+        }
+    } else {
+        n.plays = goes.0;
+    }
+    let i = n.friend;
+    if let Some(end) = over.read().last() {
+        let line = f.after[usize::from(!end.won)];
+        say(&mut talk, i, line);
+        let day = clock.day + 1;
+        if p.bonds[i].played != day {
+            p.bonds[i].played = day;
+            p.bond(i, 3);
+        }
     }
 }
 

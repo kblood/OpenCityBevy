@@ -325,3 +325,4 @@ play/partner-robs.txt 200
 play/partner-lures.txt 220
 play/partner-bench.txt 120
 play/partner-seats.txt 240
+play/partner-games.txt 220

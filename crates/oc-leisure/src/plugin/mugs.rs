@@ -105,6 +105,13 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
             }
             News::Point(Some(side)) => out.tell(if side == Side::Me { "arcade_good" } else { "arcade_bad" }, 0.4, 1.0),
             News::Point(None) => s.word.say("Nobody has the point."),
+            News::Over(side) if let Some(mate) = &l.mate => {
+                s.result = Some(out.friendly(mate, side == Side::Me));
+                if side == Side::Me {
+                    bench.drinks = Some(0.0);
+                    l.drink += DRINK;
+                }
+            }
             News::Over(Side::Me) => {
                 let wins = l.book.best("mugs").unwrap_or(0) + 1;
                 l.book.note("mugs", wins, false);

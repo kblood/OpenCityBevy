@@ -37,7 +37,7 @@ impl Court {
 impl Leisure {
     /// How good the next rival is.
     pub(super) fn level(&self) -> f32 {
-        (self.book.best("tennis").unwrap_or(0) as f32 / MASTER).min(1.0) * 0.8
+        self.against(1, (self.book.best("tennis").unwrap_or(0) as f32 / MASTER).min(1.0)) * 0.8
     }
 }
 
@@ -47,13 +47,18 @@ pub(crate) struct Set {
     /// The court as seen from the player's side, and which side that is.
     court: Court,
     side: u8,
+    /// Who came along with the player, if it is against them.
+    mate: Option<Entity>,
 }
 impl Set {
-    pub(super) fn new(court: &Court, player: Vec3, level: f32) -> Option<Set> {
-        court.players?;
+    /// Against one of those who play there, or against somebody the player brings.
+    pub(super) fn new(court: &Court, player: Vec3, level: f32, mate: Option<Entity>) -> Option<Set> {
+        if mate.is_none() {
+            court.players?;
+        }
         let side = (court.own(player).y > 0.0) as u8;
         let court = Court { yaw: court.yaw + PI * side as f32, ..*court };
-        Some(Set { rules: Tennis::new(level), court, side })
+        Some(Set { rules: Tennis::new(level), court, side, mate })
     }
     pub(super) fn again(&mut self, level: f32) {
         self.rules = Tennis::new(level);
@@ -63,6 +68,9 @@ impl Set {
     }
     /// The one who plays on, as long as both are there.
     pub(super) fn rival(&self, courts: &Courts) -> Option<Entity> {
+        if self.mate.is_some() {
+            return self.mate;
+        }
         let court = courts.0.iter().find(|c| c.id == self.court.id)?;
         Some(court.players?[1 - self.side as usize])
     }
@@ -108,7 +116,14 @@ fn arms(stroke: Stroke, p: f32) -> ([Vec3; 2], Vec3) {
     }
 }
 
-pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, show: &mut Playing, out: &mut Out) -> Option<Turn> {
+pub(super) fn play(
+    l: &mut Leisure,
+    s: &mut Session,
+    now: &Now,
+    rival: &Body,
+    show: &mut Playing,
+    out: &mut Out,
+) -> Option<(Turn, Option<Grip>)> {
     let Game::Tennis(set) = &mut s.game else { return None };
     let (me, other) = (set.court.own(now.body.at), set.court.own(rival.at));
     let mut keys = now.keys;
@@ -130,7 +145,9 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
             News::Over(won) => {
                 let [mine, theirs] = set.rules.points;
                 let mut text = format!("{} {mine} to {theirs}.", if won { "You win" } else { "You lose" });
-                if won {
+                if let Some(mate) = &l.mate {
+                    out.friendly(mate, won);
+                } else if won {
                     let wins = l.book.best("tennis").unwrap_or(0) + 1;
                     l.book.note("tennis", wins, false);
                     if l.book.pays("tennis", now.clock.day) {
@@ -217,9 +234,27 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
     // From behind the baseline one sees all the way to the fence, so the picture stays there when the player runs back.
     let from = set.city(Vec2::new(me.x, me.y.max(-crate::tennis::BASE)));
     show.camera = Some(Camera { anchor: over(from, now.body.at.y + 2.5), back: 10.6, fov: 46.0 });
-    let turn = Turn { id: set.court.id, side: set.side, goal: set.city(game.goal), pace: game.pace, arm: game.arm() };
+    let turn = Turn {
+        id: set.court.id,
+        side: set.side,
+        goal: set.city(game.goal),
+        pace: game.pace,
+        arm: game.arm(),
+        guest: set.mate.is_some(),
+        looks: set.court.yaw + PI,
+    };
+    // Those who play there have a racket of their own; a friend is lent one.
+    let theirs = set.mate.map(|_| {
+        let (hands, points) = turn.arm.map_or((ready, vec3(-0.5, 0.5, 0.7).normalize()), |p| arms(Stroke::Fore, p));
+        let turned = Quat::from_rotation_y(rival.yaw) * Quat::from_rotation_arc(Vec3::NEG_Y, points);
+        let racket = at(before(rival.at, rival.yaw, hands[1])).with_rotation(turned);
+        (racket, Grip { at: hands, yaw: rival.yaw, fists: true, bent: false })
+    });
 
     l.show(Prop::Racket, racket);
+    if let Some((racket, _)) = theirs {
+        l.show(Prop::Racket, racket);
+    }
     l.show(Prop::TennisBall, at(ball).with_scale(Vec3::splat(grown)));
     if let Some(p) = mark {
         l.show(Prop::Spot, at(over(p, floor)));
@@ -227,5 +262,5 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
     if let Some(p) = aims {
         l.show(Prop::Spot, at(over(p, floor)).with_scale(Vec3::new(1.6, 1.0, 1.6)));
     }
-    Some(turn)
+    Some((turn, theirs.map(|t| t.1)))
 }

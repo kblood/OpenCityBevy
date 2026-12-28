@@ -154,7 +154,7 @@ fn courts(courts: Res<Courts>, turn: Res<fun::Match>, mut open: ResMut<fun::Cour
         let one = |c: &Open| fun::Court { id: c.id, at: c.at, yaw: c.yaw, players: c.players };
         open.set_if_neq(fun::Courts(courts.0.iter().map(one).collect()));
     }
-    let with = |t: fun::Turn| Match { id: t.id, side: t.side, goal: t.goal, pace: t.pace, arm: t.arm };
+    let with = |t: fun::Turn| Match { id: t.id, side: t.side, both: t.guest, goal: t.goal, pace: t.pace, arm: t.arm };
     joined.set_if_neq(Joined(turn.0.map(with)));
 }
 

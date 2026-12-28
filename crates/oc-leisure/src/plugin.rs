@@ -32,7 +32,10 @@ use crate::{
     records::{BOX, Book, ORDER, Order},
     tennis as rules,
     toss::{self, Toss},
-    wants::{self, AppShut, Blocks, Courts, Hips, Laden, Lamps, MarkMap, Match, OnPhone, OpenApp, Partner, Picture, Playing, Prop},
+    wants::{
+        self, AppShut, Blocks, Courts, FriendGoes, Hips, Laden, Lamps, MarkMap, Match, Mate, OnPhone, OpenApp, Partner, Picture, Playing,
+        Prop,
+    },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -63,6 +66,9 @@ impl Plugin for LeisurePlugin {
             .add_message::<AppShut>()
             .add_message::<MarkMap>()
             .add_message::<wants::Parcel>()
+            .add_message::<wants::Friendly>()
+            .init_resource::<wants::Friend>()
+            .init_resource::<wants::FriendGoes>()
             .init_resource::<wants::Doors>()
             .init_resource::<wants::Arms>()
             .init_resource::<wants::Errand>()
@@ -205,6 +211,8 @@ pub struct Leisure {
     posts: [keepers::Post; places::KEEPERS.len()],
     /// Which of the keepers plays against the player, and where they go for it.
     rival: Option<(usize, pool::Goal)>,
+    /// The player's friend, while the game that runs is against them.
+    mate: Option<Mate>,
     /// The fish buyer's menu is open, with its last word.
     desk: Option<stall::Desk>,
     /// The page on the phone.
@@ -234,6 +242,7 @@ impl Default for Leisure {
             scene: Vec::with_capacity(MOST_PROPS),
             posts: Default::default(),
             rival: None,
+            mate: None,
             desk: None,
             app: None,
             towed: None,
@@ -277,8 +286,15 @@ struct Out<'w> {
     sound: MessageWriter<'w, PlaySound>,
     effect: MessageWriter<'w, Effect>,
     teleport: MessageWriter<'w, Teleport>,
+    friendly: MessageWriter<'w, wants::Friendly>,
 }
 impl Out<'_> {
+    /// A game against a friend is over, and nobody pays: what is said of it.
+    fn friendly(&mut self, mate: &Mate, won: bool) -> String {
+        self.friendly.write(wants::Friendly { won });
+        self.tell(if won { "won" } else { "lost" }, 0.6, 1.0);
+        if won { "You win.".into() } else { format!("{} wins.", mate.name) }
+    }
     fn play(&mut self, name: &str, at: Vec3, volume: f32, pitch: f32) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch });
     }
@@ -356,7 +372,7 @@ fn offer(
     mut l: ResMut<Leisure>,
     (mut pressed, mut prompt, mut menu): (ResMut<Pressed>, ResMut<Prompt>, ResMut<Menu>),
     (town, wallet, wanted, clock): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Clock>),
-    (held, laden, courts): (Res<Held>, Res<Laden>, Res<Courts>),
+    (held, laden, courts, friend): (Res<Held>, Res<Laden>, Res<Courts>, Res<wants::Friend>),
     (player, view): (Query<Hero, With<Player>>, Res<View>),
     boats: Boats,
     mut out: Out,
@@ -421,8 +437,12 @@ fn offer(
 
     let court = courts.0.iter().find(|c| c.holds(body.at));
     let Some(fun) = places::near(body.at).map(|n| n.0).or(court.map(|c| Fun::Tennis(c.id))) else { return };
-    let set = court.filter(|_| matches!(fun, Fun::Tennis(_))).and_then(|c| tennis::Set::new(c, body.at, l.level()));
-    if matches!(fun, Fun::Tennis(_)) && set.is_none() {
+    // The same against a friend, who wants no money.
+    let versus = friend.0.and_then(|m| Some((m, fun.for_two()?)));
+    let court = court.filter(|_| matches!(fun, Fun::Tennis(_)));
+    let mut set = court.and_then(|c| tennis::Set::new(c, body.at, l.level(), None));
+    let nobody = matches!(fun, Fun::Tennis(_)) && set.is_none();
+    if nobody && versus.is_none() {
         l.ask(&mut prompt, RANK, "Nobody to play with now");
         return;
     }
@@ -430,11 +450,16 @@ fn offer(
         l.ask(&mut prompt, RANK, "Not with the police after you");
         return;
     }
-    if !l.staffed(fun) {
+    let staffed = !nobody && l.staffed(fun);
+    if !staffed && versus.is_none() {
         l.ask(&mut prompt, RANK, "Nobody is here");
         return;
     }
-    let mut text = l.tells(fun);
+    let mut text = if staffed { l.tells(fun) } else { String::new() };
+    if let Some((mate, _)) = versus {
+        let name = mate.name.to_uppercase();
+        text += &if staffed { format!(" · {{reload}}  AGAINST {name}") } else { format!("{{reload}}  PLAY AGAINST {name}") };
+    }
     let pot = l.pot_near(flat(body.at)).filter(|_| matches!(fun, Fun::Pier(_)));
     if let Some(i) = pot {
         text += &format!(" · {{reload}}  {}", l.pot_hint(i, &clock));
@@ -450,8 +475,14 @@ fn offer(
         begin(&mut pressed);
         return;
     }
-    if !l.shown || !pressed.now(Action::Interact) {
+    let mate = versus.filter(|_| pressed.now(Action::Reload));
+    if !l.shown || mate.is_none() && !(staffed && pressed.now(Action::Interact)) {
         return;
+    }
+    l.mate = mate.map(|m| m.0);
+    let fun = mate.map_or(fun, |m| m.1);
+    if let (Some((mate, _)), Some(court)) = (mate, court) {
+        set = tennis::Set::new(court, body.at, l.level(), Some(mate.who));
     }
     if fun == Fun::Stall {
         l.desk = Some(stall::Desk::default());
@@ -535,6 +566,7 @@ fn why(fun: Fun) -> &'static str {
 impl Leisure {
     fn price(&self, fun: Fun) -> i64 {
         match fun {
+            _ if self.mate.is_some() => 0,
             Fun::Arcade(_) => COIN,
             Fun::Range | Fun::Golf | Fun::GolfDuel | Fun::Darts | Fun::Table(2) => FEE,
             Fun::Pool => STAKE,
@@ -549,22 +581,28 @@ impl Leisure {
             Fun::Arcade(i) => Game::Arcade(i, (arcade::TITLES[i].new)(self.chance.roll().into())),
             Fun::Range => Game::Range(Range::default()),
             Fun::Lights => Game::Lights(Lights::new(&mut self.chance)),
-            Fun::HoopsDuel => Game::Hoops(Hoops::duel(0.35 + 0.5 * self.wins("hoops-duel"))),
+            Fun::HoopsDuel => Game::Hoops(Hoops::duel(0.35 + 0.5 * self.against(1, self.wins("hoops-duel")))),
             Fun::Toss => Game::Toss(Toss::new(&mut self.chance)),
             Fun::Golf => Game::Golf(Golf::default(), None),
-            Fun::GolfDuel => Game::Golf(Golf::default(), Some(Box::new(golf::Rival::new(0.1 + 0.8 * self.wins("golf-duel"))))),
+            Fun::GolfDuel => {
+                Game::Golf(Golf::default(), Some(Box::new(golf::Rival::new(0.1 + 0.8 * self.against(2, self.wins("golf-duel"))))))
+            }
             Fun::Pool => {
                 let skill = self.skill();
                 Game::Pool(Box::new(pool::Table::new(&mut self.chance, skill)))
             }
             Fun::Darts => Game::Darts(Box::new(darts::Match::new(self.darts_skill()))),
             Fun::Table(i) => {
-                let wins = self.book.best(tables::GAMES[i].0).unwrap_or(0);
-                Game::Table(Box::new(tables::Seat::new(i, wins, &mut self.chance)))
+                let skill = self.against(3, tables::skill(self.book.best(tables::GAMES[i].0).unwrap_or(0)));
+                Game::Table(Box::new(tables::Seat::new(i, skill, &mut self.chance)))
             }
-            Fun::Mugs => Game::Mugs(Box::new(mugs::Bench::new(0.1 + 0.8 * self.wins("mugs")))),
+            Fun::Mugs => Game::Mugs(Box::new(mugs::Bench::new(0.1 + 0.8 * self.against(3, self.wins("mugs"))))),
             Fun::Pier(i) => Game::Fish(Fishing::new(Spot { waters: PIERS[i].waters, pier: Some(i) }, self.book.tackle())),
         }
+    }
+    /// How good the other one is: a friend as they are, by the kind of game, or the regular as good as the player made them.
+    fn against(&self, kind: usize, regular: f32) -> f32 {
+        self.mate.map_or(regular, |m| m.skill[kind])
     }
     /// How far the player has come against somebody, from 0 to 1.
     fn wins(&self, game: &str) -> f32 {

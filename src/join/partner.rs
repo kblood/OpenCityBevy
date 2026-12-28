@@ -78,11 +78,15 @@ struct Friend {
     /// How well they shoot.
     skill: f32,
     /// How far they see trouble coming.
+    /// With cue and dart, at tennis and basketball, with the golf club, and at a table, from 0 to 1.
+    games: [f32; 4],
     eyes: f32,
     /// Health they can take.
     full: f32,
     /// On a bench: when they sit down, after a while, and at the end.
     says: [&'static str; 3],
+    /// After a game the player has won, and after one they have won.
+    after: [&'static str; 2],
 }
 const FRIENDS: [Friend; 3] = [
     Friend {
@@ -90,27 +94,33 @@ const FRIENDS: [Friend; 3] = [
         seed: 40_011,
         about: "Shoots straight.",
         skill: 0.75,
+        games: [0.75, 0.55, 0.5, 0.35],
         eyes: 35.0,
         full: 120.0,
         says: ["Feet up. Finally.", "I used to fix clocks, you know.", "We should do this more often."],
+        after: ["Beaten. I want another go.", "Still got it."],
     },
     Friend {
         name: "Robin",
         seed: 40_122,
         about: "Sees trouble before it sees you.",
         skill: 0.5,
+        games: [0.45, 0.35, 0.7, 0.8],
         eyes: 75.0,
         full: 110.0,
         says: ["Nobody behind us. I checked.", "That pigeon has been here since noon.", "I sleep better since I know you."],
+        after: ["I saw that coming. Too late.", "You blinked. I saw it."],
     },
     Friend {
         name: "Kim",
         seed: 40_233,
         about: "Takes a lot before going down.",
         skill: 0.55,
+        games: [0.35, 0.75, 0.3, 0.5],
         eyes: 35.0,
         full: 200.0,
         says: ["Good bench. Holds me.", "My mother thinks I sell carpets.", "You are all right, you."],
+        after: ["Good game. You buy nothing today.", "Ha! Once more?"],
     },
 ];
 
@@ -136,8 +146,9 @@ struct Bond {
     owed: i64,
     /// They sit at the station until somebody pays that, or until they come out by themselves.
     bail: i64,
-    /// The last day the two sat together, counted from 1.
+    /// The last day the two sat together, counted from 1; and the last one they played against each other.
     day: u32,
+    played: u32,
 }
 
 #[derive(Resource, Default)]
@@ -166,6 +177,8 @@ struct Now {
     foe: Option<(Entity, f64)>,
     armed: bool,
     shot: f32,
+    /// Where the game goes on that they play against the player, which way they look there, and how fast they run.
+    plays: Option<(Vec2, f32, f32)>,
     /// Seconds on the ground, and how long the player has been helping.
     down: Option<(f32, Option<f32>)>,
     warned: f64,
@@ -195,6 +208,7 @@ impl Now {
             friend,
             order: Order::Follow,
             walker: default(),
+            plays: None,
             walks: true,
             asked: 0.0,
             seat: 1,
@@ -262,7 +276,7 @@ impl Plugin for PartnerJoin {
                 Update,
                 (
                     (load, menu, comes, grudges, points_out).chain(),
-                    (jobs::takings, jobs::covers, minds, jobs::lures, wheel::drives, looks_out, jobs::sits_with).chain(),
+                    (jobs::takings, jobs::covers, minds, jobs::lures, wheel::drives, looks_out, jobs::sits_with, jobs::plays_with).chain(),
                 )
                     .chain()
                     .in_set(Phase::Think)
@@ -1027,6 +1041,23 @@ fn minds(
     }
 
     if sitting.has(n.who) {
+        return;
+    }
+
+    // ---- in a game against the player
+    if let Some((to, face, most)) = n.plays {
+        let off = to - at;
+        let gap = off.length();
+        let speed = if gap > 0.04 { (gap * 5.0).min(if gap > 3.0 { most.max(3.6) } else { most.min(3.6).max(1.7) }) } else { 0.0 };
+        // Straight there, or round what is between.
+        let near = plans(&cars, body.at);
+        let way = if gap < 0.8 || nav::clear(&town.solids, body.at, to, &near) {
+            off.normalize_or_zero()
+        } else {
+            n.walker.way(&town.solids, &near, body.at, to, now, clock.dt, &mut 1)
+        };
+        act.set_if_neq(Act::Move);
+        *walk = Walk { way, speed: if way == Vec2::ZERO { 0.0 } else { speed }, face: Some(face), jump: false };
         return;
     }
 

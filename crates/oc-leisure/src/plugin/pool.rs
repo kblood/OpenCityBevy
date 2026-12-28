@@ -67,7 +67,7 @@ pub(super) const VIEW: (f32, f32, f32) = (FRAC_PI_2, DOWN, 1.4);
 
 impl Leisure {
     pub(super) fn skill(&self) -> f32 {
-        0.1 + 0.85 * (self.book.best("pool").unwrap_or(0) as f32 / MASTER).min(1.0)
+        self.against(0, 0.1 + 0.85 * (self.book.best("pool").unwrap_or(0) as f32 / MASTER).min(1.0))
     }
     /// Over the cloth at a place of the table.
     fn cloth(&self, p: Vec2, high: f32) -> Vec3 {
@@ -171,7 +171,9 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
                 }
             }
             News::Over(winner, why) => {
-                let end = if winner == Side::Me {
+                let end = if let Some(mate) = &l.mate {
+                    out.friendly(mate, winner == Side::Me)
+                } else if winner == Side::Me {
                     let wins = l.book.best("pool").unwrap_or(0) + 1;
                     l.book.note("pool", wins, false);
                     out.pay(2 * STAKE, "A win at pool");

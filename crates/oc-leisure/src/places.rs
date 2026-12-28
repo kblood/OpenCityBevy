@@ -35,6 +35,17 @@ pub enum Fun {
     /// A mug along the long table.
     Mugs,
 }
+impl Fun {
+    /// The same as a game for two, if there is one.
+    pub fn for_two(self) -> Option<Fun> {
+        match self {
+            Fun::Hoops | Fun::HoopsDuel => Some(Fun::HoopsDuel),
+            Fun::Golf | Fun::GolfDuel => Some(Fun::GolfDuel),
+            Fun::Tennis(_) | Fun::Pool | Fun::Darts | Fun::Table(_) | Fun::Mugs => Some(self),
+            Fun::Toss | Fun::Arcade(_) | Fun::Range | Fun::Lights | Fun::Pier(_) | Fun::Stall => None,
+        }
+    }
+}
 
 /// A place to fish from: where one stands, about how high, and which way the water is.
 pub struct Pier {

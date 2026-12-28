@@ -1,0 +1,70 @@
+# The player plays pool, a table game and tennis against the friend who came along.
+#   node scripts/smoke.mjs --play scripts/play/partner-games.txt --out test-results/partner-games
+# Look at: the friend walks to the table by themselves, holds the cue, the regular stands aside, two rackets on the court.
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 13
+cash 5
+place 99 66 -150
+wait 2
+tap t
+wait 0.8
+choose Friends
+wait 0.6
+choose Ring Kim
+partner near 45
+walk 97.3 62.1
+wait 1
+reads 20 AGAINST KIM
+tap r
+wait 3
+shot 01-to-the-ball
+hold space 1.1
+wait 0.2
+shot 02-the-break
+wait 12
+shot 03-they-go-to-it
+wait 5
+shot 04-they-aim
+wait 4
+shot 05-later
+tap e
+wait 2
+walk 90.2 71.2
+walk 90.2 68.5
+turn 180 0
+reads 20 AGAINST KIM
+tap r
+wait 9
+shot 06-pairs
+tap fire
+wait 0.8
+hold d 0.3
+wait 0.2
+tap fire
+wait 6
+shot 07-they-turn-some
+tap e
+wait 1
+# ---- tennis: both who play there make room
+place 172 403 90
+partner near 60
+wait 1
+reads 20 AGAINST KIM
+tap r
+wait 9
+shot 08-on-the-court
+hold space 0.65
+wait 0.9
+shot 09-the-service
+wait 0.5
+shot 10-it-comes-back
+wait 6
+shot 11-after-the-point
+tap e
+wait 2
+partner near 40
+shot 12-together-again

@@ -297,7 +297,7 @@ pub(super) fn minds(
                 Does::Play { who, on } => {
                     let (to, look, pace) = match joined {
                         // Whoever makes room for the player looks on from beside the net.
-                        Some(m) if m.side == who => {
+                        Some(m) if m.both || m.side == who => {
                             let aside = on.place(Vec2::new(7.1, if who == 0 { -2.2 } else { 2.2 }));
                             let to = on.at - at;
                             (aside, to.x.atan2(to.y), 2.2)

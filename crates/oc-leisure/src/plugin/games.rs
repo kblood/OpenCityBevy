@@ -129,11 +129,12 @@ fn hung(catch: &fish::Catch, hook: Vec3, eye: Vec3, time: f32) -> Transform {
 pub(super) fn play(
     mut l: ResMut<Leisure>,
     (clock, town, view, wallet, wanted, hips): (Res<Clock>, Res<Town>, Res<View>, Res<Wallet>, Res<Wanted>, Res<Hips>),
-    (mut pressed, mut playing, mut matched, mut partner, courts): (
+    (mut pressed, mut playing, mut matched, mut partner, mut goes, courts): (
         ResMut<Pressed>,
         ResMut<Playing>,
         ResMut<Match>,
         ResMut<Partner>,
+        ResMut<FriendGoes>,
         Res<Courts>,
     ),
     player: Query<Hero, With<Player>>,
@@ -149,6 +150,7 @@ pub(super) fn play(
     if partner.0.is_some() {
         partner.0 = None;
     }
+    goes.set_if_neq(FriendGoes(None));
     l.rival = None;
     let mut beside = None;
     let Ok((me, body, act, seated, dead)) = player.single() else {
@@ -171,12 +173,15 @@ pub(super) fn play(
     };
     // The other player may be frightened away.
     let rival = match &s.game {
+        Game::Fish(_) | Game::Pot(_) | Game::Toss(_) | Game::Range(_) | Game::Lights(_) | Game::Arcade(..) => None,
+        Game::Hoops(g) if g.rival.is_none() => None,
+        Game::Golf(_, None) => None,
+        _ if let Some(mate) = &l.mate => Some(mate.who),
         Game::Tennis(set) => set.rival(&courts),
         Game::Pool(_) | Game::Darts(_) => l.posts[places::RIVAL].who(),
         Game::Table(_) | Game::Mugs(_) => l.posts[places::HOST].who(),
-        Game::Hoops(g) if g.rival.is_some() => l.posts[places::SHOOTER].who(),
-        Game::Golf(_, Some(_)) => l.posts[places::PUTTER].who(),
-        _ => None,
+        Game::Hoops(_) => l.posts[places::SHOOTER].who(),
+        Game::Golf(..) => l.posts[places::PUTTER].who(),
     };
     let rival = rival.and_then(|e| Some((e, people.get(e).ok()?)));
     let both = match &s.game {
@@ -187,6 +192,7 @@ pub(super) fn play(
     let alone = both && rival.is_none();
     if alone {
         let stake = match &s.game {
+            _ if l.mate.is_some() => 0,
             Game::Table(t) if t.which == 2 => FEE,
             Game::Pool(_) => STAKE,
             Game::Darts(_) | Game::Golf(..) => FEE,
@@ -274,7 +280,15 @@ pub(super) fn play(
         Game::Lights(_) => follow(l, &mut s, &now, &mut show, &mut out),
         Game::Arcade(..) => arcade(l, &mut s, &now, &mut show, &mut out),
         Game::Tennis(_) => {
-            matched.0 = rival.and_then(|r| tennis::play(l, &mut s, &now, r.1, &mut show, &mut out));
+            if let Some((who, body)) = rival
+                && let Some((turn, hands)) = tennis::play(l, &mut s, &now, body, &mut show, &mut out)
+            {
+                matched.0 = Some(turn);
+                if let Some(hands) = hands {
+                    beside = Some((who, hands));
+                    goes.0 = Some((turn.goal, turn.looks, turn.pace));
+                }
+            }
         }
         Game::Pool(_) | Game::Darts(_) | Game::Table(_) | Game::Mugs(_) => {
             let (keeper, play) = match s.game {
@@ -299,6 +313,12 @@ pub(super) fn play(
     }
     if !was_over {
         s.ended = s.time;
+    }
+    if let Some(mate) = &l.mate {
+        if let Some((_, (to, face))) = l.rival.take() {
+            goes.0 = Some((to, face, 3.6));
+        }
+        show.title = show.title.replace("they", mate.name);
     }
     if let Some(result) = &s.result {
         show.text.clone_from(result);
@@ -675,6 +695,12 @@ fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show
             hoops::News::Over(points) if game.rival.is_some() => {
                 let score = format!("{points} to {}.", game.theirs);
                 let end = match points.cmp(&game.theirs) {
+                    order
+                        if order.is_ne()
+                            && let Some(mate) = &l.mate =>
+                    {
+                        format!(" {}", out.friendly(mate, order.is_gt()))
+                    }
                     std::cmp::Ordering::Greater => won(l, "hoops-duel", 10, now.clock.day, out),
                     std::cmp::Ordering::Less => " They win.".into(),
                     std::cmp::Ordering::Equal => " Nobody wins.".into(),
@@ -923,6 +949,13 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show:
             golf::News::Over(total) if other.is_some() => {
                 let theirs = other.as_ref().map_or(0, |r| r.game.total());
                 let end = match total.cmp(&theirs) {
+                    order if let Some(mate) = &l.mate => {
+                        if order.is_eq() {
+                            "Nobody wins.".into()
+                        } else {
+                            out.friendly(mate, order.is_lt())
+                        }
+                    }
                     std::cmp::Ordering::Less => {
                         let wins = l.book.best("golf-duel").unwrap_or(0) + 1;
                         l.book.note("golf-duel", wins, false);

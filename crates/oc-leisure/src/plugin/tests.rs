@@ -937,3 +937,99 @@ fn a_parcel_goes_from_the_desk_to_a_shop() {
     }
     assert_eq!(t.get::<Leisure>().book.best("courier"), Some(2));
 }
+
+/// A friend beside the player, whom core moves to where the game wants them.
+fn brings(t: &mut Test, at: Vec3) -> Entity {
+    let body = Body { at, half: Vec3::new(0.3, 0.9, 0.3), ..default() };
+    let who = t.app.world_mut().spawn((body, Person { role: Role::Story, seed: 9 }, Act::Move, Walk::default())).id();
+    t.get_mut::<wants::Friend>().0 = Some(Mate { who, name: "Kim", skill: [0.5; 4] });
+    let walks = move |goes: Res<FriendGoes>, mut folk: Query<(&Body, &mut Walk)>| {
+        let Ok((body, mut walk)) = folk.get_mut(who) else { return };
+        *walk = goes.0.map_or(Walk::default(), |(to, face, _)| {
+            let off = to - flat(body.at);
+            Walk { way: off.normalize_or_zero(), speed: (off.length() * 5.0).min(3.6), face: Some(face), jump: false }
+        });
+    };
+    t.app.add_systems(Update, walks.after(Phase::Think).before(Phase::Move));
+    t.run(2);
+    who
+}
+
+#[test]
+fn a_friend_plays_pool_for_nothing_and_the_regular_makes_room() {
+    use crate::{
+        places::{KEEPERS, POOL, RIVAL},
+        pool::Side,
+        wants::Partner,
+    };
+    let mut t = Test::new(over(POOL + Vec2::new(0.7, 2.05), 0.0), 3);
+    let kim = brings(&mut t, over(POOL + Vec2::new(2.0, 3.0), 0.0));
+    let text = t.get::<Prompt>().text.clone();
+    assert!(text.contains("POOL FOR $10") && text.contains("AGAINST KIM"), "{text}");
+    // There is no money for a game with the regular, but none is asked for here.
+    t.tap(Action::Reload, 1);
+    assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, 3));
+    t.run(60);
+    assert_eq!(t.get::<Partner>().0.map(|p| p.0), Some(kim));
+    assert!(t.get::<Playing>().title.contains("Kim"), "{}", t.get::<Playing>().title);
+    let regular = t.get::<Leisure>().posts[RIVAL].who().unwrap();
+    let off = flat(t.app.world().get::<Body>(regular).unwrap().at).distance(KEEPERS[RIVAL].at);
+    assert!(off > 2.0, "in the way: {off}");
+    // It is their turn.
+    if let Some(Session { game: Game::Pool(table), .. }) = &mut t.get_mut::<Leisure>().session {
+        table.game.turn = Side::Rival;
+    }
+    let mut strikes = false;
+    for _ in 0..600 {
+        t.run(1);
+        let l = t.get::<Leisure>();
+        strikes |= matches!(&l.session, Some(Session { game: Game::Pool(p), .. }) if p.game.rolling);
+    }
+    assert!(strikes, "Kim never plays");
+    // They are called away: the game is over, and nothing is paid back.
+    t.app.world_mut().despawn(kim);
+    t.run(2);
+    assert_eq!((t.plays().0, t.get::<Wallet>().cash, t.get::<FriendGoes>().0), (false, 3, None));
+}
+
+#[test]
+fn a_duel_with_a_friend_ends_without_money_and_is_told() {
+    let mut t = Test::new(over(places::KEEPERS[places::SHOOTER].at + Vec2::Y, 0.0), 20);
+    brings(&mut t, over(places::COURT, 0.0));
+    t.tap(Action::Reload, 1);
+    assert!(t.plays().0);
+    t.run(5);
+    // Kim throws, and the player lets every ball of theirs fall short.
+    let mut told = 0;
+    for _ in 0..20_000 {
+        t.tap(Action::Fire, 1);
+        told += t.get_mut::<Messages<wants::Friendly>>().drain().count();
+        if t.get::<Leisure>().session.as_ref().is_none_or(|s| s.result.is_some()) {
+            break;
+        }
+    }
+    let result = t.get::<Leisure>().session.as_ref().and_then(|s| s.result.clone()).unwrap();
+    assert!(told == 1 && result.contains("Kim wins"), "{told}: {result}");
+    assert_eq!((t.get::<Wallet>().cash, t.get::<Leisure>().book.best("hoops-duel")), (20, None));
+}
+
+#[test]
+fn two_friends_have_an_empty_court_to_themselves() {
+    let middle = Vec3::new(300.0, 0.0, 300.0);
+    let mut t = Test::new(middle + Vec3::new(8.0, 0.0, 4.0), 0);
+    let kim = brings(&mut t, middle + Vec3::new(10.0, 0.0, 4.0));
+    *t.get_mut::<Courts>() = Courts(vec![wants::Court { id: 7, at: middle, yaw: FRAC_PI_2, players: None }]);
+    t.run(2);
+    assert!(t.get::<Prompt>().text.contains("PLAY AGAINST KIM"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Interact, 1);
+    assert!(!t.plays().0, "there is nobody else");
+    t.run(2);
+    t.tap(Action::Reload, 1);
+    t.run(160);
+    assert_eq!(t.plays(), (true, Focus::Play));
+    assert!(t.get::<Match>().0.unwrap().guest);
+    // On the other side, looking at the net, and both have a racket.
+    let b = t.app.world().get::<Body>(kim).unwrap();
+    assert!(b.at.x < middle.x - 6.0 && crate::turn_to(b.yaw, FRAC_PI_2).abs() < 0.1, "{} {}", b.at, b.yaw);
+    assert_eq!(t.all(Prop::Racket).len(), 2);
+}

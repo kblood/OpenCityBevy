@@ -62,7 +62,7 @@ fn aside(floor: f32) -> (Vec3, Vec3) {
 
 impl Leisure {
     pub(super) fn darts_skill(&self) -> f32 {
-        0.1 + 0.85 * (self.book.best("darts").unwrap_or(0) as f32 / MASTER).min(1.0)
+        self.against(0, 0.1 + 0.85 * (self.book.best("darts").unwrap_or(0) as f32 / MASTER).min(1.0))
     }
     pub(super) fn first_look(&self) -> (f32, f32, f32) {
         look(field(20, 3), self.floors.pool)
@@ -121,7 +121,9 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
                 });
             }
             News::Over(winner) => {
-                let end = if winner == Side::Me {
+                let end = if let Some(mate) = &l.mate {
+                    format!("Down to nothing. {}", out.friendly(mate, winner == Side::Me))
+                } else if winner == Side::Me {
                     let wins = l.book.best("darts").unwrap_or(0) + 1;
                     l.book.note("darts", wins, false);
                     out.pay(2 * FEE, "A win at darts");

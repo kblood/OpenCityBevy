@@ -33,6 +33,15 @@ impl Post {
     }
 }
 impl Leisure {
+    /// Which keeper stands where the player's friend has to walk now, and where they go instead.
+    fn makes_room(&self) -> Option<(usize, Vec2)> {
+        self.mate?;
+        match self.session.as_ref()?.game {
+            Game::Pool(_) | Game::Darts(_) => Some((RIVAL, places::POOL + Vec2::new(3.7, -1.0))),
+            Game::Table(_) => Some((HOST, places::TABLES_AT + Vec2::new(1.3, -1.6))),
+            _ => None,
+        }
+    }
     /// Whether whoever is needed there is at work.
     pub(super) fn staffed(&self, fun: Fun) -> bool {
         match fun {
@@ -71,6 +80,7 @@ pub(super) fn work(
         }
     }
     let rival = l.rival;
+    let aside = l.makes_room();
     for (i, (k, post)) in KEEPERS.iter().zip(&mut l.posts).enumerate() {
         let far = k.at.distance(feet);
         let Some(entity) = post.keeper else {
@@ -124,8 +134,9 @@ pub(super) fn work(
             *walk = Walk { way: way.normalize_or_zero(), speed, face: Some(face), jump: false };
             continue;
         }
-        // Back to the place after a push.
-        let off = k.at - flat(body.at);
+        // Back to the place after a push; or out of the way of two who play without them.
+        let place = aside.filter(|a| a.0 == i).map_or(k.at, |a| a.1);
+        let off = place - flat(body.at);
         let speed = if off.length() > 0.4 && !scared { 1.2 } else { 0.0 };
         let face = if near { yaw_of(feet - flat(body.at)) } else { k.yaw };
         *walk = Walk { way: off.normalize_or_zero(), speed, face: (speed == 0.0).then_some(face), jump: false };

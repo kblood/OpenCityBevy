@@ -136,6 +136,28 @@ pub struct Turn {
     pub pace: f32,
     /// Their arm, from -1 far back over 0 at the ball to 1.
     pub arm: Option<f32>,
+    /// The rival is the player's own friend: both who played there make room. And the way the rival looks, to the net.
+    pub guest: bool,
+    pub looks: f32,
+}
+
+/// A friend beside the player who would play against them. **Core** writes it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Friend(pub Option<Mate>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mate {
+    pub who: Entity,
+    pub name: &'static str,
+    /// From 0 to 1: with cue and dart, at tennis and basketball, with the golf club, and at a table.
+    pub skill: [f32; 4],
+}
+/// Where that friend goes in the game that runs, which way they look there, and how fast they run at most. **Core** moves them.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct FriendGoes(pub Option<(Vec2, f32, f32)>);
+/// A game against the friend is over. **Core** has them say something.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Friendly {
+    pub won: bool,
 }
 
 /// Who plays beside the player, and how they hold their cue, while there is such a game. **Core** puts their hands there as it does

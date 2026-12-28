@@ -546,7 +546,7 @@ fn two_play_tennis_until_it_rains_and_leave_by_the_door() {
     let here = open.iter().find(|c| c.id == court).unwrap();
     let [first, second] = here.players.unwrap();
     let goal = flat(here.at) + Vec2::new(here.yaw.sin(), here.yaw.cos()) * 9.0;
-    let joined = Joined(Some(Match { id: court, side: 0, goal, pace: 4.0, arm: Some(0.0) }));
+    let joined = Joined(Some(Match { id: court, side: 0, both: false, goal, pace: 4.0, arm: Some(0.0) }));
     g.app.insert_resource(joined);
     g.run(8.0);
     assert!(flat(g.at(second)).distance(goal) < 0.5);

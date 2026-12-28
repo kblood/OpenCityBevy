@@ -114,6 +114,8 @@ pub struct Match {
     /// Which court, and whose side is the player's now: that one makes room and looks on.
     pub id: usize,
     pub side: u8,
+    /// The player brought somebody to play against: both make room.
+    pub both: bool,
     /// Where the other one runs, and how fast.
     pub goal: Vec2,
     pub pace: f32,

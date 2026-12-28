@@ -35,9 +35,12 @@ pub(crate) struct Seat {
     /// What each hand last reached for, and how long ago.
     reached: [(Vec3, f32); 2],
 }
+/// How good the regular is after so many wins of the player.
+pub(super) fn skill(wins: u32) -> f32 {
+    0.1 + 0.8 * (wins as f32 / MASTER).min(1.0)
+}
 impl Seat {
-    pub(super) fn new(which: usize, wins: u32, chance: &mut Chance) -> Seat {
-        let skill = 0.1 + 0.8 * (wins as f32 / MASTER).min(1.0);
+    pub(super) fn new(which: usize, skill: f32, chance: &mut Chance) -> Seat {
         Seat {
             which,
             table: Table::new(KINDS[which], skill, chance),
@@ -131,6 +134,7 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
             News::Over(end) => {
                 let stake = which == 2;
                 s.result = Some(match end {
+                    Some(side) if let Some(mate) = &l.mate => out.friendly(mate, side == Side::Me),
                     Some(Side::Me) => {
                         let wins = l.book.best(key).unwrap_or(0) + 1;
                         l.book.note(key, wins, false);
