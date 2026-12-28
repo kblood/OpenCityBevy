@@ -44,6 +44,8 @@ fn hints() -> Vec<Hint> {
         for medal in oc_finds::trials::MEDALS {
             match c.kind {
                 oc_finds::trials::Kind::Air => whole(&[AIR], c.hint(medal)),
+                // On foot, so to speak.
+                oc_finds::trials::Kind::Swim | oc_finds::trials::Kind::Dive => whole(&everywhere, c.hint(medal)),
                 kind => trials.push((kind == oc_finds::trials::Kind::Water, c.hint(medal))),
             }
         }

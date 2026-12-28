@@ -289,3 +289,5 @@ play/freighter.txt 600
 play/grotto.txt 400
 play/sounder.txt 400
 play/arcade.txt 200
+play/duels.txt 200
+play/swims.txt 400

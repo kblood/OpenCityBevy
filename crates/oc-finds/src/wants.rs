@@ -64,6 +64,8 @@ pub struct Scene {
     pub trial: bool,
     /// The cones of the driving yard while it is near: where, and which way one lies that was knocked over.
     pub cones: Vec<(Vec3, Option<f32>)>,
+    /// The small cases on the sea bed that a diver is after.
+    pub cases: Vec<Vec3>,
 }
 
 /// The lines of the statistics page, new whenever a menu opens. **Core** hands them to the HUD.

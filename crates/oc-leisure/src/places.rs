@@ -1,20 +1,26 @@
 //! Where everything is in the city: the leisure park on the empty square south of the hospital road, the air-gun range behind the
 //! High Street, and the fishing spots on the mole, the pontoons and the lake's jetty.
 
-use crate::{build::Side, fish::Waters, golf, hoops, range};
+use crate::{build::Side, fish::Waters, golf, hoops, range, toss};
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fun {
     Hoops,
+    /// By turns against somebody.
+    HoopsDuel,
+    /// Balls into crates.
+    Toss,
     /// One of the [`CABINETS`].
     Arcade(usize),
     Range,
     /// The boards of the range in the order of their lamps.
     Lights,
     Golf,
+    /// All six holes against somebody.
+    GolfDuel,
     /// A place among [`PIERS`].
     Pier(usize),
     /// The fish buyer.
@@ -81,6 +87,10 @@ pub const HOST: usize = 4;
 /// Who plays pool against the player, among [`KEEPERS`].
 pub const RIVAL: usize = 3;
 
+/// Who shoots baskets and who putts against the player, among [`KEEPERS`].
+pub const SHOOTER: usize = 5;
+pub const PUTTER: usize = 6;
+
 /// Somebody who works here: where, looking which way, and the seed of their looks.
 pub struct Keeper {
     pub at: Vec2,
@@ -89,7 +99,7 @@ pub struct Keeper {
     pub name: &'static str,
     pub greets: &'static str,
 }
-pub const KEEPERS: [Keeper; 5] = [
+pub const KEEPERS: [Keeper; 7] = [
     Keeper { at: Vec2::new(51.0, 64.2), yaw: 0.0, seed: 90_211, name: "Greenkeeper", greets: "Six holes, par fifteen. Mind the mill." },
     Keeper {
         at: Vec2::new(73.4, 214.6),
@@ -119,6 +129,20 @@ pub const KEEPERS: [Keeper; 5] = [
         name: "Card player",
         greets: "Discs, pairs or the highest card? Pick a table.",
     },
+    Keeper {
+        at: Vec2::new(117.4, 46.2),
+        yaw: PI,
+        seed: 91_266,
+        name: "Court regular",
+        greets: "Five spots, a ball each. You throw first.",
+    },
+    Keeper {
+        at: Vec2::new(55.4, 66.8),
+        yaw: 0.0,
+        seed: 91_477,
+        name: "Golf player",
+        greets: "Six holes for five dollars each. The fewest strokes take it.",
+    },
 ];
 
 /// East of this the pontoons end at the ferry's stages, where the use key is for the ferry.
@@ -135,12 +159,15 @@ pub fn near(at: Vec3) -> Option<(Fun, f32)> {
         }
     };
     offer(Fun::Hoops, hoops::SPOTS[0], 3.2);
+    offer(Fun::HoopsDuel, KEEPERS[SHOOTER].at, 2.0);
+    offer(Fun::Toss, toss::STAND, 1.6);
     for (i, c) in CABINETS.into_iter().enumerate() {
         offer(Fun::Arcade(i), c + Vec2::Y * PLAYS, 1.0);
     }
     offer(Fun::Range, RANGE_DESK, 2.2);
     offer(Fun::Lights, LIGHTS_DESK, 1.7);
     offer(Fun::Golf, GOLF_DESK, 2.0);
+    offer(Fun::GolfDuel, KEEPERS[PUTTER].at, 2.0);
     offer(Fun::Stall, STALL, 1.8);
     offer(Fun::Pool, POOL, ROUND);
     offer(Fun::Darts, POOL + OCHE, 1.1);
@@ -163,6 +190,7 @@ pub fn marks() -> Vec<(String, Vec3)> {
         ("leisure/tables".to_owned(), ground(TABLES_AT)),
         ("leisure/court".to_owned(), ground(COURT)),
         ("leisure/range".to_owned(), ground(RANGE_DESK)),
+        ("leisure/toss".to_owned(), ground(toss::STAND)),
         ("leisure/stall".to_owned(), ground(STALL)),
     ];
     out.extend(PIERS.iter().enumerate().map(|(i, p)| (format!("leisure/pier-{i}"), p.at)));
@@ -193,6 +221,7 @@ pub fn lamps() -> Vec<(Vec3, f32)> {
         at(c.x + 41.0, 4.0, c.y + 18.0, 14.0),
         at(COURT.x - 8.2, 5.0, COURT.y, 13.0),
         at(COURT.x + 8.2, 5.0, COURT.y, 13.0),
+        at(toss::STAND.x - 4.6, 4.0, toss::STAND.y - 3.0, 12.0),
         at(ARCADE.x, 2.9, ARCADE.y + 1.2, 9.0),
         at(POOL.x, 3.0, POOL.y, 9.0),
         at(TABLES_AT.x, 2.7, TABLES_AT.y, 8.0),
@@ -216,6 +245,9 @@ mod tests {
             (LIGHTS_DESK, Fun::Lights),
             (STALL, Fun::Stall),
             (hoops::SPOTS[0], Fun::Hoops),
+            (KEEPERS[SHOOTER].at + Vec2::Y, Fun::HoopsDuel),
+            (KEEPERS[PUTTER].at + Vec2::Y, Fun::GolfDuel),
+            (toss::STAND, Fun::Toss),
         ] {
             assert_eq!(near(feet(p)).map(|n| n.0), Some(fun));
         }

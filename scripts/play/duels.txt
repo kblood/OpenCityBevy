@@ -1,0 +1,65 @@
+# Games against somebody in the park: baskets by turns, six holes of mini golf on foot, and balls into the crate with the lamp.
+#   node scripts/smoke.mjs --play scripts/play/duels.txt --out test-results/duels
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 100
+
+place 66 74.5 180
+wait 3
+shot duels-01-the-crates
+walk 66 70.2 15
+reads 10 BALLS INTO CRATES
+tap e
+wait 1.5
+shot duels-02-a-lamp-burns
+hold space 0.5
+shot duels-03-a-ball-flies
+wait 1
+hold space 0.65
+wait 0.4
+shot duels-04-another-one
+tap e
+wait 0.5
+
+place 118 51 180
+wait 5
+walk 117.4 47.6 15
+shot duels-05-the-court-regular
+reads 10 SHOOT AGAINST THEM
+tap e
+wait 3
+shot duels-06-my-ball
+hold space 0.7
+wait 3.5
+shot duels-07-their-ball
+wait 1.2
+shot duels-08-it-flies
+wait 3
+shot duels-09-mine-again
+tap e
+wait 0.5
+
+place 55.4 70 180
+wait 5
+shot duels-10-the-golf-player
+walk 55.4 68 15
+reads 10 GOLF AGAINST THEM
+tap e
+wait 2.5
+shot duels-11-round-the-hut
+wait 5
+shot duels-12-at-the-tee
+hold space 0.8
+wait 4
+shot duels-13-they-come
+wait 3
+shot duels-14-they-putt
+wait 2
+shot duels-15-my-turn
+state
+tap e
+wait 1
+state

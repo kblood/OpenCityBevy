@@ -54,11 +54,12 @@ const TAKEN: [(f32, f32); 38] = [
     (637.0, -152.2),
 ];
 /// Ground on which others have built, from corner to corner, x before z: it is theirs at every hour.
-const BUILT: [(&str, [f32; 4]); 7] = [
+const BUILT: [(&str, [f32; 4]); 8] = [
     ("the mini golf", [30.0, 24.0, 71.5, 60.0]),
     ("its desk", [49.0, 62.5, 53.0, 67.6]),
     ("the arcade", [79.6, 57.1, 88.4, 63.0]),
     ("the basketball court", [103.6, 36.0, 120.4, 51.2]),
+    ("balls into crates", [60.9, 60.3, 70.1, 70.2]),
     ("the range", [57.0, 186.0, 83.0, 220.0]),
     ("the fish stall", [606.0, 74.2, 610.9, 77.8]),
     ("the hanging tram", [-600.0, -3.2, 612.0, 3.2]),

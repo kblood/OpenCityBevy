@@ -29,6 +29,7 @@ use crate::{
     range::{self, Range, STAND},
     records::{BOX, Book, ORDER, Order},
     tennis as rules,
+    toss::{self, Toss},
     wants::{AppShut, Blocks, Courts, Hips, Laden, Lamps, MarkMap, Match, OnPhone, OpenApp, Partner, Picture, Playing, Prop},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -88,7 +89,9 @@ pub(crate) enum Game {
     /// A pot goes down or comes up.
     Pot(sea::Work),
     Hoops(Hoops),
-    Golf(Golf),
+    Toss(Toss),
+    /// And who plays along.
+    Golf(Golf, Option<Box<golf::Rival>>),
     Range(Range),
     Lights(Lights),
     /// Which cabinet, and what runs in it.
@@ -113,6 +116,8 @@ pub(crate) struct Session {
     faces: Option<f32>,
     /// Seconds they have been on the way there.
     waited: f32,
+    /// Seconds the other player has been at it.
+    idle: f32,
     /// What the player's body does.
     pose: Act,
     word: Word,
@@ -142,6 +147,7 @@ impl Session {
             spot: None,
             faces: None,
             waited: 0.0,
+            idle: 0.0,
             pose: Act::Move,
             word: Word::default(),
             result: None,
@@ -175,6 +181,7 @@ struct Floors {
     golf: f32,
     arcade: f32,
     court: f32,
+    toss: f32,
     pool: f32,
     tables: f32,
     range: f32,
@@ -316,6 +323,7 @@ fn settle(mut l: ResMut<Leisure>, town: Res<Town>, mut blocks: MessageWriter<Blo
         golf: floor(golf::COURSE),
         arcade: floor(places::ARCADE),
         court: floor(places::COURT),
+        toss: floor(toss::STAND),
         pool: floor(places::POOL),
         tables: floor(places::TABLES_AT),
         range: floor(Vec2::new(STAND.x, STAND.z)),
@@ -348,7 +356,7 @@ fn offer(
     {
         return;
     }
-    let Ok((me, body, act, seated, dead)) = player.single() else { return };
+    let Ok((_, body, act, seated, dead)) = player.single() else { return };
     if dead || caught(act) {
         return;
     }
@@ -456,9 +464,14 @@ fn offer(
             s.spot = Some((Vec2::new(lights::STAND.x, lights::STAND.z), PI));
             s.face = Some((crate::yaw_of(Vec2::new(STAND.x - lights::STAND.x, -16.0)), 0.0, 1.5));
         }
-        Fun::Golf => {
+        Fun::HoopsDuel => s.face = Some((crate::yaw_of(flat(hoops::RIM) - hoops::SPOTS[0]), 0.0, 1.2)),
+        Fun::Toss => {
+            s.spot = Some((toss::STAND, PI));
+            s.face = Some((PI, -0.1, 1.2));
+        }
+        Fun::Golf | Fun::GolfDuel => {
             s.face = Some(games::TEE_VIEW);
-            out.teleport.write(games::to_tee(me, 0, l.floors.golf));
+            s.waited = games::WALK;
         }
         Fun::Pier(i) => {
             s.spot = Some((flat(PIERS[i].at), PIERS[i].yaw));
@@ -484,10 +497,11 @@ fn begin(pressed: &mut Pressed) {
 
 fn why(fun: Fun) -> &'static str {
     match fun {
-        Fun::Hoops => "Basketball",
+        Fun::Hoops | Fun::HoopsDuel => "Basketball",
+        Fun::Toss => "Crates",
         Fun::Arcade(_) => "Arcade",
         Fun::Range | Fun::Lights => "Air-gun range",
-        Fun::Golf => "Mini golf",
+        Fun::Golf | Fun::GolfDuel => "Mini golf",
         Fun::Pier(_) => "Bait and a lent rod",
         Fun::Stall => "Fish",
         Fun::Tennis(_) => "Tennis",
@@ -501,7 +515,7 @@ impl Leisure {
     fn price(&self, fun: Fun) -> i64 {
         match fun {
             Fun::Arcade(_) => COIN,
-            Fun::Range | Fun::Golf | Fun::Darts | Fun::Table(2) => FEE,
+            Fun::Range | Fun::Golf | Fun::GolfDuel | Fun::Darts | Fun::Table(2) => FEE,
             Fun::Pool => STAKE,
             Fun::Pier(_) if !self.book.rod => BAIT,
             _ => 0,
@@ -514,7 +528,10 @@ impl Leisure {
             Fun::Arcade(i) => Game::Arcade(i, (arcade::TITLES[i].new)(self.chance.roll().into())),
             Fun::Range => Game::Range(Range::default()),
             Fun::Lights => Game::Lights(Lights::new(&mut self.chance)),
-            Fun::Golf => Game::Golf(Golf::default()),
+            Fun::HoopsDuel => Game::Hoops(Hoops::duel(0.35 + 0.5 * self.wins("hoops-duel"))),
+            Fun::Toss => Game::Toss(Toss::new(&mut self.chance)),
+            Fun::Golf => Game::Golf(Golf::default(), None),
+            Fun::GolfDuel => Game::Golf(Golf::default(), Some(Box::new(golf::Rival::new(0.1 + 0.8 * self.wins("golf-duel"))))),
             Fun::Pool => {
                 let skill = self.skill();
                 Game::Pool(Box::new(pool::Table::new(&mut self.chance, skill)))
@@ -527,9 +544,14 @@ impl Leisure {
             Fun::Pier(i) => Game::Fish(Fishing::new(Spot { waters: PIERS[i].waters, pier: Some(i) }, self.book.tackle())),
         }
     }
+    /// How far the player has come against somebody, from 0 to 1.
+    fn wins(&self, game: &str) -> f32 {
+        (self.book.best(game).unwrap_or(0) as f32 / 6.0).min(1.0)
+    }
     /// The one line before one begins.
     fn tells(&self, fun: Fun) -> String {
         let best = |game: &str| self.book.best(game).map_or(String::new(), |b| format!(" · best {b}"));
+        let won = |game: &str| self.book.best(game).map_or(String::new(), |n| format!(" · {n} won"));
         match fun {
             Fun::Hoops => format!("{{interact}}  SHOOT TEN BALLS{}", best("hoops")),
             Fun::Arcade(i) => {
@@ -538,6 +560,9 @@ impl Leisure {
             }
             Fun::Range => format!("{{interact}}  AIR-GUN RANGE · ${FEE}{}", best("range")),
             Fun::Lights => format!("{{interact}}  FOLLOW THE LIGHTS{}", best("lights")),
+            Fun::HoopsDuel => format!("{{interact}}  SHOOT AGAINST THEM{}", won("hoops-duel")),
+            Fun::GolfDuel => format!("{{interact}}  GOLF AGAINST THEM FOR ${FEE}{}", won("golf-duel")),
+            Fun::Toss => format!("{{interact}}  BALLS INTO CRATES{}", best("toss")),
             Fun::Golf => format!("{{interact}}  SIX HOLES · ${FEE}{}", best("golf")),
             Fun::Pier(_) if self.book.basket.len() >= BOX => "{interact}  FISH · the box is full, sell on the quay".into(),
             Fun::Pier(_) if self.book.rod => "{interact}  FISH".into(),

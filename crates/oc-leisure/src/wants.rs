@@ -24,6 +24,8 @@ pub enum Prop {
     /// A basketball of the real size.
     Basketball,
     GolfBall,
+    /// The other player's, in another colour.
+    TheirBall,
     /// A board with rings, 0.62 m wide; it looks along +z and turns up about its lower edge, which is the origin.
     Target,
     /// Where a pellet hit.

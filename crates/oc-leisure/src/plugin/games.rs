@@ -60,10 +60,25 @@ fn beside(ball: Vec2, aim: f32) -> (Vec2, f32) {
     let face = aim - FRAC_PI_2;
     (ball - ahead(face) * 0.6, face)
 }
+/// Every hole runs north from its tee.
 pub(super) const TEE_VIEW: (f32, f32, f32) = (PI, -0.32, 1.4);
-/// Straight to a hole's tee. Every hole runs north from there.
-pub(super) fn to_tee(who: Entity, hole: usize, floor: f32) -> Teleport {
-    Teleport { who, at: over(beside(HOLES[hole].tee, PI).0, floor + build::FELT), yaw: PI }
+/// The walk from one hole to the next takes longer than [`PATIENCE`]: so much is `waited` set back for it.
+pub(super) const WALK: f32 = -9.0;
+/// The way to a ball from before the greenkeeper's hut leads round it, to the west.
+fn round_the_hut(from: Vec2, to: Vec2) -> Vec2 {
+    let corner = crate::places::GOLF_DESK + Vec2::new(-3.2, 0.3);
+    if from.y > corner.y - 4.8 && from.x > corner.x + 0.4 && to.y < corner.y - 4.8 { corner } else { to }
+}
+/// Both hands and the head of the club, in the own frame of somebody at `feet`. `since` their last stroke.
+fn swing(putts: bool, power: f32, since: f32, foot: f32) -> (Vec3, Vec3) {
+    if putts {
+        // Back with the power, and through the ball after the stroke; the hole is to the left.
+        let swing = if since < 0.35 { 0.5 } else { -0.1 - 0.8 * power };
+        (Vec3::new(swing * 0.1, 0.93, 0.33), Vec3::new(swing, foot + 0.04 + swing * swing * 0.6, 0.6))
+    } else {
+        // Carried on the way.
+        (Vec3::new(-0.05, 1.05, 0.30), Vec3::new(0.2, 0.42, 0.85))
+    }
 }
 
 /// A thing one metre long along +z, laid from one place to another.
@@ -149,7 +164,7 @@ pub(super) fn play(
         }
         return;
     };
-    let reach = if matches!(s.game, Game::Golf(_) | Game::Hoops(_) | Game::Tennis(_) | Game::Pool(_) | Game::Darts(_)) {
+    let reach = if matches!(s.game, Game::Golf(..) | Game::Hoops(_) | Game::Tennis(_) | Game::Pool(_) | Game::Darts(_)) {
         ABOUT
     } else {
         ON_THE_SPOT
@@ -159,15 +174,22 @@ pub(super) fn play(
         Game::Tennis(set) => set.rival(&courts),
         Game::Pool(_) | Game::Darts(_) => l.posts[places::RIVAL].who(),
         Game::Table(_) => l.posts[places::HOST].who(),
+        Game::Hoops(g) if g.rival.is_some() => l.posts[places::SHOOTER].who(),
+        Game::Golf(_, Some(_)) => l.posts[places::PUTTER].who(),
         _ => None,
     };
     let rival = rival.and_then(|e| Some((e, people.get(e).ok()?)));
-    let alone = matches!(s.game, Game::Tennis(_) | Game::Pool(_) | Game::Darts(_) | Game::Table(_)) && rival.is_none();
+    let both = match &s.game {
+        Game::Tennis(_) | Game::Pool(_) | Game::Darts(_) | Game::Table(_) | Game::Golf(_, Some(_)) => true,
+        Game::Hoops(g) => g.rival.is_some(),
+        _ => false,
+    };
+    let alone = both && rival.is_none();
     if alone {
         let stake = match &s.game {
             Game::Table(t) if t.which == 2 => FEE,
             Game::Pool(_) => STAKE,
-            Game::Darts(_) => FEE,
+            Game::Darts(_) | Game::Golf(..) => FEE,
             _ => 0,
         };
         if s.result.is_none() {
@@ -229,7 +251,7 @@ pub(super) fn play(
 
     // Not by the very press that ended the last one.
     if s.result.is_some() && keys.main_now && s.time - s.ended > 0.8 {
-        again(l, &mut s, &now, wallet.funds(), &mut out);
+        again(l, &mut s, wallet.funds(), &mut out);
         now.keys.main_now = false;
     }
     let was_over = s.result.is_some();
@@ -237,8 +259,17 @@ pub(super) fn play(
     match s.game {
         Game::Fish(_) => fishing(l, &mut s, &now, &mut show, &mut out),
         Game::Pot(_) => on = sea::work(l, &mut s, &now, &mut show, &mut out),
-        Game::Hoops(_) => hoops(l, &mut s, &now, &mut show, &mut out),
-        Game::Golf(_) => golf(l, &mut s, &now, &mut show, &mut out),
+        Game::Toss(_) => toss(l, &mut s, &now, &mut show, &mut out),
+        Game::Hoops(_) | Game::Golf(..) => {
+            let (keeper, play) = match s.game {
+                Game::Hoops(_) => (places::SHOOTER, hoops as fn(&mut _, &mut _, &_, _, &mut _, &mut _) -> Beside),
+                _ => (places::PUTTER, golf as _),
+            };
+            if let (Some((goal, hands)), Some((who, _))) = (play(l, &mut s, &now, rival.map(|r| r.1), &mut show, &mut out), rival) {
+                l.rival = Some((keeper, goal));
+                beside = hands.map(|h| (who, h));
+            }
+        }
         Game::Range(_) => range(l, &mut s, &now, &mut show, &mut out),
         Game::Lights(_) => follow(l, &mut s, &now, &mut show, &mut out),
         Game::Arcade(..) => arcade(l, &mut s, &now, &mut show, &mut out),
@@ -296,6 +327,9 @@ fn rest(l: &mut Leisure, body: &Body, clock: &Clock) {
         if !running(l, |g| matches!(g, Game::Hoops(_))) {
             l.show(Prop::Basketball, at(over(hoops::SPOTS[0] + Vec2::new(0.5, -0.3), l.floors.court + hoops::BALL)));
         }
+        if !running(l, |g| matches!(g, Game::Toss(_))) {
+            crate_lamps(l, None);
+        }
     }
     if p.distance(places::POOL) < 45.0 && !running(l, |g| matches!(g, Game::Pool(_))) {
         l.racked();
@@ -330,7 +364,7 @@ fn boards(l: &mut Leisure, all: &[range::Board], lamps: [Lamp; BOARDS]) {
 }
 
 /// The same game once more, for the same money.
-fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) {
+fn again(l: &mut Leisure, s: &mut Session, cash: i64, out: &mut Out) {
     let level = l.level();
     if let Game::Tennis(set) = &mut s.game {
         set.again(level);
@@ -338,8 +372,16 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
         return;
     }
     let fun = match &s.game {
-        Game::Hoops(_) => Fun::Hoops,
-        Game::Golf(_) => Fun::Golf,
+        Game::Hoops(g) => {
+            if g.rival.is_some() {
+                Fun::HoopsDuel
+            } else {
+                Fun::Hoops
+            }
+        }
+        Game::Toss(_) => Fun::Toss,
+        Game::Golf(_, None) => Fun::Golf,
+        Game::Golf(_, Some(_)) => Fun::GolfDuel,
         Game::Range(_) => Fun::Range,
         Game::Lights(_) => Fun::Lights,
         Game::Arcade(i, _) => Fun::Arcade(*i),
@@ -364,9 +406,9 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
     if fun == Fun::Darts {
         s.face = Some(l.first_look());
     }
-    if fun == Fun::Golf {
+    if matches!(fun, Fun::Golf | Fun::GolfDuel) {
         s.face = Some(TEE_VIEW);
-        out.teleport.write(to_tee(now.me, 0, l.floors.golf));
+        s.waited = WALK;
     }
 }
 
@@ -552,24 +594,65 @@ fn fishing(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out:
 
 // ---- basketball ---------------------------------------------------------------------------------------------------------
 
-fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &mut Out) {
-    let Game::Hoops(game) = &mut s.game else { return };
+/// Where somebody else goes, and what their hands do.
+type Beside = Option<(super::pool::Goal, Option<Grip>)>;
+
+/// Between both hands before the chest, up with the throw, and the ball in them.
+fn ball_grip(body: &Body, low: f32, lift: f32) -> (Vec3, Grip) {
+    let palm = |side: f32| Vec3::new(0.125 * side, low, 0.34).lerp(Vec3::new(0.12 * side, 1.88, 0.28), lift);
+    let held = before(body.at, body.yaw, Vec3::new(0.0, low, 0.36));
+    (held, Grip { at: [palm(1.0), palm(-1.0)], yaw: body.yaw, fists: false, bent: false })
+}
+/// Notes one more won duel, and pays for the first of the day.
+fn won(l: &mut Leisure, key: &str, prize: i64, day: u32, out: &mut Out) -> String {
+    let wins = l.book.best(key).unwrap_or(0) + 1;
+    l.book.note(key, wins, false);
+    out.tell("won", 0.6, 1.0);
+    if l.book.pays(key, day) {
+        out.pay(prize, "A prize");
+        format!(" You win ${prize}.")
+    } else {
+        " You win. Today's prize is yours already.".into()
+    }
+}
+/// Seconds the rival holds the ball before they throw, and after which they throw from wherever they are.
+const HOLDS: f32 = 1.3;
+const LATE: f32 = 9.0;
+
+fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show: &mut Playing, out: &mut Out) -> Beside {
+    let Game::Hoops(game) = &mut s.game else { return None };
     let floor = Vec3::Y * l.floors.court;
     let spot = game.spot();
     let straight = yaw_of(flat(RIM) - spot);
-    let ready = s.waited == 0.0 && spot.distance(flat(now.body.at)) < 0.3;
-    if s.waited > PATIENCE {
+    let theirs = game.they_throw();
+    // Whoever does not throw stands aside.
+    let aside = |spot: Vec2| {
+        let way = ahead(yaw_of(flat(RIM) - spot));
+        spot + Vec2::new(-way.y, way.x) * if spot.x > RIM.x + 1.0 { -1.7 } else { 1.7 } - way * 0.5
+    };
+    let ready = !theirs && s.waited == 0.0 && spot.distance(flat(now.body.at)) < 0.3;
+    if s.waited > PATIENCE && !theirs {
         s.waited = 0.0;
         out.teleport.write(Teleport { who: now.me, at: over(spot, l.floors.court), yaw: straight });
     }
     let mut news = Vec::new();
     game.step(&now.keys, ready, now.dt, &mut news);
+    // The rival's ball: they come to the spot, look, and throw.
+    if let Some(body) = rival.filter(|_| theirs && game.shot.is_none()) {
+        let there = spot.distance(flat(body.at)) < 0.3;
+        s.tick = if there { s.tick.max(0.0) + 2.0 * now.dt } else { 0.0 };
+        s.idle += now.dt;
+        if s.tick > HOLDS || s.idle > LATE {
+            (s.tick, s.idle) = (0.0, 0.0);
+            game.throw_theirs(l.chance.unit(), &mut news);
+        }
+    }
     let mut word = None;
     for n in news {
         match n {
             hoops::News::Thrown => {
                 s.since = 0.0;
-                out.play("whoosh", now.body.at, 0.35, 0.9);
+                out.play("whoosh", if theirs { over(spot, l.floors.court) } else { now.body.at }, 0.35, 0.9);
             }
             hoops::News::Knock(p) => out.play("rim", p + floor, 0.8, 1.0),
             hoops::News::Floor(p) => out.play("ball", p + floor, 0.9, 1.0),
@@ -582,8 +665,17 @@ fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
                     _ => "It is in!",
                 });
             }
-            hoops::News::Missed => word = Some("Missed."),
+            hoops::News::Missed => word = Some(if theirs { "They missed." } else { "Missed." }),
             hoops::News::Spot(p) => s.face = Some((yaw_of(flat(RIM) - p), 0.0, 1.4)),
+            hoops::News::Over(points) if game.rival.is_some() => {
+                let score = format!("{points} to {}.", game.theirs);
+                let end = match points.cmp(&game.theirs) {
+                    std::cmp::Ordering::Greater => won(l, "hoops-duel", 10, now.clock.day, out),
+                    std::cmp::Ordering::Less => " They win.".into(),
+                    std::cmp::Ordering::Equal => " Nobody wins.".into(),
+                };
+                s.result = Some(score + &end);
+            }
             hoops::News::Over(points) => {
                 let prize = (points >= hoops::GOOD).then_some(10);
                 let more = finish(l, "hoops", points, false, prize, now.clock.day, out);
@@ -591,19 +683,32 @@ fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
             }
         }
     }
-    let spot = game.spot();
-    s.spot = Some((spot, if game.shot.is_some() { straight } else { now.keys.aim }));
+    let (spot, theirs) = (game.spot(), game.they_throw());
+    let mine = (spot, if game.shot.is_some() { straight } else { now.keys.aim });
+    s.spot = Some(if theirs && !game.over { (aside(spot), yaw_of(flat(RIM) - spot)) } else { mine });
     // Between both hands before the chest; then they go up with it, and stay there for a moment.
     let low = 1.32 - 0.25 * game.charge.power();
-    let held = before(now.body.at, now.body.yaw, Vec3::new(0.0, low, 0.36));
     let lift = if game.shot.is_some() { (s.since / LIFT).min(1.0) } else { 0.0 };
+    let (held, grip) = ball_grip(rival.filter(|_| theirs).unwrap_or(now.body), low, lift);
     let ball = game.shot.as_ref().map_or(held, |shot| held.lerp(shot.at + floor, lift));
-    if game.shot.is_none() || s.since < 0.45 {
-        let palm = |side: f32| Vec3::new(0.125 * side, low, 0.34).lerp(Vec3::new(0.12 * side, 1.88, 0.28), lift);
-        show.hands = Some(Grip { at: [palm(1.0), palm(-1.0)], yaw: now.body.yaw, fists: false, bent: false });
+    let grip = (game.shot.is_none() || s.since < 0.45).then_some(grip);
+    if !theirs {
+        show.hands = grip;
     }
-    show.title = format!("Ball {} of {BALLS} · {} points", (game.thrown + 1).min(BALLS), game.points);
-    show.text = if game.worth() == 3 {
+    let beside = rival.map(|_| {
+        // They look on from the other side of the spot.
+        let waits = spot * 2.0 - aside(spot);
+        let goal = if theirs { spot } else { waits };
+        ((goal, yaw_of(flat(RIM) - goal)), grip.filter(|_| theirs))
+    });
+    show.title = if game.rival.is_some() {
+        format!("You {} · they {}", game.points, game.theirs)
+    } else {
+        format!("Ball {} of {BALLS} · {} points", (game.thrown + 1).min(BALLS), game.points)
+    };
+    show.text = if theirs {
+        "Their ball.".into()
+    } else if game.worth() == 3 {
         "Worth three. Hold {fire}, let go on green.".into()
     } else {
         "Face the hoop. Hold {fire}, let go on green.".into()
@@ -620,12 +725,146 @@ fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &
         show.text.clone_from(&s.word.text);
     }
     l.show(Prop::Basketball, at(ball));
+    beside
+}
+
+// ---- balls into crates --------------------------------------------------------------------------------------------------
+
+fn toss(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &mut Out) {
+    let Game::Toss(game) = &mut s.game else { return };
+    let floor = Vec3::Y * l.floors.toss;
+    let ready = flat(now.body.at).distance(toss::STAND) < 0.3 && s.result.is_none();
+    let mut news = Vec::new();
+    game.step(&now.keys, ready, now.dt, &mut l.chance, &mut news);
+    for n in news {
+        match n {
+            toss::News::Thrown => {
+                s.since = 0.0;
+                out.play("whoosh", now.body.at, 0.35, 1.3);
+            }
+            toss::News::In(p) => {
+                out.play("step_wood", p + floor, 0.9, 0.8);
+                out.tell("arcade_good", 0.4, 1.0);
+            }
+            toss::News::Other(p) => {
+                out.play("step_wood", p + floor, 0.8, 0.8);
+                s.word.say("Not that one: the one with the lamp.");
+            }
+            toss::News::Floor(p) => out.play("ball", p + floor, 0.4, 1.5),
+            toss::News::Over(hits) => {
+                let prize = (hits >= toss::GOOD).then_some(10);
+                let more = finish(l, "toss", hits, false, prize, now.clock.day, out);
+                s.result = Some(format!("{hits} in the right crate.{more}"));
+            }
+        }
+    }
+    let Game::Toss(game) = &s.game else { return };
+    s.spot = Some((toss::STAND, now.keys.aim));
+    // One hand goes back with the power, and over the head with the throw.
+    let power = game.charge.power();
+    let through = (s.since / 0.12).min(1.0);
+    let back = Vec3::new(-0.26, 1.25 + 0.35 * power, 0.3 - 0.35 * power);
+    let palm = if s.since < 0.3 { Vec3::new(-0.3, 1.6, -0.05).lerp(Vec3::new(-0.16, 1.85, 0.45), through) } else { back };
+    show.hands = Some(Grip { at: [Vec3::new(0.24, 1.05, 0.25), palm], yaw: now.body.yaw, fists: false, bent: false });
+    let (lit, over) = (game.lit, game.over);
+    let mut balls: Vec<Vec3> = game.balls.iter().map(|b| b.at + floor).collect();
+    if game.holds() {
+        balls.push(before(now.body.at, now.body.yaw, palm + Vec3::Y * 0.06));
+    }
+    show.title = format!("Crates · {} in · {:.0} s", game.hits, game.left.ceil());
+    show.text = if s.word.left > 0.0 { s.word.text.clone() } else { "Into the crate with the lamp. Hold {fire}, let go on green.".into() };
+    if game.charge.on() {
+        show.bar = Some(("POWER", power, game.is_right()));
+    }
+    show.cross = true;
+    show.camera = Some(Camera { anchor: now.body.at + Vec3::Y * 2.3, back: 3.0, fov: 60.0 });
+    for ball in balls {
+        l.show(Prop::TennisBall, at(ball));
+    }
+    crate_lamps(l, (!over).then_some(lit));
+}
+/// The lamps over the crates; one may burn.
+fn crate_lamps(l: &mut Leisure, lit: Option<usize>) {
+    let floor = Vec3::Y * l.floors.toss;
+    for (i, c) in toss::crates().into_iter().enumerate() {
+        let p = c + floor + Vec3::new(0.0, toss::LAMP, 0.0 - toss::HALF);
+        l.show(Prop::Lamp(if lit == Some(i) { Lamp::On } else { Lamp::Off }), at(p));
+    }
 }
 
 // ---- mini golf ----------------------------------------------------------------------------------------------------------
 
-fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &mut Out) {
-    let Game::Golf(game) = &mut s.game else { return };
+/// The rival's part of a frame: they think, go to their ball and putt it.
+fn putts(l: &mut Leisure, r: &mut golf::Rival, mine: &Golf, idle: &mut (f32, f32), now: &Now, body: &Body, out: &mut Out) -> Beside {
+    let felt = l.floors.golf + build::FELT;
+    let high = |p: Vec2| over(p, felt + golf::BALL);
+    let feet = flat(body.at);
+    let mut news = Vec::new();
+    idle.0 += now.dt;
+    // They putt when the player's ball lies still, and once more than the player only if that one is done.
+    let turn = r.game.done.is_none()
+        && !r.game.rolls()
+        && !mine.rolls()
+        && (r.game.strokes < mine.strokes || mine.done.is_some())
+        && mine.hole == r.game.hole;
+    let (stand, face) = beside(r.game.ball, r.aim);
+    let there = feet.distance(stand) < 0.35;
+    if r.game.rolls() || r.game.done.is_some() {
+        r.game.step(&Keys::default(), false, now.clock.seconds, now.dt, &mut news);
+    } else if turn && !r.knows() {
+        r.think(&mut l.chance, now.clock.seconds);
+        *idle = (0.0, 0.0);
+    } else if turn {
+        idle.1 += now.dt;
+        idle.0 = if there { idle.0 } else { 0.0 };
+        // The mill may be in their way as well.
+        if idle.0 > 1.2 || idle.1 > 14.0 {
+            r.putt(&mut l.chance);
+            *idle = (0.0, 0.0);
+            out.play("putt", body.at, 0.7, 1.0);
+        }
+    }
+    for n in news {
+        match n {
+            golf::News::Knock(p, speed) => out.play("step_wood", high(p), (speed * 0.15).clamp(0.05, 0.5), 1.4),
+            golf::News::Splash(p) => {
+                splash(high(p), 0.4, out);
+                out.play("splash", high(p), 0.5, 1.3);
+            }
+            golf::News::Sunk(..) => out.play("cup", high(r.game.ball), 0.8, 1.0),
+            _ => {}
+        }
+    }
+    r.plays = turn || r.game.rolls();
+    if r.game.done.is_none() {
+        l.show(Prop::TheirBall, at(high(r.game.ball)));
+    }
+    // They wait beside the tee, and later where they last putted.
+    let goal = if turn {
+        (round_the_hut(feet, stand), face)
+    } else if r.game.strokes == 0 {
+        (round_the_hut(feet, HOLES[r.game.hole].tee + Vec2::new(1.0, 1.0)), PI)
+    } else {
+        (feet, yaw_of(r.game.ball - feet))
+    };
+    let bent = turn && there || idle.0 < 1.0 && r.game.rolls();
+    let power = if turn && there { r.power * (idle.0 / 1.2).min(1.0) } else { 0.0 };
+    let (from, to) = swing(bent, power, if r.game.rolls() { idle.0 } else { 9.0 }, felt - body.at.y);
+    l.show(Prop::Club, stretch(before(body.at, body.yaw, from), before(body.at, body.yaw, to)));
+    let goal = if goal.0.distance(feet) > 0.5 { (goal.0, yaw_of(goal.0 - feet)) } else { goal };
+    Some((goal, Some(grip(body.yaw, from, to, [0.05, 0.13], bent))))
+}
+
+fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show: &mut Playing, out: &mut Out) -> Beside {
+    let Game::Golf(game, other) = &mut s.game else { return None };
+    let mut aside = None;
+    if let (Some(r), Some(body), false) = (other.as_deref_mut(), rival, game.over) {
+        let mut idle = (s.tick.max(0.0), s.idle);
+        aside = putts(l, r, game, &mut idle, now, body, out);
+        // `tick` runs down by itself.
+        (s.tick, s.idle) = (idle.0 + now.dt, idle.1);
+        game.waits = r.game.done.is_none_or(|t| t < 1.0);
+    }
     let felt = l.floors.golf + build::FELT;
     let high = |p: Vec2| over(p, felt + golf::BALL);
     let still = !game.rolls() && game.done.is_none();
@@ -638,7 +877,9 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
             out.teleport.write(Teleport { who: now.me, at: over(stand, felt), yaw: face });
         }
     }
-    let ready = still && (stand.distance(flat(now.body.at)) < 0.35 || s.waited > PATIENCE);
+    // One after the other: nobody putts while the other one does.
+    let waits = other.as_ref().is_some_and(|r| r.plays) && !game.charge.on();
+    let ready = still && !waits && (stand.distance(flat(now.body.at)) < 0.35 || s.waited > PATIENCE);
     let mut news = Vec::new();
     game.step(&now.keys, ready, now.clock.seconds, now.dt, &mut news);
     let mut word = None;
@@ -668,9 +909,32 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
                 word = Some("Enough. On to the next one.".into());
             }
             golf::News::Next(hole) => {
-                (s.waited, s.word.left) = (0.0, 0.0);
+                (s.waited, s.word.left) = (WALK, 0.0);
                 s.face = Some(TEE_VIEW);
-                out.teleport.write(to_tee(now.me, hole, l.floors.golf));
+                if let Some(r) = other {
+                    r.follow(hole);
+                }
+            }
+            golf::News::Over(total) if other.is_some() => {
+                let theirs = other.as_ref().map_or(0, |r| r.game.total());
+                let end = match total.cmp(&theirs) {
+                    std::cmp::Ordering::Less => {
+                        let wins = l.book.best("golf-duel").unwrap_or(0) + 1;
+                        l.book.note("golf-duel", wins, false);
+                        out.tell("won", 0.6, 1.0);
+                        out.pay(3 * FEE, "Mini golf");
+                        format!("You win ${}.", 3 * FEE)
+                    }
+                    std::cmp::Ordering::Greater => {
+                        out.tell("lost", 0.6, 1.0);
+                        "They win.".into()
+                    }
+                    std::cmp::Ordering::Equal => {
+                        out.pay(FEE, "Your stake");
+                        format!("You get your ${FEE} back.")
+                    }
+                };
+                s.result = Some(format!("{total} strokes to {theirs}. {end}"));
             }
             golf::News::Over(total) => {
                 let par = golf::par();
@@ -684,7 +948,12 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
     let still = !game.rolls() && game.done.is_none() && !game.over;
     let aim = now.keys.aim;
     if still {
-        s.spot = Some(beside(game.ball, aim));
+        let (stand, face) = beside(game.ball, aim);
+        let way = round_the_hut(flat(now.body.at), stand);
+        if way != stand {
+            s.waited = WALK;
+        }
+        s.spot = Some((way, face));
     } else if let Some(spot) = &mut s.spot {
         // Whoever has putted stays where they are and looks after the ball.
         *spot = (flat(now.body.at), face);
@@ -701,26 +970,26 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
     if !game.over {
         let (yaw, feet) = (now.body.yaw, now.body.at);
         let putts = still && ready || s.since < 1.0;
-        let (from, to) = if putts {
-            // Back with the power, and through the ball after the stroke; the hole is to the left.
-            let swing = if s.since < 0.35 { 0.5 } else { -0.1 - 0.8 * power };
-            (Vec3::new(swing * 0.1, 0.93, 0.33), Vec3::new(swing, felt + 0.04 - feet.y + swing * swing * 0.6, 0.6))
-        } else {
-            // Carried on the way.
-            (Vec3::new(-0.05, 1.05, 0.30), Vec3::new(0.2, 0.42, 0.85))
-        };
+        let (from, to) = swing(putts, power, s.since, felt - feet.y);
         show.hands = Some(grip(yaw, from, to, [0.05, 0.13], putts));
         l.show(Prop::Club, stretch(before(feet, yaw, from), before(feet, yaw, to)));
     }
 
     let against = game.against_par();
     let sum = if game.card.is_empty() { String::new() } else { format!(" · {against:+}") };
-    show.title = format!("{} {} · par {}{sum}", game.hole + 1, hole.name, hole.par);
+    show.title = match other {
+        Some(r) => format!("{} {} · you {} · they {}", game.hole + 1, hole.name, game.so_far(), r.game.so_far()),
+        None => format!("{} {} · par {}{sum}", game.hole + 1, hole.name, hole.par),
+    };
     if let Some(word) = word {
         s.word.say(word);
     }
     show.text = if s.word.left > 0.0 {
         s.word.text.clone()
+    } else if waits && !game.rolls() {
+        "They putt.".into()
+    } else if game.done.is_some() && other.is_some() {
+        "They are still playing.".into()
     } else if game.strokes == 0 {
         hole.word.into()
     } else {
@@ -730,7 +999,12 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, show: &mut Playing, out: &m
         show.bar = Some(("POWER", power, true));
     }
     show.hint = "Hold {fire}: putt   {interact}: leave".into();
-    show.camera = Some(Camera { anchor: ball + Vec3::Y * 0.9, back: 3.6, fov: 58.0 });
+    // While the other one putts the picture shows them and their ball.
+    show.camera = Some(match other.as_ref().filter(|_| waits && !game.over && !game.rolls()) {
+        Some(r) => Camera { anchor: high(r.game.ball) + Vec3::Y * 1.0, back: 4.4, fov: 58.0 },
+        None => Camera { anchor: ball + Vec3::Y * 0.9, back: 3.6, fov: 58.0 },
+    });
+    aside
 }
 
 // ---- the range ----------------------------------------------------------------------------------------------------------

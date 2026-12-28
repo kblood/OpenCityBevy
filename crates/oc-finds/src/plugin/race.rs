@@ -120,7 +120,8 @@ pub(crate) fn trials(
         // Horses have a race of their own.
         Some(OffRoad::Horse) => None,
     };
-    let drives = mine.drives().and_then(|d| Some((d.1.at, kind(d.3)?)));
+    let swims = mine.at().filter(|_| mine.facts.swims).map(|at| (at, Kind::Swim));
+    let drives = mine.drives().and_then(|d| Some((d.1.at, kind(d.3)?))).or(swims);
     let busy = goal.is_some_and(|g| !g.text.is_empty());
 
     if let Some(mut run) = now.run {
@@ -132,7 +133,8 @@ pub(crate) fn trials(
         match news {
             None => {}
             Some(trials::News::Gate(_)) => {
-                tell.sound.write(PlaySound { name: "chime".into(), at: None, volume: 0.6, pitch: 1.2 });
+                let name = if course.kind == Kind::Dive { "treasure" } else { "chime" };
+                tell.sound.write(PlaySound { name: name.into(), at: None, volume: 0.6, pitch: 1.2 });
             }
             Some(trials::News::Over(why)) => {
                 now.run = None;
@@ -171,7 +173,15 @@ pub(crate) fn trials(
         };
         if starts {
             now.run = Some(Run::new(k, at));
-            tell.note(format!("{name} · {} GATES · GO!", c.gates.len() - 1), true);
+            let n = c.gates.len() - 1;
+            tell.note(
+                match c.kind {
+                    Kind::Swim => format!("{name} · {n} MARKS · GO!"),
+                    Kind::Dive => format!("{name} · {} CASES ON THE BED, THEN UP HERE", n - 1),
+                    _ => format!("{name} · {n} GATES · GO!"),
+                },
+                true,
+            );
             tell.sound.write(PlaySound { name: "accept".into(), at: None, volume: 0.8, pitch: 1.0 });
         }
     }
@@ -187,11 +197,23 @@ pub(crate) fn trials(
         }
         // Whole seconds: the line need not be drawn anew for each tenth.
         let (time, gold) = (clock(run.seconds, false), clock(c.time(Medal::Gold), false));
-        mine.prompt.offer(LINE, format!("GATE {} OF {last} · {time} · GOLD {gold}", run.gate));
+        let what = match c.kind {
+            Kind::Dive if run.gate == last => "UP TO THE RING".into(),
+            Kind::Dive => format!("CASE {} OF {}", run.gate, last - 1),
+            Kind::Swim => format!("MARK {} OF {last}", run.gate),
+            _ => format!("GATE {} OF {last}", run.gate),
+        };
+        mine.prompt.offer(LINE, format!("{what} · {time} · GOLD {gold}"));
     } else if let Some((at, kind)) = drives.filter(|_| !busy) {
         let seen = if kind == Kind::Air { SKY_SEEN } else { START_SEEN };
-        let starts = COURSES.iter().enumerate().filter(|(_, c)| c.kind == kind && c.start().distance(at) < seen);
+        let starts = COURSES.iter().enumerate().filter(|(_, c)| kind.suits(c.kind) && c.start().distance(at) < seen);
         gates.extend(starts.map(|(k, _)| ring(k, 0, BEGIN)).take(GATES));
+    }
+    // Every case that still lies there.
+    let cases = now.run.filter(|r| COURSES[r.course].kind == Kind::Dive).map_or(0..0, |r| r.gate..COURSES[r.course].gates.len() - 1);
+    let cases: Vec<Vec3> = cases.map(|i| COURSES[now.run.map_or(0, |r| r.course)].gate(i)).collect();
+    if scene.cases != cases {
+        scene.cases = cases;
     }
     // On the road the map leads there; elsewhere it only shows the place.
     let next = now.run.map(|r| (COURSES[r.course].gate(r.gate), if COURSES[r.course].road { BlipIcon::Goal } else { BlipIcon::Sport }));

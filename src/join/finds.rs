@@ -42,7 +42,7 @@ impl Plugin for FindsJoin {
                     beside.after(super::air::camera).in_set(Phase::Move),
                 ),
             )
-            .add_systems(Update, (timber, crickets, gates, cones).in_set(Phase::Show).run_if(drawn));
+            .add_systems(Update, (timber, crickets, gates, cones, cases).in_set(Phase::Show).run_if(drawn));
     }
 }
 
@@ -295,7 +295,8 @@ fn gates(
         let new = scene.gates.get(i).map(|g| {
             let lies =
                 if g.hoop { Quat::from_rotation_y(g.yaw) * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2) } else { Quat::IDENTITY };
-            let place = Transform::from_translation(g.at).with_rotation(lies).with_scale(Vec3::new(g.radius, 2.4, g.radius));
+            let place =
+                Transform::from_translation(g.at).with_rotation(lies).with_scale(Vec3::new(g.radius, (g.radius * 0.25).min(2.4), g.radius));
             (place, TAG_TINT | g.colour & 0xff_ffff)
         });
         put(&mut drawn, *e, new);
@@ -315,6 +316,40 @@ fn cone() -> (Mesh, Aabb) {
         }
     }
     out.finish()
+}
+
+/// A small red case with brass corners and a lamp, that somebody lost on the pontoon.
+fn case() -> (Mesh, Aabb) {
+    let mut out = Builder::default();
+    let [red, brass] = [0xc8_3a2a, 0xd9_a63a].map(|hex| Paint::new(hex, Layer::Plain));
+    out.block(Vec3::Y * 0.17, Vec3::new(0.56, 0.32, 0.34), red);
+    out.block(Vec3::Y * 0.21, Vec3::new(0.58, 0.03, 0.36), brass);
+    for x in [-0.27, 0.27] {
+        for z in [-0.16, 0.16] {
+            out.block(Vec3::new(x, 0.17, z), Vec3::new(0.05, 0.34, 0.05), brass);
+        }
+    }
+    out.block(Vec3::Y * 0.38, Vec3::new(0.09, 0.09, 0.09), Paint::new(0xff_e09a, Layer::Plain).code(LAMP));
+    out.finish()
+}
+
+fn cases(
+    mut commands: Commands,
+    (stage, scene): (Res<Stage>, Res<Scene>),
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut made: Local<Vec<Entity>>,
+    mut drawn: Query<Pooled>,
+) {
+    if made.is_empty() {
+        if !scene.cases.is_empty() {
+            *made = pool(&mut commands, dress(&stage, &mut meshes, case()), scene.cases.len());
+        }
+        return;
+    }
+    for (i, e) in made.iter().enumerate() {
+        let place = |at: &Vec3| Transform::from_translation(*at).with_rotation(Quat::from_rotation_y(at.x * 1.3));
+        put(&mut drawn, *e, scene.cases.get(i).map(|at| (place(at), TAG_TINT | 0xff_ffff)));
+    }
 }
 
 /// They fall and roll rather than lie there at once.

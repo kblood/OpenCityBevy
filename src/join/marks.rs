@@ -6,7 +6,10 @@ use bevy::prelude::*;
 use oc_contract::*;
 use oc_economy::{dealer, estate::HOMES, garage::GARAGES, plugin::Garaged, respray, shops::SHOPS};
 use oc_errands::people::PEOPLE;
-use oc_finds::{ramps::RAMPS, trials::COURSES};
+use oc_finds::{
+    ramps::RAMPS,
+    trials::{COURSES, Kind},
+};
 use oc_fuel::stations;
 use oc_hideouts::wants::Hideouts;
 use oc_hud::wants::MapNames;
@@ -16,7 +19,7 @@ use oc_transit::{ferry, lines, tram};
 use std::collections::BTreeMap;
 
 /// Those that are always the same.
-const PLAIN: [(&str, &str); 48] = [
+const PLAIN: [(&str, &str); 49] = [
     ("air.bay", "Helicopter by the bay"),
     ("air.dock", "Seaplane dock"),
     ("air.field", "Airfield"),
@@ -48,6 +51,7 @@ const PLAIN: [(&str, &str); 48] = [
     ("leisure/range", "Air gun range"),
     ("leisure/stall", "Fish buyer, rods and bait"),
     ("leisure/tables", "Table games"),
+    ("leisure/toss", "Balls into crates"),
     ("missions/cab", "Your taxi"),
     ("missions/valet", "Your car, on its way"),
     ("sealife/falk", "Dr. Falk, sea life"),
@@ -151,7 +155,11 @@ fn place(key: &str, blip: &Blip) -> Option<String> {
         return RAMPS.get(n).map(|r| format!("Jump: {}", r.name));
     }
     if let Some(n) = number("finds.trial") {
-        return COURSES.get(n).map(|c| format!("Race: {}", c.name));
+        return COURSES.get(n).map(|c| match c.kind {
+            Kind::Swim => format!("Swim: {}", c.name),
+            Kind::Dive => format!("Dive: {}", c.name),
+            _ => format!("Race: {}", c.name),
+        });
     }
     if key.starts_with("leisure/pot-") {
         return Some("Your lobster pot".into());
@@ -221,7 +229,8 @@ mod tests {
     fn marks_with_a_number_find_their_line() {
         assert_eq!(told("finds.ramp0"), Some(format!("Jump: {}", RAMPS[0].name)));
         assert_eq!(told("finds.trial6"), Some(format!("Race: {}", COURSES[6].name)));
-        assert_eq!((told("finds.trial7"), told("finds.cricket61").as_deref()), (None, Some("Tin cricket")));
+        assert_eq!(told("finds.trial8"), Some(format!("Dive: {}", COURSES[8].name)));
+        assert_eq!((told("finds.trial9"), told("finds.cricket61").as_deref()), (None, Some("Tin cricket")));
         assert_eq!(told("leisure/pot-2").as_deref(), Some("Your lobster pot"));
         assert_eq!(told("leisure/pier-4").as_deref(), Some("Fishing: the lake jetty"));
         assert_eq!(told("errands/nobody"), None);

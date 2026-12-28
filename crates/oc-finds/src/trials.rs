@@ -1,4 +1,4 @@
-//! Time trials on land, on the water and in the air: a line of gates against the clock, with three medals.
+//! Time trials on land, on the water, in the air, swimming and diving: a line of gates against the clock, with three medals.
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,25 @@ pub enum Kind {
     Land,
     Water,
     Air,
+    /// Swimming at the surface, from mark to mark.
+    Swim,
+    /// Swimming as well, but down to what lies on the bed: it is taken with the hands, and the last mark is up at the surface.
+    Dive,
+}
+impl Kind {
+    /// Whoever swims can do both.
+    pub fn suits(self, course: Kind) -> bool {
+        self == course || self == Kind::Swim && course == Kind::Dive
+    }
+    /// What a medal pays the first time.
+    pub fn pays(self, medal: Medal) -> i64 {
+        let all = match self {
+            Kind::Swim => [10, 15, 25],
+            Kind::Dive => [20, 30, 50],
+            _ => [200, 300, 600],
+        };
+        all[medal as usize]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -20,10 +39,6 @@ pub const MEDALS: [Medal; 3] = [Medal::Bronze, Medal::Silver, Medal::Gold];
 impl Medal {
     pub fn name(self) -> &'static str {
         ["BRONZE", "SILVER", "GOLD"][self as usize]
-    }
-    /// What it pays the first time.
-    pub fn pays(self) -> i64 {
-        [200, 300, 600][self as usize]
     }
 }
 
@@ -42,6 +57,14 @@ pub struct Course {
 }
 
 const SEA: f32 = -1.9;
+/// Over the lake, and on the bed of the harbour.
+const POND: f32 = -0.15;
+pub const BED: f32 = -6.5;
+/// A diver's middle, over their feet.
+const CHEST: f32 = 0.8;
+const fn l(x: f32, z: f32) -> [f32; 3] {
+    [x, POND, z]
+}
 const fn g(x: f32, z: f32) -> [f32; 3] {
     [x, 0.0, z]
 }
@@ -50,7 +73,7 @@ const fn w(x: f32, z: f32) -> [f32; 3] {
 }
 
 /// The save keeps them by their number: add new ones at the end only.
-pub const COURSES: [Course; 7] = [
+pub const COURSES: [Course; 9] = [
     Course {
         name: "The Grid Line",
         kind: Kind::Land,
@@ -220,6 +243,40 @@ pub const COURSES: [Course; 7] = [
         radius: 24.0,
         pace: [16.0, 24.0, 30.0],
     },
+    // On the lake, from its jetty to the west end and back.
+    Course {
+        name: "Round the Lilies",
+        kind: Kind::Swim,
+        road: false,
+        gates: &[
+            l(-186.0, 594.0),
+            l(-206.0, 607.0),
+            l(-228.0, 605.0),
+            l(-245.0, 599.0),
+            l(-226.0, 594.0),
+            l(-204.0, 592.0),
+            l(-187.0, 591.0),
+        ],
+        radius: 2.6,
+        pace: [0.8, 1.05, 1.3],
+    },
+    // In the harbour, beside the pontoon with the diving gear.
+    Course {
+        name: "Lost Overboard",
+        kind: Kind::Dive,
+        road: false,
+        gates: &[
+            [645.0, SEA, 66.0],
+            [639.0, BED, 73.0],
+            [628.0, BED, 78.0],
+            [622.0, BED, 90.0],
+            [634.0, BED, 97.0],
+            [645.0, BED, 87.0],
+            [645.0, SEA, 68.0],
+        ],
+        radius: 2.0,
+        pace: [0.6, 0.85, 1.15],
+    },
 ];
 
 impl Course {
@@ -245,11 +302,17 @@ impl Course {
             Kind::Land => self.radius,
             Kind::Water => self.radius + 4.0,
             Kind::Air => 75.0,
+            Kind::Swim | Kind::Dive => 4.0,
         }
     }
     /// What one reads at the start, and the medal to win next. As with the ramps the name is last.
     pub fn hint(&self, next: Medal) -> String {
-        let how = if self.kind == Kind::Air { "FLY THROUGH" } else { "E  TRIAL" };
+        let how = match self.kind {
+            Kind::Air => "FLY THROUGH",
+            Kind::Swim => "E  SWIM",
+            Kind::Dive => "E  DIVE",
+            _ => "E  TRIAL",
+        };
         format!("{how} · {} {} · {}", next.name(), crate::clock(self.time(next), false), self.name.to_uppercase())
     }
     /// The way a gate faces: along the line there, as a yaw.
@@ -261,7 +324,8 @@ impl Course {
 
 /// The start within reach of somebody who sits in something of this kind.
 pub fn at_start(kind: Kind, at: Vec3) -> Option<usize> {
-    let near = |c: &Course| c.kind == kind && c.start().distance(at) < c.reach() && (kind == Kind::Air || (c.start().y - at.y).abs() < 3.0);
+    let near =
+        |c: &Course| kind.suits(c.kind) && c.start().distance(at) < c.reach() && (kind == Kind::Air || (c.start().y - at.y).abs() < 3.0);
     COURSES.iter().position(near)
 }
 
@@ -296,8 +360,9 @@ impl Run {
         let c = &COURSES[self.course];
         self.seconds += dt;
         let before = std::mem::replace(&mut self.before, at);
-        if kind != Some(c.kind) {
-            return Some(News::Over("YOU GOT OUT"));
+        if !kind.is_some_and(|k| k.suits(c.kind)) {
+            let swam = matches!(c.kind, Kind::Swim | Kind::Dive);
+            return Some(News::Over(if swam { "YOU LEFT THE WATER" } else { "YOU GOT OUT" }));
         }
         let goal = c.gate(self.gate);
         if self.seconds > c.time(Medal::Bronze) * 2.0 {
@@ -307,7 +372,15 @@ impl Run {
             return Some(News::Over("YOU LEFT THE COURSE"));
         }
         // Whoever is fast must not jump over a gate between two frames.
-        let level = |p: Vec3| if c.kind == Kind::Air { p } else { p.with_y(goal.y) };
+        let level = |p: Vec3| {
+            if c.kind == Kind::Dive {
+                p + Vec3::Y * CHEST
+            } else if c.kind == Kind::Air {
+                p
+            } else {
+                p.with_y(goal.y)
+            }
+        };
         let (a, b) = (level(before), level(at));
         let t = ((goal - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
         if a.lerp(b, t).distance(goal) > c.radius {

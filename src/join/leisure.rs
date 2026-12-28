@@ -312,6 +312,7 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
         }
         // Twice its size, or it would be less than a dot of the picture.
         Prop::GolfBall => ball(&mut out, Vec3::Y * golf::BALL * 0.4, golf::BALL * 1.4, 8, [0xf4f2ea; 5]),
+        Prop::TheirBall => ball(&mut out, Vec3::Y * golf::BALL * 0.4, golf::BALL * 1.4, 8, [0xf08a2a; 5]),
         Prop::Target => {
             let middle = Vec3::Y * range::RINGS[2].0;
             out.block(middle - Vec3::Z * 0.02, Vec3::new(0.66, 0.62, 0.02), plain(0x5a4a38));

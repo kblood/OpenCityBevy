@@ -20,6 +20,7 @@ pub mod records;
 pub mod sea;
 pub mod tables;
 pub mod tennis;
+pub mod toss;
 #[cfg(feature = "game")]
 pub mod wants;
 

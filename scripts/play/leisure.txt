@@ -51,7 +51,7 @@ shot leisure-07-golf-from-the-gate
 walk 51 66.8 20
 reads 10 SIX HOLES
 tap e
-wait 2.5
+wait 8
 shot leisure-08-the-first-tee
 hold space 0.8
 shot leisure-08b-drawn-back space

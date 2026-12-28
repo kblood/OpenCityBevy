@@ -1,7 +1,7 @@
 //! The plugin with a few lines of core and economy round it, on a mole in the sea.
 
 use super::*;
-use crate::fish::Catch;
+use crate::{fish::Catch, golf::HOLES, yaw_of};
 use bevy::ecs::message::Messages;
 use oc_city::{
     collide::{Kind, Obb, Shore, World as Solids},
@@ -207,7 +207,7 @@ fn golf_starts_at_the_tee_and_ends_when_the_police_come() {
     assert!(!t.plays().0, "four dollars are not enough");
     t.get_mut::<Wallet>().cash = 5;
     t.tap(Action::Interact, 1);
-    t.run(3);
+    t.run(120);
     assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, 0));
     let at = t.app.world().get::<Body>(t.me).unwrap().at;
     assert!(flat(at).distance(golf::HOLES[0].tee) < 0.8 && t.get::<Playing>().camera.is_some(), "{at}");
@@ -347,10 +347,8 @@ fn whoever_cannot_get_to_the_ball_is_put_there_once() {
     // Stuck behind something.
     t.app.world_mut().entity_mut(t.me).remove::<Walk>();
     t.app.world_mut().get_mut::<Body>(t.me).unwrap().at = over(golf::HOLES[0].tee + Vec2::new(3.0, 3.0), 0.0);
-    // That one was set down at the first tee when the round began.
-    t.get_mut::<Messages<Teleport>>().clear();
     let mut put = Vec::new();
-    for _ in 0..200 {
+    for _ in 0..400 {
         t.run(1);
         put.extend(t.get_mut::<Messages<Teleport>>().drain());
     }
@@ -471,6 +469,115 @@ fn every_table_plays_its_game_to_the_end() {
         t.tap(Action::Interact, 1);
         assert_eq!((t.plays().0, t.get::<Partner>().0), (false, None));
     }
+}
+
+/// Lets the first press fall when the game asks for it, and lets go at this power.
+fn charged(t: &mut Test, on: bool, power: f32, want: f32) {
+    if !on {
+        let mut p = t.get_mut::<Pressed>();
+        (p.down, p.just) = (vec![Action::Fire], vec![Action::Fire]);
+    } else if power >= want {
+        t.get_mut::<Pressed>().down.clear();
+    }
+    t.run(1);
+}
+
+#[test]
+fn a_duel_on_the_court_goes_by_turns_and_pays_once() {
+    use crate::wants::Partner;
+    let mut t = Test::new(over(places::KEEPERS[places::SHOOTER].at + Vec2::Y, 0.0), 0);
+    t.run(5);
+    assert!(t.get::<Prompt>().text.contains("AGAINST"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Interact, 1);
+    let (mut theirs, mut held) = (0, 0);
+    for n in 0..20_000 {
+        assert!(n < 19_999, "it never ends");
+        let (on, power, want, mine, yaw) = {
+            let Some(Session { game: Game::Hoops(g), result, .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+            if result.is_some() {
+                break;
+            }
+            let yaw = yaw_of(flat(hoops::RIM) - g.spot());
+            theirs += usize::from(g.they_throw());
+            let want = hoops::power_of(hoops::needed(hoops::hands(g.spot(), yaw)));
+            (g.charge.on(), g.charge.power(), want, g.shot.is_none() && !g.they_throw(), yaw)
+        };
+        held += usize::from(t.get::<Partner>().0.is_some());
+        t.get_mut::<View>().forward = over(ahead(yaw), 0.0);
+        let there = t.get::<Leisure>().session.as_ref().unwrap().waited == 0.0;
+        if mine && there { charged(&mut t, on, power, want) } else { t.run(1) }
+    }
+    assert!(theirs > 100 && held > 100, "{theirs} {held}");
+    let wins = t.get::<Leisure>().book.best("hoops-duel");
+    assert_eq!(t.get::<Wallet>().cash, if wins == Some(1) { 10 } else { 0 });
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays().0, t.get::<Partner>().0), (false, None));
+}
+
+#[test]
+fn both_go_round_the_six_holes_on_foot() {
+    let mut t = Test::new(over(places::KEEPERS[places::PUTTER].at + Vec2::Y, 0.0), 5);
+    t.run(5);
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, 0));
+    t.get_mut::<Messages<Teleport>>().clear();
+    let (mut both, mut put) = (0, 0);
+    let mut last = flat(t.app.world().get::<Body>(t.me).unwrap().at);
+    for n in 0..60_000 {
+        assert!(n < 59_999, "it never ends");
+        let (on, power, still, way) = {
+            let Some(Session { game: Game::Golf(g, Some(r)), result, .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+            if result.is_some() {
+                assert_eq!((g.card.len(), r.game.card.len()), (6, 6));
+                break;
+            }
+            assert_eq!(g.hole, r.game.hole);
+            (g.charge.on(), g.charge.power(), !g.rolls() && g.done.is_none(), HOLES[g.hole].cup - g.ball)
+        };
+        t.get_mut::<View>().forward = over(way.normalize_or(Vec2::NEG_Y), 0.0);
+        both += usize::from(t.place(Prop::GolfBall).is_some() && t.place(Prop::TheirBall).is_some());
+        if still {
+            charged(&mut t, on, power, 0.55)
+        } else {
+            t.run(1)
+        }
+        put += t.get_mut::<Messages<Teleport>>().drain().count();
+        // Nobody hops: a step in a frame, and no more.
+        let at = flat(t.app.world().get::<Body>(t.me).unwrap().at);
+        assert!(at.distance(last) < 4.3 * DT, "from {last} to {at}");
+        last = at;
+    }
+    assert!(both > 200 && put == 0, "{both} {put}");
+    t.run(1);
+    assert!([0, FEE, 3 * FEE].contains(&t.get::<Wallet>().cash));
+}
+
+#[test]
+fn balls_go_into_the_crate_with_the_lamp() {
+    use crate::lights::Lamp;
+    let mut t = Test::new(over(toss::STAND, 0.0), 0);
+    t.run(3);
+    // From here one also sees the lamps of the range.
+    let ours = |l: &&Transform| flat(l.translation).distance(toss::STAND) < 12.0;
+    assert_eq!(t.all(Prop::Lamp(Lamp::Off)).iter().filter(ours).count(), 5);
+    t.tap(Action::Interact, 1);
+    for n in 0..4000 {
+        assert!(n < 3999, "it never ends");
+        let (on, power, (yaw, want), holds) = {
+            let Some(Session { game: Game::Toss(g), result, .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+            if result.is_some() {
+                break;
+            }
+            (g.charge.on(), g.charge.power(), g.right(), g.holds())
+        };
+        assert!(t.all(Prop::Lamp(Lamp::On)).len() <= 1);
+        t.get_mut::<View>().forward = over(ahead(yaw), 0.0);
+        if holds { charged(&mut t, on, power, want) } else { t.run(1) }
+    }
+    t.run(1);
+    let hits = t.get::<Leisure>().book.best("toss").unwrap();
+    assert!(hits >= toss::GOOD, "{hits}");
+    assert_eq!(t.get::<Wallet>().cash, 10);
 }
 
 #[test]

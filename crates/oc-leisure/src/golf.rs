@@ -1,7 +1,7 @@
 //! Mini golf: six holes with banks, sand, a side slope, a mill and a bridge. The ball rolls by simple rules in steps of its own, so
 //! that the same stroke always ends at the same place.
 
-use crate::{Charge, Keys, ahead};
+use crate::{Chance, Charge, Keys, ahead, yaw_of};
 use glam::Vec2;
 use std::sync::LazyLock;
 
@@ -286,6 +286,8 @@ pub struct Golf {
     /// Seconds since the ball went in or was picked up.
     pub done: Option<f32>,
     pub over: bool,
+    /// Somebody else is still at this hole: the next one does not begin yet.
+    pub waits: bool,
     last: Vec2,
     rest: f32,
 }
@@ -307,6 +309,7 @@ impl Golf {
             charge: Charge::default(),
             done: None,
             over: false,
+            waits: false,
             last: tee,
             rest: 0.0,
         }
@@ -322,6 +325,26 @@ impl Golf {
         self.card.iter().map(|s| *s as u32).sum()
     }
 
+    /// Strokes with those of the hole that is on.
+    pub fn so_far(&self) -> u32 {
+        self.total() + if self.done.is_some() || self.over { 0 } else { self.strokes as u32 }
+    }
+    fn strike(&mut self, aim: f32, power: f32) {
+        self.last = self.ball;
+        self.strokes += 1;
+        self.rest = 0.0;
+        self.velocity = ahead(aim) * (0.25 + (FASTEST - 0.25) * power.powf(1.4));
+    }
+    /// Nothing but the felt between the ball and the cup.
+    fn is_free(&self) -> bool {
+        let hole = &HOLES[self.hole];
+        let steps = (self.ball.distance(hole.cup) / 0.1).ceil().max(1.0);
+        (0..=steps as usize).all(|i| {
+            let p = self.ball.lerp(hole.cup, i as f32 / steps);
+            hole.floors.iter().any(|f| f.holds(p)) && hole.walls[hole.blocks..].iter().all(|w| w.push(p).is_none())
+        })
+    }
+
     fn finish(&mut self) {
         self.velocity = Vec2::ZERO;
         self.card.push(self.strokes);
@@ -335,7 +358,7 @@ impl Golf {
         }
         if let Some(t) = &mut self.done {
             *t += dt;
-            if *t < 1.8 {
+            if *t < 1.8 || self.waits {
                 return;
             }
             if self.hole + 1 == HOLES.len() {
@@ -349,10 +372,7 @@ impl Golf {
         }
         if !self.rolls() {
             if ready && let Some(power) = self.charge.step(keys, RISE, dt) {
-                self.last = self.ball;
-                self.strokes += 1;
-                self.rest = 0.0;
-                self.velocity = ahead(keys.aim) * (0.25 + (FASTEST - 0.25) * power.powf(1.4));
+                self.strike(keys.aim, power);
                 news.push(News::Struck(power));
             }
             return;
@@ -405,10 +425,88 @@ impl Golf {
     }
 }
 
+/// Who plays against the player. They try strokes in their head and take the best, but their hands are not that sure.
+#[derive(Clone, Debug)]
+pub struct Rival {
+    pub game: Golf,
+    /// Where they putt to next, and how hard.
+    pub aim: f32,
+    pub power: f32,
+    /// It is their turn, or their ball still rolls: everybody looks at them.
+    pub plays: bool,
+    /// From 0 to 1.
+    skill: f32,
+    tried: u32,
+    best: f32,
+}
+/// Strokes they try, and how many in a frame.
+const TRIES: u32 = 48;
+const AT_ONCE: u32 = 3;
+impl Rival {
+    pub fn new(skill: f32) -> Rival {
+        Rival {
+            game: Golf { waits: true, ..Golf::at(0) },
+            aim: std::f32::consts::PI,
+            power: 0.0,
+            plays: false,
+            skill,
+            tried: 0,
+            best: f32::MAX,
+        }
+    }
+    /// On to the hole that the player begins.
+    pub fn follow(&mut self, hole: usize) {
+        let card = std::mem::take(&mut self.game.card);
+        self.game = Golf { card, waits: true, ..Golf::at(hole) };
+        self.aim = std::f32::consts::PI;
+        self.forget();
+    }
+    fn forget(&mut self) {
+        (self.tried, self.best) = (0, f32::MAX);
+    }
+    pub fn knows(&self) -> bool {
+        self.tried >= TRIES
+    }
+    /// Thinks for a frame about the next stroke.
+    pub fn think(&mut self, chance: &mut Chance, seconds: f64) {
+        for _ in 0..AT_ONCE {
+            if self.knows() {
+                return;
+            }
+            self.tried += 1;
+            let straight = yaw_of(HOLES[self.game.hole].cup - self.game.ball);
+            let wide = if self.tried.is_multiple_of(3) { 1.3 } else { 0.2 };
+            let (aim, power) = (straight + chance.between(-wide, wide), chance.between(0.15, 1.0));
+            let mut ball = Golf { waits: true, ..self.game.clone() };
+            ball.strike(aim, power);
+            let mut news = Vec::new();
+            for i in 0..90 {
+                if !ball.rolls() {
+                    break;
+                }
+                ball.step(&Keys::default(), false, seconds + i as f64 * 0.1, 0.1, &mut news);
+            }
+            let far = ball.ball.distance(HOLES[ball.hole].cup) + if ball.is_free() { 0.0 } else { 2.0 };
+            let wet = news.iter().any(|n| matches!(n, News::Splash(_)));
+            let sunk = news.iter().any(|n| matches!(n, News::Sunk(..)));
+            let bad = if sunk { 0.0 } else { 0.3 + far + if wet { 3.0 } else { 0.0 } };
+            if bad < self.best {
+                (self.best, self.aim, self.power) = (bad, aim, power);
+            }
+        }
+    }
+    pub fn putt(&mut self, chance: &mut Chance) {
+        let off = 1.0 - self.skill;
+        self.aim += chance.between(-0.09, 0.09) * off;
+        let power = self.power * (1.0 + chance.between(-0.14, 0.14) * off);
+        self.game.strike(self.aim, power.clamp(0.05, 1.0));
+        self.forget();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::yaw_of;
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -491,6 +589,31 @@ mod tests {
         assert!(passed.iter().filter(|p| **p).count() >= 4, "{passed:?}");
         assert!(passed.iter().filter(|p| !**p).count() >= 3, "{passed:?}");
         assert!(is_shut(0.0) && !is_shut(QUARTER as f64 / 2.0) && is_shut(QUARTER as f64 * 3.0));
+    }
+
+    #[test]
+    fn a_rival_gets_round_and_the_better_one_with_fewer_strokes() {
+        let round = |skill: f32, seed: u64| {
+            let (mut rival, mut chance, mut seconds) = (Rival::new(skill), Chance(seed), 0.0);
+            for hole in 0..HOLES.len() {
+                rival.follow(hole);
+                while rival.game.done.is_none() {
+                    if rival.game.rolls() {
+                        rival.game.step(&Keys::default(), false, seconds, DT, &mut Vec::new());
+                    } else if rival.knows() {
+                        rival.putt(&mut chance);
+                    } else {
+                        rival.think(&mut chance, seconds);
+                    }
+                    seconds += DT as f64;
+                }
+            }
+            assert_eq!(rival.game.card.len(), HOLES.len());
+            rival.game.total()
+        };
+        let sum = |skill: f32| (0..6).map(|seed| round(skill, seed)).sum::<u32>() as f32 / 6.0;
+        let (good, bad) = (sum(1.0), sum(0.0));
+        assert!(good < bad && (6.0..17.0).contains(&good) && (12.0..28.0).contains(&bad), "{good} and {bad} strokes");
     }
 
     #[test]

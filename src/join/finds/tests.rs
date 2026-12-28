@@ -391,6 +391,24 @@ fn the_ways_of_the_trials_are_open() {
             assert!(oc_water::water::bottom(p) < SEA - 2.0, "{}: shallow at {p}", c.name);
         }
     }
+    for c in COURSES.iter().filter(|c| matches!(c.kind, Kind::Swim | Kind::Dive)) {
+        for p in along(&c.gates.iter().map(|g| Vec2::new(g[0], g[2])).collect::<Vec<_>>()) {
+            let level = still(p).unwrap_or(f32::MIN);
+            let bed = oc_water::water::bottom(p);
+            // Nobody touches the ground with their feet, and nothing is in the way.
+            assert!(level - bed > oc_water::swim::SWIMS + 0.1, "{}: {bed} under {level} at {p}", c.name);
+            assert!(walls(p, 0.6, bed, level + 1.0).next().is_none(), "{}: a wall by {p}", c.name);
+        }
+        for g in c.gates {
+            let p = Vec2::new(g[0], g[2]);
+            let on = if g[1] < SEA - 1.0 { oc_water::water::bottom(p) } else { still(p).unwrap_or(f32::MIN) };
+            assert!((g[1] - on).abs() < 0.2, "{}: a mark at {} and not {on}", c.name, g[1]);
+            // A rock may lie under a swimmer, but not where a case stands.
+            let clear = if c.kind == Kind::Dive { g[1] } else { g[1] - oc_water::swim::SWIMS };
+            let rocks = oc_water::deep::pieces(p, 1.0).filter_map(|q| q.solid()).filter(|h| h.high > clear && h.at.distance(p) < 1.7);
+            assert_eq!(rocks.count(), 0, "{}: a rock at {p}", c.name);
+        }
+    }
     let Some(map) = &*MAP else { return };
     for c in COURSES.iter().filter(|c| c.kind == Kind::Air) {
         for leg in c.gates.windows(2) {
