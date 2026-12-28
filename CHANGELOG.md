@@ -4,6 +4,13 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.71 · 28 December 2026
+
+- A friend can come along. Ring Max, Robin or Kim under Friends on your phone. They walk up to you, follow you indoors, take a free seat in whatever you drive, fight back when somebody attacks the two of you, and keep a look-out while you work at a lock. Look at them and press E, or use the phone, to have them wait, come along or go home. When they are down you can help them up.
+- Shops are locked outside their opening hours, and the door says when they open. Pick the lock quietly, or break the glass and wake the alarm. What is left in the till is less than by day. Whoever is inside at closing time can always get out.
+- At four stars the police set up roadblocks again and again, two at a time, one of them on your other way out.
+- At five stars the army comes much sooner: soldiers in lorries, a second helicopter, roadblocks, tanks and an armoured car.
+
 ## 0.5.70 · 28 December 2026
 
 - The shops, flats, towers and homes have real front doors. Glass doors slide aside, others swing, for you and for everybody else, and they shut again. A shut door stops looks and bullets.
