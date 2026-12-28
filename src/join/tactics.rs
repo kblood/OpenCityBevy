@@ -422,7 +422,7 @@ mod tests {
         let sign = |of, colour| police::Sign { of, colour, fits: true };
         let car = sign(police::SignOf::Car("mote_hatch".into()), "orange");
         let clothes = [sign(police::SignOf::Top, "green"), sign(police::SignOf::Legs, "black"), sign(police::SignOf::Mask, "")];
-        assert_eq!(witness(&[car.clone()]), "The police are looking for an orange Mote Hatch. Nobody saw the driver.");
+        assert_eq!(witness(std::slice::from_ref(&car)), "The police are looking for an orange Mote Hatch. Nobody saw the driver.");
         let on_foot = "The police are looking for somebody with a green top, black trousers and a mask. Nobody saw a car.";
         assert_eq!(witness(&clothes), on_foot);
 

@@ -37,7 +37,7 @@ fn forgets(mut paid: MessageReader<FareDone>, mut forgot: MessageWriter<Forgot>)
 /// What the people of the street know about the city.
 fn lay(marker: Res<Marker>, ferry: Res<Departures>, mut lay: ResMut<Lay>) {
     if lay.workshops.is_empty() {
-        lay.workshops = oc_economy::respray::all().iter().map(|w| Vec2::from(w.bay.at)).collect();
+        lay.workshops = oc_economy::respray::all().iter().map(|w| w.bay.at).collect();
     }
     lay.marker = marker.0;
     // Market Pier and Harbor Pier.
