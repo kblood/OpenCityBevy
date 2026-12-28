@@ -8,8 +8,8 @@ use crate::{
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
-        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, OwnEyes, Posed,
-        Rides, Stance, Wears, Wields,
+        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Holds, Lies, Lifted, Loose, Muzzle, OwnEyes,
+        Posed, Rides, Stance, Wears, Wields,
     },
 };
 use bevy::{
@@ -302,6 +302,7 @@ struct Scene<'w, 's> {
     things: Query<'w, 's, (Entity, &'static Holds)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
     divers: Query<'w, 's, &'static Diver>,
+    lifted: Query<'w, 's, &'static Lifted>,
     filming: Option<Res<'w, Filming>>,
     eyes: ResMut<'w, OwnEyes>,
 }
@@ -326,7 +327,7 @@ fn show(
     mut drawn_on: Query<(&FigureMesh, &Mesh3d, &mut MeshTag)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers, filming, mut eyes } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers, lifted, filming, mut eyes } = scene;
     let filming = filming.map_or_else(default, |f| *f);
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
@@ -455,6 +456,7 @@ fn show(
                 cars: &near_cars,
             };
             figure.rods = eyes.rods.filter(|_| player);
+            figure.lifted = lifted.get(entity).ok().copied();
             figure.update(&now);
             // No seat of a car has room for a tank.
             if player && seated.is_some() {

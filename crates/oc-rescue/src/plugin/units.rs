@@ -10,6 +10,7 @@ use crate::{
     service::{self, BOARDS, LEAVES},
     trailer,
     wants::{Bar, Overturned, RescueVehicle},
+    wants::{Lifts, Loads},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -189,6 +190,8 @@ pub fn dispatch(
     }
     r.litter.retain(|thing| {
         let Ok(body) = things.get(*thing) else { return false };
+        // Nobody lifts anybody onto it any more, or pushes it into the ambulance.
+        commands.entity(*thing).try_remove::<(Lifts, Loads)>();
         let goes = unseen(flat(body.at), 20.0);
         if goes {
             commands.entity(*thing).try_despawn();

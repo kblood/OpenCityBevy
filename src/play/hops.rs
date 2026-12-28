@@ -23,10 +23,14 @@ pub(super) struct Was {
 
 type Watched = (Entity, &'static Person, &'static Body, &'static Act, Has<Seated>, Has<Dead>, &'static Owner);
 
+/// From a place on their feet into a seat, or out of it, the figures climb by themselves when it is no farther than this.
+const CLIMBS: f32 = 4.0;
+
 /// How somebody got from one place to the other, if not by moving.
 fn hop(was: &Was, at: Vec3, seated: bool, speed: f32, dt: f32) -> Option<f32> {
     let far = at.distance(was.at);
-    (!(was.seated && seated) && far > SLACK + speed.max(FAST) * dt).then_some(far)
+    let climbs = was.seated != seated && far < CLIMBS;
+    (!(was.seated && seated || climbs) && far > SLACK + speed.max(FAST) * dt).then_some(far)
 }
 
 /// Runs after everybody has moved.
@@ -106,8 +110,9 @@ mod tests {
         let dt = 1.0 / 60.0;
         assert!(hop(&was(false), Vec3::X * 0.12, false, 7.0, dt).is_none(), "running");
         assert!(hop(&was(true), Vec3::X * 0.9, true, 50.0, dt).is_none(), "in a car");
-        assert!(hop(&was(true), Vec3::X * 0.9, false, 0.0, dt).is_some());
-        assert!(hop(&was(false), Vec3::X * 1.1, true, 0.0, dt).is_some());
+        assert!(hop(&was(true), Vec3::X * 5.0, false, 0.0, dt).is_some());
+        assert!(hop(&was(true), Vec3::X * 0.9, false, 0.0, dt).is_none(), "the figure climbs");
+        assert!(hop(&was(false), Vec3::X * 5.0, true, 0.0, dt).is_some());
         assert!(hop(&was(false), Vec3::Y * -0.5, false, 40.0, dt).is_none(), "falling fast");
     }
 }

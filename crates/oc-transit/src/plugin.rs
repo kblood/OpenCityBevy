@@ -194,6 +194,8 @@ struct Office {
     queue: Queue,
     /// The player's car of the Hangline.
     hangs: Option<usize>,
+    /// On their way over its sill.
+    sill: Option<trams::Sill>,
     /// Where the car took them last. If they are elsewhere, somebody else has moved them.
     held: Vec3,
     ferry: Ferry,

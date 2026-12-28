@@ -16,7 +16,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
+use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Perch, Posed, Rides, Stance};
 use oc_hud::wants::LooksOut;
 use oc_missions::sea;
 use oc_platform::time::Instant;
@@ -493,12 +493,62 @@ fn climb_hint(
     player: Query<&Walker, (With<Player>, Without<Seated>, Without<Entering>, Without<Dead>)>,
     mut prompt: ResMut<Prompt>,
 ) {
-    if let Ok(walker) = player.single()
-        && walker.blocked
-        && walker.ledge(Land::new(&town.solids, footing.as_deref()).with(&moves.sim.tops)).is_some()
-    {
-        prompt.offer(2, "Space  CLIMB");
+    if let Ok(walker) = player.single() {
+        let land = Land::new(&town.solids, footing.as_deref()).with(&moves.sim.tops);
+        if walker.hangs() {
+            prompt.offer(22, "{jump}  CLIMB UP · {back}  LET GO");
+        } else if walker.blocked && walker.ledge(land).is_some() {
+            prompt.offer(2, "Space  CLIMB");
+        } else if walker.blocked && walker.high_edge(land) {
+            prompt.offer(2, "{jump}  CATCH THE EDGE");
+        }
     }
+}
+
+/// On the player while their hands are on an edge, or while they roll.
+#[derive(Component)]
+struct Clings;
+
+/// Hands on the edge, and the feet against the wall; or over the shoulder after a long jump.
+fn cling(mut commands: Commands, mut player: Query<(Entity, &mut Walker, Option<&mut Posed>, Has<Clings>), With<Player>>) {
+    let Ok((me, mut walker, posed, clings)) = player.single_mut() else { return };
+    if !walker.agile {
+        walker.agile = true;
+    }
+    let set = |new: Posed| match posed {
+        Some(mut old) => _ = old.set_if_neq(new),
+        None => _ = commands.entity(me).try_insert((new, Clings)),
+    };
+    if let Some(share) = walker.rolls() {
+        let hips = Vec3::Y * (0.42 + 0.22 * (share * std::f32::consts::PI).sin());
+        let turn = Quat::from_rotation_x(share * std::f32::consts::TAU);
+        let own = |x: f32, y: f32, z: f32| hips + turn * Vec3::new(x, y, z);
+        return set(Posed {
+            perch: Perch::Sit,
+            hips,
+            turn,
+            hands: Some([0.17, -0.17].map(|x| own(x, 0.02, 0.42))),
+            feet: [0.11, -0.11].map(|x| own(x, -0.3, 0.24)),
+            lean: 0.75,
+        });
+    }
+    let Some((edge, climbs)) = walker.grip() else {
+        if clings {
+            commands.entity(me).try_remove::<(Posed, Clings)>();
+        }
+        return;
+    };
+    let own = Quat::from_rotation_y(-walker.yaw) * (edge - walker.position);
+    // One foot after the other finds a hold.
+    let step = if climbs { (walker.position.y * 9.0).sin() * 0.14 } else { 0.0 };
+    set(Posed {
+        perch: Perch::Stand,
+        hips: Vec3::Y * 0.9,
+        turn: Quat::IDENTITY,
+        hands: Some([0.24, -0.24].map(|x| Vec3::new(x, own.y + 0.03, own.z + 0.05))),
+        feet: [Vec3::new(0.12, 0.1 + step, own.z - 0.2), Vec3::new(-0.12, 0.1 - step, own.z - 0.2)],
+        lean: 0.05,
+    });
 }
 
 /// A horn is heard this far, as those of the traffic are, and taps nearer together than this are one.
@@ -946,7 +996,7 @@ pub(crate) fn follow_player(
         None => {
             let free = matches!(act, Act::Move | Act::Aim(_) | Act::Fire(_) | Act::Reload | Act::Punch(_) | Act::Swing(_))
                 || matches!(act, Act::Block | Act::Flinch | Act::Talk | Act::CallPhone);
-            !free || posed || afloat.is_some() || walker.climbs() || dragged.iter().any(|d| d.by == me)
+            !free || posed || afloat.is_some() || walker.climbs() || walker.hangs() || dragged.iter().any(|d| d.by == me)
         }
     };
     let falls = seated.is_none() && !walker.grounded && (game.head.falls || walker.fall < -WATCHED_FALL);
@@ -1107,7 +1157,7 @@ impl Plugin for CorePlugin {
                 )
                     .chain()
                     .in_set(Between::Answer),
-                (move_all, carry_seated, follow_player, place_transforms).chain().in_set(Between::Drive),
+                (move_all, cling, carry_seated, follow_player, place_transforms).chain().in_set(Between::Drive),
                 tell.in_set(Phase::Contact),
                 passenger::sees_the_hint.in_set(Phase::Show),
                 lend_eyes.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Game>),

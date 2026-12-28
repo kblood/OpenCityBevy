@@ -182,15 +182,72 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     aboard(&mut app, me);
     assert_eq!(app.world().get::<Seated>(me).map(|s| (s.car, s.seat)), Some((car, 1)));
     assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(skipper));
+    // Where there is water on both sides.
+    app.world_mut().write_message(Teleport { who: car, at: Vec3::new(627.0, SEA, 200.0), yaw: 0.0 });
+    run(&mut app, 2);
+    // Over the deck to the helm, and there the skipper has to go: also on foot, to the side and into the water.
     app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
     run(&mut app, 5);
-    assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(car));
+    assert!(app.world().get::<Seated>(me).is_none() && app.world().get::<Vehicle>(car).unwrap().seats[0] == Some(skipper));
+    let mut before = [me, skipper].map(|e| body(&app, e).at);
+    let mut swam = false;
+    for _ in 0..30 * 12 {
+        run(&mut app, 1);
+        swam |= app.world().get::<Swimmer>(skipper).is_some();
+        // Core lets them fall from the side.
+        let off = app.world().get::<Seated>(skipper).is_none() && app.world().get::<Steps>(skipper).is_none();
+        if off && !swam {
+            app.world_mut().get_mut::<Body>(skipper).unwrap().at.y -= 0.1;
+        }
+        for (was, who) in before.iter_mut().zip([me, skipper]) {
+            let now = body(&app, who).at;
+            // The hips are put on the seat.
+            assert!(now.distance(*was) < 1.1, "{} m in one frame", now.distance(*was));
+            *was = now;
+        }
+    }
+    assert_eq!(app.world().get::<Seated>(me).map(|s| (s.car, s.seat)), Some((car, 0)));
     assert_eq!(app.world().resource::<Heard>().pulled, 1);
-    assert!(app.world().get::<Swimmer>(skipper).is_some());
+    assert!(swam);
     run(&mut app, 30 * 60);
     assert!(app.world().get::<Swimmer>(skipper).is_none(), "still in the water at {}", body(&app, skipper).at);
     assert!(body(&app, skipper).at.y > -0.1);
     assert_eq!(app.world().resource::<Heard>().harm, 0.0);
+}
+
+#[test]
+fn from_boat_to_boat_one_steps_over_both_sides() {
+    let (mut app, me) = app();
+    run(&mut app, 30 * 3);
+    let all = boats(&mut app);
+    let of = |model: &str| all.iter().find(|b| b.2.model == model && b.1.course.is_none()).unwrap_or_else(|| panic!("no {model}")).0;
+    let [big, small] = ["cormorant_trawler", "otter_rowboat"].map(of);
+    let wide = |e: Entity| app.world().get::<Body>(e).unwrap().half.x;
+    let gap = wide(big) + wide(small) + 0.5;
+    for (car, x) in [(big, 0.0), (small, gap)] {
+        app.world_mut().write_message(Teleport { who: car, at: Vec3::new(630.0 + x, SEA, 200.0), yaw: 0.0 });
+    }
+    run(&mut app, 2);
+    app.world_mut().get_mut::<Body>(me).unwrap().at = body(&app, small).at + Vec3::Y * 0.6;
+    app.world_mut().write_message(GetIn { who: me, car: small, seat: 0, force: true });
+    run(&mut app, 60);
+    assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(small));
+    for (from, to) in [(small, big), (big, small)] {
+        app.world_mut().write_message(GetIn { who: me, car: to, seat: 0, force: true });
+        let mut was = body(&app, me).at;
+        for i in 0.. {
+            run(&mut app, 1);
+            let now = body(&app, me).at;
+            assert!(now.distance(was) < 1.1, "{} m in one frame, {i}", now.distance(was));
+            was = now;
+            if app.world().get::<Seated>(me).is_some_and(|s| s.car == to) {
+                assert!(i > 20, "over after {i} frames");
+                break;
+            }
+            assert!(i < 30 * 12 && app.world().get::<Swimmer>(me).is_none(), "at {now}");
+        }
+        assert!(app.world().get::<Vehicle>(from).unwrap().seats[0].is_none());
+    }
 }
 
 #[test]

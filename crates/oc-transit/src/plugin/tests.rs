@@ -304,7 +304,12 @@ fn the_player_rides_the_hangline() {
     g.tick(true);
     g.until("E  GET OFF", 1);
     g.tick(true);
-    g.tick(false);
+    // Over the sill on their own feet, a small step at a time.
+    for _ in 0..50 {
+        let was = g.at();
+        g.tick(false);
+        assert!(g.at().distance(was) < 0.12, "{was} to {}", g.at());
+    }
     let there = STATIONS.iter().position(|s| s.holds(g.at()));
     assert!(there == Some(1) || there == Some(3), "{}", g.at());
     assert!(!g.has::<Hangs>() && g.app.world().get::<Motion>(g.me) == Some(&Motion::Free));

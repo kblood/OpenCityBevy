@@ -13,6 +13,7 @@ use crate::{
     rig::*,
     sculpt::{Batch, Shape},
     swim::{Afloat, Swim, Way},
+    wants::Lifted,
 };
 use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::World;
@@ -203,6 +204,31 @@ struct Fade {
     legs: bool,
     t: f32,
     seconds: f32,
+    /// How far the hips have to go, when that is a way: up into a saddle, or down from a seat. Then it is climbed.
+    way: f32,
+}
+/// From so far off, in metres, somebody is seen to climb into a seat or out of it, and so fast.
+const CLIMBS: [f32; 2] = [0.7, 4.5];
+const CLIMB: f32 = 1.35;
+impl Fade {
+    /// On the way to `to`: up first and then over, or out first and then down, with a leg going before the other.
+    fn climbed(&self, to: &Pose) -> Pose {
+        let part = (self.t / self.seconds).clamp(0.0, 1.0);
+        let mut pose = self.from.mix(to, smooth(part));
+        let rises = to.hips.y > self.from.hips.y;
+        let (up, over) = if rises { (part * 1.5, (part - 0.15) / 0.85) } else { ((part - 0.3) / 0.7, part * 1.4) };
+        pose.hips = self.from.hips.lerp(to.hips, smooth(over));
+        pose.hips.y = self.from.hips.y + (to.hips.y - self.from.hips.y) * smooth(up);
+        pose
+    }
+    fn treads(&self, pose: &mut Pose) {
+        let part = (self.t / self.seconds).clamp(0.0, 1.0);
+        let step = (PI * part).sin() * (TAU * part * (self.way / 0.9).round().max(1.0)).sin();
+        for (leg, step) in LEG.into_iter().zip([step, -step]) {
+            pose.turn[leg] *= Quat::from_rotation_x(-0.45 * step);
+            pose.turn[leg + 1] *= Quat::from_rotation_x(0.7 * step.max(0.0));
+        }
+    }
 }
 
 /// Feet that a motion left away from where they stand, such as in a kick that was cut short, on their way back.
@@ -231,6 +257,8 @@ pub struct Figure {
     fade: Option<Fade>,
     stray: Option<Stray>,
     pub limp: Option<Limp>,
+    /// Others lift them.
+    pub lifted: Option<Lifted>,
     /// Getting up: the clip, and how far the lying body was from where the person is.
     rising: Option<&'static str>,
     shift: Vec3,
@@ -335,6 +363,7 @@ impl Figure {
             fade: None,
             stray: None,
             limp: None,
+            lifted: None,
             rising: None,
             shift: Vec3::ZERO,
             twist: 0.0,
@@ -415,6 +444,21 @@ impl Figure {
     }
 
     pub fn update(&mut self, n: &Now) {
+        self.goes_on(n);
+        if let Some(l) = self.lifted {
+            // From how they lie now. What they do on the ground goes on under it.
+            let mut pose = self.pose;
+            let own = self.root.inverse();
+            let from = self.root.transform_point3(pose.hips);
+            let hips = from.lerp(l.hips, l.share) + Vec3::Y * 0.22 * (l.share * PI).sin();
+            pose.hips = own.transform_point3(hips);
+            pose.turn[HIPS] = pose.turn[HIPS].slerp(Quat::from_mat3a(&own.matrix3) * l.turn, l.share);
+            pose.turn[HIPS + 1..].iter_mut().for_each(|t| *t = t.slerp(Quat::IDENTITY, l.share));
+            self.bones = pose.place(&self.frame, &self.root);
+        }
+    }
+
+    fn goes_on(&mut self, n: &Now) {
         self.life += n.dt;
         self.take_tool(n);
         self.see(n);
@@ -452,7 +496,8 @@ impl Figure {
 
         self.tune(n, ahead);
         let clip = self.choose(n);
-        let far = !self.shown || self.root.translation.distance(root.translation) > 2.5;
+        let most = if place == self.place { 2.5 } else { CLIMBS[1] };
+        let far = !self.shown || self.root.translation.distance(root.translation) > most;
         let changed = clip.name != self.clip || !n.doing.same(self.doing) || place != self.place;
         if far || place != Place::Ground {
             self.stray = None;
@@ -476,7 +521,7 @@ impl Figure {
             }
             // Getting up has set its own.
             if self.rising.is_none() || self.fade.is_none() {
-                self.fade = (!far).then_some(Fade { from, legs, t: 0.0, seconds });
+                self.fade = (!far).then_some(Fade { from, legs, t: 0.0, seconds, way: 0.0 });
             }
             if self.rising.is_none() && (clip.name != self.clip || n.doing != self.doing) {
                 self.t = match n.doing {
@@ -488,6 +533,7 @@ impl Figure {
                 };
             }
         }
+        let elsewhere = place != self.place;
         (self.doing, self.place) = (n.doing, place);
         self.clip = clip.name.as_str();
         self.t += n.dt;
@@ -519,8 +565,15 @@ impl Figure {
         };
 
         if let Some(fade) = &mut self.fade {
+            let way = fade.from.hips.distance(pose.hips);
+            if elsewhere && way > CLIMBS[0] {
+                (fade.way, fade.seconds) = (way, (way / CLIMB).max(0.6));
+            }
             fade.t += n.dt;
-            pose = fade.from.mix(&pose, smooth(fade.t / fade.seconds));
+            // Whoever climbs is on the way as a whole, after the feet have found where they will stand.
+            if fade.way == 0.0 {
+                pose = fade.from.mix(&pose, smooth(fade.t / fade.seconds));
+            }
         }
         if place != Place::Water {
             self.swim.forget();
@@ -540,11 +593,15 @@ impl Figure {
             }
             self.bring_back(&mut feet, n.dt);
             self.legs(&mut pose, feet);
-            if let Some(fade) = self.fade.filter(|f| f.legs) {
+            if let Some(fade) = self.fade.filter(|f| f.legs && f.way == 0.0) {
                 for i in LEG[0]..BONES {
                     pose.turn[i] = fade.from.turn[i].slerp(pose.turn[i], smooth(fade.t / fade.seconds));
                 }
             }
+        }
+        if let Some(fade) = self.fade.filter(|f| f.way > 0.0) {
+            pose = fade.climbed(&pose);
+            fade.treads(&mut pose);
         }
         self.fade = self.fade.filter(|f| f.t < f.seconds);
         self.pose = pose;
@@ -620,7 +677,7 @@ impl Figure {
         (self.rising, self.t, self.clip) = (Some(clip), 0.0, clip);
         let root = Affine3A::from_rotation_translation(Quat::from_rotation_y(lies), n.at + self.shift);
         self.pose = self.pose.moved(&self.root, &root);
-        self.fade = Some(Fade { from: self.pose, legs: true, t: 0.0, seconds: 0.38 });
+        self.fade = Some(Fade { from: self.pose, legs: true, t: 0.0, seconds: 0.38, way: 0.0 });
         (self.root, self.doing) = (root, n.doing);
     }
 

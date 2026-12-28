@@ -9,7 +9,8 @@ use crate::{
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_army::wants::ArmyFront;
-use oc_contract::{Body, Dead, Phase};
+use oc_bodywork::{BOOT, BOOT_RIGHT, wants::OpenPanel};
+use oc_contract::{Body, Clock, Dead, Phase};
 use oc_figures::{
     body, eyes,
     looks::{Kind, Looks},
@@ -18,8 +19,10 @@ use oc_figures::{
 };
 use oc_rescue::{
     shapes::{self, Block},
-    wants::{self as rescue, Bar, Kneels, Nozzle, Stretcher, Stuff},
+    wants::{self as rescue, Bar, Kneels, Lifts, Loads, Nozzle, Stretcher, Stuff},
+    wrap,
 };
+use std::f32::consts::FRAC_PI_2;
 use {
     oc_combat::wants as combat,
     oc_figures::wants as figures,
@@ -34,8 +37,8 @@ impl Plugin for RescueJoin {
     fn build(&self, app: &mut App) {
         // The city has a fire engine of its own now, the missions need not send one.
         app.insert_resource(missions::FireServiceElsewhere(true))
-            .add_systems(Update, (calls, water, aside, fetched, news, fronts, bodies, knees, hiss).in_set(Between::Begin))
-            .add_systems(Update, ((dress_up, stand).chain(), bars).in_set(Phase::Show).run_if(resource_exists::<Stage>));
+            .add_systems(Update, (calls, water, aside, fetched, news, fronts, bodies, knees, hiss, rear, over).in_set(Between::Begin))
+            .add_systems(Update, ((dress_up, ease, stand).chain(), bars).in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
 }
 
@@ -96,6 +99,30 @@ fn bodies(
     }
     for (who, lies) in &lying {
         commands.entity(who).try_insert(rescue::Lies(lies.at));
+    }
+}
+
+/// The doors of an ambulance stand open while its stretcher is out.
+fn rear(mut asked: MessageReader<rescue::HoldRear>, mut open: MessageWriter<OpenPanel>) {
+    open.write_batch(asked.read().flat_map(|a| [BOOT, BOOT_RIGHT].map(|slot| OpenPanel { car: a.car, slot, seconds: 0.5 })));
+}
+
+/// Where the hips are of whoever lies on the stretcher, in its frame.
+const HIPS: Vec3 = Vec3::new(0.0, 0.96, 0.04);
+
+/// Whoever is lifted onto a stretcher goes from the ground to it.
+fn over(mut commands: Commands, beds: Query<(&Body, &Lifts)>, lifted: Query<Entity, With<figures::Lifted>>) {
+    for who in &lifted {
+        if !beds.iter().any(|b| b.1.who == who) {
+            commands.entity(who).try_remove::<figures::Lifted>();
+        }
+    }
+    for (bed, lifts) in &beds {
+        let turn = Quat::from_rotation_y(bed.yaw);
+        let lies = figures::Lifted { hips: bed.at + turn * HIPS, turn: turn * Quat::from_rotation_x(-FRAC_PI_2), share: lifts.share };
+        if let Ok(mut who) = commands.get_entity(lifts.who) {
+            who.try_insert(lies);
+        }
     }
 }
 
@@ -276,11 +303,48 @@ fn dress_up(
     }
 }
 
+/// A stretcher that is put where it is needed is pushed there and does not jump.
+#[derive(Component)]
+struct Eases {
+    was: (Vec3, f32),
+    /// How far it still is from its place.
+    off: (Vec3, f32),
+}
+/// Whoever runs with it is slower than this, m/s; what goes further at once is a jump.
+const ROLLS: f32 = 7.0;
+/// Further than this it is a new place for good.
+const ELSEWHERE: f32 = 4.0;
+
+fn ease(mut commands: Commands, clock: Res<Clock>, mut beds: Query<(Entity, &Body, Option<&mut Eases>), With<Stretcher>>) {
+    for (e, body, eases) in &mut beds {
+        let Some(mut eases) = eases else {
+            commands.entity(e).try_insert(Eases { was: (body.at, body.yaw), off: (Vec3::ZERO, 0.0) });
+            continue;
+        };
+        let (moved, turned) = (eases.was.0 - body.at, wrap(eases.was.1 - body.yaw));
+        eases.was = (body.at, body.yaw);
+        if moved.length() > ROLLS * clock.dt + 0.05 || turned.abs() > 0.3 {
+            eases.off.0 += moved;
+            eases.off.1 = wrap(eases.off.1 + turned);
+        }
+        if eases.off.0.length() > ELSEWHERE {
+            eases.off = default();
+        }
+        let left = (-5.0 * clock.dt).exp();
+        eases.off.0 *= left;
+        eases.off.1 *= left;
+    }
+}
+
+type Thing = (&'static Body, Option<&'static Nozzle>, Option<&'static Loads>, Option<&'static Eases>);
+
 /// They are drawn where they are; hidden until then, so that nothing flashes up in the middle of the city.
-fn stand(mut things: Query<(&Body, Option<&Nozzle>, &mut Transform, &mut Visibility), Or<(With<Stretcher>, With<Nozzle>)>>) {
-    for (body, nozzle, mut at, mut visible) in &mut things {
-        let turn = Quat::from_rotation_y(body.yaw) * Quat::from_rotation_x(-nozzle.map_or(0.0, |n| n.up));
-        at.set_if_neq(Transform::from_translation(body.at).with_rotation(turn));
+fn stand(mut things: Query<(Thing, &mut Transform, &mut Visibility), Or<(With<Stretcher>, With<Nozzle>)>>) {
+    for ((body, nozzle, loads, eases), mut at, mut visible) in &mut things {
+        let (off, askew) = eases.map_or_else(default, |e| e.off);
+        let (place, yaw) = loads.map_or((body.at + off, body.yaw + askew), |l| (l.at, l.yaw));
+        let turn = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-nozzle.map_or(0.0, |n| n.up));
+        at.set_if_neq(Transform::from_translation(place).with_rotation(turn));
         visible.set_if_neq(Visibility::Visible);
     }
 }

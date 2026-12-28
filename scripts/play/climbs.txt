@@ -1,0 +1,89 @@
+# Up into a saddle and down again, out of a plane on the ground, into a car of the Hangline and out of it: each is seen as steps.
+#   node scripts/smoke.mjs --play scripts/play/climbs.txt --out test-results/climbs
+title off
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+
+# ---- a horse
+place -759.6 703.5 0
+walk -759.6 705.2
+face -761.6 1.5 705.4 0.6
+reads 6 Dot
+tap e
+reads 3 loose rein
+choose rent a horse
+reads 3 biscuit
+choose biscuit
+reads 3 rail in the yard
+tap backspace 2
+until nomenu 4
+place -746 696 -150
+face -750.4 1.4 688.3 24
+walk -749.2 688.6
+reads 8 ride biscuit
+turn 100 0
+wait 1
+shot climbs-01-beside-it
+tap f
+wait 0.2
+shot climbs-02-up
+wait 0.25
+shot climbs-03-up
+wait 0.25
+shot climbs-04-up
+wait 1.2
+shot climbs-05-in-the-saddle
+until car 3
+tap f
+wait 0.2
+shot climbs-06-down
+wait 0.25
+shot climbs-07-down
+wait 0.25
+shot climbs-08-down
+wait 1.2
+until foot 3
+shot climbs-09-beside-it
+
+# ---- a plane
+place -826 49 -135
+wait 2
+board plover_plane 30
+wait 1
+shot climbs-10-in-the-plane
+tap f
+wait 0.2
+shot climbs-11-out
+wait 0.3
+shot climbs-12-out
+wait 0.3
+shot climbs-13-out
+wait 1
+shot climbs-14-beside-it
+
+# ---- the Hangline
+place 15.9 0 90
+wait 1
+hold w 6
+reads 5 Hangline
+tap e
+reads 60 Ride the Hangline
+tap e
+wait 0.4
+shot climbs-15-over-the-sill
+wait 0.4
+shot climbs-16-over-the-sill
+wait 12
+tap e
+reads 8 get off
+tap e
+wait 0.4
+shot climbs-17-out
+wait 0.5
+shot climbs-18-out
+wait 1
+state
+shot climbs-19-on-the-platform

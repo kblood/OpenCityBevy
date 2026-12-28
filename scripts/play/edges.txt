@@ -1,0 +1,56 @@
+# The player's body: a wall too high to climb is caught at the top of a jump, one hangs there, goes aside, pulls oneself up, runs off
+# the other side and rolls. Then the same wall and let go.
+#   node scripts/smoke.mjs --play scripts/play/edges.txt --out test-results/edges
+title off
+tap backspace 3
+guard
+weather clear
+hour 11
+
+# ---- the long wall between the yards, 2.3 m
+place -172.9 -198.5 180
+wait 1
+hold w 1
+reads 3 CATCH THE EDGE
+shot edges-01-before-it
+hold w+space 0.6
+wait 0.3
+reads 3 LET GO
+shot edges-02-hangs
+hold d 1.5
+shot edges-03-aside
+state
+tap space
+wait 0.25
+shot edges-04-up
+wait 0.3
+shot edges-05-up
+wait 0.8
+shot edges-06-on-top
+state
+# Off the other side at a run, and over the shoulder.
+hold w+shift+d 0.75
+shot edges-07-off-it
+hold w+shift 0.2
+shot edges-07b-rolls
+hold w+shift 0.2
+shot edges-07c-rolls
+hold w+shift 0.2
+shot edges-07d-rolls
+hold w+shift 0.5
+state
+shot edges-07e-runs-on
+
+# ---- and let go
+place -172.9 -198.5 180
+wait 1
+hold w 1
+hold w+space 0.6
+reads 3 LET GO
+turn 90 0
+wait 0.8
+shot edges-08-hangs-from-the-side
+tap s
+wait 1
+shot edges-09-down
+state

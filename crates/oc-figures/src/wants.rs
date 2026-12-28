@@ -142,6 +142,15 @@ pub struct CarAim {
     pub way: Vec3,
 }
 
+/// On somebody who lies there and is lifted onto something: the picture goes from how they lie to flat on their back with the hips at
+/// `hips`, `share` of the way. `turn` takes somebody who stands to how they lie then. **Anyone** writes it as often as it changes.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Lifted {
+    pub hips: Vec3,
+    pub turn: Quat,
+    pub share: f32,
+}
+
 /// On somebody limp whom `by` pulls along by the hands. The pull is all in the picture: the body goes where those hands are, `by`
 /// turns round to it and walks backwards. **Core** copies it from the hideouts' `Dragged` (there `by` is always the player) and
 /// takes it away with it. Who moves `Body` stays the same.

@@ -385,6 +385,9 @@ pub struct Eye {
     pub own: Option<Sight>,
     /// How much lower the eye is of somebody who crouches, metres.
     low: f32,
+    /// What the camera looked at last, and whether in a seat; and how far it still is from where that is now.
+    anchor: Option<(Vec3, bool)>,
+    slip: Vec3,
 }
 
 /// The picture from the player's own eyes.
@@ -593,6 +596,8 @@ impl Game {
                 phone: false,
                 own: None,
                 low: 0.0,
+                anchor: None,
+                slip: Vec3::ZERO,
             },
             flight: None,
             turntable: None,
@@ -720,6 +725,15 @@ impl Game {
                 }
             };
         }
+        // Into a seat and out of it the camera goes along, and does not jump.
+        let sits = self.driving.is_some() || self.ride.is_some();
+        let slips = self.turntable.or(self.flight).is_none();
+        if let Some(was) = self.eye.anchor.filter(|a| slips && a.1 != sits && a.0.distance(anchor) < 4.5) {
+            self.eye.slip = was.0 - anchor;
+        }
+        self.eye.anchor = slips.then_some((anchor, sits));
+        self.eye.slip *= 1.0 - ease(3.5);
+        let anchor = anchor + self.eye.slip;
         let (sy, cy) = self.eye.facing().sin_cos();
         let (sp, cp) = self.eye.behind_pitch().sin_cos();
         let right = Vec3::new(-cy, 0.0, sy);

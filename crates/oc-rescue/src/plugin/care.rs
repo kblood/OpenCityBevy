@@ -5,8 +5,8 @@ use crate::{
     Plan, ahead,
     calls::Need,
     care, flat, nav, right, stretcher,
-    wants::{Aid, Patient, Stretcher},
-    yaw_of,
+    wants::{Aid, HoldRear, Lifts, Loads, Patient, Stretcher},
+    wrap, yaw_of,
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -26,8 +26,17 @@ const LEFT: f32 = 110.0;
 const AFAR: f32 = 26.0;
 /// Seconds on their knees, to lift somebody over, and to push the stretcher in.
 const HELPS: f64 = 6.0;
-const LIFTS: f64 = 2.4;
-const STOWS: f64 = 1.4;
+const LIFTS: f64 = GRIPS + OVER + 0.1;
+const STOWS: f64 = 2.0;
+/// Seconds that the stretcher takes out of the ambulance.
+const COMES_OUT: f64 = 1.5;
+/// They get their hands under somebody first, and it takes so long to lift them over.
+const GRIPS: f64 = 0.7;
+const OVER: f64 = 1.4;
+/// So high is the floor of the ambulance.
+const FLOOR: f32 = 0.45;
+/// Whoever comes for the stretcher opens the doors when they are this near.
+const OPENS: f32 = 3.5;
 /// After so many seconds they take a step as done if they are near, and give up if not.
 const PATIENCE: f64 = 18.0;
 /// Whoever is to fetch the stretcher and has not come away from where they stood after so many seconds leaves it to the other one.
@@ -91,6 +100,8 @@ pub struct Care {
     /// They still have to take the stretcher out before they go.
     takes: bool,
     stretcher: Option<Entity>,
+    /// When it came out of the doors.
+    out_at: f64,
     /// Somebody pushes it.
     rolls: bool,
     /// It comes to the other side of the patient, away from those who drive past.
@@ -135,7 +146,18 @@ impl Care {
         Work::Care(self)
     }
     /// The stretcher comes out of the rear doors, or beside whoever takes it if a car stands close behind them.
-    fn take_out(&mut self, commands: &mut Commands, out: &mut Out, solids: &Solids, van: &Plan, ground: f32, r: &Rescue, by: Entity) {
+    fn take_out(
+        &mut self,
+        commands: &mut Commands,
+        out: &mut Out,
+        solids: &Solids,
+        van: &Plan,
+        ground: f32,
+        r: &Rescue,
+        by: Entity,
+        now: f64,
+    ) {
+        self.out_at = now;
         self.bed = (doors(van, 1.6), yaw_of(self.at - van.at));
         let cars = standing(r, van.at);
         if !stretcher::fits(self.bed, &cars)
@@ -145,7 +167,8 @@ impl Care {
         }
         let at = upon(solids, self.bed.0, ground);
         let bed = Body { at, yaw: self.bed.1, velocity: Vec3::ZERO, half: Vec3::new(0.31, 0.45, 1.0) };
-        self.stretcher = Some(commands.spawn((bed, Stretcher::default())).id());
+        let inside = loads(0.0, van, self.bed, at);
+        self.stretcher = Some(commands.spawn((bed, Stretcher::default(), inside)).id());
         (self.takes, self.rolls) = (false, true);
         out.noise("door", at);
     }
@@ -154,6 +177,23 @@ impl Care {
 /// The rear doors of the ambulance, `out` metres behind it.
 fn doors(van: &Plan, out: f32) -> Vec2 {
     van.at - ahead(van.yaw) * (van.half.y + out)
+}
+
+/// Where the stretcher is seen on its way out: straight back from the floor of the ambulance, and then down to where it stands.
+fn loads(share: f32, van: &Plan, bed: stretcher::Bed, at: Vec3) -> Loads {
+    const BACK: f32 = 0.6;
+    let up = at.y + FLOOR;
+    let [inside, behind] = [-1.3, 1.1].map(|out| doors(van, out).extend(up).xzy());
+    if share < BACK {
+        return Loads { at: inside.lerp(behind, share / BACK), yaw: van.yaw };
+    }
+    let down = smooth((share - BACK) / (1.0 - BACK));
+    Loads { at: behind.lerp(at, down), yaw: van.yaw + wrap(bed.1 - van.yaw) * down }
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The cars that stand near a place.
@@ -228,6 +268,7 @@ fn begin(
         up,
         takes: unit.on_foot || far > AFAR,
         stretcher: None,
+        out_at: f64::MIN,
         rolls: false,
         aside: false,
         bed,
@@ -242,15 +283,16 @@ pub fn work(
     town: Res<Town>,
     mut rescue: ResMut<Rescue>,
     mut out: Out,
-    mut units: Query<(&Body, &mut Unit), Without<Stretcher>>,
+    mut units: Query<(Entity, &Body, &mut Unit), Without<Stretcher>>,
     mut hands: Query<&mut Hand>,
     mut patients: Query<(&mut Health, Option<&Patient>)>,
     mut beds: Query<(&mut Body, &mut Stretcher)>,
+    shown: Query<(Has<Lifts>, Has<Loads>), With<Stretcher>>,
     walks: Query<&Walk, With<Hand>>,
 ) {
     let r = &mut *rescue;
     let now = clock.seconds;
-    for (body, mut unit) in &mut units {
+    for (car, body, mut unit) in &mut units {
         let unit = &mut *unit;
         if unit.duty != Duty::Work || unit.kind.need != Need::Medic {
             continue;
@@ -333,10 +375,13 @@ pub fn work(
             Step::Walk => {
                 let back = doors(&van, 0.9);
                 if c.takes && at_doors(other) {
-                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other);
+                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other, now);
                 }
                 // Without it, if they do not get there.
                 c.takes &= waited < PATIENCE;
+                if c.takes && far(other, back) < OPENS {
+                    out.rear.write(HoldRear { car });
+                }
                 let to = if c.takes {
                     back
                 } else if c.rolls {
@@ -420,9 +465,12 @@ pub fn work(
                 let to = doors(&van, 0.9);
                 order(lead, kneel(0));
                 order(other, Task::Go { to, run: true });
+                if far(other, to) < OPENS {
+                    out.rear.write(HoldRear { car });
+                }
                 let stuck = waited > STUCK && far(other, c.from) < 1.0;
                 if at_doors(other) {
-                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other);
+                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other, now);
                     c.next(Step::Bring, now);
                 } else if other != lead && (stuck || waited > patience) {
                     let left = far(other, to);
@@ -440,7 +488,7 @@ pub fn work(
                         c.up = true;
                         c.next(Step::Help, now);
                     } else {
-                        c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other);
+                        c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other, now);
                         c.next(Step::Bring, now);
                     }
                 }
@@ -471,9 +519,14 @@ pub fn work(
                 }
             }
             Step::Lift => {
-                order(lead, kneel(0));
+                // Down to them, and up again with them.
+                let task = |to: Vec2| match waited < GRIPS {
+                    true => Task::Kneel { to, facing: c.at },
+                    false => Task::Handle { to, facing: c.at },
+                };
+                order(lead, task(sides[0]));
                 if other != lead {
-                    order(other, Task::Kneel { to: sides[1] - across * 0.9, facing: c.at });
+                    order(other, task(sides[1] - across * 0.9));
                 }
                 if waited > LIFTS {
                     if let Some(bed) = c.stretcher
@@ -545,6 +598,21 @@ pub fn work(
             let at = upon(&town.solids, c.bed.0, ground);
             if place.at != at || place.yaw != c.bed.1 {
                 (place.at, place.yaw) = (at, c.bed.1);
+            }
+            // The doors stay open until it is back.
+            out.rear.write(HoldRear { car });
+            let (lifts, moves) = shown.get(bed).unwrap_or_default();
+            if c.step == Step::Lift {
+                let share = smooth(((now - c.since - GRIPS) / OVER) as f32);
+                commands.entity(bed).try_insert(Lifts { who: c.patient, share });
+            } else if lifts {
+                commands.entity(bed).try_remove::<Lifts>();
+            }
+            let still_in = if c.step == Step::Stow { (now - c.since) / STOWS } else { 1.0 - (now - c.out_at) / COMES_OUT };
+            if still_in > 0.0 {
+                commands.entity(bed).try_insert(loads(1.0 - still_in as f32, &van, c.bed, at));
+            } else if moves {
+                commands.entity(bed).try_remove::<Loads>();
             }
         }
         if done {

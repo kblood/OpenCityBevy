@@ -597,6 +597,41 @@ fn drivers_and_riders_hold_on() {
     }
 }
 
+/// From the ground beside a horse into the saddle and down again: no leap, and not through the horse's flank.
+#[test]
+fn whoever_takes_a_seat_climbs_there() {
+    let flat = World::default();
+    let hips = Vec3::new(1.3, 1.55, 0.0);
+    let part = |x: f32, y: f32, z: f32| hips + Vec3::new(x, y, z);
+    let saddle = Seat {
+        perch: Perch::Astride,
+        hips,
+        turn: Quat::IDENTITY,
+        hands: Some([part(0.1, 0.1, 0.5), part(-0.1, 0.1, 0.5)]),
+        feet: [part(0.33, -0.75, 0.1), part(-0.33, -0.75, 0.1)],
+        lean: 0.1,
+        bows: 0.0,
+    };
+    let mut f = person(3);
+    (0..40).for_each(|_| f.update(&now(&flat)));
+    let mut was = Vec3::from(f.bones[HIPS].translation);
+    for seat in [Some(saddle), None] {
+        let mut took = 0.0;
+        for i in 0..150 {
+            f.update(&Now { at: seat.map_or(Vec3::ZERO, |s| s.hips), seat, ..now(&flat) });
+            let is = Vec3::from(f.bones[HIPS].translation);
+            assert!(is.distance(was) < 0.075, "{} m in a frame, after {i}", is.distance(was));
+            assert!(is.x < 0.75 || is.y > 1.15, "through the flank at {is}");
+            if is.distance(was) > 0.002 {
+                took = i as f32 * DT;
+            }
+            was = is;
+        }
+        assert!((0.6..1.4).contains(&took), "{took} s");
+    }
+    assert!(was.distance(Vec3::new(0.0, was.y, 0.0)) < 0.1, "back on the ground: {was}");
+}
+
 #[test]
 fn hands_go_round_with_the_wheel() {
     // To the left the rim comes down where the left hand is, and goes up at the right one.

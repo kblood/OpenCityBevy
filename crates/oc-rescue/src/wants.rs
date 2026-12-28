@@ -31,6 +31,26 @@ pub struct Stretcher {
     pub covered: bool,
 }
 
+/// On a stretcher while the medics lift somebody onto it: who, and how far they are, from 0 to 1. **Core** shows it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Lifts {
+    pub who: Entity,
+    pub share: f32,
+}
+
+/// On a stretcher on its way out of an ambulance or into it: it is seen here, and not yet or no more where its `Body` is.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Loads {
+    pub at: Vec3,
+    pub yaw: f32,
+}
+
+/// The rear doors of this one stand open now. Written as long as they do; **core** holds them.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HoldRear {
+    pub car: Entity,
+}
+
 /// The nozzle of a fire hose, on an entity with a `Body` at its middle. **Core draws it**, and lets it be heard while it is open.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Nozzle {

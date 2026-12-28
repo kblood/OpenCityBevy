@@ -1,0 +1,103 @@
+# The stretcher, step by step: the doors of the ambulance open and it rolls out of them and down, the medics lift the patient over from
+# the ground, push it back, and it goes up and in through the doors.
+#   node scripts/smoke.mjs --play scripts/play/stretcher.txt --limit 300 --out test-results/stretcher
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 500
+place 250 260 90
+wait 4
+case put theft arrest complies 80
+case upto 7
+case until cuffs 40
+case hurt 0.15
+case until medics 15
+case until treated 92
+near rescue:ambulance_van 9
+gaze rescue:ambulance_van 0.3
+wait 0.6
+shot stretcher-1-out-0
+wait 0.6
+shot stretcher-1-out-1
+wait 0.6
+shot stretcher-1-out-2
+wait 0.6
+shot stretcher-1-out-3
+wait 0.6
+shot stretcher-1-out-4
+wait 0.6
+shot stretcher-1-out-5
+wait 0.6
+shot stretcher-1-out-6
+wait 0.6
+shot stretcher-1-out-7
+wait 0.6
+shot stretcher-1-out-8
+wait 0.6
+shot stretcher-1-out-9
+case look 2
+wait 0.5
+shot stretcher-2-lifted-00
+wait 0.5
+shot stretcher-2-lifted-01
+wait 0.5
+shot stretcher-2-lifted-02
+wait 0.5
+shot stretcher-2-lifted-03
+wait 0.5
+shot stretcher-2-lifted-04
+wait 0.5
+shot stretcher-2-lifted-05
+wait 0.5
+shot stretcher-2-lifted-06
+wait 0.5
+shot stretcher-2-lifted-07
+wait 0.5
+shot stretcher-2-lifted-08
+wait 0.5
+shot stretcher-2-lifted-09
+wait 0.5
+shot stretcher-2-lifted-10
+wait 0.5
+shot stretcher-2-lifted-11
+case over 75
+case stretcher 3 5
+shot stretcher-3-pushed
+near rescue:ambulance_van 9
+gaze rescue:ambulance_van 0.3
+wait 0.8
+shot stretcher-4-in-00
+wait 0.8
+shot stretcher-4-in-01
+wait 0.8
+shot stretcher-4-in-02
+wait 0.8
+shot stretcher-4-in-03
+wait 0.8
+shot stretcher-4-in-04
+wait 0.8
+shot stretcher-4-in-05
+wait 0.8
+shot stretcher-4-in-06
+wait 0.8
+shot stretcher-4-in-07
+wait 0.8
+shot stretcher-4-in-08
+wait 0.8
+shot stretcher-4-in-09
+wait 0.8
+shot stretcher-4-in-10
+wait 0.8
+shot stretcher-4-in-11
+wait 0.8
+shot stretcher-4-in-12
+wait 0.8
+shot stretcher-4-in-13
+wait 0.8
+shot stretcher-4-in-14
+wait 0.8
+shot stretcher-4-in-15
+state

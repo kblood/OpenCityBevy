@@ -1,0 +1,43 @@
+# From one boat to another beside it: up from the seat, over both sides, across the deck and to the other helm, and back again.
+#   node scripts/smoke.mjs --play scripts/play/two-boats.txt --out test-results/two-boats
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+
+place 626.4 54.6 0
+wait 2
+board skerry_speedboat 25
+stars 0
+place 632 46.5 0
+wait 2
+state
+turn 90 5
+reads 5 steal the
+shot two-boats-01-beside-it
+tap e
+wait 0.3
+shot two-boats-02-up
+wait 0.7
+shot two-boats-03-over
+wait 0.7
+shot two-boats-04-over
+wait 1
+shot two-boats-05-the-deck
+until car 8
+stars 0
+wait 0.5
+shot two-boats-06-at-the-helm
+state
+reads 5 E
+tap e
+wait 1
+shot two-boats-07-back
+wait 1.5
+shot two-boats-08-back
+until car 8
+stars 0
+wait 0.5
+state
+shot two-boats-09-in-the-small-one

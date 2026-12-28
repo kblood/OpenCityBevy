@@ -68,6 +68,7 @@ impl Plugin for RescuePlugin {
             .add_message::<wants::Fetches>()
             .add_message::<wants::News>()
             .add_message::<wants::Cared>()
+            .add_message::<wants::HoldRear>()
             .add_systems(
                 Update,
                 (
@@ -428,6 +429,7 @@ struct Out<'w> {
     aside: MessageWriter<'w, wants::StepAside>,
     news: MessageWriter<'w, wants::News>,
     cared: MessageWriter<'w, wants::Cared>,
+    rear: MessageWriter<'w, wants::HoldRear>,
 }
 impl Out<'_> {
     fn says(&mut self, who: &str, text: &str) {

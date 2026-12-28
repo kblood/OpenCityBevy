@@ -23,6 +23,19 @@ const BUFFER: f32 = 0.13;
 /// A jump reaches 0.9 m. What is higher, up to here, is climbed: garden walls, crates, bins and low fences.
 const LOW_WALL: f32 = 0.55;
 const HIGH_WALL: f32 = 1.9;
+/// Higher edges are caught at the top of a jump, and one hangs from them with the feet so far below.
+const HANGS: f32 = 2.0;
+/// The highest edge that a jump reaches, for the hint before it.
+const HIGHEST: f32 = 2.8;
+/// Whoever runs and comes down faster than this rolls over the shoulder, and that takes so much off how hard they land.
+const ROLLS: f32 = 6.0;
+const SOFTER: f32 = 3.5;
+/// Seconds that it takes, and how fast they go on meanwhile.
+const ROLL: f32 = 0.75;
+const ROLL_ON: f32 = 4.4;
+/// From the middle of the body to the wall while one hangs there, and how fast one goes sideways.
+const FROM_WALL: f32 = 0.36;
+const SIDEWAYS: f32 = 0.75;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Wish {
@@ -51,6 +64,24 @@ pub struct Walker {
     /// Speed of the last touch-down, 0 while nothing was hit. Whoever reads it clears it.
     pub landed: f32,
     climb: Option<Climb>,
+    hang: Option<Hang>,
+    /// In the air by a jump of their own, and not by a fall: then the hands go for an edge.
+    leapt: bool,
+    /// Knows how to roll when they land: the player.
+    pub agile: bool,
+    /// Seconds since such a roll began.
+    roll: Option<f32>,
+}
+
+/// By the hands from an edge.
+#[derive(Clone, Copy, Debug)]
+struct Hang {
+    /// Where one stands after pulling up.
+    to: Vec3,
+    /// The edge itself, before the body.
+    edge: Vec3,
+    /// The way to the wall.
+    ahead: Vec2,
 }
 
 /// On the way up a wall: hands on the edge, then over it.
@@ -58,6 +89,9 @@ pub struct Walker {
 struct Climb {
     from: Vec3,
     to: Vec3,
+    edge: Vec3,
+    /// How fast one goes on after it.
+    leaves: f32,
     t: f32,
     lasts: f32,
 }
@@ -84,6 +118,10 @@ impl Walker {
             blocked: false,
             landed: 0.0,
             climb: None,
+            hang: None,
+            leapt: false,
+            agile: false,
+            roll: None,
         }
     }
 
@@ -96,7 +134,7 @@ impl Walker {
     /// Thrown off the feet or lifted by something.
     pub fn throw(&mut self, velocity: Vec2, up: f32) {
         self.velocity = velocity;
-        self.climb = None;
+        (self.climb, self.hang, self.leapt) = (None, None, false);
         if up > 0.0 {
             (self.fall, self.grounded, self.since_ground) = (up, false, 1.0);
         }
@@ -107,11 +145,23 @@ impl Walker {
         if !self.grounded || self.climb.is_some() {
             return None;
         }
-        let (feet, ahead) = (self.position, forward(self.yaw));
+        self.top(self.position, forward(self.yaw), HIGH_WALL, land)
+    }
+
+    /// An edge too high to climb from the ground, but not for a jump.
+    pub fn high_edge(&self, land: Land) -> bool {
+        let up = self.position + Vec3::Y * (HIGHEST - HIGH_WALL);
+        self.grounded
+            && self.climb.is_none()
+            && self.top(up, forward(self.yaw), HIGH_WALL, land).is_some_and(|t| t.y > self.position.y + HIGH_WALL)
+    }
+
+    /// The same for feet at another place, up to so high over them.
+    fn top(&self, feet: Vec3, ahead: Vec2, most: f32, land: Land) -> Option<Vec3> {
         let from = Vec2::new(feet.x, feet.z);
         let (at, top) = [0.45, 0.6, 0.75].into_iter().find_map(|d| {
             let p = from + ahead * d;
-            let top = land.ground(p, feet.y + HIGH_WALL, 0.05);
+            let top = land.ground(p, feet.y + most, 0.05);
             (top > feet.y + LOW_WALL).then_some((p + ahead * 0.1, top))
         })?;
         let room = land.ceiling(from, feet.y + HEIGHT - 0.1).min(land.ceiling(at, top + 0.1)) - top;
@@ -125,6 +175,74 @@ impl Walker {
     pub fn climbs(&self) -> bool {
         self.climb.is_some()
     }
+    /// How far they are through a roll, from 0 to 1.
+    pub fn rolls(&self) -> Option<f32> {
+        self.roll.map(|t| (t / ROLL).min(1.0))
+    }
+    pub fn hangs(&self) -> bool {
+        self.hang.is_some()
+    }
+    /// The edge that the hands are on, as long as they are, and whether the feet push against the wall.
+    pub fn grip(&self) -> Option<(Vec3, bool)> {
+        let climbs = self.climb.filter(|c| c.edge.y - self.position.y > 0.8).map(|c| (c.edge, true));
+        self.hang.map(|h| (h.edge, false)).or(climbs)
+    }
+
+    /// The edge of the wall under a place on it, seen from these feet.
+    fn edge(feet: Vec3, ahead: Vec2, to: Vec3, land: Land) -> Vec3 {
+        let from = Vec3::new(feet.x, to.y - 0.08, feet.z);
+        let most = Vec2::new(to.x - feet.x, to.z - feet.z).dot(ahead).max(0.1);
+        let far = land.sweep(from, Vec3::new(ahead.x, 0.0, ahead.y), most, 0.02).min(most);
+        Vec3::new(feet.x + ahead.x * far, to.y, feet.z + ahead.y * far)
+    }
+
+    /// In a jump at a wall: whether the hands reach its edge now.
+    fn catch(&self, land: Land) -> Option<Hang> {
+        let ahead = forward(self.yaw);
+        // One hangs before the wall, looking at it.
+        let feet = self.position;
+        let face = land.slide(Vec2::new(feet.x, feet.z) + ahead * 0.3, RADIUS, feet.y + 0.9, feet.y + 1.4).1?;
+        let ahead = if face.dot(ahead) < -0.6 { -face.normalize_or(-ahead) } else { return None };
+        let to = self.top(feet, ahead, HANGS + 0.06, land).filter(|t| t.y > feet.y + 1.45)?;
+        Some(Hang { to, edge: Walker::edge(feet, ahead, to, land), ahead })
+    }
+
+    /// Hanging: sideways along the edge, up over it, or down.
+    fn dangle(&mut self, h: Hang, want: Vec2, jump: bool, land: Land, dt: f32) {
+        (self.velocity, self.fall, self.stride, self.grounded) = (Vec2::ZERO, 0.0, 0.0, false);
+        self.air += (1.0 - self.air) * (1.0 - (-14.0 * dt).exp());
+        self.yaw = turn_towards(self.yaw, h.ahead.x.atan2(h.ahead.y), 9.0 * dt);
+        let there = Vec3::new(h.edge.x - h.ahead.x * FROM_WALL, h.edge.y - HANGS, h.edge.z - h.ahead.y * FROM_WALL);
+        self.position += (there - self.position) * (1.0 - (-14.0 * dt).exp());
+        if jump {
+            let lasts = 0.95;
+            self.climb = Some(Climb { from: self.position, to: h.to, edge: h.edge, leaves: 1.2, t: 0.0, lasts });
+            (self.hang, self.leapt, self.since_jump) = (None, false, 1.0);
+            return;
+        }
+        if want.dot(h.ahead) < -0.6 * want.length().max(0.5) {
+            (self.hang, self.leapt) = (None, false);
+            return;
+        }
+        let aside = Vec2::new(h.ahead.y, -h.ahead.x);
+        let side = want.dot(aside);
+        if side.abs() < 0.6 {
+            return;
+        }
+        let step = aside * side.signum() * SIDEWAYS * dt;
+        let next = there + Vec3::new(step.x, 0.0, step.y);
+        let way = Vec3::new(step.x, 0.0, step.y).normalize();
+        let free = land.sweep(there + Vec3::Y * 1.0, way, 0.5, 0.2) > 0.4;
+        let on = self.top(next, h.ahead, HANGS + 0.06, land).filter(|t| (t.y - h.to.y).abs() < 0.04);
+        if let Some(to) = on.filter(|_| free) {
+            let edge = Walker::edge(next, h.ahead, to, land);
+            // Round no corner: the wall goes on where it was.
+            if (edge - h.edge).with_y(0.0).length() < SIDEWAYS * dt * 2.0 + 0.02 {
+                self.hang = Some(Hang { to, edge, ..h });
+                self.position += Vec3::new(step.x, 0.0, step.y);
+            }
+        }
+    }
 
     /// Nothing to do: standing still on the ground.
     pub fn idle(&self) -> bool {
@@ -133,7 +251,7 @@ impl Walker {
 
     /// Limp: slides on along the ground until it stops.
     pub fn slump(&mut self, land: Land, dt: f32) {
-        self.climb = None;
+        (self.climb, self.hang, self.leapt) = (None, None, false);
         let slow = if self.grounded { 6.5 } else { 0.4 } * dt;
         self.velocity -= self.velocity.clamp_length_max(slow);
         self.travel(false, land, dt);
@@ -142,6 +260,11 @@ impl Walker {
 
     /// Walks with a wanted world velocity, looking where it goes or at `face`.
     pub fn go(&mut self, want: Vec2, face: Option<f32>, jump: bool, land: Land, dt: f32) {
+        if let Some(h) = self.hang {
+            return self.dangle(h, want, jump, land, dt);
+        }
+        self.roll = self.roll.map(|t| t + dt).filter(|t| *t < ROLL && self.grounded);
+        let (want, face, jump) = if self.roll.is_some() { (forward(self.yaw) * ROLL_ON, None, false) } else { (want, face, jump) };
         let grip = if self.grounded { GRIP } else { AIR_GRIP };
         self.velocity += (want - self.velocity).clamp_length_max(grip * dt);
         let along = (want.length_squared() > 0.01).then(|| want.x.atan2(want.y));
@@ -150,13 +273,24 @@ impl Walker {
             self.yaw = turn_towards(self.yaw, to, d.abs().max(0.6) * 13.0 * dt);
         }
         self.travel(jump, land, dt);
+        if self.grounded {
+            self.leapt = false;
+        } else if self.leapt
+            && self.climb.is_none()
+            && (-6.0..2.6).contains(&self.fall)
+            && want.dot(forward(self.yaw)) > 0.5
+            && let Some(h) = self.catch(land)
+        {
+            self.hang = Some(h);
+        }
     }
 
     fn travel(&mut self, jump: bool, land: Land, dt: f32) {
         self.since_jump = if jump { 0.0 } else { self.since_jump + dt };
         self.since_ground = if self.grounded { 0.0 } else { self.since_ground + dt };
-        if let Some(c) = &mut self.climb {
+        if let Some(mut c) = self.climb {
             c.t += dt;
+            self.climb = Some(c);
             let part = |from: f32, to: f32| {
                 let x = ((c.t / c.lasts - from) / (to - from)).clamp(0.0, 1.0);
                 x * x * (3.0 - 2.0 * x)
@@ -172,21 +306,24 @@ impl Walker {
             self.air += (1.0 - self.air) * (1.0 - (-14.0 * dt).exp());
             if c.t >= c.lasts {
                 (self.climb, self.grounded) = (None, true);
-                self.velocity = forward(self.yaw) * 1.2;
+                self.velocity = forward(self.yaw) * c.leaves;
             }
             return;
         }
         if self.since_jump < BUFFER
             && let Some(to) = self.ledge(land)
         {
-            let lasts = 0.35 + 0.3 * (to.y - self.position.y);
-            self.climb = Some(Climb { from: self.position, to, t: 0.0, lasts });
+            // Whoever runs goes over a low wall without stopping.
+            let runs = self.velocity.length() > WALK + 0.8 && to.y - self.position.y < 1.25;
+            let lasts = (0.35 + 0.3 * (to.y - self.position.y)) * if runs { 0.65 } else { 1.0 };
+            let edge = Walker::edge(self.position, forward(self.yaw), to, land);
+            self.climb = Some(Climb { from: self.position, to, edge, leaves: if runs { RUN * 0.8 } else { 1.2 }, t: 0.0, lasts });
             (self.grounded, self.since_jump, self.since_ground) = (false, 1.0, 1.0);
             return;
         }
         if self.since_jump < BUFFER && self.since_ground < COYOTE {
             self.fall = JUMP;
-            self.grounded = false;
+            (self.grounded, self.leapt) = (false, true);
             self.since_jump = 1.0;
             self.since_ground = 1.0;
         }
@@ -237,7 +374,12 @@ impl Walker {
             }
             self.position.y += self.fall * dt;
             if self.fall <= 0.0 && self.position.y <= ground {
-                self.landed = self.landed.max(-self.fall);
+                let mut hard = -self.fall;
+                if self.agile && hard > ROLLS && self.velocity.dot(forward(self.yaw)) > WALK + 0.8 {
+                    self.roll = Some(0.0);
+                    hard -= SOFTER;
+                }
+                self.landed = self.landed.max(hard);
                 self.position.y = ground;
                 self.fall = 0.0;
                 self.grounded = true;
@@ -334,6 +476,60 @@ mod tests {
             assert_eq!(w.position.z > 3.0, over, "{high} m high, {thick} m thick: {}", w.position);
             assert!(!over || (top - high).abs() < 0.02 && w.grounded && w.position.y == 0.0, "{high} m: top {top}, {}", w.position);
         }
+    }
+
+    #[test]
+    fn a_jump_catches_a_high_edge_and_one_hangs_goes_aside_pulls_up_or_lets_go() {
+        let wall = |high: f32| {
+            World::from_boxes(vec![Obb::new(Vec3::new(0.0, high / 2.0, 2.5), Vec3::new(8.0, high, 2.0), 0.0, 0.0, Kind::Solid)])
+        };
+        let ahead = Wish { step: Vec2::Y, ..Default::default() };
+        let hangs = |world: &World| {
+            let mut w = Walker::new(Vec3::ZERO, 0.0);
+            go(&mut w, ahead, world, 1.5);
+            w.update(Wish { jump: true, ..ahead }, world, 1.0 / 60.0);
+            go(&mut w, ahead, world, 1.5);
+            w
+        };
+        for high in [2.1, 2.4, 2.8] {
+            let world = wall(high);
+            let mut w = hangs(&world);
+            assert!(w.hangs() && (w.position.y - (high - HANGS)).abs() < 0.02, "{high} m: {w:?}");
+            assert!((w.position.z - (1.5 - FROM_WALL)).abs() < 0.03, "{}", w.position);
+            // To the right, but not round the corner.
+            go(&mut w, Wish { step: Vec2::X, ..Default::default() }, &world, 2.0);
+            assert!(w.hangs() && (-1.7..-1.2).contains(&w.position.x), "{}", w.position);
+            go(&mut w, Wish { step: Vec2::X, ..Default::default() }, &world, 9.0);
+            assert!(w.hangs() && (-4.1..-3.0).contains(&w.position.x), "{}", w.position);
+            let mut other = w.clone();
+            w.update(Wish { jump: true, ..Default::default() }, &world, 1.0 / 60.0);
+            go(&mut w, Wish::default(), &world, 1.5);
+            assert!(w.grounded && (w.position.y - high).abs() < 0.01, "{}", w.position);
+            go(&mut other, Wish { step: Vec2::NEG_Y, ..Default::default() }, &world, 1.0);
+            assert!(other.grounded && other.position.y == 0.0 && !other.hangs());
+        }
+        let w = hangs(&wall(3.1));
+        assert!(!w.hangs() && w.position.y == 0.0, "too high: {}", w.position);
+    }
+
+    #[test]
+    fn whoever_runs_off_a_roof_rolls_and_lands_softer() {
+        let roof = World::from_boxes(vec![Obb::new(Vec3::new(0.0, 2.0, -5.0), Vec3::new(8.0, 4.0, 10.0), 0.0, 0.0, Kind::Solid)]);
+        let lands = |agile: bool, sprint: bool| {
+            let mut w = Walker::new(Vec3::new(0.0, 4.0, -4.0), 0.0);
+            w.agile = agile;
+            let (mut rolled, mut most) = (0, 0.0f32);
+            for _ in 0..240 {
+                w.update(Wish { step: Vec2::Y, run: sprint, ..Default::default() }, &roof, 1.0 / 60.0);
+                rolled += i32::from(w.rolls().is_some());
+                most = most.max(w.landed);
+            }
+            assert!(w.grounded && w.position.y == 0.0 && w.rolls().is_none());
+            (rolled, most)
+        };
+        let ((rolls, soft), (stiff, hard)) = (lands(true, true), lands(false, true));
+        assert!((40..50).contains(&rolls) && stiff == 0 && soft < hard - 3.0, "{rolls} {stiff}, {soft} {hard}");
+        assert_eq!(lands(true, false).0, 0, "at a walk one only lands");
     }
 
     #[test]
