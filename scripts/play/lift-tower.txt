@@ -5,14 +5,14 @@ title off
 guard
 weather rain
 hour 17
-place 188.6 344.0 180
+place 186.6 344.0 180
 wait 2.5
 shot 01-hall
-walk 188.58 345.0 4
+walk 186.58 345.0 4
 reads 5 E  CALL THE LIFT
 tap e
 gate open 6
-walk 188.58 343.0 6
+walk 186.58 343.0 6
 turn 0 0.1
 reads 5 E  LIFT
 wait 0.5

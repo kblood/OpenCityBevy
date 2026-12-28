@@ -383,7 +383,8 @@ mod tests {
         assert_eq!(name(89.97, bank.floor, 148.0), Some("bank-1"));
         assert_eq!(name(89.97, bank.floor, 136.0), None, "in the street");
         assert_eq!(name(89.97, bank.ceiling + 1.0, 148.0), None, "on its roof");
-        for room in &rooms {
+        // A landing has only its lift.
+        for room in rooms.iter().filter(|r| !r.doors.is_empty()) {
             let middle = (room.low + room.high) / 2.0;
             let house = house(room, middle).unwrap();
             assert!(room.holds(house.inside) && !room.holds(house.outside), "{}", room.name);

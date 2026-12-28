@@ -127,7 +127,7 @@ pub fn raise(city: &mut City, rooms: &[Room]) {
                             && x + wide / 2.0 > high;
                         for (from, to) in [(x - wide / 2.0, low), (high, x + wide / 2.0)] {
                             if here {
-                                let mut half = b.clone();
+                                let mut half = *b;
                                 (half.centre[0], half.size[0]) = ((from + to) / 2.0, to - from);
                                 rest.push(half);
                             }

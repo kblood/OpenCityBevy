@@ -95,7 +95,9 @@ fn show(
         built.push((i, commands.spawn((drawn, MeshTag::new(TAG_ROOM), Transform::IDENTITY, Visibility::Visible)).id()));
     }
     // It does not rain in the car or the aircraft either that the player looks out of.
-    let dry = cab::dry(&game).or_else(|| cab::deck::dry(&game, &crafts)).or_else(|| near.first().map(|i| &rooms.0[*i]).filter(|r| eye.y < r.ceiling + 1.0).map(|r| r.light()[0]));
+    let dry = cab::dry(&game)
+        .or_else(|| cab::deck::dry(&game, &crafts))
+        .or_else(|| near.first().map(|i| &rooms.0[*i]).filter(|r| eye.y < r.ceiling + 1.0).map(|r| r.light()[0]));
     indoors.set_if_neq(Indoors(dry.unwrap_or(Vec4::ZERO)));
     if near == *shown {
         return;
