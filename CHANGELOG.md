@@ -4,6 +4,11 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.65 · 28 December 2026
+
+- A mug along the long table, between the table games and the pool hall: push yours as near to the far edge as you dare. The card player pushes against you, and the first with three points wins and drinks.
+- A courier's trip: the hut PARCELS beside the basketball court hands you a parcel for a shop. Carry it, or put it in the boot of a car, drive there, and hand it over at the counter before the time is up.
+
 ## 0.5.64 · 28 December 2026
 
 - Play against somebody: the regular on the basketball court shoots by turns with you, and a golfer beside the greenkeeper's desk plays the six holes of the mini golf with you, stroke by stroke.
