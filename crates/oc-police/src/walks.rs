@@ -488,7 +488,9 @@ pub mod tests {
         let roads = city.tiles.iter().flat_map(|t| &t.roads).filter(|r| r.kind != 4).map(|r| [r.x0, r.z0, r.x1, r.z1]).collect::<Vec<_>>();
         let walks = Walks::parse(&std::fs::read_to_string(folder.join("graph.json")).unwrap(), &roads).unwrap();
         let door = Vec2::new(234.72, 119.88);
-        let mut ways: Vec<(f32, Vec2)> = walks.nodes.iter().map(|n| (walks.way(*n, door).expect("a way").length(), *n)).collect();
+        // Larkhaven, across the bay, has its own station.
+        let here = walks.nodes.iter().filter(|n| n.x < 1500.0);
+        let mut ways: Vec<(f32, Vec2)> = here.map(|n| (walks.way(*n, door).expect("a way").length(), *n)).collect();
         ways.sort_by(|a, b| b.0.total_cmp(&a.0));
         assert!((1400.0..2200.0).contains(&ways[0].0), "{ways:?}");
         // The longest one, and others from places that are far from each other.

@@ -883,7 +883,7 @@ fn almost_half_of_the_low_signs_that_never_go_out_are_neon() {
     assert_eq!(city.len(), [SIGNS, ACROSS].map(|s| signs::read(s).unwrap().len()).iter().sum::<usize>());
     let low: Vec<_> = city.iter().filter(|b| b.group == 0 && signs::is_low(b)).collect();
     let neon = low.iter().filter(|b| b.neon).count();
-    assert!((90..=170).contains(&neon), "{neon} of {}", low.len());
+    assert!((low.len() * 2 / 5..=low.len() * 3 / 5).contains(&neon), "{neon} of {}", low.len());
     assert!(city.iter().zip(&again).all(|(a, b)| (a.neon, a.ink, a.at) == (b.neon, b.ink, b.at)), "the same ones each time");
 }
 

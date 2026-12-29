@@ -9,8 +9,8 @@ use crate::{
     roads::Path,
     walks::{Comes, Crossing, Next, Route, may_cross},
     wants::{
-        Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION_ROOM, WalkOn, WalkSigns, Writes,
-        at_station, into_station,
+        Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION, STATION_ROOM, WalkOn, WalkSigns,
+        Writes, at_station, into_station, station,
     },
     yaw_of,
 };
@@ -910,7 +910,9 @@ fn otherwise(
         c.fetch = None;
     }
     let own = back_door_of(p, units, c.unit, who, at).map(|d| d.0.distance(at));
-    let ways = [own, Some(STATION_ROOM.0.outside.distance(at))];
+    // The only station with a door one can be led through; from Larkhaven it is across the bay.
+    let home = station(Vec3::new(at.x, 0.0, at.y)) == STATION;
+    let ways = [own, home.then(|| STATION_ROOM.0.outside.distance(at))];
     let ways = ways.into_iter().enumerate().filter_map(|(i, far)| Some((i, far?)));
     let brings = brought_in(deed, c.answer);
     let ways = ways.filter(|(i, far)| !c.tried[*i] && (*far < WALKS.1 || *i == 1 && brings));
