@@ -34,11 +34,11 @@ const BAD: Conditioner = Conditioner { delay: Duration::from_millis(100), jitter
 
 fn app(hub: &MemoryHub, conditioner: Option<Conditioner>) -> App {
     let mut app = App::new();
-    app.add_plugins(WirePlugin).init_resource::<Log>().add_systems(Update, note).insert_resource(WireSettings {
-        conditioner,
-        memory: Some(hub.clone()),
-        ..default()
-    });
+    // With a task pool, as in the game: systems may run on any thread.
+    app.add_plugins((bevy::app::TaskPoolPlugin::default(), WirePlugin))
+        .init_resource::<Log>()
+        .add_systems(Update, note)
+        .insert_resource(WireSettings { conditioner, memory: Some(hub.clone()), ..default() });
     app
 }
 
