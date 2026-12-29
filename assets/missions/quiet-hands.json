@@ -1,0 +1,43 @@
+{
+  "id": "quiet-hands",
+  "name": "Quiet Hands",
+  "giver": "Abel Quint",
+  "giver_seed": 7103,
+  "about": "A tray of watches came in last week, pawned by a man who is sorry about it. It's in the case behind my counter. I want it back in the morning, and I want the watchman to have a lovely night.",
+  "call": [
+    "Abel: Remy, it's Abel at Second Tide. The watch case. Behind the counter.",
+    "Remy: What about the watchman?",
+    "Abel: He sleeps in the chair and snores in four languages.", "Abel: Come in quietly, come out quieter."
+  ],
+  "pays": 900,
+  "quiet": 400,
+  "after": ["harrow-row-run"],
+  "start": "second-tide-door",
+  "people": {
+    "abel": { "name": "Abel", "seed": 7103, "at": "second-tide-door", "yaw": 0.0, "does": "waits" },
+    "watchman": { "name": "the night watchman", "seed": 7133, "at": [2370.0, 33.5], "yaw": 0.0, "does": "watches", "weapon": "bat",
+      "round": [[2370.0, 33.5], [2382.0, 33.5]] }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["abel"], "radius": 7.0, "text": "Talk to Abel at the door.",
+      "lines": [
+        "Abel: Four watches, a diamond-set compass, and a brooch I was told not to mention.",
+        "Remy: And the chair?",
+        "Abel: Don't mention the chair either. He's very sensitive about the chair."
+      ] },
+    { "goal": "take", "thing": "the watch case", "at": "second-tide-counter", "seconds": 5.0, "radius": 2.2,
+      "watchers": ["watchman"], "text": "Go in and take the watch case from behind the counter. Hold {crouch} to stay unseen.",
+      "says": ["Abel: Left at the counter, past the clocks.", "Abel: Don't touch the clocks, they're all wrong and he knows it."] },
+    { "goal": "lose_wanted", "when": "seen", "stars": 1, "text": "Make sure that nobody follows you." },
+    { "goal": "deliver", "to": "second-tide-door", "radius": 7.0, "text": "Bring the case back out to Abel.",
+      "says": ["Abel: Oh, you did it. I'm so cross I could weep. Give it here."] },
+    { "goal": "talk", "with": ["abel"], "radius": 7.0, "text": "Talk to Abel.",
+      "lines": [
+        "Abel: The case is empty. The watches are in the chair.",
+        "Remy: The watchman?",
+        "Abel: He's gone to buy a brooch. It's a family thing."
+      ] }
+  ],
+  "thanks": "$n, and the watches are safe. Nobody was hurt, least of all the watchman, who still can't find his chair.",
+  "news": { "low-tide": "A pawnbroker in Larkhaven reports that his watches are back on the counter, and that he is very pleased with the wrong clock." }
+}

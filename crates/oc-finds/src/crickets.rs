@@ -1,4 +1,4 @@
-//! The forty tin crickets of Lantern Row.
+//! The fifty-five tin crickets of Lantern Row: forty in Port Wren, and fifteen more across the bay in Larkhaven.
 //!
 //! Lantern Row was a street of forty houses. It was flattened for the tower. Odile Tansy, who mended clocks at number 40, made a
 //! clockwork cricket for each house and hid them all over the city, so that somebody has to go and look. On the belly of each
@@ -43,7 +43,7 @@ const fn air(x: f32, y: f32, z: f32) -> By {
     By::Air(Vec3::new(x, y, z))
 }
 
-pub const COUNT: usize = 40;
+pub const COUNT: usize = 55;
 /// The top of a slab, a car park's top deck, the two kinds of flat roof.
 const S: f32 = 0.16;
 const DECK: f32 = 13.36;
@@ -138,6 +138,21 @@ pub const CRICKETS: [Cricket; COUNT] = [
         [422.0, LOW, -221.0],
         air(414.0, LOW, -228.5),
     ),
+    c("Maud Tennant", "No. 41. Maud Tennant kept a flask for visitors who had lost their way to the ward.", [2176.000, S, -177.000], Foot),
+    c("Cyril Abara", "No. 42. Cyril Abara mended the Tarpon Centre lifts, and always took the stairs.", [2323.000, S, 201.000], Foot),
+    c("The Penhallows", "No. 43. The Penhallows ran the chip shop under Coquina. Never shut for the tide.", [2476.000, S, 318.000], Foot),
+    c("Dorrie Venn", "No. 44. Dorrie Venn grew marrows in the Key Lime planters. Best on the bay.", [2608.000, S, 318.000], Foot),
+    c("Hal Maddox", "No. 45. Hal Maddox kept one bay at Ledger Parking for thirty years. Never drove.", [2413.000, S, 261.000], Foot),
+    c("Agnes Brill", "No. 46. Agnes Brill cut hair on Ledger High Street, and never sat in the chair.", [2362.000, S, 21.000], Foot),
+    c("Tobias Lund", "No. 47. Tobias Lund painted the shop signs on Harrow Point, and spelt one wrong.", [2494.000, S, 111.000], Foot),
+    c("Ruby Sayle", "No. 48. Ruby Sayle lost her door key every week and found it in the pot plant.", [2002.000, S, 18.000], Foot),
+    c("Ignatius Croft", "No. 49. Ignatius Croft counted Saltmarsh windows each night. Never the same total.", [1966.000, S, 126.000], Foot),
+    c("Nell and Pip", "No. 50. Nell and Pip were twins who disagreed about everything, the twins included.", [2086.000, S, 240.000], Foot),
+    c("Vernon Ash", "No. 51. Vernon Ash checked the pumps at Egret Gas, for cash and for eggs.", [2101.000, S, -147.000], Foot),
+    c("Frankie Oduya", "No. 52. Frankie Oduya kept the Osprey Garages ledger, the size of a door.", [2017.000, S, -108.000], Foot),
+    c("Lorna Pike", "No. 53. Lorna Pike waited at the bus stop each morning and always let the first go.", [2002.000, S, 237.000], Foot),
+    c("Bartholomew Stott", "No. 54. Bartholomew Stott checked the scales at Saltmarsh Market every Sunday.", [2284.000, S, -114.000], Foot),
+    c("Mirela Quaye", "No. 55. Mirela Quaye taught swimming at the baths and never once got wet.", [2200.000, S, -309.000], Foot),
 ];
 
 /// What so many crickets bring.
@@ -147,10 +162,11 @@ pub struct Reward {
     pub pays: i64,
     pub text: &'static str,
 }
-pub const REWARDS: [Reward; 3] = [
+pub const REWARDS: [Reward; 4] = [
     Reward { at: NEAR_FROM, pays: 1_500, text: "TEN CRICKETS · THOSE NEARBY ARE ON YOUR MAP NOW" },
     Reward { at: ALL_FROM, pays: 4_500, text: "TWENTY-FIVE CRICKETS · ALL THE OTHERS ARE ON YOUR MAP" },
-    Reward { at: COUNT as u32, pays: 12_000, text: "LANTERN ROW IS WOUND UP · ODILE HAS A CAR FOR YOU" },
+    Reward { at: 40, pays: 12_000, text: "LANTERN ROW IS WOUND UP · ODILE HAS A CAR FOR YOU" },
+    Reward { at: COUNT as u32, pays: 8_000, text: "THE BAY IS WOUND UP TOO · ODILE HAS A BOAT FOR YOU" },
 ];
 /// From so many on, those within [`NEARBY`] metres are on the map, and later all of them.
 pub const NEAR_FROM: u32 = 10;

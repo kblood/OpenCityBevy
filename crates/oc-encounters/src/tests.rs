@@ -1084,3 +1084,33 @@ fn a_long_way_home_is_not_cut_off() {
     assert_eq!(toy.how(), "home safe");
     assert!(toy.now > 420.0, "{}", toy.now);
 }
+
+// ---- the real city: what starts on a pavement starts in the town the player is in ---------------------------------------
+
+/// Held against the exported city, both towns: a scene on a pavement begins beside the player, in Larkhaven when they stand there.
+/// Without the exported city it passes by.
+#[test]
+fn a_pavement_scene_starts_in_the_town_the_player_is_in() {
+    let folder = oc_city::export::folder();
+    if !folder.join("graph.json").is_file() {
+        eprintln!("skipped: no city at {}", folder.display());
+        return;
+    }
+    let ways = Ways::read(&folder).unwrap();
+    let heroes: Vec<Vec2> = ways.nodes.iter().copied().filter(|p| oc_city::outland::larkhaven(*p).is_some()).step_by(40).take(12).collect();
+    assert!(heroes.len() >= 6, "{} heroes in Larkhaven", heroes.len());
+    let (mut found, mut wrong) = (0, Vec::new());
+    for hero in heroes {
+        for seed in 0..40 {
+            let mut dice = Dice(seed);
+            if let Some(spot) = place::find(&ways, crate::tale::Needs::Pavement, 2.0, hero, None, (8.0, 24.0), &mut dice) {
+                found += 1;
+                if oc_city::outland::larkhaven(spot.at).is_none() {
+                    wrong.push(format!("a scene for {hero} begins at {} in Port Wren", spot.at));
+                }
+            }
+        }
+    }
+    assert!(found > 40, "only {found} scenes");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

@@ -120,7 +120,7 @@ pub fn swing(
         }
         // The flat on the top storey is for its owner.
         let mine = |id: &str| match id {
-            house::ALDER => holdings.as_ref().is_some_and(|h| h.0.homes.contains(id)),
+            id if house::for_sale(id) => holdings.as_ref().is_some_and(|h| h.0.homes.contains(id)),
             _ => stranger.opens(id),
         };
         let room = &rooms.0[d.door.room];

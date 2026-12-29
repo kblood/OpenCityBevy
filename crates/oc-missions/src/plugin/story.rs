@@ -480,7 +480,8 @@ pub fn prepare(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         let near = |m: &&Mission| m.start.at(map).is_some_and(|p| hero.off(p) < PREPARES_FROM);
         missions.values().filter(near).filter(open).for_each(|m| add(m, &|from| from == 0));
     }
-    places.extend(stands.iter().flat_map(|s| s.1.iter().copied().flatten()));
+    // Both towns' stands: only the ones near the player are prepared, so the other town's never are.
+    places.extend(stands.iter().flat_map(|s| s.1.iter().flat_map(|town| town.iter().flatten().copied())));
     for (at, yaw) in places.into_iter().filter(|p| hero.off(p.0) < PREPARES_FROM) {
         troupe.prepare(map, at, yaw, st);
     }

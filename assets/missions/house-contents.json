@@ -15,9 +15,9 @@
   "after": ["the-way-home"],
   "side": {},
   "hideout": "show-home",
-  "start": [123.0, -409.0],
+  "start": "alderbank-show-home",
   "people": {
-    "crane": { "name": "Crane", "seed": 6204, "at": [126.0, -409.0], "yaw": -1.5708, "does": "waits" },
+    "crane": { "name": "Crane", "seed": 6204, "at": "alderbank-show-crane", "yaw": -1.5708, "does": "waits" },
     "porch": { "name": "the Steward on the porch", "seed": 6223, "at": [66.0, -409.0], "yaw": 0.0, "does": "watches", "weapon": "bat",
       "round": [[58.0, -409.5], [76.0, -409.5]], "from": 1, "stand_in": true },
     "garden": { "name": "the Steward in the garden", "seed": 6227, "at": [61.5, -432.0], "yaw": 3.1416, "does": "watches", "weapon": "bat",
@@ -41,7 +41,7 @@
         "Crane: I have eaten a whole packet of mints. I'd call that nervous."
       ] },
     { "goal": "enter", "when": "contents-insured/front", "car": "van", "text": "Get into the movers' van.", "guards": "truce" },
-    { "goal": "deliver", "when": "contents-insured/front", "car": "van", "to": [81.0, -404.5], "radius": 8.0, "guards": "truce",
+    { "goal": "deliver", "when": "contents-insured/front", "car": "van", "to": "show-home-drive", "radius": 8.0, "guards": "truce",
       "text": "Drive up to the front of the show home.",
       "says": ["Steward: Movers! At last! Mind the grass, it's new. It's new every week."] },
     { "goal": "take", "when": "contents-insured/front", "thing": "the painting", "at": [64.4, -422.4], "seconds": 6.0, "radius": 2.2, "hideout": "show-home", "guards": "truce",

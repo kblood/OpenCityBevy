@@ -31,6 +31,8 @@ pub(super) struct Round {
     hour: f32,
     settles: f32,
     raid: Option<Raid>,
+    /// Takings of an older save that wait for the account: paid in once the game has settled.
+    owed: i64,
 }
 struct Raid {
     business: usize,
@@ -46,7 +48,9 @@ pub(super) fn save(mut asked: MessageReader<Saving>, holdings: Res<Holdings>, mu
     if asked.read().count() == 0 {
         return;
     }
-    match serde_json::to_value(&holdings.0) {
+    // Written the way this game counts: the takings go to the account by themselves.
+    let saved = Estate { version: estate::VERSION, ..holdings.0.clone() };
+    match serde_json::to_value(&saved) {
         Ok(v) => drop(parts.0.insert(KEY.into(), v)),
         Err(e) => error!("estate: not saved: {e}"),
     }
@@ -64,11 +68,14 @@ pub(super) fn restore(
         return;
     }
     let part = parts.0.get(KEY).cloned().map_or(Ok(Estate::default()), serde_json::from_value::<Estate>);
-    holdings.0 = part.map(Estate::tidy).unwrap_or_else(|e| {
+    let mut loaded = part.map(Estate::tidy).unwrap_or_else(|e| {
         warn!("estate: its part of the save is not readable: {e}");
         Estate::default()
     });
-    *round = Round { settles: SETTLES, ..default() };
+    // An older save still has money in its tills: it is paid into the account a moment later, once the account is loaded.
+    let owed = loaded.take_old_takings();
+    holdings.0 = loaded;
+    *round = Round { settles: SETTLES, owed, ..default() };
     blips.0.remove(RAID_MARK);
     for (e, v) in &crafts {
         if v.is_none_or(|v| v.seats.iter().all(Option::is_none)) {
@@ -77,10 +84,11 @@ pub(super) fn restore(
     }
 }
 
-/// Fills the tills every morning, and lets somebody rob one now and then while he is away.
+/// Pays the takings into the account every morning, and lets somebody rob one now and then while he is away.
 pub(super) fn days(
     (clock, disk, end): (Res<Clock>, Res<saving::Disk>, Res<wants::StoryEnd>),
     (mut holdings, mut round, mut blips): (ResMut<Holdings>, ResMut<Round>, ResMut<Blips>),
+    mut wallet: ResMut<Wallet>,
     town: Res<Town>,
     player: Query<&Body, With<Player>>,
     mut out: Out,
@@ -90,15 +98,22 @@ pub(super) fn days(
     if round.settles > 0.0 {
         return;
     }
+    if round.owed > 0 {
+        let owed = std::mem::take(&mut round.owed);
+        estate::bank_income(&mut wallet.account, owed);
+        out.note(format!("Takings from before are paid into your account · {}", money::dollars(owed)), false);
+    }
     let (day, hour, me) = (clock.day, clock.hour, flat(me.at));
     let before = round.day.replace(day);
     let from = if before == Some(day) { round.hour } else { 0.0 };
     round.hour = hour;
     let Some(before) = before else { return };
     if day > before {
-        let waiting = holdings.0.morning(end.0);
-        if waiting > 0 {
-            out.note(format!("Your takings are waiting · {}", money::dollars(waiting)), false);
+        let paid = holdings.0.morning(end.0);
+        if paid.total() > 0 {
+            estate::bank_income(&mut wallet.account, paid.total());
+            let who = if paid.rent > 0 { "Your businesses and the tower paid" } else { "Your businesses paid" };
+            out.note(format!("{who} {} into your account", money::dollars(paid.total())), false);
         }
     }
 
@@ -175,9 +190,7 @@ pub(super) fn doors(
         if holdings.0.has(h, end.0) && living::no_list(i) {
             return;
         }
-        let text = if h.id == TOWER && holdings.0.rent > 0 {
-            format!("E  {} · {} waiting", h.name, money::dollars(holdings.0.rent))
-        } else if holdings.0.has(h, end.0) {
+        let text = if holdings.0.has(h, end.0) {
             format!("E  {}", h.name)
         } else {
             format!("E  {} · for sale, {}", h.name, money::dollars(h.price))
@@ -234,14 +247,11 @@ pub(super) fn deals(
     }
     let estate = &mut holdings.0;
     match (what, id.as_str()) {
-        (Counter::Shop(i), "takings") => {
-            estate.tills.insert(SHOPS[i].id.into(), 0);
-            wallet.cash = money::pay(wallet.cash, row.price);
-            dialog.say(format!("+{}", money::dollars(row.price)));
-        }
         (Counter::Shop(i), "business") => {
-            estate.tills.insert(SHOPS[i].id.into(), 0);
-            dialog.say("Yours · the first takings come tomorrow");
+            // Today's takings start now, and the morning pays them in.
+            let daily = estate::business(SHOPS[i].id).map_or(0, |b| b.daily(end.0));
+            estate.tills.insert(SHOPS[i].id.into(), daily);
+            dialog.say("Yours · the first takings are paid in tomorrow morning");
             out.answer(format!("YOURS · {}", SHOPS[i].name), true);
         }
         (Counter::Shop(_), model) => {
@@ -257,14 +267,9 @@ pub(super) fn deals(
                 dialog.say("It stands at the airfield, in the west");
             }
         }
-        (Counter::Home(_), "rent") => {
-            estate.rent = 0;
-            wallet.cash = money::pay(wallet.cash, row.price);
-            dialog.say(format!("+{}", money::dollars(row.price)));
-        }
         (Counter::Home(i), "buy") => {
             estate.homes.insert(HOMES[i].id.into());
-            let way = if HOMES[i].id == crate::house::ALDER { " · take the lift to the fifth floor" } else { "" };
+            let way = if crate::house::for_sale(HOMES[i].id) { " · take the lift to the fifth floor" } else { "" };
             out.answer(format!("YOURS · {}{way}", HOMES[i].name), true);
             if living::no_list(i) {
                 desk.shut(&mut menu, &mut pressed);

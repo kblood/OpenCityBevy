@@ -9,7 +9,7 @@ use super::{
 use crate::{
     drive::Driver,
     emergency::{self, Service},
-    map::heading,
+    map::{Settlement, heading, settlement_at},
     phone::Order,
     race::{self, GATES, Race},
     taxi::{self, Shift},
@@ -52,13 +52,21 @@ pub fn order(desk: &mut Desk, st: &mut Stage, hero: &Hero, order: &Order) {
     match order {
         Order::TaxiShift => {
             if let Some(car) = hero.wheel() {
-                desk.work = Some(Work::Taxi { shift: Shift::new(desk.fares.clone()), car });
+                // Only the fares of the town the shift begins in.
+                let town = settlement_at(hero.at());
+                let fares = desk.fares.iter().filter(|f| settlement_at(f.pickup) == town).cloned().collect();
+                desk.work = Some(Work::Taxi { shift: Shift::new(fares), car });
                 st.answer("Taxi shift", true);
             }
         }
         Order::Race(n) => {
-            let race = desk.jobs.races.get(*n).and_then(|c| Race::new(c.clone(), &desk.map));
-            match race {
+            let Some(course) = desk.jobs.races.get(*n) else {
+                return st.answer("The race is off tonight.", false);
+            };
+            if race_town(desk, course) != Some(settlement_at(hero.at())) {
+                return st.answer("That race is held in the other town.", false);
+            }
+            match Race::new(course.clone(), &desk.map) {
                 Some(race) => desk.work = Some(Work::Race { race, car: None, made: false }),
                 None => st.answer("The race is off tonight.", false),
             }
@@ -272,9 +280,19 @@ fn race_on(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut race: Race, mut car
 
 // ---- ambulance and fire runs --------------------------------------------------------------------------------------------
 
-/// Where a depot's vehicle stands: the kerb nearest its anchor.
-pub(super) fn stand(desk: &Desk, city: &City, n: usize) -> Option<(Vec2, f32)> {
-    let anchor = desk.map.anchors.get(&desk.jobs.depots[n].at)?.at();
+/// The town a race is held in: the one where its lane begins.
+fn race_town(desk: &Desk, course: &race::Course) -> Option<Settlement> {
+    let lane = desk.map.lane(&course.lane)?;
+    Some(settlement_at(desk.map.lanes[lane].point(4.0).0))
+}
+
+/// Where a depot's vehicle stands in `town`: the kerb nearest its anchor, or in Larkhaven nearest its point.
+pub(super) fn stand(desk: &Desk, city: &City, town: Settlement, n: usize) -> Option<(Vec2, f32)> {
+    let depot = &desk.jobs.depots[n];
+    let anchor = match town {
+        Settlement::PortWren => desk.map.anchors.get(&depot.at)?.at(),
+        Settlement::Larkhaven => Vec2::from(depot.larkhaven?),
+    };
     let strips = city.parking.iter().filter(|p| p.length > 8.0).map(|p| {
         let (a, b) = (Vec2::from(p.from), Vec2::from(p.to));
         let way = (b - a).normalize_or(Vec2::Y);
@@ -296,14 +314,25 @@ fn id(service: Service) -> &'static str {
     }
 }
 
+/// Where a patient is taken in `town`: beside the street nearest the hospital.
+fn hospital_for(desk: &Desk, town: Settlement) -> Option<Vec2> {
+    let at = match town {
+        Settlement::PortWren => desk.map.anchors.get("hospital-1")?.at(),
+        Settlement::Larkhaven => Vec2::from(desk.jobs.larkhaven_hospital?),
+    };
+    Some(desk.map.nearest_lane(at, None).map_or(at, |s| emergency::beside(&s)))
+}
+
 /// Keeps the ambulance and the fire truck at their places while the player is about, and starts a run from inside one.
+/// The vehicles are those of the town the player is in: work begun there stays there.
 fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     if desk.stands.as_ref().is_none_or(|(city, _)| !Arc::ptr_eq(city, &st.town.city)) {
-        let all = (0..desk.jobs.depots.len()).map(|n| stand(desk, &st.town.city, n)).collect();
+        let all = (0..desk.jobs.depots.len()).map(|n| Settlement::ALL.map(|t| stand(desk, &st.town.city, t, n))).collect();
         desk.stands = Some((st.town.city.clone(), all));
     }
+    let town = settlement_at(hero.at());
     for n in 0..desk.jobs.depots.len() {
-        let Some((at, yaw)) = desk.stands.as_ref().and_then(|s| *s.1.get(n)?) else { continue };
+        let Some((at, yaw)) = desk.stands.as_ref().and_then(|s| s.1.get(n)?[town.index()]) else { continue };
         let depot = desk.jobs.depots[n].clone();
         let id = id(depot.service);
         let off = hero.off(at);
@@ -344,8 +373,7 @@ fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             if ready {
                 desk.sent = None;
                 let sites = emergency::sites(&desk.map, at);
-                let hospital = desk.map.anchors.get("hospital-1").map_or(at, |a| a.at());
-                let hospital = desk.map.nearest_lane(hospital, None).map_or(hospital, |s| emergency::beside(&s));
+                let hospital = hospital_for(desk, town).unwrap_or(at);
                 let run = emergency::Run::new(depot.service, sites, hospital);
                 st.tell(depot.name.clone(), true);
                 desk.work = Some(Work::Service { run, car, name: depot.name.clone(), puff: 0.0 });
