@@ -227,7 +227,12 @@ fn court(lot: &Lot) -> Option<Court> {
 
 /// Puts everything into the tiles.
 pub fn fill(city: &mut City) {
-    for lot in lots() {
+    fill_except(city, |_| false);
+}
+
+/// As [`fill`], but a lot that `empty` says so stays bare: nothing is put on it, for a plot somebody has bought and not yet built on.
+pub fn fill_except(city: &mut City, empty: impl Fn(&Lot) -> bool) {
+    for lot in lots().into_iter().filter(|lot| !empty(lot)) {
         build(&lot).into_tiles(&mut city.tiles, matches!(lot.kind, Shop | Works | Lockups).then_some([lot.x, lot.z]));
     }
     clear_gates(&mut city.tiles, &lots());

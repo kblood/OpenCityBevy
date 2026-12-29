@@ -4127,8 +4127,10 @@ dependencies = [
 name = "oc-build"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "glam",
  "oc-city",
+ "oc-contract",
  "serde",
  "serde_json",
 ]
