@@ -464,7 +464,12 @@ impl Figure {
 
     /// Look at this place in the world after `lag` seconds, so that listeners do not all turn at once. `None` looks ahead again.
     pub fn look_at(&mut self, at: Option<Vec3>, lag: f32) {
-        self.glance = at.map(|p| (p, lag.max(0.0)));
+        // Somebody who keeps looking at the same place keeps the wait they have had; it is not begun again each frame.
+        self.glance = match (at, self.glance) {
+            (Some(p), Some((old, wait))) if old.distance_squared(p) < 1e-4 => Some((p, wait)),
+            (Some(p), _) => Some((p, lag.max(0.0))),
+            (None, _) => None,
+        };
     }
 
     /// The head turns to the place it looks at, eased and only as far as a neck can turn. The body and the rest of the head stay as they are.

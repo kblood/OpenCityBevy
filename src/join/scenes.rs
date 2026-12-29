@@ -432,8 +432,13 @@ fn play(
     (mut folk, mut wheels, mut hulls, mut wings): (Folk, Wheels, Hulls, Wings),
     // The film and the shot before.
     mut last: Local<(u32, usize)>,
+    glanced: Query<Entity, With<oc_figures::wants::Glance>>,
 ) {
     if showing.picture.is_none() || troupe.all.is_empty() {
+        // Nobody of a film looks at anything once the film is over.
+        for e in &glanced {
+            commands.entity(e).try_remove::<oc_figures::wants::Glance>();
+        }
         return;
     }
     let crowd = troupe.cast;
@@ -478,6 +483,10 @@ fn play(
             }
             stand(&mut body, pose);
             *transform = Transform::from_translation(pose.at).with_rotation(Quat::from_rotation_y(pose.yaw));
+            match pose.glance {
+                Some((at, lag)) => _ = commands.entity(e).try_insert(oc_figures::wants::Glance { at, lag }),
+                None => _ = commands.entity(e).try_remove::<oc_figures::wants::Glance>(),
+            }
         } else if let Ok((mut body, mut transform, mut vehicle, mut car, built, bike)) = wheels.get_mut(e) {
             let model = &fleet.models[built.model];
             if new {

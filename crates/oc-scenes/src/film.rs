@@ -41,6 +41,9 @@ pub struct Pose {
     pub lights: bool,
     pub siren: bool,
     pub blinker: i8,
+    /// Where they look now, and after how many seconds the head turns to it: the one who speaks looks at the one spoken to,
+    /// and the others look at the speaker, each a little later than the one before.
+    pub glance: Option<(Vec3, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +127,7 @@ impl Going {
             lights: self.lights,
             siren: self.siren,
             blinker: self.blinker,
+            glance: None,
         };
         let wanted = match self.face {
             Facing::Way => None,
@@ -369,6 +373,29 @@ impl Cut {
     pub fn poses(&self, t: f32, world: &World, poses: &mut Vec<Pose>) {
         poses.clear();
         poses.extend(self.going.iter().map(|g| g.pose(&self.going, t, world)));
+        self.glances(t, poses);
+    }
+
+    /// Whoever speaks now looks at the one they speak to; the others look at the speaker, each a little later than the one before.
+    fn glances(&self, t: f32, poses: &mut [Pose]) {
+        let Some((_, text)) = self.shot.lines.iter().rfind(|(at, text)| t >= *at && t < at + line_seconds(text)) else { return };
+        let Some(name) = text.split(':').next().map(str::trim) else { return };
+        let Some(speaker) = self.shot.act.iter().position(|r| r.who.eq_ignore_ascii_case(name)) else { return };
+        let said_to = match self.going[speaker].face {
+            Facing::Role(other) => Some(other),
+            _ => (0..poses.len()).filter(|i| *i != speaker).min_by(|a, b| {
+                poses[*a].at.distance_squared(poses[speaker].at).total_cmp(&poses[*b].at.distance_squared(poses[speaker].at))
+            }),
+        };
+        let heard = poses[speaker].at;
+        poses[speaker].glance = said_to.map(|other| (poses[other].at, 0.0));
+        let mut listeners = 0;
+        for (i, pose) in poses.iter_mut().enumerate() {
+            if i != speaker {
+                pose.glance = Some((heard, 0.25 + 0.3 * listeners as f32));
+                listeners += 1;
+            }
+        }
     }
 
     /// The eye, and what it looks at.
@@ -1028,6 +1055,24 @@ mod framing_tests {
             (tess - remy).perp_dot(eye - remy).signum()
         };
         assert_eq!(side(&film.cuts[0]), side(&film.cuts[1]));
+    }
+
+    #[test]
+    fn whoever_speaks_looks_at_the_one_spoken_to_and_the_others_at_the_speaker() {
+        let text = r##"{ "id": "t", "cast": { "remy": "you", "tess": { "seed": 4 }, "ola": { "seed": 5 } }, "shots": [
+            { "seconds": 4, "camera": { "from": [0, 2, 12], "watch": "remy" }, "act": [
+                { "who": "remy", "at": [0, 0], "face": "tess" }, { "who": "tess", "at": [3, 0] }, { "who": "ola", "at": [0, 3] } ],
+              "lines": [[0.5, "Remy: Hello."]] } ] }"##;
+        let film = Film::settle(&Scene::read(text).unwrap(), false, &|_| None).unwrap().unwrap();
+        let mut poses = vec![];
+        film.cuts[0].poses(1.0, &World::default(), &mut poses);
+        assert_eq!(poses[0].glance.map(|g| g.0), Some(poses[1].at), "the speaker looks at the one spoken to");
+        assert_eq!(poses[1].glance.map(|g| g.0), Some(poses[0].at), "a listener looks at the speaker");
+        assert_eq!(poses[2].glance.map(|g| g.0), Some(poses[0].at), "so does the other listener");
+        assert!(poses[1].glance.unwrap().1 < poses[2].glance.unwrap().1, "the second listener turns a little later");
+        // Nobody speaks between the lines.
+        film.cuts[0].poses(3.9, &World::default(), &mut poses);
+        assert!(poses.iter().all(|p| p.glance.is_none()));
     }
 
     #[test]

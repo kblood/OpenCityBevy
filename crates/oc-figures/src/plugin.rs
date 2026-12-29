@@ -8,8 +8,8 @@ use crate::{
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
-        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Holds, Lies, Lifted, Loose, Muzzle, OwnEyes,
-        Posed, Rides, Stance, Wears, Wields,
+        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Glance, Holds, Lies, Lifted, Loose, Muzzle,
+        OwnEyes, Posed, Rides, Stance, Wears, Wields,
     },
 };
 use bevy::{
@@ -322,6 +322,7 @@ fn show(
     mut commands: Commands,
     scene: Scene,
     mut people: Query<PersonRow, (Without<crate::wants::Inside>, Without<crate::wants::Unseen>)>,
+    glances: Query<&Glance>,
     cars: Query<(&Body, Option<&Pedals>, Has<Cast>), Without<Drawn>>,
     loose: Query<(&Loose, &Transform, Has<Airborne>)>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -458,6 +459,8 @@ fn show(
             };
             figure.rods = eyes.rods.filter(|_| player);
             figure.lifted = lifted.get(entity).ok().copied();
+            let glance = glances.get(entity).ok().copied();
+            figure.look_at(glance.map(|g| g.at), glance.map_or(0.0, |g| g.lag));
             figure.update(&now);
             // No seat of a car has room for a tank.
             if player && seated.is_some() {
