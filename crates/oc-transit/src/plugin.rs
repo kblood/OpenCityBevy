@@ -73,7 +73,7 @@ impl Plugin for TransitPlugin {
 
 fn timetable(office: Res<Office>, mut board: ResMut<Departures>) {
     if !office.routes.is_empty() {
-        *board = Departures { leaves: [0, 1, 2].map(|i| office.ferry.trip.leaves(i)), round: ferry::Trip::round() };
+        *board = Departures { leaves: [0, 1, 2].map(|i| office.ferries[0].trip.leaves(i)), round: office.ferries[0].trip.round() };
     }
 }
 
@@ -168,7 +168,7 @@ struct Queue {
     next: f64,
 }
 
-/// The ferry, near or far.
+/// One of the ferries, near or far.
 #[derive(Default)]
 struct Ferry {
     trip: ferry::Trip,
@@ -205,7 +205,7 @@ struct Office {
     sill: Option<trams::Sill>,
     /// Where the car took them last. If they are elsewhere, somebody else has moved them.
     held: Vec3,
-    ferry: Ferry,
+    ferries: [Ferry; 2],
     /// Who has to get out of something that is not ours any more, from when on we ask, and until when.
     leaving: Vec<(Entity, f64, f64)>,
     count: u32,
@@ -302,6 +302,7 @@ fn observe(
         match text.and_then(|t| lines::routes(&Roads::parse(&t)?)) {
             Ok(routes) => {
                 p.open(routes, &mut lights);
+                p.ferries = [0, 1].map(|i| Ferry { trip: ferry::Trip::new(i), ..Ferry::default() });
                 hang.open = true;
                 for (key, list) in tram::blocks().into_iter().chain(ferry::blocks()).chain(depot::blocks()) {
                     // The lamps are drawn apart, so that they glow.

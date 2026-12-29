@@ -342,10 +342,10 @@ fn the_ferry_carries_the_player_to_the_next_landing() {
     assert!(g.at().distance(LANDINGS[1].deck()) > 0.5 && !g.has::<Seated>(), "{}", g.at());
     g.sent_to(LANDINGS[1].deck());
     // Without its skipper it is no ferry any more.
-    let boat = g.app.world().resource::<Office>().ferry.boat.unwrap();
+    let boat = g.app.world().resource::<Office>().ferries[0].boat.unwrap();
     g.app.world_mut().get_mut::<Vehicle>(boat.car).unwrap().seats[0] = None;
     g.tick(false);
-    assert!(g.app.world().resource::<Office>().ferry.boat.is_none());
+    assert!(g.app.world().resource::<Office>().ferries[0].boat.is_none());
     g.until("NO FERRY FOR NOW", 1);
 }
 
@@ -354,7 +354,7 @@ fn the_ferry_carries_the_player_to_the_next_landing() {
 fn the_ferry_is_boarded_from_close_to_its_hull_too() {
     let mut g = Game::new(LANDINGS[0].deck(), Vec3::NEG_X);
     g.until("E  FERRY TO HARBOR PIER - $4", 300);
-    let boat = g.app.world().resource::<Office>().ferry.boat.unwrap().car;
+    let boat = g.app.world().resource::<Office>().ferries[0].boat.unwrap().car;
     let side = g.get::<Body>(boat).at.x - 1.7;
     let me = g.me;
     g.app.world_mut().get_mut::<Body>(me).unwrap().at.x = side - 0.6;
@@ -370,7 +370,7 @@ fn no_ferry_is_announced_that_has_no_body() {
     for (landing, look) in [(0, Vec3::X), (1, Vec3::X), (1, Vec3::Z), (1, Vec3::NEG_Z), (2, Vec3::X), (2, Vec3::NEG_Z)] {
         for early in [2.0, 40.0] {
             let mut g = Game::new(LANDINGS[landing].deck(), look);
-            let trip = &mut g.app.world_mut().resource_mut::<Office>().ferry.trip;
+            let trip = &mut g.app.world_mut().resource_mut::<Office>().ferries[0].trip;
             while !(trip.lies() && trip.from() == landing) {
                 trip.pass(0.1, false);
             }
@@ -397,16 +397,16 @@ fn no_ferry_is_announced_that_has_no_body() {
 fn whoever_missed_the_ferry_can_wait_for_it_while_it_still_sails_away() {
     let mut g = Game::new(LANDINGS[0].deck(), Vec3::X);
     g.until("E  FERRY TO HARBOR PIER - $4", 300);
-    let boat = g.app.world().resource::<Office>().ferry.boat.unwrap();
+    let boat = g.app.world().resource::<Office>().ferries[0].boat.unwrap();
     // Up on the pontoon they do not hold it: it leaves without them.
     g.sent_to(LANDINGS[0].deck() - Vec3::X * 10.0);
-    g.app.world_mut().resource_mut::<Office>().ferry.trip.stands = 0.01;
+    g.app.world_mut().resource_mut::<Office>().ferries[0].trip.stands = 0.01;
     g.tick(false);
     g.sent_to(LANDINGS[0].deck());
     assert!(!g.tick(false).contains("WAIT"), "it is just leaving");
     g.until("E  WAIT", 15);
     g.until("E  FERRY TO HARBOR PIER - $4", 30);
-    let now = g.app.world().resource::<Office>().ferry.boat.unwrap();
+    let now = g.app.world().resource::<Office>().ferries[0].boat.unwrap();
     assert_eq!((now.car, now.skipper), (boat.car, boat.skipper), "the same boat");
 }
 
@@ -480,12 +480,12 @@ fn whoever_is_sent_elsewhere_from_the_ferry_stays_there_and_pays_for_the_next_ri
     g.tick(false);
     assert_eq!(g.paid, [-4, -4]);
     // The skipper dies: the ferry goes no farther, and nobody lies at the helm.
-    let boat = g.app.world().resource::<Office>().ferry.boat.unwrap();
+    let boat = g.app.world().resource::<Office>().ferries[0].boat.unwrap();
     assert!(g.get::<Steer>(boat.car).to == LANDINGS[0].berth, "it is held at the pier");
     g.app.world_mut().entity_mut(boat.skipper).insert(Dead { since: 0.0, by: None });
     (0..3).for_each(|_| _ = g.tick(false));
     let office = g.app.world().resource::<Office>();
-    assert!(office.ferry.boat.is_none() && !office.ferry.paid);
+    assert!(office.ferries[0].boat.is_none() && !office.ferries[0].paid);
     assert!(g.get::<Vehicle>(boat.car).seats[0].is_none() && g.app.world().get::<Steer>(boat.car).is_none());
 }
 

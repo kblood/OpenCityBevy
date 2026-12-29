@@ -339,6 +339,7 @@ impl Game {
             model: "linden_saloon".into(),
             paint: "#d6a92c".into(),
             stops: vec![("Hospital".into(), "hospital-1".into())],
+            across: vec![("Over there".into(), [2000.0, 0.0])],
         };
         let jobs = Jobs { depots: vec![depot], races: Vec::new(), cab };
         app.insert_resource(Desk { map: small(), missions: BTreeMap::from([("job".into(), mission)]), jobs, ..default() });

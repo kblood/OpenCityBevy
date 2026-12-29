@@ -21,6 +21,8 @@ pub const MOLE: f32 = -150.0;
 const MOLE_HALF: f32 = 3.0;
 const MOLE_END: f32 = 645.0;
 const MOLE_TOP: f32 = 0.62;
+/// How far east the pier from there reaches, with the stage of the ferry across the bay.
+pub const FERRY_PIER: f32 = outland::STAGES[3].at.x + outland::STAGE_HALF.y;
 /// Boats and swimmers turn round here.
 pub const FAR: Vec2 = Vec2::new(3000.0, 1000.0);
 
@@ -326,10 +328,12 @@ static PIERS: LazyLock<Vec<Slab>> =
 
 /// The ferry's landing stages, which this crate does not draw either.
 static STAGES: LazyLock<Vec<Slab>> = LazyLock::new(|| {
-    let (half, top) = (outland::STAGE_HALF, outland::STAGE_TOP);
-    let low = |p: &Vec2| Vec3::new(p.x - half.x, top - 0.6, p.y - half.y);
-    let high = |p: &Vec2| Vec3::new(p.x + half.x, top, p.y + half.y);
-    outland::STAGES.iter().map(|p| Slab { low: low(p), high: high(p), drop: 0.0, stuff: Stuff::Wood }).collect()
+    let top = outland::STAGE_TOP;
+    let slab = |s: &outland::Stage| {
+        let (low, high) = (s.at - s.half(), s.at + s.half());
+        Slab { low: Vec3::new(low.x, top - 0.6, low.y), high: Vec3::new(high.x, top, high.y), drop: 0.0, stuff: Stuff::Wood }
+    };
+    outland::STAGES.iter().map(slab).collect()
 });
 
 /// Nobody who asks for slabs reaches farther than this, ships included.

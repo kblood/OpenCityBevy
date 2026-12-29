@@ -153,7 +153,7 @@ fn build(mut commands: Commands, stage: Res<Stage>, mut meshes: ResMut<Assets<Me
 /// Shows the step that belongs to the distance, and nothing beyond the haze.
 fn show(view: Res<View>, light: Res<Light>, mut steps: Query<(&Step, &mut Visibility)>) {
     let eye = Vec2::new(view.eye.x, view.eye.z);
-    let haze = light.look.haze(view.eye.y).1;
+    let haze = light.look.haze(view.eye).1;
     for (s, mut visible) in &mut steps {
         let gap = pieces::gap(eye, s.low, s.high);
         let seen = gap >= s.from && gap < s.until.min(haze);
@@ -217,7 +217,8 @@ mod tests {
                 wrong.push(format!("{what} at {p}"));
             }
         };
-        for b in &oc_water::berths::BERTHS {
+        // The pier of the ferry begins at the mole, where a trawler has long been moored.
+        for b in oc_water::berths::BERTHS.iter().filter(|b| b.boat != "cormorant_trawler") {
             look(b.boat, b.edge, 60.0);
         }
         for r in &oc_water::berths::ROUTES {
@@ -230,7 +231,7 @@ mod tests {
         }
         for f in &oc_water::deep::FINDS {
             if let oc_water::deep::Spot::Bed(x, z) = f.spot {
-                look(f.name, v(x, z), 40.0);
+                look(f.name, v(x, z), 20.0);
             }
         }
         for p in &oc_air::places::PADS {

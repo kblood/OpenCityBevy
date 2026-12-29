@@ -1128,7 +1128,7 @@ fn draw(
     if beacon > 0.05 {
         fx::halo(&mut shape, eye, far::BEACON, 11.0, [255, 246, 214], beacon, axes, &signs.atlas);
     }
-    let haze = picture.haze(look, eye.y);
+    let haze = picture.haze(look, eye);
     for &(at, colour) in beacons.0.iter().filter(|_| dark > 0.05) {
         let far = eye.distance(at);
         if far < haze.1 {

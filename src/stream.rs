@@ -10,12 +10,12 @@
 //! In a browser all of them are loaded and nothing is let go of: there a tile would be built between two frames, and that would show.
 
 use crate::{
-    citymesh::{self, CHUNK, Chunk},
+    citymesh::{self, CHUNK, Chunk, SQUARES},
     game::{Game, Loader},
-    look::TAG_DETAIL,
+    look::{Live, Retro, TAG_DETAIL},
     stage::{Patch, Stage},
 };
-use bevy::{camera::visibility::NoAutoAabb, mesh::MeshTag, prelude::*};
+use bevy::{camera::visibility::NoAutoAabb, math::Vec3Swizzles, mesh::MeshTag, prelude::*};
 use oc_city::export::City;
 use oc_contract::Town;
 use oc_platform::{thread, time};
@@ -197,6 +197,50 @@ fn at_once(city: &City, tiles: &[usize]) -> Vec<Built> {
     })
 }
 
+/// The pictures of the light on the ground of every town, as they come. The material wears those of the nearest.
+#[derive(Resource, Default)]
+pub struct GroundLight {
+    pub sets: [Option<[Handle<Image>; 3]>; SQUARES.len()],
+    worn: usize,
+}
+impl GroundLight {
+    /// The town whose pictures are wanted. In the middle of the bay it stays as it is for a while.
+    fn nearest(&self, at: Vec2) -> usize {
+        let far = |k: usize| SQUARES[k].distance(at) - if k == self.worn { 60.0 } else { 0.0 };
+        (0..SQUARES.len()).filter(|k| self.sets[*k].is_some()).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(self.worn)
+    }
+}
+
+/// Takes in the pictures of the towns after the first and changes to those of the nearest.
+pub fn light_ground(
+    mut light: ResMut<GroundLight>,
+    (game, loader, stage): (Res<Game>, Res<Loader>, Res<Stage>),
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<Retro>>,
+    mut live: ResMut<Live>,
+) {
+    if !loader.done {
+        return;
+    }
+    if let Ok((k, set)) = loader.others.lock().unwrap_or_else(PoisonError::into_inner).try_recv() {
+        light.sets[k] = Some(set.map(|image| images.add(image)));
+    }
+    let eye = game.eye_transform().translation;
+    let k = light.nearest(eye.xz());
+    if k == light.worn {
+        return;
+    }
+    let Some([baked, neon, roofs]) = light.sets[k].clone() else { return };
+    // The card needs a moment for a new picture; until then the old ones stay with their own square.
+    for of in [&stage.retro, &stage.blended] {
+        if let Some(mut m) = materials.get_mut(of) {
+            (m.baked, m.neon, m.roofs) = (baked.clone(), neon.clone(), roofs.clone());
+        }
+    }
+    live.square = SQUARES[k].row();
+    light.worn = k;
+}
+
 /// Lets go of what is far away and has what comes nearer built.
 #[allow(clippy::too_many_arguments)]
 pub fn stream(
@@ -211,7 +255,7 @@ pub fn stream(
     let Some(town) = town.filter(|_| loader.done && game.ready && !stream.whole) else { return };
     let eye = game.eye_transform().translation;
     let at = Vec2::new(eye.x, eye.z);
-    let (_, haze) = picture.haze(&light.look, eye.y);
+    let (_, haze) = picture.haze(&light.look, eye);
     let reaches = [false, true].map(|detail| reach(detail, picture.detail(), haze));
     let stream = &mut *stream;
     for tile in town.city.tiles.iter().skip(stream.tiles.len()) {
@@ -306,8 +350,13 @@ mod tests {
     fn whoever_flies_up_as_fast_as_can_be_finds_the_town_there() {
         // A tile takes less than a quarter of a second. In that time the haze moves away from who climbs by 30 m a second.
         let look = oc_sky::look::look(14.0, &default());
-        let farther = (0..60).map(|k| k as f32 * 5.0).map(|h| look.haze(h + 7.5).1 - look.haze(h).1).fold(0.0, f32::max);
+        let farther =
+            (0..60).map(|k| k as f32 * 5.0).map(|h| look.haze(Vec3::Y * (h + 7.5)).1 - look.haze(Vec3::Y * h).1).fold(0.0, f32::max);
         assert!(farther + 110.0 * 0.25 < BANDS[0].lead, "{farther}");
+        // And so does whoever flies low out over the bay, where it draws back too.
+        let out = |x: f32| look.haze(Vec3::new(x, 3.0, 0.0)).1;
+        let farther = (140..380).map(|k| k as f32 * 5.0).map(|x| (out(x + 27.5) - out(x)).abs()).fold(0.0, f32::max);
+        assert!(farther > 50.0 && farther + 110.0 * 0.25 < BANDS[0].lead, "{farther}");
     }
 
     /// `OPENCITY_CITY=<folder of the city> cargo test --release -- --ignored --nocapture probe_tiles`: what the tiles of the real city weigh, and how long each takes.

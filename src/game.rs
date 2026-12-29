@@ -4,7 +4,7 @@
 use crate::{
     boom::{self, Stand, Stands},
     car::{Car, Model},
-    citymesh::{self, Chunk},
+    citymesh::{self, Chunk, SQUARES, Square},
     collide::World as Solids,
     core::Fleet,
     dress,
@@ -107,6 +107,9 @@ pub(crate) enum Loaded {
     Failed(String),
 }
 
+/// The pictures of the light in a town, by its number in [`SQUARES`].
+pub(crate) type Light = (usize, [Image; 3]);
+
 /// The few things the game needs from the export after the meshes are built.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
@@ -125,6 +128,8 @@ pub struct Arrived {
 #[derive(Resource)]
 pub struct Loader {
     pub(crate) from: Mutex<mpsc::Receiver<Loaded>>,
+    /// The light of the towns after the first, which may come when the game has long begun.
+    pub(crate) others: Mutex<mpsc::Receiver<Light>>,
     folder: PathBuf,
     /// Nothing is drawn, so only the rules' data is needed.
     bare: bool,
@@ -163,13 +168,20 @@ fn solids(city: &City) -> Box<Solids> {
     solids
 }
 
-/// The three pictures of [`Loaded::Baked`], each a piece of work of its own.
-const BAKES: [fn(&City) -> Image; 3] = [
-    |city| citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE),
-    |city| citymesh::bake_image(dress::bake_signs(city, NEON_SIZE), NEON_SIZE),
-    |city| {
-        let roofs = citymesh::bake_roofs(city, &dress::solids(city), ROOF_SIZE);
-        citymesh::bake_image(citymesh::with_air(city, &roofs, ROOF_SIZE), ROOF_SIZE)
+/// The three pictures of the light in a town, each a piece of work of its own.
+const BAKES: [fn(&City, Square) -> Image; 3] = [
+    |city, of| {
+        let size = of.texels(BAKE_SIZE);
+        citymesh::bake_image(citymesh::bake(city, of, size), size)
+    },
+    |city, of| {
+        let size = of.texels(NEON_SIZE);
+        citymesh::bake_image(dress::bake_signs(city, of, size), size)
+    },
+    |city, of| {
+        let size = of.texels(ROOF_SIZE);
+        let roofs = citymesh::bake_roofs(city, &dress::solids(city), of, size);
+        citymesh::bake_image(citymesh::with_air(city, &roofs, of, size), size)
     },
 ];
 
@@ -181,7 +193,7 @@ fn upstairs(mut city: City) -> City {
 
 /// On its own threads.
 #[cfg(not(target_arch = "wasm32"))]
-fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
+fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>, other: mpsc::Sender<Light>) {
     std::thread::spawn(move || {
         let city = match City::read(&source) {
             Ok(city) => Arc::new(upstairs(city)),
@@ -202,7 +214,7 @@ fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
             s.spawn(move || {
                 let mut done = 0;
                 let baked = BAKES.map(|bake| {
-                    let image = bake(city);
+                    let image = bake(city, SQUARES[0]);
                     if stream {
                         // The tiles come when somebody is there to see them. Here they only move the bar.
                         let part = city.tiles.len().div_ceil(BAKES.len());
@@ -225,12 +237,17 @@ fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
                 });
             }
         });
+        // The game can begin; nobody is in the other towns yet.
+        drop(send);
+        for (k, of) in SQUARES.iter().enumerate().skip(1).filter(|_| !bare) {
+            let _ = other.send((k, BAKES.map(|bake| bake(&city, *of))));
+        }
     });
 }
 
 /// In pieces between the frames, as a browser has one thread for all: [`crate::web::work`].
 #[cfg(target_arch = "wasm32")]
-fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
+fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>, other: mpsc::Sender<Light>) {
     use crate::web::work::later;
     later("the city's files", move || {
         let city = match City::read(&source) {
@@ -258,11 +275,15 @@ fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
             let (city, done, to) = (city.clone(), done.clone(), send.clone());
             later(name, move || {
                 let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
-                done.push(bake(&city));
+                done.push(bake(&city, SQUARES[0]));
                 if let Ok(all) = <[Image; 3]>::try_from(std::mem::take(&mut *done)).map_err(|part| *done = part) {
                     let _ = to.send(Loaded::Baked(Box::new(all)));
                 }
             });
+        }
+        for (k, of) in SQUARES.iter().enumerate().skip(1) {
+            let (city, other) = (city.clone(), other.clone());
+            later("the light across the bay", move || _ = other.send((k, BAKES.map(|bake| bake(&city, *of)))));
         }
     });
 }
@@ -270,8 +291,10 @@ fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
 /// Reads the city beside the game. With `bare`, only what the rules need.
 pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
     let (send, from) = mpsc::channel();
-    begin(folder.clone(), bare, send);
+    let (other, others) = mpsc::channel();
+    begin(folder.clone(), bare, send, other);
     Loader {
+        others: Mutex::new(others),
         from: Mutex::new(from),
         folder,
         bare,
@@ -1091,6 +1114,7 @@ mod tests {
         let (send, from) = mpsc::channel();
         let loader = Loader {
             from: Mutex::new(from),
+            others: Mutex::new(mpsc::channel().1),
             folder: PathBuf::new(),
             bare,
             town: None,

@@ -249,6 +249,9 @@ impl Map {
 
     /// What people call this part of town.
     pub fn district(&self, p: Vec2) -> &'static str {
+        if let Some(name) = oc_city::outland::larkhaven(p) {
+            return name;
+        }
         let hit = self.districts.iter().find(|(_, ring)| inside(ring, p)).map(|(id, _)| id.as_str());
         match hit {
             Some("downtown") => "Ledger Heights",

@@ -323,4 +323,48 @@ mod tests {
         assert!(bounds.half_extents.z < model.size.z / 2.0 + 0.05 && bounds.center.y + bounds.half_extents.y < model.size.y);
         assert!(tram::blocks().iter().filter(|b| lit(&b.1).is_some()).count() == 6 && ferry::blocks().iter().all(|b| lit(&b.1).is_some()));
     }
+
+    /// The ferry across the bay with its real hull and the water's pilot: there and back twice, past the piers without a scratch, and as
+    /// fast as the board says.
+    #[test]
+    fn the_ferry_across_the_bay_keeps_its_time() {
+        use oc_water::boat::{self, Boat, Model, News};
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/boats/heron_cruiser.json");
+        let m = Model::read(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let sea = oc_water::water::Sea::new(40.0, Vec2::new(2.0, 1.0), 0.0);
+        let pace = ferry::FERRIES[1].pace;
+        let (from, to) = (&ferry::LANDINGS[3], &ferry::LANDINGS[4]);
+        let mut b = Boat::new(from.berth, std::f32::consts::FRAC_PI_2, &sea);
+        let (mut trip, mut news) = (ferry::Trip::new(1), Vec::new());
+        for goal in [to, from, to, from] {
+            let (said, mut seconds, mut near) = (trip.eta(trip.to()), 0.0, f32::MAX);
+            loop {
+                let at = Vec2::new(b.at.x, b.at.z);
+                near = near.min(at.distance(goal.berth));
+                if at.distance(goal.berth) < 4.5 && b.speed().abs() < 1.0 {
+                    break;
+                }
+                assert!(seconds < 300.0, "to {}: at {at} after {seconds} s, was {near} m near", goal.name);
+                let helm = oc_water::pilot::pilot(&Sail { to: trip.course(at), pace, stop: 2.0 }, &b, &m, &[]);
+                for _ in 0..(0.1 / boat::STEP).round() as u32 {
+                    b.step(&m, &helm, [true, true, false, false], &sea, &mut news);
+                }
+                seconds += 0.1;
+            }
+            assert!((seconds - said).abs() < 25.0, "to {}: {seconds} s, the board said {said}", goal.name);
+            trip.arrive();
+            // It lies there while people board, and is held at its place.
+            for _ in 0..220 {
+                let helm = oc_water::pilot::pilot(&Sail { to: goal.berth, pace, stop: 2.0 }, &b, &m, &[]);
+                for _ in 0..(0.1 / boat::STEP).round() as u32 {
+                    b.step(&m, &helm, [true, true, false, false], &sea, &mut news);
+                }
+            }
+            trip.stands = 0.0;
+            // Whoever stands on the stage can step aboard, and off again.
+            let across = (Vec2::new(b.at.x, b.at.z) - goal.stage).dot(goal.out());
+            assert!((3.0..5.2).contains(&across), "it lies {across} m off {}", goal.name);
+        }
+        assert!(news.iter().all(|n| !matches!(n, News::Hit { .. })), "{news:?}");
+    }
 }

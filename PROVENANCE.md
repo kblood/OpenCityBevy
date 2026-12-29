@@ -5,6 +5,7 @@ Everything this game shows is our own work or generated from it. Nothing is take
 | What | Source | Pinned at | Licence | In this repository |
 | --- | --- | --- | --- | --- |
 | City (`opencity.city-export.v1`, seed 1704) | [OpenCity](https://github.com/kblood/OpenCity), `tools/city-export.mjs` | `6a3255b9be069a52565b476b44c54199cdb33b6c` | MIT | no, fetched into `assets/imported/city-export` |
+| Larkhaven, the town across the bay, `towns/larkhaven/*` | made by `tools/make-town.mjs` with the generator of the OpenCity commit above and a seed of its own; our own work. `tools/join-towns.mjs` puts it and the city into `assets/city` | the same commit | MIT | yes, 9 MB |
 | Six car models (LOD2 GLB) | [GameSystems](https://github.com/kblood/GameSystems), `export/vehicles` | `d2b2c2fe6df7afd6a530dad3a64584ced2212f59` | MIT | no, fetched into `assets/imported/vehicles` |
 | Car tuning (`CarData`) | [OpenCityUnity](https://github.com/kblood/OpenCityUnity), `Assets/OpenCity/Vehicles/Resources/CarData` | `ca2399701175367d5e64b7b0c20e65f87b20c417` | MIT | no, fetched into `assets/imported/vehicles` |
 | Low-poly cars, `assets/cars/*` | made from the two rows above by `tools/convert-cars.mjs` | the same commits | MIT | yes, under 80 KB each |

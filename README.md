@@ -102,7 +102,7 @@ The phone also has a camera: left mouse takes a picture, the wheel zooms, R turn
 
 Nine shops can be bought at their own counters, where the money they earn is also collected. Homes are for sale too, from a motel room to a house with four garages, each with a bed to save the game in; five have a front door to walk through and rooms to use. A broker on the quay sells boats and aircraft. Thread & Tack sells clothes and the barber does hair, beards and tattoos; what you own hangs in every home of yours and goes with you in the boot of your car. The police look for the clothes that were described, so changing where nobody sees it helps. [docs/ECONOMY.md](docs/ECONOMY.md) has the prices.
 
-Three bus lines, the Hangline (a tram that hangs over Coral Gate Boulevard) and a small ferry on the bay take passengers. Boards at the stops say what comes and when, E gets on or waits, and E again skips to the next stop. The map shows the lines. Whoever would rather drive takes a bus from the depot by Lake Road, or one that stands ready in the street, and starts a shift with E: stop beside the shelter, open and close the doors, keep to the timetable, and go easy on the brakes, or the passengers get off. The phone lists it among the jobs and shows the way. It also calls a taxi, which also drives to your own mark on the map. Others like it drive in the streets, most of them downtown and by the motels and the road to the airfield; the sign on the roof is lit while one is free. Once you own a car, Ivo Dunnet among the contacts brings it to the kerb near you for $60, or leaves it near by where no road goes; not with the police after you, and not on an island.
+Three bus lines, the Hangline (a tram that hangs over Coral Gate Boulevard) and two ferries on the bay take passengers: a small one along the quays, and one from the end of the mole to Larkhaven, the second town, two minutes away over open water. No road leads there. Boards at the stops say what comes and when, E gets on or waits, and E again skips to the next stop. The map shows the lines. Whoever would rather drive takes a bus from the depot by Lake Road, or one that stands ready in the street, and starts a shift with E: stop beside the shelter, open and close the doors, keep to the timetable, and go easy on the brakes, or the passengers get off. The phone lists it among the jobs and shows the way. It also calls a taxi, which also drives to your own mark on the map. Others like it drive in the streets, most of them downtown and by the motels and the road to the airfield; the sign on the roof is lit while one is free. Once you own a car, Ivo Dunnet among the contacts brings it to the kerb near you for $60, or leaves it near by where no road goes; not with the police after you, and not on an island.
 
 From two stars on the police have boats out on the bay, and they warn before they shoot.
 
@@ -142,6 +142,7 @@ You need [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is pick
 
 ```
 node tools/fetch-assets.mjs     # fetches the city and the cars, checks every file
+node tools/join-towns.mjs       # puts Larkhaven, the town across the bay, beside it: assets/city
 cargo run --release
 ```
 

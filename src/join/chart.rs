@@ -71,6 +71,7 @@ pub fn chart() -> Chart {
         ("Alligators", LAKE),
         ("Zoo", v(-270.0, -835.0)),
         ("Farm", v(-806.0, 422.0)),
+        ("Larkhaven", v(2304.0, 0.0)),
     ];
     out.names.extend(oc_wilds::places::PLACES.iter().filter(|p| !p.name.is_empty()).map(|p| (p.name, p.middle)));
     out
@@ -99,10 +100,10 @@ fn wilds(out: &mut Chart) {
     for (ground, inset) in [(Ground::Sand, 0.0), (Ground::Country, COAST.brow())] {
         let (low, high) = COAST.core();
         let wide = COAST.round - inset;
-        out.patches.push(Patch::new(ground, low - Vec2::X * wide, high + Vec2::X * wide));
-        out.patches.push(Patch::new(ground, low - Vec2::Y * wide, high + Vec2::Y * wide));
+        out.land.push(Patch::new(ground, low - Vec2::X * wide, high + Vec2::X * wide));
+        out.land.push(Patch::new(ground, low - Vec2::Y * wide, high + Vec2::Y * wide));
         for at in [low, high, Vec2::new(low.x, high.y), Vec2::new(high.x, low.y)] {
-            out.patches.push(Patch::oval(ground, at, Vec2::splat(wide)));
+            out.land.push(Patch::oval(ground, at, Vec2::splat(wide)));
         }
     }
     for b in &PIERS {
@@ -128,8 +129,8 @@ fn transport(out: &mut Chart) {
     for s in stations {
         line(Ground::Rail, s - Vec2::X * 6.0, s + Vec2::X * 6.0, 9.0);
     }
-    for pair in LANDINGS.windows(2) {
-        line(Ground::Ferry, pair[0].berth, pair[1].berth, 2.0);
+    for (a, b) in oc_transit::ferry::ways() {
+        line(Ground::Ferry, a, b, 2.0);
     }
 }
 

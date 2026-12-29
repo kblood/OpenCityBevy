@@ -17,7 +17,7 @@ use crate::{
         tuned,
     },
     look::*,
-    stream::{Stream, reach, stream},
+    stream::{GroundLight, Stream, light_ground, reach, stream},
     warm::{Shaders, Warm, WarmPlugin},
     window_check::FreeMouse,
 };
@@ -72,7 +72,7 @@ pub struct Output {
 pub struct Stage {
     pub retro: Handle<Retro>,
     /// The same, but blended: see [`Sheer`].
-    blended: Handle<Retro>,
+    pub blended: Handle<Retro>,
     scene: Handle<Image>,
     /// The plate with outlines.
     lines: Handle<Lines>,
@@ -367,7 +367,7 @@ fn take_city(
     mut commands: Commands,
     mut loader: ResMut<Loader>,
     mut arrived: ResMut<Arrived>,
-    mut stream: ResMut<Stream>,
+    (mut stream, mut light): (ResMut<Stream>, ResMut<GroundLight>),
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -383,6 +383,7 @@ fn take_city(
                 (m.baked, m.neon, m.roofs) = (baked.clone(), neon.clone(), roofs.clone());
             }
         }
+        light.sets[0] = Some([baked, neon, roofs]);
         loader.baked = true;
     }
     let now = loader.waiting.len().min(40);
@@ -486,7 +487,7 @@ fn show_world(
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
     rows[3].w = settings.dither as u8 as f32;
-    let (from, to) = picture.haze(&light.look, eye.translation.y);
+    let (from, to) = picture.haze(&light.look, eye.translation);
     (rows[5].w, rows[4].w) = (from, to);
     rows[6] = Vec4::new(size.x, size.y, snap, picture.detail());
     let dark = light.look.lamps > DARK;
@@ -627,7 +628,7 @@ pub(crate) fn show_cars(
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
-    let fog = light.look.haze(view.eye.y).1 + 10.0;
+    let fog = light.look.haze(view.eye).1 + 10.0;
     let filming = filming.map_or_else(default, |f| *f);
     for (entity, car, built, vehicle, parts, damage, bike, mut visible, (fitted, cast)) in &mut cars {
         let distance = car.position.distance(view.eye);
@@ -847,6 +848,7 @@ impl Plugin for StagePlugin {
             .init_resource::<cab::helm::Grasp>()
             .init_resource::<Blur>()
             .init_resource::<Stream>()
+            .init_resource::<GroundLight>()
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
             .add_systems(Update, cab::helm::hold.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Stage>))
             .add_systems(
@@ -857,7 +859,7 @@ impl Plugin for StagePlugin {
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
                     // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
                     (
-                        stream.after(show_plates),
+                        (stream, light_ground).after(show_plates),
                         show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
                         (thin, choose_program),
                         dress_cars,

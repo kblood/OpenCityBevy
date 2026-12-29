@@ -64,8 +64,11 @@ fn small_city() -> CityMap {
         }
     }
     let mut map = CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &Chart::default());
-    map.districts =
-        vec![District { id: "downtown".into(), polygon: vec![[-240.0, -240.0], [240.0, -240.0], [240.0, 240.0], [-240.0, 240.0]] }];
+    map.districts = vec![District {
+        id: "downtown".into(),
+        name: None,
+        polygon: vec![[-240.0, -240.0], [240.0, -240.0], [240.0, 240.0], [-240.0, 240.0]],
+    }];
     map
 }
 

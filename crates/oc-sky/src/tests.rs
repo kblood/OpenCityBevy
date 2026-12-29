@@ -1117,7 +1117,7 @@ fn the_horizon_is_land_wherever_the_sea_is_far() {
     let number = |from: &str| number_of(body, from);
     let [from, to] = number("return smoothstep(");
     let inland = |x: f32, east: f32, end: f32| smooth(from, to, (coast - x) / east.max(0.001) / end);
-    let end = look(14.0, &Air::default()).haze(2.0).1;
+    let end = look(14.0, &Air::default()).haze(Vec3::Y * 2.0).1;
     // From the meadows in the west no sea is seen, from the quay and from a boat it is; nor in the west of any place at sea.
     assert!(inland(-860.0, 1.0, end) > 0.95 && inland(-1870.0, 1.0, end) == 1.0);
     assert!(inland(600.0, 0.2, end) == 0.0 && inland(0.0, 1.0, end) == 0.0);
@@ -1152,8 +1152,13 @@ fn far_towers_fade_into_the_sky_behind_them() {
 #[test]
 fn the_three_qualities_differ() {
     let (day, of) = (look(12.0, &Air::default()), |quality: u8| Picture { quality, ..Picture::default() });
-    let ends = [0, 1, 2].map(|q| of(q).haze(&day, 1.7).1);
+    let ends = [0, 1, 2].map(|q| of(q).haze(&day, Vec3::Y * 1.7).1);
     assert!(ends[0] < 0.75 * ends[1] && ends[1] == ends[2], "{ends:?}");
+    // Halfway over the bay the town on the other side is there, but not through fog.
+    let halfway = Vec3::new(1300.0, 3.0, 0.0);
+    assert!(of(2).haze(&day, halfway).1 > 1000.0 && of(0).haze(&day, halfway).1 > 700.0);
+    let fog = look(12.0, &Air { fog: 1.0, ..Air::default() });
+    assert!(of(2).haze(&fog, halfway).1 < 150.0);
     let detail = [0, 1, 2, 9].map(|q| of(q).detail());
     assert!(detail[0] < detail[1] && detail[1] < detail[2] && detail[2] == detail[3]);
     // The streaks of signs and quay lamps lie in meshes that are always there, so the shader leaves them out in low quality.

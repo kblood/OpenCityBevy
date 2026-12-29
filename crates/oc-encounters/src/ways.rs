@@ -387,7 +387,8 @@ impl Ways {
     /// A road to somewhere so far off, as the crow flies: the line to drive. None when the tries find nothing.
     pub fn away(&self, from: Vec2, yaw: f32, off: (f32, f32), dice: &mut crate::dice::Dice) -> Option<Vec<Vec2>> {
         let start = self.lane(from, Some(yaw))?;
-        for _ in 0..12 {
+        // Most streets are too far off, and those of the other town across the bay always are.
+        for _ in 0..48 {
             let lane = *self.kerbs.get(dice.below(self.kerbs.len()))?;
             let path = &self.lanes[lane].path;
             let s = length(path) * dice.between(0.35, 0.65);

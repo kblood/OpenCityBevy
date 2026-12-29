@@ -2222,6 +2222,24 @@ mod tests {
         assert!(app.world().resource::<Heard>().0.iter().any(|h| h.starts_with("GotIn") && h.contains("pulled_out: None")));
     }
 
+    /// After a long frame a new car of the traffic had rolled off before its driver was in it, who then stood in the street beside it.
+    #[test]
+    fn a_driver_who_was_made_with_a_car_on_its_way_is_in_it_and_nobody_catches_one_up() {
+        for (owner, speed, sits) in [("traffic", 11.0, true), ("traffic", 0.0, false), ("people", 11.0, false)] {
+            let mut app = plain(vec![]);
+            let car = car(&mut app, "traffic", Vec3::new(10.0, 0.0, 10.0), 0.0, Motion::Guided);
+            let driver = app.world_mut().spawn_empty().id();
+            let at = Vec3::new(10.0, 0.0, 3.0);
+            send(&mut app, MakePerson { entity: driver, owner, role: Role::Civilian, seed: 5, at, yaw: 0.0 });
+            run(&mut app, 0.1);
+            app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * speed;
+            app.update();
+            send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
+            app.update();
+            assert_eq!(get::<Vehicle>(&app, car).seats[0].is_some(), sits, "{owner} {speed}");
+        }
+    }
+
     /// The police ask with `force`, so that a dead colleague does not keep the wheel.
     #[test]
     fn an_officer_who_gets_back_in_does_not_take_the_car_from_the_police() {

@@ -30,8 +30,9 @@ execFileSync(process.execPath, [join(ROOT, 'tools/fetch-assets.mjs'), '--check',
 mkdirSync(join(out, 'assets'), { recursive: true });
 copyFileSync(exe, join(out, program));
 // Every folder of ours, so that a new one is never forgotten.
-for (const f of readdirSync(join(ROOT, 'assets')).filter(f => f !== 'imported')) cpSync(join(ROOT, 'assets', f), join(out, 'assets', f), { recursive: true });
-cpSync(join(ROOT, 'assets/imported/city-export'), join(out, 'assets/city'), { recursive: true });
+for (const f of readdirSync(join(ROOT, 'assets')).filter(f => f !== 'imported' && f !== 'city')) cpSync(join(ROOT, 'assets', f), join(out, 'assets', f), { recursive: true });
+// The first city and the towns of towns/, as one.
+execFileSync(process.execPath, [join(ROOT, 'tools/join-towns.mjs'), '--out', join(out, 'assets/city')], { stdio: 'inherit' });
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));
 // The icon, for a shortcut; the Windows program has it inside as well.
 const [icon, named] = linux ? ['opencity-512.png', 'OpenCity.png'] : ['opencity.ico', 'OpenCity.ico'];

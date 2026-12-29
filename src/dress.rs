@@ -4,7 +4,7 @@
 //! They go into the meshes the city has anyway, so they cost triangles and no draws. The same tile always gets the same things.
 
 use crate::{
-    citymesh::{BAKE, CHUNK, Parts, box_paint, is_pane},
+    citymesh::{CHUNK, Parts, Square, box_paint, is_pane},
     collide::{Kind, Obb},
     export::{BoxRow, CURB, City, SLAB_MEDIAN, Tile},
     look::*,
@@ -1000,18 +1000,20 @@ fn height(tile: &Tile, x: f32, z: f32) -> f32 {
 
 /// The light of signs and lit shop windows on the ground: colour, and in alpha how much of it burns all night. The square is that of
 /// `citymesh::bake`.
-pub fn bake_signs(city: &City, size: usize) -> Vec<u8> {
-    let scale = size as f32 / BAKE;
+pub fn bake_signs(city: &City, square: Square, size: usize) -> Vec<u8> {
+    let scale = size as f32 / square.size;
+    let corner = square.centre - square.size / 2.0;
     // Colour, and the share that never goes out.
     let mut sum = vec![Vec4::ZERO; size * size];
     let mut shine = |at: Vec3, out: Vec3, half: f32, reach: f32, colour: Vec3, always: f32| {
         let along = Vec2::new(out.z, -out.x);
         let (at, out) = (Vec2::new(at.x, at.z), Vec2::new(out.x, out.z));
-        let texel = |v: f32| ((v + BAKE / 2.0) * scale).clamp(0.0, size as f32) as usize;
+        let texel = |v: f32| (v * scale).clamp(0.0, size as f32) as usize;
+        let at = at - corner;
         let far = reach + half;
         for y in texel(at.y - far)..(texel(at.y + far) + 1).min(size) {
             for x in texel(at.x - far)..(texel(at.x + far) + 1).min(size) {
-                let to = (Vec2::new(x as f32, y as f32) + 0.5) / scale - BAKE / 2.0 - at;
+                let to = (Vec2::new(x as f32, y as f32) + 0.5) / scale - at;
                 let before = to.dot(out);
                 if before < -0.8 {
                     continue;
@@ -1060,6 +1062,7 @@ pub fn bake_signs(city: &City, size: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::citymesh::SQUARES;
     use crate::export::{Bounds, Facade, Flat, Lamp, Rect, Tree};
 
     fn boxed(centre: [f32; 3], size: [f32; 3], colour: u32, facade: i32) -> BoxRow {
@@ -1239,10 +1242,10 @@ mod tests {
         assert!(lit);
         let x = tile.boxes[1].centre[0];
         let city = City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
-        let light = bake_signs(&city, size);
+        let light = bake_signs(&city, SQUARES[0], size);
         assert_eq!(light.len(), size * size * 4);
         let at = |x: f32, z: f32| {
-            let t = |v: f32| ((v + BAKE / 2.0) * size as f32 / BAKE) as usize;
+            let t = |v: f32| ((v / SQUARES[0].size + 0.5) * size as f32) as usize;
             let i = (t(z) * size + t(x)) * 4;
             light[i..i + 3].iter().map(|v| *v as u32).sum::<u32>()
         };

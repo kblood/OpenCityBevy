@@ -81,7 +81,7 @@ pub fn go_out(hidden: Res<Hidden>, mut meshes: ResMut<Assets<Mesh>>, mut squares
 /// Low quality has no light in the air, and by day nobody sees it.
 pub fn shine((view, light, picture): (Res<View>, Res<Light>, Res<Picture>), mut squares: Query<(&Square, &mut Visibility)>) {
     let on = picture.quality > 0 && light.look.lamps > 0.0;
-    let fog = picture.haze(&light.look, view.eye.y).1;
+    let fog = picture.haze(&light.look, view.eye).1;
     for (square, mut visible) in &mut squares {
         let seen = on && square.is_near(view.eye, fog);
         visible.set_if_neq(if seen { Visibility::Visible } else { Visibility::Hidden });

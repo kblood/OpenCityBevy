@@ -339,7 +339,8 @@ fn one_stop_in_a_bay_counts_once() {
 
 #[test]
 fn parked_cars_follow_the_hour_and_the_district() {
-    assert_eq!(SLOTS.len(), 5926);
+    assert_eq!(SLOTS.len(), 5926 + 1432);
+    assert!(SLOTS.iter().enumerate().all(|(i, s)| (i < 5926) == oc_city::outland::larkhaven(s.at).is_none()));
     assert_eq!(SLOTS.iter().filter(|s| s.kind == SlotKind::Lot).count(), 2119);
     let share = |kind, district, hour| {
         let of: Vec<_> = SLOTS.iter().enumerate().filter(|(_, s)| s.kind == kind && s.district == district).collect();
@@ -364,7 +365,7 @@ fn parked_cars_follow_the_hour_and_the_district() {
     // A low quality uses about half of them, the others all.
     let [low, usual, high] = parking::LEVELS;
     let used = |share| (0..SLOTS.len()).filter(|i| parking::used(*i, share)).count();
-    assert!((2900..3600).contains(&used(low.1)) && used(usual.1) == SLOTS.len() && used(high.1) == SLOTS.len());
+    assert!((3600..4500).contains(&used(low.1)) && used(usual.1) == SLOTS.len() && used(high.1) == SLOTS.len());
     assert!(low.0 < usual.0 && usual.0 < high.0);
 }
 
@@ -712,6 +713,10 @@ fn a_save_from_outside_the_city_says_where_it_was_made() {
         assert_eq!([0.0, 0.9, 1.2].map(|ring| district(i.at_ring(i.at, ring))), [name; 3]);
     }
     assert_eq!(district(Vec2::new(900.0, 0.0)), "The bay");
+    assert_eq!(
+        [(2450.0, 200.0), (2100.0, 200.0), (2100.0, -200.0), (2450.0, -200.0)].map(|(x, z)| district(Vec2::new(x, z))),
+        ["Harrow Point", "Saltmarket", "Gannet Road", "Larkfield"]
+    );
     let city = [(100.0, 100.0), (100.0, 600.0), (-100.0, 100.0), (-100.0, -100.0), (100.0, -100.0)];
     assert_eq!(city.map(|(x, z)| district(Vec2::new(x, z))), ["Downtown", "Lakeside", "Midrise", "Corridor", "Suburbs"]);
 }

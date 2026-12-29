@@ -192,6 +192,11 @@ impl Isle {
     }
 }
 
+/// How far out on the bay between the towns this is: 0 at either quay, 1 with nothing but water around.
+pub fn offing(x: f32) -> f32 {
+    ((x - 700.0) / 200.0).min((COAST.low.x - 40.0 - x) / 200.0).clamp(0.0, 1.0)
+}
+
 /// Land for a second town: a rectangle with round corners and a beach all round, as high as the streets.
 #[derive(Clone, Copy, Debug)]
 pub struct Coast {
@@ -205,6 +210,17 @@ pub struct Coast {
 }
 /// Across the bay from Port Wren.
 pub const COAST: Coast = Coast { low: v(1900.0, -420.0), high: v(2760.0, 420.0), round: 120.0, slope: 0.16 };
+/// Where the main streets of Larkhaven, the town on that coast, cross.
+pub const LARKHAVEN: Vec2 = v(2304.0, 0.0);
+/// The part of Larkhaven a place on its land lies in, by the names in `towns/larkhaven/layout.json`; None elsewhere.
+pub fn larkhaven(p: Vec2) -> Option<&'static str> {
+    (COAST.inland(p) > 0.0).then_some(match (p.x >= LARKHAVEN.x, p.y >= LARKHAVEN.y) {
+        (true, true) => "Harrow Point",
+        (false, true) => "Saltmarket",
+        (false, false) => "Gannet Road",
+        (true, false) => "Larkfield",
+    })
+}
 impl Coast {
     /// The rectangle whose rim is everywhere `round` from the water.
     pub const fn core(&self) -> (Vec2, Vec2) {
@@ -265,9 +281,31 @@ pub fn shores(p: Vec2, reach: f32) -> impl Iterator<Item = Vec2> {
 
 // ---- what is built on piles ---------------------------------------------------------------------------------------------
 
-/// The ferry's landing stages: their middles, half their size and how high one stands on them. The ferry's crate builds them, and
-/// boats and swimmers must know them too.
-pub const STAGES: [Vec2; 3] = [Vec2::new(653.2, 55.0), Vec2::new(653.2, 415.0), Vec2::new(660.4, 634.0)];
+/// A landing stage of the ferries: its middle, and the way from there to the boat beside it, along x or z.
+#[derive(Clone, Copy, Debug)]
+pub struct Stage {
+    pub at: Vec2,
+    pub out: Vec2,
+}
+impl Stage {
+    /// Half its size: a boat lies along the long side.
+    pub fn half(&self) -> Vec2 {
+        self.out.abs() * STAGE_HALF.x + self.out.perp().abs() * STAGE_HALF.y
+    }
+}
+const fn stage(x: f32, z: f32, out: Vec2) -> Stage {
+    Stage { at: v(x, z), out }
+}
+/// The three of the ferry round the bay, from north to south, and the two of the one across it, from the mole to the [`COAST`]. The
+/// ferry's crate builds them, and boats and swimmers must know them too.
+pub const STAGES: [Stage; 5] = [
+    stage(653.2, 55.0, Vec2::X),
+    stage(653.2, 415.0, Vec2::X),
+    stage(660.4, 634.0, Vec2::X),
+    stage(700.5, -150.0, Vec2::Y),
+    stage(1870.0, 0.0, Vec2::Y),
+];
+/// Half a stage across and along.
 pub const STAGE_HALF: Vec2 = Vec2::new(1.3, 3.5);
 pub const STAGE_TOP: f32 = -1.45;
 
@@ -294,8 +332,9 @@ const fn pier(x0: f32, z0: f32, x1: f32, z1: f32, top: f32, drop: f32) -> Pier {
 pub const DECK: f32 = -0.9;
 pub const STAGE: f32 = SEA + 0.6;
 pub const WALK: f32 = -1.2;
-/// The first eleven are the village, then the boardwalk, then the docks of the islands.
-pub const PIERS: [Pier; 19] = [
+/// The first eleven are the village, then the boardwalk, then the docks of the islands, and the last two lead to the ferry across the
+/// bay: down from the end of the mole, and from the beach of the coast over there.
+pub const PIERS: [Pier; 21] = [
     pier(222.0, -817.0, 229.0, -813.0, 0.0, -DECK),
     pier(229.0, -818.0, 312.0, -812.0, DECK, 0.0),
     // Under the bait shop and the bar, and three houses.
@@ -319,12 +358,14 @@ pub const PIERS: [Pier; 19] = [
     pier(1020.0, -641.5, 1046.5, -638.5, STAGE, 0.0),
     pier(946.0, 758.0, 986.0, 761.0, STAGE, 0.0),
     pier(942.0, 748.0, 946.0, 771.0, STAGE, 0.0),
+    pier(645.0, -151.3, 697.0, -148.7, 0.62, 0.62 - STAGE_TOP),
+    pier(1873.5, -1.3, 1905.0, 1.3, STAGE_TOP, 0.0),
 ];
 
 /// The piers somebody at a place could touch. It costs nothing in the city.
 pub fn piers(p: Vec2) -> &'static [Pier] {
     static ALL: [Pier; PIERS.len()] = PIERS;
-    if p.x > 200.0 && p.y < -690.0 || p.x > 900.0 { &ALL } else { &[] }
+    if p.x > 200.0 && p.y < -690.0 || p.x > 900.0 || p.x > 580.0 && (p.y + 150.0).abs() < 65.0 { &ALL } else { &[] }
 }
 
 // ---- who gets where -----------------------------------------------------------------------------------------------------
@@ -431,7 +472,9 @@ mod tests {
                 assert!((0.0..0.09f32.max(ISLE_FALL * 0.51)).contains(&(COAST.height(next) - COAST.height(p))), "a step at {p}");
             }
             let shore = COAST.within(out, 0.0);
-            assert!((COAST.height(shore) - SEA).abs() < 1e-3 && wet(COAST.within(out, -20.0)).is_none() && wet(shore) == Some(false));
+            let off = COAST.within(out, -20.0);
+            assert!(wet(off).is_none() || PIERS.iter().any(|b| b.over(off, 0.0)), "{off}");
+            assert!((COAST.height(shore) - SEA).abs() < 1e-3 && wet(shore) == Some(false));
             // Cars stop dry, swimmers find the bottom, and both only here.
             let car = wheels(COAST.within(out, -30.0), 1.2).unwrap();
             assert!(COAST.height(car) >= TYRES, "{car}");
@@ -502,7 +545,9 @@ mod tests {
                 let (p, top) = (Vec2::new(x, z), b.top(x));
                 let ground = if marsh(p) { lay(p) } else { isle(p) };
                 let others = PIERS.iter().enumerate().filter(|(k, o)| *k != i && o.over(p, 0.05)).map(|(_, o)| o.top(x));
-                others.chain([ground]).any(|y| (y - top).abs() < 0.3)
+                // The mole is the water crate's.
+                let mole = if p.x == 645.0 && (p.y + 150.0).abs() < 3.0 { 0.62 } else { f32::MIN };
+                others.chain([ground, mole]).any(|y| (y - top).abs() < 0.3)
             });
             assert!(joined, "pier {i} leads nowhere");
             assert!(b.low.y < SEA - 0.4 && b.top(b.high.x) > SEA + 0.4);

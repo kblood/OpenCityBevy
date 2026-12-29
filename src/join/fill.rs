@@ -354,7 +354,8 @@ fn nobody_parks_before_a_gate() {
     let shut = SLOTS.iter().filter(|s| s.kind == parking::Kind::Gate).count();
     assert!(gates.len() > 60 && (100..200).contains(&shut), "{shut} places before {} gates", gates.len());
     // Their numbers stay theirs, as the cars of all the others follow from them.
-    assert_eq!(SLOTS.len(), include_str!("../../assets/economy/parking.txt").lines().count());
+    let lines = [include_str!("../../assets/economy/parking.txt"), include_str!("../../assets/economy/parking-larkhaven.txt")];
+    assert_eq!(SLOTS.len(), lines.map(|l| l.lines().count()).iter().sum::<usize>());
     for (i, slot) in SLOTS.iter().enumerate() {
         for (day, hour) in (0..6).flat_map(|day| [(day, 2.0), (day, 13.0), (day, 20.0)]) {
             let Some(car) = parking::plan(slot, i, day, hour) else { continue };

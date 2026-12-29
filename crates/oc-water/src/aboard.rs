@@ -218,13 +218,14 @@ mod tests {
         let cruiser = boats().into_iter().find(|m| m.id == "heron_cruiser").unwrap();
         let sea = Sea::new(100.0, Vec2::new(2.0, 1.0), 0.0);
         for stage in oc_city::outland::STAGES {
-            // Three to four metres out from its middle the boat comes to rest, bow to the north or to the south.
+            // Three to four metres out from its middle the boat comes to rest, its bow to either end.
             for (out, yaw) in [(3.6, 0.0), (3.6, std::f32::consts::PI), (4.0, 0.0), (4.0, std::f32::consts::PI)] {
-                let boat = Boat::new(stage + Vec2::X * out, yaw, &sea);
+                let boat =
+                    Boat::new(stage.at + stage.out * out, yaw + if stage.out.x == 0.0 { std::f32::consts::FRAC_PI_2 } else { 0.0 }, &sea);
                 for seat in 1..4 {
                     let from = from_seat(&cruiser, seat);
-                    let (_, lands) = ashore(&boat, &cruiser, from[1], &sea).unwrap_or_else(|| panic!("{stage} {out} {yaw} seat {seat}"));
-                    assert!(flat(lands).distance(stage) < 3.8 && lands.y == oc_city::outland::STAGE_TOP, "{stage} {out}: {lands}");
+                    let (_, lands) = ashore(&boat, &cruiser, from[1], &sea).unwrap_or_else(|| panic!("{stage:?} {out} {yaw} seat {seat}"));
+                    assert!(flat(lands).distance(stage.at) < 3.8 && lands.y == oc_city::outland::STAGE_TOP, "{stage:?} {out}: {lands}");
                 }
             }
         }

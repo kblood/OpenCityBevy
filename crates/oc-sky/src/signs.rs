@@ -354,7 +354,7 @@ impl Builder<'_> {
         let roads = self.roads;
         let lonely = |spots: &[(Vec2, f32, Vec2)], p: Vec2| spots.iter().all(|s| s.0.distance(p) > 150.0);
         for street in roads.streets.iter().filter(|s| s.line.len() > 1) {
-            let big = street.id.starts_with("arterial");
+            let big = street.id.contains("arterial");
             let (a, b) = (Vec2::from(street.line[0]), Vec2::from(street.line[street.line.len() - 1]));
             let way = (b - a).normalize_or_zero();
             let steps = (a.distance(b) / 9.0) as usize;

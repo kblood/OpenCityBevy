@@ -73,6 +73,9 @@ pub fn district(p: Vec2) -> &'static str {
     if outland::marsh(p) {
         return "Heron Flats";
     }
+    if let Some(name) = outland::larkhaven(p) {
+        return name;
+    }
     if p.x > outland::MARSH.1.x {
         let ashore = outland::ISLES.iter().zip(["Gannet Light", "Merrow Key", "Rust Bank"]).find(|(i, _)| i.inland(p) > -20.0);
         return ashore.map_or("The bay", |(_, name)| name);

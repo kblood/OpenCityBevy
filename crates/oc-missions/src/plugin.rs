@@ -117,6 +117,18 @@ pub struct CabFirm {
     pub paint: String,
     /// What the driver calls it, and the anchor.
     pub stops: Vec<(String, String)>,
+    /// And in the town across the bay, which has no anchors: a point on the street.
+    #[serde(default)]
+    pub across: Vec<(String, [f32; 2])>,
+}
+impl CabFirm {
+    /// Everywhere the firm goes, whether or not a road leads there from here.
+    pub fn places(&self, map: &Map) -> impl Iterator<Item = (&str, Vec2)> {
+        let known = self.stops.iter().filter_map(|(name, anchor)| Some((name.as_str(), map.anchors.get(anchor)?.at())));
+        // Whoever has only the first town finds no street there.
+        let street = |p: &Vec2| map.nearest_lane(*p, None).is_some_and(|s| s.off < 15.0);
+        known.chain(self.across.iter().map(|(name, at)| (name.as_str(), Vec2::from(*at))).filter(move |(_, p)| street(p)))
+    }
 }
 
 /// Everything this crate remembers.

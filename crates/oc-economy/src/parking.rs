@@ -43,7 +43,8 @@ pub struct Slot {
 
 /// Every parking place of the city: see `assets/economy/PROVENANCE.md`.
 ///
-/// Which car stands in a place follows from its number, so the places before the gates keep theirs and stay empty.
+/// Which car stands in a place follows from its number, so the places before the gates keep theirs and stay empty, and those of
+/// the town across the bay come last.
 pub static SLOTS: LazyLock<Vec<Slot>> = LazyLock::new(|| {
     let mut slots = read(include_str!("../../../assets/economy/parking.txt"));
     let gates: Vec<_> = fill::lots().into_iter().filter(|l| l.drive > 0.0).collect();
@@ -51,6 +52,7 @@ pub static SLOTS: LazyLock<Vec<Slot>> = LazyLock::new(|| {
     for s in slots.iter_mut().filter(|s| s.kind == Kind::Kerb && shut(s.at)) {
         s.kind = Kind::Gate;
     }
+    slots.extend(read(include_str!("../../../assets/economy/parking-larkhaven.txt")));
     slots
 });
 

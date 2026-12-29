@@ -186,6 +186,8 @@ pub struct Live {
     pub look: Look,
     /// Four broken street lamps, two in each vector.
     pub dark: [Vec4; 2],
+    /// Where the pictures of the light on the ground lie: [`crate::citymesh::Square::row`]. It shares the lamps' buffer.
+    pub square: Vec4,
     /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
     pub bulbs: [Vec4; BULBS],
     /// Who sits in the nearest cars: the middle of their head, and how clear the glass before them is. 0 ends the list. It shares the
@@ -202,6 +204,7 @@ impl Default for Live {
         Live {
             look: Look::default(),
             dark: [Vec4::splat(1e5); 2],
+            square: crate::citymesh::SQUARES[0].row(),
             bulbs: [Vec4::ZERO; BULBS],
             seated: [Vec4::ZERO; SEATED],
             rooms: [Vec4::ZERO; 3 * ROOMS],
@@ -210,6 +213,10 @@ impl Default for Live {
     }
 }
 impl Live {
+    /// The broken lamps and then the square of the pictures, as one list.
+    fn ground(&self) -> [Vec4; 3] {
+        [self.dark[0], self.dark[1], self.square]
+    }
     /// The bulbs and then who sits in cars, as one list.
     fn points(&self) -> [Vec4; BULBS + SEATED] {
         std::array::from_fn(|i| if i < BULBS { self.bulbs[i] } else { self.seated[i - BULBS] })
@@ -1886,7 +1893,7 @@ mod tests {
                 BindingType::Buffer { min_binding_size, .. } => {
                     let rows = match e.binding {
                         0 => oc_sky::wants::BLOCK,
-                        5 => 2,
+                        5 => 3,
                         6 => BULBS + SEATED,
                         7 => 3 * ROOMS,
                         9 => SHADES * SHADE_ROWS,

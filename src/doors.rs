@@ -637,7 +637,10 @@ pub(crate) fn answer_get_in(
         let model = &fleet.models[built.model];
         let p = flat(body.at);
         let speed = car.velocity.length();
-        if !player && inside.is_none() && (gap(car, model, p) < 0.05 || unseen) {
+        // A car that is made in the middle of its way rolls on, and after a long frame its driver, who was made along with it, is
+        // behind it. Whoever comes back to a car finds it standing.
+        let rolls = speed > TAP && g.seat == 0 && *motion == Motion::Guided && *whose == *owner && p.distance(flat(car.position)) < 15.0;
+        if !player && inside.is_none() && (gap(car, model, p) < 0.05 || unseen || rolls) {
             // Out of sight, or put into the car by whoever made them: no need to act it out.
             vehicle.seats[g.seat as usize] = Some(g.who);
             busy.push(g.who);

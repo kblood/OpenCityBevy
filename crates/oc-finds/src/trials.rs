@@ -176,9 +176,10 @@ pub const COURSES: [Course; 9] = [
         kind: Kind::Water,
         road: false,
         gates: &[
-            w(690.0, -60.0),
-            w(705.0, -180.0),
-            w(760.0, -320.0),
+            // Well clear of the ferry's pier at the end of the mole.
+            w(700.0, -60.0),
+            w(740.0, -170.0),
+            w(765.0, -320.0),
             w(880.0, -450.0),
             w(1030.0, -400.0),
             w(1120.0, -220.0),

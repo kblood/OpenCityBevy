@@ -167,7 +167,7 @@ fn grounds(mut commands: Commands, stage: Res<Stage>, mut meshes: ResMut<Assets<
 /// Nothing is drawn beyond the haze.
 fn show(view: Res<View>, light: Res<Light>, mut pieces: Query<(&Piece, &mut Visibility)>) {
     let eye = Vec2::new(view.eye.x, view.eye.z);
-    let haze = light.look.haze(view.eye.y).1;
+    let haze = light.look.haze(view.eye).1;
     for (p, mut visible) in &mut pieces {
         let seen = eye.distance(eye.clamp(p.low, p.high)) < haze;
         visible.set_if_neq(if seen { Visibility::Visible } else { Visibility::Hidden });

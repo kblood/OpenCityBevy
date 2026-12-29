@@ -37,7 +37,7 @@ pub struct Place {
 }
 
 pub static PLACES: LazyLock<Vec<Place>> =
-    LazyLock::new(|| vec![road(), village(), boardwalk(), camp(), hummock(), lighthouse(), manor(), wreck()]);
+    LazyLock::new(|| vec![road(), village(), boardwalk(), camp(), hummock(), lighthouse(), manor(), wreck(), piers()]);
 
 /// All that stops people, cars, boats and aircraft. The piers are the water crate's, together with its own jetties.
 pub fn solids() -> impl Iterator<Item = oc_city::collide::Obb> {
@@ -570,7 +570,7 @@ fn manor() -> Place {
     for (x, z) in [(1010.0, 757.4), (1052.0, 764.8), (1052.0, 775.6), (1048.6, 727.0), (1031.4, 743.6), (1044.0, 787.5), (1090.0, 780.0)] {
         out.lamp(on_ground(x, z), 3.6, 13.0);
     }
-    PIERS[17..].iter().for_each(|b| out.pier(b));
+    PIERS[17..19].iter().for_each(|b| out.pier(b));
     for (x, z) in [(942.4, 748.4), (942.4, 770.6), (984.0, 757.7)] {
         out.lamp(v3(x, if x < 950.0 { STAGE } else { ground(Vec2::new(x, z)) }, z), 2.8, 10.0);
     }
@@ -591,6 +591,19 @@ fn manor() -> Place {
     .enumerate()
     {
         palm(&mut out.shape, on_ground(x, z), 1.15, 80 + i as i32);
+    }
+    out
+}
+
+/// The two piers of the ferry across the bay. Its stages at their ends are the ferry's own.
+fn piers() -> Place {
+    let mut out = Place::new("", Vec2::new(1270.0, -75.0));
+    for (b, x, z) in [(&PIERS[19], 647.0, -148.9), (&PIERS[20], 1903.0, 1.1)] {
+        out.pier(b);
+        let far = if x < 1000.0 { b.high.x - 0.3 } else { b.low.x + 0.3 };
+        for x in [x, (x + far) / 2.0] {
+            out.lamp(v3(x, b.top(x), z), 2.8, 10.0);
+        }
     }
     out
 }

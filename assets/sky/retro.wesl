@@ -210,8 +210,8 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var baked: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var baked_sampler: sampler;
-// Four broken street lamps, two in each vector.
-@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
+// Four broken street lamps, two in each vector; then the square that `baked`, `neon` and `roofs` show: its middle, and one over its size.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 3>;
 // Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 24>;
 const BULBS: u32 = 8u;
@@ -231,6 +231,12 @@ const SEATED: u32 = 16u;
 // Green: how much of the sky one sees from the ground there: `citymesh::with_air`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var roofs: texture_2d<f32>;
 const ROOF_TOP: f32 = 51.0;
+
+// Where in the pictures of the ground a place is.
+fn on_square(at: vec2<f32>) -> vec2<f32> {
+    return (at - dark[2].xy) * dark[2].z + 0.5;
+}
+
 const SHADES_END: u32 = 176u;
 const SHADE_ROWS: u32 = 11u;
 
@@ -421,7 +427,7 @@ fn vertex(v: Vertex) -> Varying {
 
 // Red: how much sun the ground misses. Green: street lamp light.
 fn ground_light(at: vec2<f32>) -> vec2<f32> {
-    var light = textureSampleLevel(baked, baked_sampler, at / 1360.0 + 0.5, 0.0).rg;
+    var light = textureSampleLevel(baked, baked_sampler, on_square(at), 0.0).rg;
     // A broken lamp's own light is taken out again, as `citymesh::bake` put it in.
     for (var i = 0u; i < 2u; i++) {
         let a = max(1.0 - dot(at - dark[i].xy, at - dark[i].xy) / 132.25, 0.0);
@@ -540,7 +546,7 @@ fn ripples(p: vec2<f32>, seconds: f32) -> vec2<f32> {
 
 // What signs and shop windows throw on the ground, and on whatever stands low over it.
 fn neon_light(at: vec2<f32>) -> vec3<f32> {
-    let c = textureSampleLevel(neon, baked_sampler, at / 1360.0 + 0.5, 0.0);
+    let c = textureSampleLevel(neon, baked_sampler, on_square(at), 0.0);
     return c.rgb * mix(max(look.shops.y, look.shops.w), 1.0, c.a);
 }
 
@@ -695,7 +701,7 @@ fn lit_through(green: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u3
     if (much < 0.02) { return vec3<f32>(0.0); }
     for (var i = 1u; i < 5u; i++) {
         let on = at + sun * (4.5 * f32(i * i));
-        let roof = textureSampleLevel(roofs, baked_sampler, on.xz / 1360.0 + 0.5, 0.0).r * ROOF_TOP;
+        let roof = textureSampleLevel(roofs, baked_sampler, on_square(on.xz), 0.0).r * ROOF_TOP;
         much *= 1.0 - smoothstep(-1.5, 1.5, roof - on.y);
     }
     return colour * look.sun_colour.rgb * much;
@@ -815,7 +821,7 @@ fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: 
     }
     // An aircraft has none up there.
     if (n.y < 0.35 || !(still || (car && at.y < 6.0))) { return 0.0; }
-    let roof = textureSampleLevel(roofs, baked_sampler, at.xz / 1360.0 + 0.5, 0.0).r * ROOF_TOP;
+    let roof = textureSampleLevel(roofs, baked_sampler, on_square(at.xz), 0.0).r * ROOF_TOP;
     let open = 1.0 - smoothstep(1.2, 2.2, roof - at.y);
     if (car) {
         // One with its lamps on drives, and has lost most of it.
@@ -1311,7 +1317,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     if (rich > 0.5 && in.world.y < 16.0) {
         // Less of the sky gets into alleys, gateways and corners. A wall has what the ground before it has, and more higher up.
-        let air = textureSampleLevel(roofs, baked_sampler, (in.world.xz + n.xz * 1.3) / 1360.0 + 0.5, 0.0).g;
+        let air = textureSampleLevel(roofs, baked_sampler, on_square(in.world.xz + n.xz * 1.3), 0.0).g;
         light *= mix(mix(0.55, 1.0, smoothstep(0.05, 0.62, air)), 1.0, max(smoothstep(3.0, 16.0, in.world.y), 0.35 * night));
     }
     light += look.sun_colour.rgb * facing * shadow * look.sun.w;

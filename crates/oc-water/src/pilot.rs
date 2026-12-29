@@ -28,8 +28,9 @@ fn capes(m: &Model) -> Vec<Cape> {
     let beach = DROP_X + (m.draught + 0.3 - DROP_DEPTH).max(0.0) / DROP_SLOPE;
     let half = PONTOON_HALF + 0.3;
     let pontoons = PONTOONS.iter().map(|z| (z - half, z + half, PONTOON[1] + 0.2));
-    // The sand reaches a little way round the end of the mole.
-    pontoons.chain([(f32::MIN, NORTH, EDGE), (NORTH, MOLE + 12.0, beach), (SOUTH, f32::MAX, EDGE)]).collect()
+    // The sand reaches a little way round the end of the mole, and the ferry's pier leads farther out from there.
+    let pier = (MOLE - half, MOLE + half, FERRY_PIER + 0.2);
+    pontoons.chain([pier, (f32::MIN, NORTH, EDGE), (NORTH, MOLE + 12.0, beach), (SOUTH, f32::MAX, EDGE)]).collect()
 }
 
 /// How far east the land reaches there.

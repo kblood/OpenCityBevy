@@ -462,8 +462,40 @@ pub fn surroundings() -> (Mesh, Aabb) {
     b.finish()
 }
 
-/// The bake covers this square around the origin; the shader divides by the same number.
-pub const BAKE: f32 = 1360.0;
+/// A town with pictures of the light on its ground. The shader gets the square of the pictures it is given: [`Square::row`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Square {
+    pub centre: Vec2,
+    pub size: f32,
+}
+/// Port Wren, and the town across the bay.
+pub const SQUARES: [Square; 2] = [Square { centre: Vec2::ZERO, size: 1360.0 }, Square { centre: Vec2::new(2304.0, 0.0), size: 850.0 }];
+impl Square {
+    /// For the shader: a place less xy, times z, is how far it lies from the middle of the pictures.
+    pub fn row(&self) -> Vec4 {
+        self.centre.extend(1.0 / self.size).extend(0.0)
+    }
+    /// How far outside a place lies.
+    pub fn distance(&self, p: Vec2) -> f32 {
+        ((p - self.centre).abs() - self.size / 2.0).max(Vec2::ZERO).length()
+    }
+    /// How many texels its picture has, where the first town's has `first`: all have the same grain.
+    pub fn texels(&self, first: usize) -> usize {
+        ((first as f32 * self.size / SQUARES[0].size / 8.0).round() as usize * 8).max(8)
+    }
+    /// A place in texels of a picture of so many.
+    fn texel(&self, p: Vec2, size: usize) -> Vec2 {
+        (p - self.centre) * (size as f32 / self.size) + size as f32 / 2.0
+    }
+    /// The tiles that throw something on it.
+    fn tiles<'a>(&self, city: &'a City) -> Vec<&'a Tile> {
+        let near = |t: &&Tile| {
+            let (low, high) = (Vec2::new(t.bounds.min_x, t.bounds.min_z), Vec2::new(t.bounds.max_x, t.bounds.max_z));
+            self.distance(self.centre.clamp(low, high)) < 100.0
+        };
+        city.tiles.iter().filter(near).collect()
+    }
+}
 
 /// Convex hull (monotone chain) of a few points, counter-clockwise.
 fn hull(points: &mut [Vec2]) -> Vec<Vec2> {
@@ -540,12 +572,12 @@ fn soften(part: &mut [u8], size: usize) {
 }
 
 /// Red: how much sun the ground misses. Green: street lamp light.
-pub fn bake(city: &City, size: usize) -> Vec<u8> {
-    let scale = size as f32 / BAKE;
+pub fn bake(city: &City, square: Square, size: usize) -> Vec<u8> {
+    let scale = size as f32 / square.size;
     let sun = sun_direction();
-    let texels = |p: Vec3| Vec2::new((p.x - sun.x * p.y / sun.y) * scale, (p.z - sun.z * p.y / sun.y) * scale) + size as f32 / 2.0;
+    let texels = |p: Vec3| square.texel(p.xz() - sun.xz() * p.y / sun.y, size);
     // Every caster's shadow as a polygon on the ground, with its strength.
-    let casters = |tiles: &[Tile]| {
+    let casters = |tiles: &[&Tile]| {
         let mut out: Vec<(Vec<Vec2>, u8)> = Vec::new();
         for tile in tiles {
             for b in &tile.boxes {
@@ -585,12 +617,12 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
         out
     };
     let threads = 6;
+    let tiles = square.tiles(city);
     let shadows: Vec<(Vec<Vec2>, u8)> = oc_platform::thread::scope(|s| {
-        let work: Vec<_> = city.tiles.chunks(city.tiles.len().div_ceil(threads).max(1)).map(|t| s.spawn(move || casters(t))).collect();
+        let work: Vec<_> = tiles.chunks(tiles.len().div_ceil(threads).max(1)).map(|t| s.spawn(move || casters(t))).collect();
         work.into_iter().flat_map(|w| w.join().expect("the shadow bake panicked")).collect()
     });
-    let lamps: Vec<Vec2> =
-        city.tiles.iter().flat_map(|t| &t.lamps).map(|l| Vec2::new(l.bulb[0], l.bulb[2]) * scale + size as f32 / 2.0).collect();
+    let lamps: Vec<Vec2> = tiles.iter().flat_map(|t| &t.lamps).map(|l| square.texel(Vec2::new(l.bulb[0], l.bulb[2]), size)).collect();
 
     let mut out = vec![0u8; size * size * 2];
     let rows = size.div_ceil(threads);
@@ -630,11 +662,10 @@ const ROOF_STEP: f32 = 0.2;
 
 /// How high the highest roof over each place is. No snow falls on what lies well below it: streets under bridges, pavements under
 /// awnings, floors under floors. `more` is what hangs there besides the city's own boxes.
-pub fn bake_roofs(city: &City, more: &[Obb], size: usize) -> Vec<u8> {
-    let scale = size as f32 / BAKE;
+pub fn bake_roofs(city: &City, more: &[Obb], square: Square, size: usize) -> Vec<u8> {
     let mut out = vec![0u8; size * size];
     let box_of = |b: &BoxRow| Obb::new(b.centre.into(), b.size.into(), b.yaw, b.pitch, collide::Kind::Solid);
-    for b in city.tiles.iter().flat_map(|t| &t.boxes).map(box_of).chain(more.iter().copied()) {
+    for b in square.tiles(city).into_iter().flat_map(|t| &t.boxes).map(box_of).chain(more.iter().copied()) {
         let up = b.axes.y_axis;
         // Nothing is kept dry by a wall, a pole or a bench.
         if up.y < 0.5 || b.half.x.min(b.half.z) < 0.3 || b.top() < 2.0 {
@@ -645,7 +676,7 @@ pub fn bake_roofs(city: &City, more: &[Obb], size: usize) -> Vec<u8> {
         // A sloped roof counts as high as its eaves, or its lower half would lie dry under its ridge.
         let eaves = corners.iter().fold(f32::MAX, |low, c| low.min(c.y));
         let high = (eaves / ROOF_STEP).clamp(0.0, 255.0) as u8;
-        let mut points = corners.map(|c| c.xz() * scale + size as f32 / 2.0);
+        let mut points = corners.map(|c| square.texel(c.xz(), size));
         fill(&hull(&mut points), &mut out, size, 0, |v| *v = (*v).max(high));
     }
     out
@@ -653,18 +684,18 @@ pub fn bake_roofs(city: &City, more: &[Obb], size: usize) -> Vec<u8> {
 
 /// Puts beside each roof of [`bake_roofs`] how much of the sky one sees from the ground there: 255 in the open, about half at the foot of
 /// a wall, little in an alley. Light that comes from the whole sky is weaker by that.
-pub fn with_air(city: &City, roofs: &[u8], size: usize) -> Vec<u8> {
+pub fn with_air(city: &City, roofs: &[u8], square: Square, size: usize) -> Vec<u8> {
     /// Metres a step of a height.
     const STEP: f32 = 0.4;
     /// Metres from a place at which a house beside it is looked for.
     const LOOKS: [f32; 8] = [1.4, 2.8, 4.2, 6.2, 9.0, 13.0, 19.0, 28.0];
     // Every second texel is enough: what is drawn from it is soft.
     let half = size / 2;
-    let scale = half as f32 / BAKE;
+    let scale = half as f32 / square.size;
     // What stands on the ground, or on something that does; and what hangs over the street.
     let mut heights = vec![0u8; half * half];
     let mut hangs = vec![0u8; half * half];
-    let boxes = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| !is_glass(b));
+    let boxes = square.tiles(city).into_iter().flat_map(|t| &t.boxes).filter(|b| !is_glass(b));
     let mut boxes: Vec<(f32, f32, Vec<Vec2>)> = boxes
         .filter_map(|b| {
             let b = Obb::new(b.centre.into(), b.size.into(), b.yaw, b.pitch, collide::Kind::Solid);
@@ -676,7 +707,7 @@ pub fn with_air(city: &City, roofs: &[u8], size: usize) -> Vec<u8> {
             let mut points: Vec<Vec2> = (0..8)
                 .map(|i| {
                     let sign = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
-                    (b.centre + x * sign(1) + y * sign(2) + z * sign(4)).xz() * scale + half as f32 / 2.0
+                    square.texel((b.centre + x * sign(1) + y * sign(2) + z * sign(4)).xz(), half)
                 })
                 .collect();
             Some((foot, top, hull(&mut points)))
@@ -845,7 +876,7 @@ mod tests {
         ];
         const SIZE: usize = 680;
         let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
-        let out = bake_roofs(&city, &more, SIZE);
+        let out = bake_roofs(&city, &more, SQUARES[0], SIZE);
         let at = |x: f32, z: f32| out[((z + 680.0) / 2.0) as usize * SIZE + ((x + 680.0) / 2.0) as usize] as f32 * ROOF_STEP;
         assert!((at(0.0, 0.0) - 5.2).abs() < 0.21 && at(0.0, 7.0) == 0.0 && at(13.0, 0.0) == 0.0);
         // The ramp rises 3.9 m to either side of its middle; at its foot it is 2.2 m high, and snow lies all the way up.
@@ -868,8 +899,8 @@ mod tests {
         ];
         let city = City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
         const SIZE: usize = 2048;
-        let out = with_air(&city, &vec![7; SIZE * SIZE], SIZE);
-        let texel = |v: f32| ((v / BAKE + 0.5) * SIZE as f32) as usize;
+        let out = with_air(&city, &vec![7; SIZE * SIZE], SQUARES[0], SIZE);
+        let texel = |v: f32| ((v / SQUARES[0].size + 0.5) * SIZE as f32) as usize;
         let at = |x: f32, z: f32| out[2 * (texel(z) * SIZE + texel(x)) + 1] as f32 / 255.0;
         assert!(out.len() == 2 * SIZE * SIZE && out[0] == 7);
         assert!(at(0.0, 0.0) < 0.3, "in the alley {}", at(0.0, 0.0));

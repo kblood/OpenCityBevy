@@ -3,7 +3,7 @@
 
 use crate::canvas::{Area, Canvas, Ink, Order};
 use glam::Vec2;
-use oc_city::export::{BoxRow, City};
+use oc_city::export::{BoxRow, City, Tile};
 use oc_platform::fs;
 use serde::Deserialize;
 use std::{path::Path, sync::Arc};
@@ -129,6 +129,8 @@ pub struct Stroke {
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Chart {
     pub patches: Vec<Patch>,
+    /// Land across the water: it lies on all patches, and the part of the city that stands on it lies on it.
+    pub land: Vec<Patch>,
     pub strokes: Vec<Stroke>,
     pub names: Vec<(&'static str, Vec2)>,
 }
@@ -144,10 +146,16 @@ pub struct Level {
 #[derive(Clone, Debug, Deserialize)]
 pub struct District {
     pub id: String,
+    /// Those of the towns after the first bring their name.
+    #[serde(default)]
+    pub name: Option<String>,
     pub polygon: Vec<[f32; 2]>,
 }
 impl District {
     pub fn name(&self) -> &str {
+        if let Some(name) = &self.name {
+            return name;
+        }
         match self.id.as_str() {
             "downtown" => "Downtown",
             "midrise" => "Midtown",
@@ -243,7 +251,7 @@ impl CityMap {
             from = from.min(Vec2::new(t.bounds.min_x, t.bounds.min_z));
             to = to.max(Vec2::new(t.bounds.max_x, t.bounds.max_z));
         }
-        for p in chart.patches.iter().filter(|p| !p.endless()) {
+        for p in chart.patches.iter().filter(|p| !p.endless()).chain(&chart.land) {
             (from, to) = (from.min(p.low), to.max(p.high));
         }
         if from.x > to.x {
@@ -257,8 +265,11 @@ impl CityMap {
         let mut brush = Brush { level: &mut first, from: from - MARGIN as f32 };
         let (under, over): (Vec<&Patch>, Vec<&Patch>) = chart.patches.iter().partition(|p| p.ground == Ground::Country);
         under.into_iter().for_each(|p| brush.patch(p));
-        for t in &city.tiles {
-            brush.rect(t.bounds.min_x, t.bounds.min_z, t.bounds.max_x, t.bounds.max_z, COUNTRY);
+        let abroad = |t: &&Tile| {
+            let middle = Vec2::new(t.bounds.min_x + t.bounds.max_x, t.bounds.min_z + t.bounds.max_z) / 2.0;
+            chart.land.iter().any(|p| middle.cmpge(p.low).all() && middle.cmple(p.high).all())
+        };
+        let streets = |brush: &mut Brush, t: &Tile| {
             for s in t.slabs.iter().filter(|s| s.kind != oc_city::export::SLAB_MEDIAN) {
                 brush.rect(s.x0, s.z0, s.x1, s.z1, BLOCK);
             }
@@ -276,8 +287,13 @@ impl CityMap {
             for r in &t.roads {
                 brush.rect(r.x0, r.z0, r.x1, r.z1, CLASSES[(r.kind as usize).min(4)]);
             }
+        };
+        for t in city.tiles.iter().filter(|t| !abroad(t)) {
+            brush.rect(t.bounds.min_x, t.bounds.min_z, t.bounds.max_x, t.bounds.max_z, COUNTRY);
+            streets(&mut brush, t);
         }
-        over.into_iter().for_each(|p| brush.patch(p));
+        over.into_iter().chain(&chart.land).for_each(|p| brush.patch(p));
+        city.tiles.iter().filter(abroad).for_each(|t| streets(&mut brush, t));
         let mut levels = vec![first];
         for _ in 1..LEVELS {
             let up = &levels[levels.len() - 1];

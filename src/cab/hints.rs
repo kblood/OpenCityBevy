@@ -190,7 +190,7 @@ fn on_foot() -> Vec<Hint> {
     }
     for l in &oc_transit::ferry::LANDINGS {
         let to = l.name.to_uppercase();
-        most(format!("E  FERRY TO {to} - $4 · F  TAKE THE BOAT"), "");
+        most(format!("E  FERRY TO {to} - $12 · F  TAKE THE BOAT"), "");
         most(format!("FERRY TO {to} · IT LIES HERE NOW"), "");
         most(format!("{to} · FERRY 88 MIN · E  WAIT"), "");
     }

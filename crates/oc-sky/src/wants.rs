@@ -162,9 +162,9 @@ pub struct Picture {
     pub depth: bool,
 }
 impl Picture {
-    /// Where the fog begins and ends for an eye at this height. Low quality has it nearer, and with it less of the city.
-    pub fn haze(&self, look: &Look, height: f32) -> (f32, f32) {
-        let (from, to) = look.haze(height);
+    /// Where the fog begins and ends for this eye. Low quality has it nearer, and with it less of the city.
+    pub fn haze(&self, look: &Look, eye: Vec3) -> (f32, f32) {
+        let (from, to) = look.haze(eye);
         if self.quality == 0 { (from * 0.7, to * 0.7) } else { (from, to) }
     }
     /// How far small things are drawn.

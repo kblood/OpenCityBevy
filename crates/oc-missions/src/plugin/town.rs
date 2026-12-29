@@ -67,13 +67,14 @@ pub fn stops(desk: &Desk, hero: &Hero) -> Vec<(String, i64)> {
     };
     // The player's own mark comes first.
     let mark = desk.mark.and_then(|at| Some((MARK.to_string(), price(at)?)));
-    let known = |(name, anchor): &(String, String)| Some((name.clone(), price(desk.map.anchors.get(anchor)?.at())?));
-    mark.into_iter().chain(desk.jobs.cab.stops.iter().filter_map(known)).collect()
+    // No road leads over the bay: on either side only the places of that side are left.
+    let known = |(name, at): (&str, Vec2)| Some((name.to_string(), price(at)?));
+    mark.into_iter().chain(desk.jobs.cab.places(&desk.map).filter_map(known)).collect()
 }
 
 pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     let Some((name, price)) = desk.stops.get(n).cloned() else { return };
-    let known = || desk.jobs.cab.stops.iter().find(|(s, _)| *s == name).map(|(_, anchor)| desk.map.anchors[anchor].at());
+    let known = || desk.jobs.cab.places(&desk.map).find(|(s, _)| *s == name).map(|(_, at)| at);
     let Some(to) = (if name == MARK { desk.mark } else { known() }) else { return };
     let to = desk.map.nearest_lane(to, None).map(|s| beside(&s));
     let meet = desk.map.nearest_lane(hero.at(), None).map(|s| s.at);

@@ -1,0 +1,28 @@
+# Larkhaven's own police: a car taken in the street of the town across the bay, and patrols of that town after it.
+#   node scripts/smoke.mjs --play scripts/play/larkhaven-chase.txt --out test-results/larkhaven-chase
+# It waits past the first lights, so that no queue is between the player and the crews.
+# Look at: 1 the car stood at a kerb of this town; 2 and 3 a patrol car behind the player's, and none of them in the water.
+title off
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 2060 9 90
+wait 3
+steal parked
+nocuffs
+shot 01-taken
+wait 1
+park 2140 4.1 90
+wait 1
+stars 3
+until seen:2 60
+drive 2690 4.1 11 through 12
+chased 45 2690 4.1 8 25
+shot 02-ahead
+grip x
+wait 0.5
+shot 03-back
+grip off
+state

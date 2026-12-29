@@ -1,0 +1,60 @@
+# Larkhaven, the town across the bay: over there with the ferry from the end of the mole, ashore on foot, then a drive through its
+# streets, a taxi shift that stays in this town, and its own police after the player.
+#   node scripts/smoke.mjs --play scripts/play/larkhaven.txt --out test-results/larkhaven
+# Look at: 2 the boat lies beside the stage; 4 to 6 the town grows out of the haze and is there before the boat is; 7 nobody was put
+# anywhere; 9 the streets have names; 11 the fare waits in this town and not across the water.
+title off
+tap backspace 3
+guard
+lines off
+hour 13
+weather clear
+quality 2
+cash 300
+place 648 -150 90
+wait 3
+shot 01-down-from-the-mole
+walk 700 -150 60
+reads 5 Mole End
+tap e
+reads 120 E  Ferry to
+shot 02-it-lies-here
+tap e
+until car 10
+wait 30
+shot 03-under-way
+wait 35
+shot 04-land
+wait 12
+shot 05-nearer
+reads 60 Larkhaven · F  get off
+shot 06-there
+tap f
+until foot 10
+wait 1
+shot 07-on-the-stage
+walk 1935 0 60
+state
+shot 08-in-the-street
+tap m
+wait 1
+shot 09-map
+tap m
+wait 1
+# ---- work in this town
+set car 1965 4.1 90 city_taxi
+board city_taxi 20
+stars 0
+tap t
+until menu 3
+choose jobs
+wait 0.4
+choose taxi shift
+wait 1
+until nomenu 3
+until goal 10
+shot 10-shift
+state
+onto 200 take the passenger
+shot 11-with-a-fare
+state

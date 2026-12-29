@@ -1,8 +1,8 @@
-//! The ferry near the player: a real boat with a skipper, which the water moves. The skipper only says where to.
+//! The ferries near the player: real boats with a skipper, which the water moves. The skipper only says where to.
 
 use super::*;
 use crate::{
-    ferry::{DECK, FARE, LANDINGS, Landing, MODEL, PACE, PAINT, Trip},
+    ferry::{DECK, FERRIES, LANDINGS, Landing, MODEL, PAINT, Trip, serves},
     in_picture, minutes,
     wants::Steer,
     yaw_of,
@@ -20,7 +20,7 @@ const REPLACED: f64 = 180.0;
 /// The water's own prompt lets one aboard within this of the hull.
 const STEP: f32 = 1.7;
 
-/// Along the shore, towards the next landing.
+/// Towards the next landing, which is along its stage.
 fn heading(trip: &Trip) -> f32 {
     yaw_of(LANDINGS[trip.to()].berth - LANDINGS[trip.from()].berth)
 }
@@ -37,12 +37,33 @@ pub(super) fn sail(
     mut office: ResMut<Office>,
     mut commands: Commands,
     mut out: Out,
-    boats: Query<(&Body, &Vehicle, Option<&Steer>), Without<Person>>,
+    boats: Boats,
     people: Query<Has<Dead>, With<Person>>,
 ) {
     let p = &mut *office;
-    let (now, f) = (clock.seconds, &mut p.ferry);
     let Some(me) = p.me.filter(|_| !p.routes.is_empty()) else { return };
+    for which in 0..FERRIES.len() {
+        let mut f = std::mem::take(&mut p.ferries[which]);
+        one(which, &mut f, p, me, (&clock, &view), &mut commands, &mut out, &boats, &people);
+        p.ferries[which] = f;
+    }
+}
+
+type Boats<'w, 's, 'a> = Query<'w, 's, (&'a Body, &'a Vehicle, Option<&'a Steer>), Without<Person>>;
+
+#[allow(clippy::too_many_arguments)]
+fn one(
+    which: usize,
+    f: &mut Ferry,
+    p: &mut Office,
+    me: Me,
+    (clock, view): (&Clock, &View),
+    commands: &mut Commands,
+    out: &mut Out,
+    boats: &Boats,
+    people: &Query<Has<Dead>, With<Person>>,
+) {
+    let now = clock.seconds;
     if now < f.away {
         return;
     }
@@ -51,7 +72,7 @@ pub(super) fn sail(
     let here = flat(me.at);
     let unseen = |at: Vec2, reach: f32| !in_picture(view.eye, view.forward, at, reach);
     let Some(mut boat) = f.boat else {
-        let (landing, off) = Landing::near(here);
+        let (landing, off) = Landing::of(which, here);
         let bound = if f.trip.lies() { f.trip.from() } else { f.trip.to() };
         if off < WAITS && bound == landing {
             // It cannot appear before their eyes, and one that only the timetable knows takes nobody along: it comes from farther out.
@@ -125,7 +146,7 @@ pub(super) fn sail(
     }
     if f.trip.lies() {
         // The skipper holds it at the berth: without a word from here it would drift off with the last push of its engine.
-        hold(&mut commands, boat.car, steer, LANDINGS[f.trip.from()].berth);
+        hold(which, commands, boat.car, steer, LANDINGS[f.trip.from()].berth);
         return;
     }
     if lay {
@@ -141,16 +162,16 @@ pub(super) fn sail(
     }
     if f.trip.late() && (aboard || unseen(at, 300.0) && unseen(to.berth, 200.0)) {
         // Something held it for minutes. It is there now.
-        moor(f, boat.car, &mut out);
+        moor(f, boat.car, out);
         return;
     }
     f.trip.measure(at.distance(to.berth), crate::wrap(body.yaw - yaw_of(to.berth - at)));
-    hold(&mut commands, boat.car, steer, to.berth);
+    hold(which, commands, boat.car, steer, f.trip.course(at));
 }
 
 /// Tells the skipper where the boat belongs.
-fn hold(commands: &mut Commands, boat: Entity, now: Option<&Steer>, to: Vec2) {
-    let want = Steer { to, pace: PACE, stop: 2.0 };
+fn hold(which: usize, commands: &mut Commands, boat: Entity, now: Option<&Steer>, to: Vec2) {
+    let want = Steer { to, pace: FERRIES[which].pace, stop: 2.0 };
     if now != Some(&want) {
         commands.entity(boat).try_insert(want);
     }
@@ -172,8 +193,12 @@ pub(super) fn tickets(
     mut out: Out,
 ) {
     let p = &mut *office;
-    let f = &mut p.ferry;
     let Some(me) = p.me.filter(|m| m.free && !p.routes.is_empty() && m.at.x > 600.0) else { return };
+    let (landing, far) = Landing::near(flat(me.at));
+    // The one they sit in, or else the one that calls here.
+    let sits = |f: &Ferry| f.boat.is_some_and(|b| me.seat.is_some_and(|s| s.0 == b.car));
+    let which = p.ferries.iter().position(sits).unwrap_or(serves(landing));
+    let (f, fare) = (&mut p.ferries[which], FERRIES[which].fare);
     let tap = pressed.now(Action::Interact);
     let to = LANDINGS[f.trip.to()].name.to_uppercase();
     let ours = f.boat.filter(|b| b.crewed);
@@ -190,7 +215,6 @@ pub(super) fn tickets(
         }
         return;
     }
-    let (landing, far) = Landing::near(flat(me.at));
     if !me.walks() || far > 7.0 || (me.at.y - DECK).abs() > 1.6 {
         return;
     }
@@ -203,7 +227,7 @@ pub(super) fn tickets(
         let gap = gap(body, me.at);
         if on_stage && gap < STEP + 1.0 {
             let text = if wanted.stars == 0 {
-                format!("E  FERRY TO {to} - ${FARE} · F  TAKE THE BOAT")
+                format!("E  FERRY TO {to} - ${fare} · F  TAKE THE BOAT")
             } else {
                 "NO RIDE WITH THE POLICE AFTER YOU · F  TAKE THE BOAT".into()
             };
@@ -256,21 +280,25 @@ pub(super) fn hear(
     mut out: Out,
 ) {
     let p = &mut *office;
-    let (Some(me), Some(boat)) = (p.me, p.ferry.boat.filter(|b| b.crewed)) else {
+    let Some(me) = p.me else {
         on.clear();
         off.clear();
         return;
     };
-    for _ in on.read().filter(|g| g.who == me.who && g.car == boat.car && g.seat != 0) {
-        if !std::mem::replace(&mut p.ferry.paid, true) {
-            if wallet.funds() >= FARE {
-                out.fare(FARE, "Ferry");
+    let ours = |car: Entity| p.ferries.iter().position(|f| f.boat.is_some_and(|b| b.crewed && b.car == car));
+    let mine: Vec<usize> = on.read().filter(|g| g.who == me.who && g.seat != 0).filter_map(|g| ours(g.car)).collect();
+    let left: Vec<usize> = off.read().filter(|g| g.who == me.who).filter_map(|g| ours(g.car)).collect();
+    for which in mine {
+        if !std::mem::replace(&mut p.ferries[which].paid, true) {
+            let fare = FERRIES[which].fare;
+            if wallet.funds() >= fare {
+                out.fare(fare, "Ferry");
             } else {
                 out.say("Skipper", "Pay me next time, then.");
             }
         }
     }
-    if off.read().any(|g| g.who == me.who && g.car == boat.car) {
-        p.ferry.paid = false;
+    for which in left {
+        p.ferries[which].paid = false;
     }
 }

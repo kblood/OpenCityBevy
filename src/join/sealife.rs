@@ -191,10 +191,9 @@ mod tests {
             let next = r.points.iter().cycle().skip(1);
             ways.extend(r.points.iter().zip(next).map(|(a, b)| ("a round", r.boat, *a, *b)));
         }
-        let berths = oc_transit::ferry::LANDINGS.each_ref().map(|l| l.berth);
-        ways.extend(berths.windows(2).map(|w| ("the ferry", "heron_cruiser", w[0], w[1])));
+        ways.extend(oc_transit::ferry::ways().map(|(a, b)| ("the ferry", "heron_cruiser", a, b)));
         for stage in oc_city::outland::STAGES {
-            assert!(off(stage) > 6.0, "a stage of the ferry at {stage}");
+            assert!(off(stage.at) > 6.0, "a stage of the ferry at {stage:?}");
         }
         for (who, model, a, b) in ways {
             let along = ((BERTH - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);

@@ -45,8 +45,9 @@ const wanted = /name = "wasm-bindgen"\r?\nversion = "([^"]+)"/.exec(readFileSync
 const has = spawnSync('wasm-bindgen', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout?.trim().split(' ')[1];
 if (has !== wanted) fail(`wasm-bindgen ${wanted} is needed, here is ${has ?? 'none'}: cargo install wasm-bindgen-cli --version ${wanted} --locked`);
 if (!fast && spawnSync('wasm-opt', ['--version'], { windowsHide: true }).status !== 0) fail('wasm-opt is needed (binaryen); or --fast');
-const city = join(ROOT, 'assets/imported/city-export');
-if (!existsSync(join(city, 'layout.json'))) fail('the city is missing: node tools/fetch-assets.mjs');
+if (!existsSync(join(ROOT, 'assets/imported/city-export/layout.json'))) fail('the city is missing: node tools/fetch-assets.mjs');
+run(process.execPath, [join(ROOT, 'tools/join-towns.mjs')]);
+const city = join(ROOT, 'assets/city');
 
 // ---- the program --------------------------------------------------------------------------------------------------------
 const target = process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target');
@@ -83,7 +84,7 @@ const module = squeeze('game/game.wasm.gz', readFileSync(raw));
 rmSync(raw);
 
 const own = join(ROOT, 'assets');
-const all = files(own).filter(f => !f.startsWith('imported/') && !f.endsWith('.md'));
+const all = files(own).filter(f => !f.startsWith('imported/') && !f.startsWith('city/') && !f.endsWith('.md'));
 const heard = f => /\.(ogg|wav)$/.test(f);
 const read = (dir, names) => pack(names.map(f => [f, readFileSync(join(dir, f))]));
 const packs = [

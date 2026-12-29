@@ -66,7 +66,7 @@ pub fn bottom(p: Vec2) -> f32 {
 
 /// Whether a boat floats here with room to turn, clear of the pontoons, the mole and the map's edge.
 pub fn floats(p: Vec2) -> bool {
-    let pier = p.x < 665.0 && (PONTOONS.iter().any(|z| (p.y - z).abs() < 6.0) || (p.y - MOLE).abs() < 9.0);
+    let pier = p.x < 665.0 && PONTOONS.iter().any(|z| (p.y - z).abs() < 6.0) || p.x < 710.0 && (p.y - MOLE).abs() < 9.0;
     still(p).is_some_and(|y| y - bottom(p) > 0.7) && !pier && p.x < FAR.x - 30.0 && p.y.abs() < FAR.y - 30.0
 }
 
