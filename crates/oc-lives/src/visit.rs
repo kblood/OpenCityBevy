@@ -131,7 +131,7 @@ pub fn nearest(feed: &mut Residents, centre: Vec2, radius: f32, day: u32, hour: 
     })
 }
 
-/// A line for the debug view: who the resident is, where they live and work, and where they are or are going.
+/// Where a resident is now (x, z in metres) and the door they are going to or are at, with what they are doing.
 pub fn describe(lives: &Lives, number: u32, day: u32, hour: f32) -> String {
     let r = lives.resident(number);
     let home = &lives.place(r.home).name;
@@ -139,10 +139,16 @@ pub fn describe(lives: &Lives, number: u32, day: u32, hour: f32) -> String {
         Some(j) => format!("{} ({:?}, {:?})", lives.place(j.place).name, lives.place(j.place).kind, j.shift),
         None => "none".to_string(),
     };
-    let now = match where_is(lives, &r, day, hour) {
-        Where::Inside { place, .. } => format!("inside {}", lives.place(place).name),
-        Where::Outdoors { place, .. } => format!("outside {}", lives.place(place).name),
-        Where::Walking { to, .. } => format!("walking to {}", lives.place(to).name),
+    let w = where_is(lives, &r, day, hour);
+    let at = w.at();
+    let (goes, now) = match w {
+        Where::Inside { place, .. } => (place, format!("inside {}", lives.place(place).name)),
+        Where::Outdoors { place, .. } => (place, format!("outside {}", lives.place(place).name)),
+        Where::Walking { to, .. } => (to, format!("walking to {}", lives.place(to).name)),
     };
-    format!("#{number} {} ({:?}, {}): home {home}; job {job}; now {now}", r.name, r.group, r.age)
+    let door = lives.place(goes).door;
+    format!(
+        "#{number} {} ({:?}, {}): at x {:.1} z {:.1}, {now}, door x {:.1} z {:.1}; home {home}; job {job}",
+        r.name, r.group, r.age, at.x, at.y, door.x, door.y
+    )
 }
