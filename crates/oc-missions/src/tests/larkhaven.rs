@@ -54,3 +54,43 @@ fn the_places_of_the_line_stand_by_the_real_shops_and_the_police_station() {
     let station = Vec2::new(2543.25, 131.075);
     assert!(yard.is_some_and(|p| p.distance(station) < 40.0), "{yard:?}");
 }
+
+/// The seaplane of `over-the-bay` comes down on free water, off the pier's boards, and from there a walk leads over the pier and the beach
+/// to Dorrit on the quay.
+#[test]
+fn the_seaplane_lands_on_free_water_and_one_walks_from_the_pier_to_dorrit() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let all = missions();
+    let land = all[LINE[0]]
+        .goals
+        .iter()
+        .find_map(|g| match &g.what {
+            What::Deliver { to: Place::Point(p), .. } => Some(Vec2::from(*p)),
+            _ => None,
+        })
+        .expect("a place to put the seaplane down");
+    // The boards of the pier lie from x 1873.5 to 1905 and from z -1.3 to 1.3.
+    let boards = Vec2::new(land.x.clamp(1873.5, 1905.0), land.y.clamp(-1.3, 1.3));
+    assert!(land.distance(boards) >= 20.0, "{land} is {:.1} m from the boards", land.distance(boards));
+    assert!(oc_city::outland::isle(land) < oc_city::outland::SEA, "{land} is not on the water");
+    // From the boards' east end, over the beach, to the quay of Dorrit.
+    let quay = Vec2::from(Places::read(&assets()).unwrap().get("larkhaven-quay").expect("the quay of Larkhaven").at);
+    // The boards are ground at their top, which `on_foot` does not know; off them it asks the city as usual.
+    let floor = |p: Vec2| match oc_city::outland::piers(p).iter().find(|b| b.over(p, 0.0)) {
+        Some(b) => b.top(p.x),
+        None => solids.ground(p, 1.0, 0.0),
+    };
+    let mut at = Vec2::new(1902.0, 0.0);
+    while at.distance(quay) > 1.0 {
+        let step = at + (quay - at).normalize() * 0.5;
+        if oc_city::outland::piers(step).iter().all(|b| !b.over(step, 0.0)) {
+            map.on_foot(&solids, step).unwrap_or_else(|why| panic!("{step}: {why}"));
+        }
+        let rise = floor(step) - floor(at);
+        assert!(rise.abs() < 0.5, "a step of {rise:.2} m at {step}");
+        at = step;
+    }
+}

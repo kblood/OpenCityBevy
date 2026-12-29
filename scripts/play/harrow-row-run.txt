@@ -1,0 +1,36 @@
+# Harrow Row Run from the Gannet Diner: Cass, the cash van on the street, the bank's side door and the bag, the bank's car shaken off,
+# and the van parked in the police station's yard. Ends won and paid.
+wait 2
+tap backspace 3
+weather clear
+hour 11
+guard
+mission harrow-row-run
+wait 2
+shot 01-start
+tap e
+reach 6 get into the cash van
+shot 02-cass
+onto 60 get into the cash van
+board dray_box 30
+shot 03-in-the-van
+onto 120 pull up at the bank's side door
+shot 04-side-door
+out
+onto 60 take the cash bag
+shot 05-bag
+onto 60 get back in the van
+board dray_box 30
+shot 06-back-in
+onto 240 shake off the bank's driver
+shot 07-shaken-off
+onto 180 park the van in the police station
+shot 08-yard
+onto 60 talk to cass
+tap e
+shot 09-cass
+won 60
+wait 3
+shot 10-paid
+reads 10 you paid
+state

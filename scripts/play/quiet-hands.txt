@@ -1,0 +1,29 @@
+# Quiet Hands at Second Tide: Abel at the door, the watch case behind the counter with the watchman asleep in his chair, a seen
+# watchman to lose, and the case back to Abel. Ends won and paid.
+wait 2
+tap backspace 3
+weather clear
+hour 23
+guard
+mission quiet-hands
+wait 2
+shot 01-start
+tap e
+reach 10 take the watch case
+shot 02-abel
+sneak 2376.25 24 60
+shot 03-counter
+onto 60 take the watch case
+shot 04-taken
+until nostars 120
+shot 05-quiet
+onto 60 bring the case back
+shot 06-back-at-the-door
+reach 10 talk to abel
+onto 60 talk to abel
+tap e
+won 60
+wait 3
+shot 07-paid
+reads 10 you paid
+state
