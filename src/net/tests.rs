@@ -4,6 +4,7 @@ use oc_net::protocol::Friend;
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins(NetPlugin);
+    app.init_resource::<Time<Real>>().init_resource::<Time>();
     app.init_resource::<AtTitle>().init_resource::<Settings>();
     app.add_message::<SaveRequest>().add_message::<NewGame>().add_message::<Notice>();
     app
