@@ -15,7 +15,7 @@ use oc_people::{population::Visitor, streets::Streets};
 use std::collections::HashMap;
 
 /// The town the game's streets are: Port Wren, the first in the city data.
-const GAME_TOWN: usize = 0;
+pub const GAME_TOWN: usize = 0;
 /// How far from the player residents are looked for.
 pub const RING: f32 = 95.0;
 /// Within this many metres of their door, a walker has only just come out of it.
@@ -26,6 +26,8 @@ const AHEAD: u32 = 120;
 /// The residents' feed for the street: who is walking near the player at the city's day and hour.
 pub struct Residents {
     pub lives: Lives,
+    /// The town whose streets this feed serves: its residents come in only on those.
+    pub town: usize,
     near: Near,
     /// Each place's door in the city: the point outside it and the point inside. Places without one are not in it.
     pub doors: HashMap<u32, (Vec2, Vec2)>,
@@ -34,8 +36,14 @@ pub struct Residents {
 }
 
 impl Residents {
+    /// The feed for the game's street, Port Wren.
     pub fn new(lives: Lives) -> Residents {
-        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None }
+        Residents::for_town(lives, GAME_TOWN)
+    }
+
+    /// The feed for the streets of one town of the city data.
+    pub fn for_town(lives: Lives, town: usize) -> Residents {
+        Residents { lives, town, near: Near::new(), doors: HashMap::new(), last: None }
     }
 
     /// The residents out of doors near `centre`, not standing at a door: (number, where, walking from, walking to, metres along).
@@ -53,14 +61,14 @@ impl Residents {
     /// The visitor for a walker, if their walk is on the game's streets.
     fn visitor(&self, streets: &Streets, n: u32, at: Vec2, from: u32, to: u32, along: f32) -> Option<Visitor> {
         let dest = self.lives.place(to);
-        if dest.town != GAME_TOWN {
+        if dest.town != self.town {
             return None;
         }
         let seed = roll(self.lives.seed, n, salt::LOOK);
         // Just out of their door: they start inside it, come out, and walk on from the pavement of the house.
         if let Some(&(_, inside)) = self.doors.get(&from) {
             let origin = self.lives.place(from);
-            if along <= OUT && origin.town == GAME_TOWN {
+            if along <= OUT && origin.town == self.town {
                 let route = self.lives.town(from).links(origin.node, dest.node).filter(|r| !r.is_empty())?;
                 return Some(Visitor { number: n, seed, at: inside, route, door: Some(self.doors[&from]), leaving: true });
             }
@@ -87,7 +95,7 @@ impl oc_people::population::Feed for Residents {
             }
         })?;
         let dest = self.lives.place(next);
-        if dest.town != GAME_TOWN {
+        if dest.town != self.town {
             return None;
         }
         let route = route(&self.lives, streets, at, dest)?;

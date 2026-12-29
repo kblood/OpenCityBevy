@@ -331,6 +331,43 @@ fn streets() -> Option<oc_people::streets::Streets> {
     Some(oc_people::streets::Streets::read(&pw, &data, &solids).expect("the streets read"))
 }
 
+/// Larkhaven's streets, read the way the game reads Port Wren's.
+fn larkhaven_streets() -> Option<oc_people::streets::Streets> {
+    let lh = root().join("towns/larkhaven");
+    if !lh.join("graph.json").is_file() {
+        return None;
+    }
+    let data = oc_city::export::City::read(&lh).expect("Larkhaven reads");
+    let solids = oc_city::collide::World::from_city(&data);
+    Some(oc_people::streets::Streets::read(&lh, &data, &solids).expect("Larkhaven's streets read"))
+}
+
+#[test]
+fn larkhaven_walks_have_routes_on_its_own_streets() {
+    let (Some(city), Some(streets)) = (lives(), larkhaven_streets()) else { return };
+    let (mut routes, mut walking) = (0, 0);
+    for day in [1u32, 2, 5] {
+        for n in city.residents() {
+            let r = city.resident(n);
+            for hour in [7.5f32, 8.25, 12.0, 17.5] {
+                let Where::Walking { to, at, .. } = where_is(city, &r, day, hour) else { continue };
+                let dest = city.place(to);
+                if dest.town != 1 {
+                    continue;
+                }
+                walking += 1;
+                let Some(route) = crate::visit::route(city, &streets, at, dest) else { continue };
+                routes += 1;
+                assert!(route.windows(2).all(|w| streets.link(w[0]).to == streets.link(w[1]).from), "{n} at {hour}: {route:?}");
+                assert_eq!(streets.link(*route.last().unwrap()).to as usize, dest.node, "{n} at {hour}: {route:?}");
+            }
+        }
+    }
+    note(format!("Larkhaven: {routes} of {walking} walks have a route on its streets"));
+    // Larkhaven has 41 places with doors (its 84 houses have no position in the export), so fewer walks than Port Wren.
+    assert!(walking > 50 && routes * 10 >= walking * 9, "{routes} of {walking}");
+}
+
 #[test]
 fn visitors_walk_connected_pavement_to_their_door() {
     let (Some(city), Some(streets)) = (lives(), streets()) else { return };

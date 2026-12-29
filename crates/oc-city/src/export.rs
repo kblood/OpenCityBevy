@@ -187,17 +187,20 @@ pub struct City {
 struct Layout {
     schema: String,
     tiles: Vec<TileRef>,
+    /// Larkhaven's export has no player spawn: its town reads with the spawn at the origin.
+    #[serde(default)]
     spawns: Spawns,
 }
 #[derive(Deserialize)]
 struct TileRef {
     key: String,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Spawns {
+    #[serde(default)]
     player: Spawn,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Spawn {
     position: [f32; 3],
     yaw: f32,

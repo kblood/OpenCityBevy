@@ -8,7 +8,7 @@ use glam::Vec2;
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, BinaryHeap, HashMap},
+    collections::{BinaryHeap, HashMap},
     fs,
     path::Path,
 };
@@ -17,8 +17,6 @@ use std::{
 pub const WALK: f32 = 1.3;
 /// Pavement nodes are a few hundred to a thousand and fit a `u16` next-hop table.
 const MAX_NODES: usize = u16::MAX as usize;
-/// A walk's link id when it has none (Larkhaven: its walks are not the game's streets).
-pub const NO_LINK: u32 = u32::MAX;
 /// A raw walk: from node, to node, its points, and the game's link id.
 type Raw = (usize, usize, Vec<Vec2>, u32);
 /// How far a door may stand from the nearest pavement node: a shop on a plaza is walked to straight across the open ground, 40 m at most.
@@ -107,9 +105,7 @@ impl Town {
             if a == b {
                 continue;
             }
-            if link != NO_LINK {
-                links.entry((a, b)).or_insert(link);
-            }
+            links.entry((a, b)).or_insert(link);
             let mut points = if points.len() >= 2 { points } else { vec![nodes[a], nodes[b]] };
             let len: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
             // Walk from `a` to `b`, and back the other way.
@@ -374,28 +370,6 @@ fn largest_component(town: &Town) -> Vec<bool> {
 type Read = ((&'static str, u32, Vec<Vec2>, Vec<Raw>), Vec<Place>);
 
 #[derive(Deserialize)]
-struct Graph {
-    walk: Walk,
-}
-#[derive(Deserialize)]
-struct Walk {
-    nodes: Vec<Node>,
-    edges: Vec<Edge2>,
-}
-#[derive(Deserialize)]
-struct Node {
-    id: String,
-    x: f32,
-    z: f32,
-}
-#[derive(Deserialize)]
-struct Edge2 {
-    a: String,
-    b: String,
-    #[serde(default)]
-    points: Vec<[f32; 2]>,
-}
-#[derive(Deserialize)]
 struct Layout {
     seed: u32,
 }
@@ -403,20 +377,6 @@ struct Layout {
 fn json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     let text = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn walk_graph(folder: &Path) -> Result<(Vec<Vec2>, Vec<Raw>), String> {
-    let graph: Graph = json(&folder.join("graph.json"))?;
-    let index: BTreeMap<&str, usize> = graph.walk.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
-    let nodes: Vec<Vec2> = graph.walk.nodes.iter().map(|n| Vec2::new(n.x, n.z)).collect();
-    let mut edges = Vec::new();
-    for e in &graph.walk.edges {
-        let (Some(&a), Some(&b)) = (index.get(e.a.as_str()), index.get(e.b.as_str())) else {
-            return Err(format!("{}: walk edge {}/{} has no such node", folder.display(), e.a, e.b));
-        };
-        edges.push((a, b, e.points.iter().map(|p| Vec2::from(*p)).collect(), NO_LINK));
-    }
-    Ok((nodes, edges))
 }
 
 /// The way in: the pavement node nearest the lot that stands just outside its walls (within 12 m of them), with its index and the
@@ -514,15 +474,21 @@ fn building(archetype: &str) -> Option<(Kind, usize, bool)> {
     })
 }
 
-fn read_port_wren(folder: &Path) -> Result<Read, String> {
-    let layout: Layout = json(&folder.join("layout.json"))?;
-    // The pavement the crowd walks: the walk graph with the walks of the plazas, forecourts and parks tied in, from oc-people's streets.
+/// A town's pavement, as the crowd walks it: the walk graph with the walks of the plazas, forecourts and parks tied in, from
+/// oc-people's streets. Every walk has the game's link id, so a visitor can be handed the walk that is in the street.
+fn pavement(folder: &Path) -> Result<(Vec<Vec2>, Vec<Raw>), String> {
     let city = oc_city::export::City::read(folder)?;
     let solids = oc_city::collide::World::from_city(&city);
     let streets = oc_people::streets::Streets::read(folder, &city, &solids)?;
     let nodes: Vec<Vec2> = streets.nodes.clone();
     let edges: Vec<Raw> =
         streets.links.iter().enumerate().map(|(i, l)| (l.from as usize, l.to as usize, vec![l.a, l.b], i as u32)).collect();
+    Ok((nodes, edges))
+}
+
+fn read_port_wren(folder: &Path) -> Result<Read, String> {
+    let layout: Layout = json(&folder.join("layout.json"))?;
+    let (nodes, edges) = pavement(folder)?;
     let mut places = Vec::new();
     let mut tiles: Vec<_> = fs::read_dir(folder.join("tiles"))
         .map_err(|e| format!("{}: {e}", folder.display()))?
@@ -573,7 +539,7 @@ struct LhLot {
 
 fn read_larkhaven(folder: &Path) -> Result<Read, String> {
     let layout: Layout = json(&folder.join("layout.json"))?;
-    let (nodes, edges) = walk_graph(folder)?;
+    let (nodes, edges) = pavement(folder)?;
     let lots: Vec<LhLot> = json(&folder.join("lots.json"))?;
     let mut places = Vec::new();
     for lot in lots {
