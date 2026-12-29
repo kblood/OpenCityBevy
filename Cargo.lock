@@ -4745,6 +4745,7 @@ dependencies = [
  "oc-hud",
  "oc-hunting",
  "oc-interiors",
+ "oc-laundry",
  "oc-leisure",
  "oc-missions",
  "oc-people",

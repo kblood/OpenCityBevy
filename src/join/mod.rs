@@ -43,6 +43,7 @@ pub mod horses;
 pub mod hunting;
 pub mod lamplight;
 pub mod lately;
+pub mod laundry;
 pub mod leisure;
 pub mod lifts;
 pub mod marks;
@@ -102,6 +103,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
+        app.add_plugins(laundry::LaundryJoin);
         app.add_plugins((
             theft::TheftJoin,
             rob::RobJoin,
