@@ -247,6 +247,8 @@ pub struct Shot {
     pub crowd: [usize; 2],
     /// Stays in the short version.
     pub short: bool,
+    /// Who speaks from outside the picture, a voice off: the names of cast members who are not in `act`.
+    pub voices_off: Vec<String>,
 }
 
 /// How long a line stands, as in the missions.

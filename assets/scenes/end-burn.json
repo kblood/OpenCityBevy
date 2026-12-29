@@ -21,7 +21,7 @@
   },
   "shots": [
     {
-      "seconds": 8.6, "hour": 8.3, "weather": "clear", "fade": [1.2, 0],
+      "seconds": 8.7, "hour": 8.3, "weather": "clear", "fade": [1.2, 0],
       "camera": { "from": [483.6, 1.6, 12.8], "to": [482.8, 1.6, 13.6], "look": [478.4, 1.4, 18.6], "lens": 40, "ease": "both" },
       "act": [
         { "who": "stroud", "at": [480.6, 18], "face": "fairweather" },

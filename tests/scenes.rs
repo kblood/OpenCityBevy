@@ -301,3 +301,52 @@ fn nobody_and_no_camera_is_in_anything() {
     });
     assert!(faults.is_empty(), "{faults:#?}");
 }
+
+/// What the pictures of every film look like, checked on the picture itself. The faults that are known and accepted are listed in
+/// `KNOWN`, each with the reason; anything else is a new fault and fails the test.
+#[test]
+fn the_pictures_of_every_film_are_clear() {
+    let Some(app) = app() else { return };
+    let (town, scenes) = (app.world().resource::<Town>(), app.world().resource::<Scenes>());
+    let anchors = oc_city::graph::read_anchors(&town.folder).unwrap();
+    let streets = Streets::read(&town.folder).unwrap();
+    let spawn = app.world().resource::<Game>().places.spawn;
+    let anchor = |name: &str| if name == "me" { Some(spawn) } else { anchors.iter().find(|a| a.name == name).map(|a| a.at()) };
+    let look = |scene: &Scene| -> Vec<String> {
+        let mut film = match Film::settle(scene, false, &anchor) {
+            Ok(film) => film.expect("no shots"),
+            Err(e) => return vec![e],
+        };
+        for (i, cut) in film.cuts.iter_mut().enumerate() {
+            fill(cut, i, SEED, &streets, &town.solids);
+        }
+        film.picture_faults(&town.solids)
+    };
+    let faults: Vec<String> = std::thread::scope(|s| {
+        let all: Vec<_> = scenes.0.values().map(|scene| s.spawn(|| look(scene))).collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    let mut faults = faults;
+    faults.sort();
+    println!("{} picture faults:\n{}", faults.len(), faults.join("\n"));
+    let unknown: Vec<&String> = faults.iter().filter(|f| !KNOWN.iter().any(|k| f.contains(k))).collect();
+    assert!(unknown.is_empty(), "{unknown:#?}");
+}
+
+/// Accepted by hand, each with its reason: part of a fault's text, and why it stays. These speak from outside the picture by the
+/// look of their lines (a loudspeaker, a radio, a voice in the next room), so they are not clearly wrong; each would be added to
+/// `voices_off` of its shot if the coordinator confirms it when playing.
+const KNOWN: &[&str] = &[
+    // A voice off: the captain on the loudspeaker of the cordon.
+    "act-four shot 0: captain speaks",
+    // A voice off: Mara on the radio of the harbour, who is not in the cast of the film.
+    "act-two shot 0: mara speaks",
+    // A voice off: the regatta's loudspeaker.
+    "applause shot 0: fairweather speaks",
+    // Voices off: the radio stations of the intro, named as the stations are.
+    "intro shot 0: quiet hours speaks",
+    "intro shot 1: low tide speaks",
+    "intro shot 3: chrome hours speaks",
+    // A voice off: Iona on the phone, heard before she is seen.
+    "nineteen-minutes shot 0: iona speaks",
+];
