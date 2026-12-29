@@ -2,16 +2,21 @@
 //! until the game is saved, loaded or not. With the rule `shared_purse` all use the host's own.
 
 use super::*;
-use crate::seam::{Friends, GiveMoney};
+use crate::seam::{Friends, GiveMoney, Installs};
 use std::collections::BTreeMap;
 
-/// The key in [`SaveParts`]: names to cash and account.
+/// The key in [`SaveParts`]: installations, or names where none is known, to cash and account.
 pub const PURSES: &str = "coop.purses";
 /// What a new guest begins with.
 pub const NEW_PURSE: i64 = 500;
 
 fn all(parts: &SaveParts) -> BTreeMap<String, (i64, i64)> {
     parts.0.get(PURSES).and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default()
+}
+
+/// What a purse is kept under.
+pub(super) fn key(installs: &Installs, number: u8, name: &str) -> String {
+    installs.0.get(&number).map_or_else(|| name.to_string(), |id| format!("#{id:016x}"))
 }
 
 pub(super) fn of(parts: &SaveParts, name: &str) -> Wallet {
@@ -24,6 +29,7 @@ pub(super) fn of(parts: &SaveParts, name: &str) -> Wallet {
 pub(super) struct Purses<'w> {
     rules: Res<'w, Rules>,
     friends: Res<'w, Friends>,
+    installs: ResMut<'w, Installs>,
     wallet: Option<ResMut<'w, Wallet>>,
     parts: ResMut<'w, SaveParts>,
     send: MessageWriter<'w, SendWord>,
@@ -45,7 +51,7 @@ impl Purses<'_> {
         if number == 0 || self.rules.shared_purse {
             return self.wallet.as_mut().map(|w| what(w));
         }
-        let name = self.name(number);
+        let name = key(&self.installs, number, &self.name(number));
         let mut purse = of(&self.parts, &name);
         let done = what(&mut purse);
         let mut purses = all(&self.parts);
@@ -116,6 +122,9 @@ pub(super) fn hear(mut heard: MessageReader<HeardWord>, mut given: MessageReader
                 });
             }
             &Word::Give { to, amount } => purses.give(h.from, to, amount),
+            &Word::Install(id) => {
+                purses.installs.0.insert(h.from, id);
+            }
             _ => {}
         }
     }

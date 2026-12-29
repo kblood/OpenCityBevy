@@ -85,7 +85,8 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Laden>()
             .init_resource::<Armed>()
             .init_resource::<Along>();
-        let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
+        let waiting =
+            |town: Option<Res<Town>>, desk: Option<Res<Desk>>, side: Option<Res<Side>>| town.is_some() && desk.is_none() && !guest(side);
         // A guest has no missions of their own: the host's machine runs them, and says what stands on the screen.
         let ready =
             |town: Option<Res<Town>>, desk: Option<Res<Desk>>, side: Option<Res<Side>>| town.is_some() && desk.is_some() && !guest(side);

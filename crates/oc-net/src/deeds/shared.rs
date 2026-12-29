@@ -6,7 +6,7 @@
 use super::*;
 use crate::{
     protocol::SharedState,
-    seam::{Came, Friends, Scoreboard},
+    seam::{Came, Friends, Installs, Scoreboard},
 };
 
 /// At least and at most so long between two states.
@@ -174,7 +174,7 @@ pub(super) fn tell(
     time: Res<Time<Real>>,
     mut shared: ResMut<Shared>,
     mut came: MessageReader<Came>,
-    (rules, friends, parts): (Res<Rules>, Res<Friends>, Res<SaveParts>),
+    (rules, friends, installs, parts): (Res<Rules>, Res<Friends>, Res<Installs>, Res<SaveParts>),
     (clock, weather, wallet, goal, blips): (Res<Clock>, Option<Res<Weather>>, Option<Res<Wallet>>, Option<Res<Goal>>, Option<Res<Blips>>),
     mut send: MessageWriter<SendWord>,
 ) {
@@ -201,7 +201,7 @@ pub(super) fn tell(
     // Everybody is told their own purse.
     for friend in friends.0.iter().filter(|f| (1..4).contains(&f.number)) {
         let n = usize::from(friend.number);
-        let purse = if rules.shared_purse { wallet.as_deref().copied().unwrap_or_default() } else { purse::of(&parts, &friend.name) };
+        let purse = if rules.shared_purse { wallet.as_deref().copied().unwrap_or_default() } else { purse::of(&parts, &purse::key(&installs, friend.number, &friend.name)) };
         let state = SharedState { cash: purse.cash, account: purse.account, ..state.clone() };
         shared.since[n] += time.delta_secs();
         let since = shared.since[n];

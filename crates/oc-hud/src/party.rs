@@ -15,6 +15,8 @@ pub const GIFTS: [i64; 3] = [50, 200, 1000];
 /// The longest name, and the longest address.
 pub const NAME_LONG: usize = 14;
 pub const ADDRESS_LONG: usize = 40;
+/// The longest thing said at once.
+pub const SAY_LONG: usize = 60;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PartyState {
@@ -36,6 +38,8 @@ pub struct PartyPlayer {
     pub ping: u32,
     pub at: Vec3,
     pub me: bool,
+    /// How badly the police want them.
+    pub stars: u8,
 }
 
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
@@ -88,6 +92,8 @@ pub enum PartyOrder {
         to: u8,
         amount: i64,
     },
+    /// Says something to everybody.
+    Say(String),
 }
 
 /// A place in a list of players, as typed by somebody with a pad: up and down turn the last letter.
@@ -98,6 +104,8 @@ pub const WHEEL: &str = "abcdefghijklmnopqrstuvwxyz0123456789.:- ";
 pub enum Field {
     Name,
     Address,
+    /// Words to the others.
+    Say,
 }
 
 impl Field {
@@ -105,6 +113,7 @@ impl Field {
         match self {
             Field::Name => NAME_LONG,
             Field::Address => ADDRESS_LONG,
+            Field::Say => SAY_LONG,
         }
     }
     /// Whether a letter may stand in it.
@@ -112,6 +121,7 @@ impl Field {
         match self {
             Field::Name => c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '.' | '_'),
             Field::Address => c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '[' | ']'),
+            Field::Say => c.is_ascii_graphic() || c == ' ',
         }
     }
     /// The next or the last letter of the wheel that this field takes.

@@ -542,7 +542,13 @@ fn a_guest_never_writes_the_players_own_saved_games() {
     }
     assert_eq!(store.read(1).unwrap().cash, before.cash);
     assert!(matches!(store.read(0), Err(crate::save::Bad::Missing)) && matches!(store.read(2), Err(crate::save::Bad::Missing)));
+    // Nor does a quick load bring the own game into the friend's city.
+    g.res_mut::<saving::Disk>().share(true);
+    g.app.world_mut().write_message(SaveRequest { load: true });
+    g.run(0.3);
+    assert_eq!(g.res::<Wallet>().cash, 999_999);
     // Back at home a loaded game may be saved again.
+    g.res_mut::<saving::Disk>().share(false);
     g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: true });
     g.run(0.3);
     g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });

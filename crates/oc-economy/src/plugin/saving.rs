@@ -34,6 +34,8 @@ pub struct Disk {
     aside: Option<Box<SaveFile>>,
     /// The city is a friend's: nothing of it goes into the player's own files.
     foreign: bool,
+    /// The player is in that city now. Nothing is loaded into it either.
+    away: bool,
     /// Friends are here, so a pause page does not stop the game, see [`Disk::share`].
     shared: bool,
 }
@@ -51,6 +53,7 @@ impl Disk {
             writing: VecDeque::new(),
             aside: None,
             foreign: false,
+            away: false,
             shared: false,
         }
     }
@@ -62,12 +65,13 @@ impl Disk {
     /// The player is a guest in a friend's city from now until a game is loaded or begun. Nothing is saved, not even what was
     /// about to be.
     pub fn visit(&mut self) {
-        (self.foreign, self.auto, self.asked, self.gathering) = (true, false, false, None);
-        self.choice = self.choice.filter(|c| c.1);
+        (self.foreign, self.away, self.auto, self.asked, self.gathering) = (true, true, false, false, None);
+        self.choice = None;
     }
     /// Says whether friends are playing.
     pub fn share(&mut self, friends: bool) {
         self.shared = friends;
+        self.away &= friends;
     }
     /// Says what became of the files that are written by now. With `all` it waits for the others too, where one can: a browser stores
     /// them while the game goes on, and what is read meanwhile is the new file.
@@ -254,6 +258,9 @@ pub(super) fn run(
         }
         return;
     };
+    if disk.away {
+        return out.answer("The host keeps the saved game", false);
+    }
     if !load {
         if disk.foreign {
             return out.answer("The host keeps the saved game", false);

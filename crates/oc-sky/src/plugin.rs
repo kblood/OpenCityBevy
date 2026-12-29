@@ -155,6 +155,8 @@ fn go_on(
             cold: weather.cold,
             ..default()
         };
+        let Clock { day, hour, .. } = &mut *clock;
+        look::tick(day, hour, dt);
         sky.drift_on(&air, dt);
         return;
     }

@@ -118,6 +118,8 @@ pub struct Settings {
     /// Playing together: what friends see, and the game joined last.
     pub player_name: String,
     pub join_address: String,
+    /// Made once, the first time this player plays together; 0 until then. The host keeps the purse under it.
+    pub install: u64,
 }
 
 impl Default for Settings {
@@ -169,6 +171,7 @@ impl Default for Settings {
             car_view: 1,
             player_name: "Player".into(),
             join_address: String::new(),
+            install: 0,
         }
     }
 }

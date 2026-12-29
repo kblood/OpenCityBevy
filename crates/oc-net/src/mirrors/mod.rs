@@ -11,7 +11,7 @@ pub use hands::Baggage;
 
 use crate::{
     protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
-    seam::{self, Friends, Side},
+    seam::{self, Friends, Numbered, Side},
 };
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
 use oc_contract::{
@@ -127,7 +127,11 @@ fn sweep(
     mut mirrored: ResMut<Mirrored>,
     mut going: ResMut<Going>,
     mut coming: ResMut<hands::Coming>,
+    numbered: Query<Entity, With<Numbered>>,
 ) {
+    for entity in &numbered {
+        commands.entity(entity).try_remove::<Numbered>();
+    }
     for (_, mine) in mirrored.all.drain() {
         commands.entity(mine.mirror).try_despawn();
     }
@@ -311,6 +315,7 @@ fn mirror(
             }
         } else {
             let id = id_of(&mut known, &mut mirrored.count, me, entity);
+            commands.entity(entity).try_insert(Numbered(id));
             let mirror = commands.spawn((id, Kept(me), place(body, now), shown(), SeenBy(seen))).id();
             mirrored.all.insert(entity, Mine { mirror, seen, due: now + every, frame });
         }
@@ -373,6 +378,7 @@ fn mirror(
             }
         } else {
             let id = id_of(&mut known, &mut mirrored.count, me, entity);
+            commands.entity(entity).try_insert(Numbered(id));
             let mirror = commands.spawn((id, Kept(me), place(body, now), shown(), SeenBy(seen))).id();
             mirrored.all.insert(entity, Mine { mirror, seen, due: now + every, frame });
         }

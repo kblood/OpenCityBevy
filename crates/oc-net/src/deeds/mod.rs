@@ -14,7 +14,7 @@ mod tests;
 
 use crate::{
     protocol::{Kept, NetId, Rules, ShownPerson, Word},
-    seam::{self, HeardWord, Numbered, SendWord, Side, alone},
+    seam::{self, HeardWord, Installs, Numbered, SendWord, Side, alone},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -106,6 +106,7 @@ fn messages(app: &mut App) {
 /// Another game, or none: nothing of the last one is kept.
 fn forget(mut commands: Commands) {
     commands.insert_resource(Echo::default());
+    commands.insert_resource(Installs::default());
     commands.insert_resource(TheirStars::default());
     commands.insert_resource(seats::Seats::default());
     commands.insert_resource(shared::Shared::default());

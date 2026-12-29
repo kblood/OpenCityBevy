@@ -502,11 +502,13 @@ impl Pages {
             PartyState::Open => {
                 items.extend((0..party.addresses.len()).map(Item::Address));
                 items.extend(others);
+                items.push(Item::Field(Field::Say));
                 items.extend(rules);
                 items.push(Item::Leave);
             }
             PartyState::Joined => {
                 items.extend(others);
+                items.push(Item::Field(Field::Say));
                 items.extend(rules);
                 items.push(Item::Leave);
             }
@@ -551,6 +553,8 @@ impl Pages {
                     Field::Name if !text.is_empty() => desk.settings.player_name = text,
                     Field::Name => return None,
                     Field::Address => desk.settings.join_address = text,
+                    Field::Say if text.is_empty() => return None,
+                    Field::Say => return Some(Do::Party(PartyOrder::Say(text))),
                 }
                 return Some(Do::Changed);
             }
@@ -594,6 +598,7 @@ impl Pages {
                 let (text, saved) = match field {
                     Field::Name => ("Your name", &desk.settings.player_name),
                     Field::Address => ("Friend's address", &desk.settings.join_address),
+                    Field::Say => ("Say something", &String::new()),
                 };
                 let right = match &self.editing {
                     Some((f, draft)) if *f == field => format!("{draft}_"),
@@ -610,7 +615,10 @@ impl Pages {
                 Row { right: format!("{}:{}", self.party.addresses[i], self.party.port), greyed: true, ..plain(text) }
             }
             Item::Player(n) => match self.party.player(n) {
-                Some(p) => Row { right: format!("{} ms", p.ping), ..plain(&p.name) },
+                Some(p) => {
+                    let wanted = if p.stars == 0 { String::new() } else { format!("wanted {} · ", p.stars) };
+                    Row { right: format!("{wanted}{} ms", p.ping), ..plain(&p.name) }
+                }
                 None => Row { greyed: true, ..plain("-") },
             },
             Item::Rule(rule) => {
@@ -905,6 +913,7 @@ impl Pages {
                         let saved = match field {
                             Field::Name => &desk.settings.player_name,
                             Field::Address => &desk.settings.join_address,
+                            Field::Say => &String::new(),
                         };
                         self.editing = Some((field, saved.clone()));
                         None

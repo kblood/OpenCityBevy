@@ -4,7 +4,7 @@
 mod baggage;
 
 use bevy::prelude::*;
-use oc_contract::{Body, Fixture, Notice, Owner, Person, Player, SaveRequest, Seated, Town, Turf};
+use oc_contract::{Body, Fixture, Notice, Owner, Person, Player, SaveRequest, Seated, Teleport, Town, Turf};
 use oc_economy::plugin::Disk;
 use oc_hud::{
     party::{Party, PartyOrder, PartyPlayer, PartyState},
@@ -12,9 +12,10 @@ use oc_hud::{
     wants::{AtTitle, NewGame, SaveBook},
 };
 use oc_net::{
+    deeds::{Chat, DeedsPlugin, TheirStars},
     mirrors::{MirrorsPlugin, MirrorsSystems},
-    protocol::{Mode, Rules},
-    seam::{self, Came, Cut, Friends, GiveMoney, Join, Leave, Open, Scoreboard, Side, Went},
+    protocol::{Mode, Rules, Word},
+    seam::{self, Came, Cut, Friends, GiveMoney, HeardWord, Join, Leave, Open, Scoreboard, SendWord, Side, Went},
 };
 use oc_sky::wants::Told;
 
@@ -22,6 +23,8 @@ use oc_sky::wants::Told;
 pub const PORT: u16 = 47800;
 /// How many metres nearer a player with a lower number counts, so that two who are as near do not both fill a place, nor neither.
 const EDGE: f32 = 5.0;
+/// How many metres to the side of the host a guest comes in, and each further one as much again.
+const BESIDE: f32 = 2.0;
 /// Said when the game with the host is over and the wire has no reason of its own.
 const CLOSED: &str = "The host has closed the game";
 /// Those who stand at a post of their own on every machine, so that no copy of them is sent. All of these crates' people do.
@@ -42,14 +45,18 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         seam::add(app);
-        app.add_plugins((MirrorsPlugin, baggage::BaggagePlugin));
+        app.add_plugins((MirrorsPlugin, DeedsPlugin, baggage::BaggagePlugin));
+        app.add_message::<Teleport>();
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(oc_net::wire::WirePlugin);
         app.add_systems(Update, baggage::holds.run_if(not(seam::alone)).before(MirrorsSystems).after(oc_contract::Phase::Show));
         app.init_resource::<Party>().init_resource::<NetAsk>().add_message::<PartyOrder>();
         app.world_mut().resource_mut::<Party>().available = cfg!(not(target_arch = "wasm32"));
         app.add_systems(PreUpdate, (turf.run_if(not(seam::alone)), no_turf.run_if(seam::alone).run_if(resource_exists::<Turf>)));
-        app.add_systems(Update, (asked, orders, news, show, rules, guest, posts.run_if(not(seam::alone))).chain());
+        app.add_systems(
+            Update,
+            (asked, orders, news, show, rules, guest, posts.run_if(not(seam::alone)), welcome.run_if(not(seam::alone))).chain(),
+        );
     }
 }
 
@@ -116,10 +123,14 @@ fn orders(
     mut rules: ResMut<Rules>,
     mut title: ResMut<AtTitle>,
     (mut open, mut join, mut leave, mut give): (MessageWriter<Open>, MessageWriter<Join>, MessageWriter<Leave>, MessageWriter<GiveMoney>),
+    mut chat: MessageWriter<Chat>,
 ) {
     for order in asked.read() {
         let name = settings.as_ref().map_or_else(String::new, |s| s.player_name.clone());
         match *order {
+            PartyOrder::Say(ref text) => {
+                chat.write(Chat(text.clone()));
+            }
             PartyOrder::Open if *side == Side::Alone => {
                 party.port = ask.host.take().unwrap_or(PORT);
                 party.trouble.clear();
@@ -210,7 +221,14 @@ fn news(
 }
 
 /// Copies what the menus and maps show.
-fn show(side: Res<Side>, friends: Res<Friends>, rules: Res<Rules>, scores: Res<Scoreboard>, mut party: ResMut<Party>) {
+fn show(
+    side: Res<Side>,
+    friends: Res<Friends>,
+    rules: Res<Rules>,
+    scores: Res<Scoreboard>,
+    stars: Res<TheirStars>,
+    mut party: ResMut<Party>,
+) {
     let state = match *side {
         Side::Host => PartyState::Open,
         Side::Guest(_) => PartyState::Joined,
@@ -227,6 +245,7 @@ fn show(side: Res<Side>, friends: Res<Friends>, rules: Res<Rules>, scores: Res<S
             ping: f.ping,
             at: f.at,
             me: f.number == mine,
+            stars: stars.0.get(&f.number).copied().unwrap_or(0),
         };
         friends.0.iter().map(player).collect()
     };
@@ -306,6 +325,51 @@ fn guest(side: Res<Side>, disk: Option<ResMut<Disk>>, mut title: ResMut<AtTitle>
         title.0 = false;
     }
     *was = guest;
+}
+
+/// The host says where it stands, and whoever has just come is put down beside it. A guest also says which installation it is.
+fn welcome(
+    side: Res<Side>,
+    mut came: MessageReader<Came>,
+    mut heard: MessageReader<HeardWord>,
+    me: Query<(Entity, &Body), With<Player>>,
+    settings: Option<ResMut<Settings>>,
+    mut told: Local<bool>,
+    (mut send, mut teleport): (MessageWriter<SendWord>, MessageWriter<Teleport>),
+) {
+    let Ok((me, body)) = me.single() else { return };
+    let came: Vec<u8> = came.read().map(|c| c.number).collect();
+    match *side {
+        Side::Host => {
+            *told = false;
+            heard.clear();
+            for you in came.into_iter().filter(|&n| n != 0) {
+                let at = body.at + Quat::from_rotation_y(body.yaw) * Vec3::X * BESIDE * f32::from(you);
+                send.write(SendWord { to: Some(you), what: Word::Welcome { you, at, yaw: body.yaw } });
+            }
+        }
+        Side::Guest(_) => {
+            if let (false, Some(mut settings)) = (*told, settings) {
+                *told = true;
+                if settings.install == 0 {
+                    settings.install = random();
+                }
+                send.write(SendWord { to: Some(0), what: Word::Install(settings.install) });
+            }
+            for h in heard.read().filter(|h| h.from == 0) {
+                if let Word::Welcome { at, yaw, .. } = h.what {
+                    teleport.write(Teleport { who: me, at, yaw });
+                }
+            }
+        }
+        Side::Alone => *told = false,
+    }
+}
+
+/// A number that no other installation is likely to have; the standard library seeds every such state anew.
+fn random() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new().build_hasher().finish().max(1)
 }
 
 /// Marks those at their posts, whom every machine has for itself.
