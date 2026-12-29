@@ -1,0 +1,20 @@
+[package]
+name = "oc-lives"
+description = "Residents with a home, work and a day, worked out from their number and the city's seed: plain rules, no engine code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+# Without its feature `game`: plain rules, no Bevy.
+oc-city = { path = "../oc-city" }
+oc-people = { path = "../oc-people" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

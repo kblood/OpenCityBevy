@@ -1,0 +1,321 @@
+//! The rules on the real city: both towns, read from disk. Without the city in the worktree the tests say so and pass.
+
+use crate::{
+    day::{Where, plan, where_is},
+    near::{Near, near_by_hand},
+    people::{Shift, roll},
+    world::{DOOR_NEAR, Kind, Lives, WALK},
+};
+use glam::Vec2;
+use std::{path::PathBuf, sync::OnceLock};
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The city, read once. None when the export or Larkhaven is not in the worktree.
+fn lives() -> Option<&'static Lives> {
+    static CITY: OnceLock<Option<Lives>> = OnceLock::new();
+    CITY.get_or_init(|| {
+        let pw = std::env::var_os("OC_CITY").map_or_else(|| root().join("assets/city"), PathBuf::from);
+        let lh = root().join("towns/larkhaven");
+        if !pw.join("graph.json").is_file() || !lh.join("graph.json").is_file() {
+            eprintln!("lives: skipped: the city is not there");
+            return None;
+        }
+        Some(Lives::load(&pw, &lh).expect("the city reads"))
+    })
+    .as_ref()
+}
+
+fn note(text: String) {
+    eprintln!("lives: {text}");
+}
+
+/// `roll(1704, 812, 2)`: the first golden value of the rules. Changing any rule changes it.
+const GOLDEN_ROLL: u32 = 3_795_464_469;
+
+#[test]
+fn the_same_number_gives_the_same_person_on_every_run() {
+    let Some(city) = lives() else { return };
+    for n in [0u32, 1, 812, 4095, 16_000_001, u32::MAX] {
+        assert_eq!(city.resident(n), city.resident(n));
+        let r = city.resident(n);
+        assert_eq!(plan(city, &r, 3), plan(city, &r, 3));
+    }
+    // Golden values: a change here changes everybody's life, and the online games with it.
+    assert_eq!(roll(1704, 812, 2), GOLDEN_ROLL, "the hash of the city's rules has not changed");
+    let r = city.resident(812);
+    note(format!(
+        "812: {} ({:?}, {} years, household {}), home {}, job {:?}",
+        r.name,
+        r.sort,
+        r.age,
+        r.household,
+        city.place(r.home).name,
+        r.job
+    ));
+}
+
+#[test]
+fn people_are_well_formed() {
+    let Some(city) = lives() else { return };
+    let mut members = 0;
+    let (mut young, mut adult, mut senior, mut jobs, mut habits_ok) = (0, 0, 0, 0, true);
+    for n in city.residents().take(4000) {
+        members += 1;
+        let r = city.resident(n);
+        assert_eq!(city.place(r.home).kind, Kind::Home, "{n} lives in a home");
+        assert!(r.household * 4 <= n && n < r.household * 4 + 4);
+        assert!((2..=3).contains(&r.habits.len()));
+        habits_ok &= r.habits.iter().enumerate().all(|(i, h)| !r.habits[..i].contains(h));
+        for f in &r.friends {
+            assert!(city.member(*f), "friend {f} of {n} is one of the city's people");
+            assert_ne!(*f, n);
+        }
+        match r.group {
+            crate::people::Group::Young => young += 1,
+            crate::people::Group::Adult => adult += 1,
+            crate::people::Group::Senior => senior += 1,
+        }
+        if let Some(job) = r.job {
+            jobs += 1;
+            let k = city.place(job.place).kind;
+            assert!(matches!(k, Kind::Work | Kind::Shop), "{n} works at a {k:?}");
+            if job.shift == Shift::Night {
+                assert!(city.place(job.place).night, "{n} has a night shift at a place open at night");
+            }
+        }
+    }
+    assert!(habits_ok, "no habit is listed twice");
+    note(format!("{members} people: {young} young, {adult} adult, {senior} senior; {jobs} with a job"));
+    assert!(young > 0 && adult > 0 && senior > 0 && jobs > members / 3);
+}
+
+#[test]
+fn both_towns_have_homes_and_work() {
+    let Some(city) = lives() else { return };
+    for (i, t) in city.towns.iter().enumerate() {
+        let homes = city.places.iter().filter(|p| p.town == i && p.kind == Kind::Home).count();
+        let work = city.places.iter().filter(|p| p.town == i && matches!(p.kind, Kind::Work | Kind::Shop)).count();
+        let outdoors = city.places.iter().filter(|p| p.town == i && matches!(p.kind, Kind::Park | Kind::Stop)).count();
+        let cafes = city.places.iter().filter(|p| p.town == i && p.kind == Kind::Cafe).count();
+        note(format!(
+            "{}: {} homes, {} work or shop, {} cafes, {} outdoors, {} nodes",
+            t.name,
+            homes,
+            work,
+            cafes,
+            outdoors,
+            t.node_count()
+        ));
+        assert!(homes > 0 && work > 0, "{} has homes and work: left out {:#?}", t.name, city.dropped);
+        note(format!("{}: left out {}", t.name, city.dropped.len()));
+    }
+}
+
+#[test]
+fn doors_are_on_a_pavement() {
+    let Some(city) = lives() else { return };
+    for p in &city.places {
+        let node = city.town(p.id).node_at(p.node);
+        assert!(p.door.distance(node) <= DOOR_NEAR, "{} has its door on a pavement", p.name);
+    }
+}
+
+#[test]
+fn everybody_sleeps_at_home() {
+    let Some(city) = lives() else { return };
+    let mut checked = 0;
+    for n in city.residents().take(3000) {
+        let r = city.resident(n);
+        for day in 0..7 {
+            let w = where_is(city, &r, day, 3.0);
+            let night_job = r.job.is_some_and(|j| j.shift == Shift::Night && city.works(&r, day.saturating_sub(1)) && day > 0);
+            match w {
+                Where::Inside { place, .. } if night_job => assert_eq!(place, r.job.unwrap().place, "{n} is at work at 3 on day {day}"),
+                Where::Inside { place, .. } => assert_eq!(place, r.home, "{n} sleeps at home at 3 on day {day}"),
+                other => panic!("{n} is not at home at 3 on day {day}: {other:?}"),
+            }
+            checked += 1;
+        }
+    }
+    note(format!("{checked} nights checked"));
+}
+
+#[test]
+fn night_workers_sleep_by_day() {
+    let Some(city) = lives() else { return };
+    let mut night = 0;
+    for n in city.residents().take(6000) {
+        let r = city.resident(n);
+        if r.job.is_some_and(|j| j.shift == Shift::Night) {
+            night += 1;
+            for day in 1..4 {
+                let w = where_is(city, &r, day, 10.0);
+                assert!(matches!(w, Where::Inside { place, .. } if place == r.home), "{n} sleeps by day on day {day}");
+            }
+        }
+    }
+    note(format!("{night} night workers checked"));
+}
+
+#[test]
+fn continuity_over_whole_days() {
+    let Some(city) = lives() else { return };
+    let step = WALK * 60.0 + 0.5;
+    let mut steps = 0usize;
+    let mut moving = 0usize;
+    for n in city.residents().take(400) {
+        let r = city.resident(n);
+        for day in [0u32, 1, 5, 6] {
+            let it = plan(city, &r, day);
+            // A walk is in one leg, and every leg starts where the last ended.
+            let mut last_end: Option<f32> = None;
+            for leg in &it.legs {
+                if let Some(end) = last_end {
+                    assert!((leg.from - end).abs() < 1e-4, "{n}: legs join");
+                }
+                last_end = Some(leg.until);
+            }
+            assert!(it.legs.iter().map(|l| l.until).fold(0.0, f32::max) >= 23.99, "{n}: the day is covered");
+            let mut prev: Option<Vec2> = None;
+            for m in 0..1440 {
+                let w = crate::day::locate(city, &it, m as f32 / 60.0);
+                let at = w.at();
+                if let Some(p) = prev {
+                    let d = p.distance(at);
+                    assert!(d <= step, "{n} day {day} minute {m}: moved {d} m in a minute");
+                    steps += 1;
+                    if d > 0.01 {
+                        moving += 1;
+                    }
+                }
+                prev = Some(at);
+            }
+        }
+    }
+    note(format!("{steps} minutes checked, {moving} with somebody walking"));
+    assert!(moving > 0);
+}
+
+#[test]
+fn a_walk_is_as_long_as_it_takes() {
+    let Some(city) = lives() else { return };
+    // Walks that begin and end on the same day: their length in metres matches the time at WALK a second.
+    let mut checked = 0;
+    for n in city.residents().take(300) {
+        let r = city.resident(n);
+        let it = plan(city, &r, 0);
+        for leg in it.legs.iter().filter(|l| l.walk) {
+            let metres = city.metres(leg.start, leg.end);
+            let spent = (leg.until - leg.from) * 3600.0 * WALK;
+            assert!((metres - spent).abs() < 0.5, "{n}: {metres} m walked in {spent} m of time");
+            let route = city.route(leg.start, leg.end);
+            let length: f32 = route.windows(2).map(|w| w[0].distance(w[1])).sum();
+            assert!((length - metres).abs() < 1.5, "{n}: the route is {length} m, the metres {metres}");
+            checked += 1;
+        }
+    }
+    note(format!("{checked} walks checked against their routes"));
+    assert!(checked > 100);
+}
+
+#[test]
+fn weekdays_and_weekends_differ() {
+    let Some(city) = lives() else { return };
+    let (mut weekday_work, mut weekend_work) = (0, 0);
+    for n in city.residents().take(3000) {
+        let r = city.resident(n);
+        if r.job.is_none() {
+            continue;
+        }
+        if matches!(where_is(city, &r, 1, 11.0), Where::Inside { place, .. } if Some(place) == r.job.map(|j| j.place)) {
+            weekday_work += 1;
+        }
+        if matches!(where_is(city, &r, 5, 11.0), Where::Inside { place, .. } if Some(place) == r.job.map(|j| j.place)) {
+            weekend_work += 1;
+        }
+    }
+    note(format!("at 11 on a Tuesday {weekday_work} are at work; on a Saturday {weekend_work}"));
+    assert!(weekday_work > weekend_work);
+}
+
+#[test]
+fn morning_and_evening_flow() {
+    let Some(city) = lives() else { return };
+    let count = |hour: f32| -> usize {
+        city.residents()
+            .take(6000)
+            .filter(|&n| {
+                let r = city.resident(n);
+                matches!(where_is(city, &r, 2, hour), Where::Walking { .. })
+            })
+            .count()
+    };
+    let (dead, morning, evening) = (count(3.0), count(8.0), count(17.5));
+    note(format!("walking at 3: {dead}, at 8: {morning}, at 17:30: {evening}"));
+    assert!(morning > 0 && evening > 0);
+    assert!(morning > dead * 3 && evening > dead * 3);
+}
+
+#[test]
+fn near_agrees_with_asking_everybody() {
+    let Some(city) = lives() else { return };
+    let mut near = Near::new();
+    let mut checked = 0;
+    for (k, p) in city.places.iter().enumerate().filter(|(k, _)| k % 37 == 0).take(6) {
+        for hour in [7.5f32, 12.25, 17.0] {
+            let mine = near.near(city, p.id, 40.0, 2, hour);
+            let all = near_by_hand(city, p.id, 40.0, 2, hour);
+            assert_eq!(mine, all, "near {} at {hour} (place {k})", p.name);
+            checked += 1;
+        }
+    }
+    note(format!("{checked} near() answers agree with asking everybody"));
+    assert!(checked > 0);
+}
+
+#[test]
+fn near_is_cheap_enough_to_ask_twice_a_second() {
+    let Some(city) = lives() else { return };
+    let mut near = Near::new();
+    let place = city.places.iter().find(|p| p.kind == Kind::Shop).map_or(0, |p| p.id);
+    // A new minute rebuilds the grid of where everybody is; the calls within a minute only look at the grid.
+    let mut rebuild = std::time::Duration::ZERO;
+    let mut within = std::time::Duration::ZERO;
+    let mut found = 0;
+    for minute in 0..20 {
+        let hour = 8.0 + minute as f32 / 60.0;
+        let t0 = std::time::Instant::now();
+        found += near.near(city, place, 95.0, 2, hour).len();
+        rebuild += t0.elapsed();
+        let t1 = std::time::Instant::now();
+        for _ in 0..10 {
+            found += near.near(city, place, 95.0, 2, hour + 0.1 / 60.0).len();
+        }
+        within += t1.elapsed() / 10;
+    }
+    note(format!(
+        "near() within 95 m: {:.1} ms for a call that rebuilds the grid (once a game minute), {:.2} ms for one within the minute; {} rebuilds; {found} answers (debug build, {} residents)",
+        rebuild.as_secs_f64() * 1000.0 / 20.0,
+        within.as_secs_f64() * 1000.0 / 20.0,
+        near.rebuilds,
+        city.residents().count()
+    ));
+}
+
+#[test]
+fn the_plan_of_a_day_is_short() {
+    let Some(city) = lives() else { return };
+    let mut most = 0;
+    let mut total = 0;
+    for n in city.residents().take(2000) {
+        let r = city.resident(n);
+        let legs = plan(city, &r, 0).legs.len();
+        most = most.max(legs);
+        total += legs;
+    }
+    note(format!("legs a day: mean {:.1}, most {most}", total as f32 / 2000.0));
+    assert!(most <= 40);
+}

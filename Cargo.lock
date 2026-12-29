@@ -4403,6 +4403,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-lives"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "oc-city",
+ "oc-people",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-missions"
 version = "0.1.0"
 dependencies = [
