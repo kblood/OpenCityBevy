@@ -88,7 +88,10 @@ pub struct Shot {
 pub struct Talk {
     pub speaker: usize,
     pub to: Option<usize>,
+    /// A line is playing: no cut mid-word.
     pub mid_line: bool,
+    /// The speaker is between sentences: a cut may come here even in a line.
+    pub pause: bool,
 }
 
 /// Two-shot range: a pair further apart than this is not framed together.
@@ -321,14 +324,53 @@ pub fn track(shot: &Shot, people: &[Option<Person>], solid: &dyn Fn(Vec3) -> boo
     Some(next)
 }
 
-/// The director: one shot at a time, cuts on timing, follows walkers.
-#[derive(Clone, Debug, Default)]
+/// A listener's face comes in during a line this long (seconds).
+pub const LONG_LINE: f32 = 4.0;
+/// How long a listener's reaction lasts (seconds).
+const REACTION: f32 = 2.0;
+/// The speaker's shot is chosen again this often while the line runs.
+const SPEAKER_SHOT: f32 = 3.0;
+
+/// The establishing shot for whoever is here: a two-shot if the pair is near,
+/// else a wide; one person gets a medium.
+fn establish(people: &[Option<Person>], present: &[usize]) -> Result<Pick, String> {
+    match present {
+        [a, b] => {
+            let apart = (person(people, *a)?.at - person(people, *b)?.at).length();
+            if apart <= TWO_RANGE { Ok(Pick::Two(*a, *b)) } else { Ok(Pick::Wide(present.to_vec())) }
+        }
+        [a] => Ok(Pick::Medium(*a)),
+        _ => Ok(Pick::Wide(present.to_vec())),
+    }
+}
+
+/// The director: one shot at a time. It opens a talk on an establishing shot,
+/// then changes on each line (over the speaker's shoulder, close on the speaker,
+/// medium of the speaker), gives the listener a short reaction in a long line,
+/// and goes wide again when somebody comes or goes. Choices come from a seeded
+/// generator, so one scene and one seed give one film. Cuts keep to `CUT_AFTER`
+/// and to the end of a line, and a shot that no longer fits is replaced at once.
+#[derive(Clone, Debug)]
 pub struct Director {
     pub shot: Option<Shot>,
     /// Seconds since the last cut.
     pub since: f32,
     /// Every placement so far, the first included.
     pub cuts: u32,
+    rng: u64,
+    present: Vec<usize>,
+    speaker: Option<usize>,
+    line_time: f32,
+    reactions: u32,
+    opened: bool,
+    want: Option<Pick>,
+    replan_at: f32,
+}
+
+impl Default for Director {
+    fn default() -> Self {
+        Self::with_seed(0x5EED)
+    }
 }
 
 impl Director {
@@ -336,16 +378,89 @@ impl Director {
         Self::default()
     }
 
+    pub fn with_seed(seed: u64) -> Self {
+        Self {
+            shot: None,
+            since: 0.0,
+            cuts: 0,
+            rng: seed,
+            present: Vec::new(),
+            speaker: None,
+            line_time: 0.0,
+            reactions: 0,
+            opened: false,
+            want: None,
+            replan_at: f32::INFINITY,
+        }
+    }
+
+    /// splitmix64: a small, seedable generator with no dependencies.
+    fn next_u64(&mut self) -> u64 {
+        self.rng = self.rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.rng;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Chooses what to show next. Called at events: a change of people, a
+    /// change of speaker, and the timers below.
+    fn plan(&mut self, people: &[Option<Person>], present: &[usize]) -> Result<Pick, String> {
+        self.replan_at = f32::INFINITY;
+        if !self.opened {
+            self.opened = true;
+            return establish(people, present);
+        }
+        let Some(sp) = self.speaker else {
+            return establish(people, present);
+        };
+        match present.len() {
+            1 => Ok(Pick::Medium(sp)),
+            2 => self.speaker_shot(sp, present),
+            _ => Ok(Pick::Wide(present.to_vec())),
+        }
+    }
+
+    fn speaker_shot(&mut self, sp: usize, present: &[usize]) -> Result<Pick, String> {
+        let other = present.iter().copied().find(|&i| i != sp).unwrap_or(sp);
+        if self.reactions == 0 && self.line_time >= LONG_LINE && other != sp {
+            self.reactions = 1;
+            self.replan_at = self.line_time + REACTION;
+            return Ok(Pick::Close(other));
+        }
+        let mut kinds = vec![Pick::Over { of: sp, over: other }, Pick::Close(sp), Pick::Medium(sp)];
+        let cur = self.shot.as_ref().map(|s| s.pick.clone());
+        kinds.retain(|k| cur.as_ref() != Some(k));
+        self.replan_at = self.line_time + SPEAKER_SHOT;
+        let i = (self.next_u64() % kinds.len() as u64) as usize;
+        Ok(kinds.swap_remove(i))
+    }
+
     /// Advances by `dt`. Returns `Ok(true)` when the shot was replaced.
-    /// A voluntary cut waits for `CUT_AFTER` and for the line to end; a shot
-    /// that no longer fits (someone gone, a wall, a stranger in the way) is
-    /// replaced at once.
     pub fn step(&mut self, dt: f32, people: &[Option<Person>], talk: Option<Talk>, solid: &dyn Fn(Vec3) -> bool) -> Result<bool, String> {
         self.since += dt;
-        let options = options(people, talk);
-        let Some(wanted) = options.first().cloned() else {
+        let present: Vec<usize> = people.iter().enumerate().filter_map(|(i, p)| p.map(|_| i)).collect();
+        if present.is_empty() {
             return Ok(false);
-        };
+        }
+        if present != self.present {
+            self.present = present.clone();
+            self.opened = false;
+            self.want = None;
+        }
+        let speaker = talk.map(|t| t.speaker).filter(|s| present.contains(s));
+        if speaker != self.speaker {
+            self.speaker = speaker;
+            self.line_time = 0.0;
+            self.reactions = 0;
+            self.want = None;
+        }
+        self.line_time += dt;
+        if self.want.is_none() || self.line_time >= self.replan_at {
+            let pick = self.plan(people, &present)?;
+            self.want = Some(pick);
+        }
+        let wanted = self.want.clone().unwrap_or(Pick::Wide(present.clone()));
         if let Some(cur) = self.shot.clone() {
             let fits = check(people, &cur, solid).is_ok();
             if cur.pick == wanted {
@@ -354,15 +469,18 @@ impl Director {
                     return Ok(false);
                 }
             } else if fits {
-                let mid_line = talk.is_some_and(|t| t.mid_line);
-                if mid_line || self.since < CUT_AFTER {
+                let blocked = talk.is_some_and(|t| t.mid_line && !t.pause);
+                if blocked || self.since < CUT_AFTER {
                     return Ok(false);
                 }
             }
         }
+        let cur_pick = self.shot.as_ref().map(|s| s.pick.clone());
+        let mut tries = vec![wanted];
+        tries.extend(options(people, talk).into_iter().filter(|p| cur_pick.as_ref() != Some(p)));
         let prefer = self.shot.as_ref().map_or(0.0, |s| s.side);
         let mut last = String::from("nobody to frame");
-        for pick in &options {
+        for pick in &tries {
             match place(people, pick, solid, prefer) {
                 Ok(shot) => {
                     self.shot = Some(shot);
@@ -389,25 +507,108 @@ mod tests {
         false
     }
 
+    fn kind(p: &Pick) -> &'static str {
+        match p {
+            Pick::Close(_) => "close",
+            Pick::Medium(_) => "medium",
+            Pick::Two(..) => "two",
+            Pick::Over { .. } => "over",
+            Pick::Wide(_) => "wide",
+        }
+    }
+
+    /// Ten lines between two people 2 m apart; the speaker alternates. Returns
+    /// each cut with its time. Every step must keep the shot inside the rules.
+    fn film_the_talk(seed: u64) -> Vec<(f32, Pick)> {
+        let lines = [(0, 2.0), (1, 3.0), (0, 6.0), (1, 2.0), (0, 2.5), (1, 5.0), (0, 2.0), (1, 3.0), (0, 2.0), (1, 4.0)];
+        let people = vec![at(-1.0, 0.0, 0.0), at(1.0, 0.0, 0.0)];
+        let mut d = Director::with_seed(seed);
+        let mut cuts = Vec::new();
+        let mut t = 0.0_f32;
+        for (speaker, secs) in lines {
+            let steps = (secs / 0.1_f32).round() as usize;
+            for k in 0..steps + 4 {
+                let in_line = k < steps;
+                let talk = Talk {
+                    speaker,
+                    to: Some(1 - speaker),
+                    mid_line: in_line && k + 1 < steps,
+                    // A sentence break every two seconds, and the gap after a line.
+                    pause: !in_line || (k > 0 && k % 20 == 0),
+                };
+                if d.step(0.1, &people, Some(talk), &open).unwrap() {
+                    cuts.push((t, d.shot.clone().unwrap().pick));
+                }
+                let shot = d.shot.as_ref().expect("a shot");
+                check(&people, shot, &open).unwrap_or_else(|e| panic!("at {t:.1} s: {e}"));
+                t += 0.1;
+            }
+        }
+        cuts
+    }
+
     fn assert_good(people: &[Option<Person>], d: &Director, solid: &dyn Fn(Vec3) -> bool) {
         let shot = d.shot.as_ref().expect("a shot");
         check(people, shot, solid).unwrap_or_else(|e| panic!("shot broke a rule: {e}"));
     }
 
     #[test]
-    fn two_talking_keep_one_shot_without_cuts() {
-        let people = vec![at(-1.0, 0.0, 0.0), at(1.0, 0.0, 0.0)];
-        let mut d = Director::new();
-        d.step(0.1, &people, None, &open).unwrap();
-        assert_eq!(d.shot.as_ref().unwrap().pick, Pick::Two(0, 1));
-        let cuts = d.cuts;
-        for n in 0..100 {
-            let speaker = n / 20 % 2;
-            let talk = Talk { speaker, to: Some(1 - speaker), mid_line: false };
-            d.step(0.1, &people, Some(talk), &open).unwrap();
+    fn a_talk_of_ten_lines_has_variety_and_breaks_no_rule() {
+        let cuts = film_the_talk(7);
+        assert!(cuts.len() >= 4, "too few cuts: {cuts:?}");
+        let kinds: std::collections::HashSet<&str> = cuts.iter().map(|(_, p)| kind(p)).collect();
+        assert!(kinds.len() >= 3, "only {kinds:?}");
+        let face = |i: usize| {
+            cuts.iter().any(|(_, p)| match p {
+                Pick::Close(s) | Pick::Medium(s) => *s == i,
+                Pick::Over { of, .. } => *of == i,
+                _ => false,
+            })
+        };
+        assert!(face(0) && face(1), "both faces must be seen: {cuts:?}");
+        assert!(cuts.iter().any(|(_, p)| *p == Pick::Close(1)), "a listener's face during a long line");
+        assert_eq!(cuts[0].1, Pick::Two(0, 1), "a talk opens on a two-shot");
+        for pair in cuts.windows(2) {
+            assert_ne!(pair[0].1, pair[1].1, "the same place twice in a row");
         }
-        assert_eq!(d.cuts, cuts, "a two-shot must hold while they trade lines");
-        assert_good(&people, &d, &open);
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_film() {
+        assert_eq!(film_the_talk(7), film_the_talk(7));
+    }
+
+    #[test]
+    fn a_line_is_never_cut_mid_word_but_a_pause_is_a_cut_point() {
+        let people = vec![at(-1.0, 0.0, 0.0), at(1.0, 0.0, 0.0)];
+        let mut d = Director::with_seed(3);
+        d.step(0.1, &people, None, &open).unwrap();
+        // Speaker 0 starts a long line; the director wants a new speaker shot at once.
+        let line = |pause: bool| Some(Talk { speaker: 0, to: Some(1), mid_line: true, pause });
+        for _ in 0..60 {
+            d.step(0.1, &people, line(false), &open).unwrap();
+        }
+        assert_eq!(d.cuts, 1, "no cut inside a word, however long the line");
+        assert!(d.step(0.1, &people, line(true), &open).unwrap(), "a pause is a cut point");
+    }
+
+    #[test]
+    fn the_first_cut_waits_for_the_timing() {
+        // Far apart: an establishing wide, then the speaker changes.
+        let people = vec![at(-1.0, 0.0, 0.0), at(10.0, 0.0, 0.0)];
+        let mut d = Director::new();
+        let quiet = |speaker: usize| Some(Talk { speaker, to: None, mid_line: false, pause: false });
+        d.step(0.1, &people, quiet(0), &open).unwrap();
+        assert_eq!(d.shot.as_ref().unwrap().pick, Pick::Wide(vec![0, 1]));
+        let before = d.cuts;
+        for _ in 0..24 {
+            d.step(0.1, &people, quiet(1), &open).unwrap();
+        }
+        assert_eq!(d.cuts, before, "no cut before 2.5 s");
+        d.step(0.1, &people, quiet(1), &open).unwrap();
+        d.step(0.1, &people, quiet(1), &open).unwrap();
+        assert_eq!(d.cuts, before + 1, "one cut once 2.5 s have passed");
+        assert!(d.shot.as_ref().unwrap().pick.subjects().contains(&1));
     }
 
     #[test]
@@ -416,7 +617,7 @@ mod tests {
         let mut d = Director::new();
         d.step(0.1, &people, None, &open).unwrap();
         people[0] = None;
-        let talk = Talk { speaker: 1, to: None, mid_line: true };
+        let talk = Talk { speaker: 1, to: None, mid_line: true, pause: false };
         let changed = d.step(0.1, &people, Some(talk), &open).unwrap();
         assert!(changed, "a shot with a missing subject must be replaced even mid-line");
         assert_eq!(d.shot.as_ref().unwrap().pick, Pick::Medium(1));
@@ -450,7 +651,12 @@ mod tests {
         let wall = |p: Vec3| p.z > 2.4 && p.z < 9.0 && p.x.abs() < 9.0;
         let people = vec![at(0.0, 0.0, 0.0)];
         let shot = place(&people, &Pick::Medium(0), &wall, 0.0).unwrap();
-        assert!(shot.eye.z + LENS_ROOM < 2.4 || shot.eye.x.abs() > 0.5, "camera stood against the wall");
+        // Swing 0 (straight on) fails: the lens would sit 0.25 m from the wall.
+        // Swing 30 at 2.2 m is the first candidate with room: x = 2.2 sin 30, z = 2.2 cos 30.
+        let expected = Vec3::new(1.1, 1.445 + 0.3, 2.2 * 30f32.to_radians().cos());
+        assert!(shot.eye.abs_diff_eq(expected, 1e-3), "eye at {:?}, expected {expected:?}", shot.eye);
+        assert_eq!(shot.fov, 40.0, "the first lens is used");
+        assert!(!wall(shot.eye + Vec3::Z * LENS_ROOM), "room behind the lens is clear");
         check(&people, &shot, &wall).unwrap();
     }
 
@@ -466,28 +672,6 @@ mod tests {
         // Nobody left: hold the last shot, no panic.
         people[0] = None;
         assert_eq!(d.step(0.1, &people, None, &open), Ok(false));
-    }
-
-    #[test]
-    fn voluntary_cut_waits_for_the_timing_and_the_line() {
-        let people = vec![at(-1.0, 0.0, 0.0), at(10.0, 0.0, 0.0)];
-        let mut d = Director::new();
-        // Far apart: each talks alone, so the wanted pick is Medium of the speaker.
-        d.step(0.1, &people, Some(Talk { speaker: 0, to: None, mid_line: false }), &open).unwrap();
-        let before = d.cuts;
-        let other = Talk { speaker: 1, to: None, mid_line: false };
-        for _ in 0..30 {
-            d.step(0.1, &people, Some(other), &open).unwrap();
-        }
-        assert_eq!(d.cuts, before + 1, "exactly one cut once 2.5 s have passed");
-        assert_eq!(d.shot.as_ref().unwrap().pick, Pick::Medium(1));
-        // A line still playing holds the shot for as long as it lasts.
-        let back = Talk { speaker: 0, to: None, mid_line: true };
-        let cuts = d.cuts;
-        for _ in 0..50 {
-            d.step(0.1, &people, Some(back), &open).unwrap();
-        }
-        assert_eq!(d.cuts, cuts, "no cut mid-line");
     }
 
     #[test]
@@ -523,11 +707,20 @@ mod tests {
         let mut people = vec![at(0.0, 0.0, 0.0)];
         let mut d = Director::new();
         d.step(0.1, &people, None, &open).unwrap();
-        let eye = d.shot.as_ref().unwrap().eye;
-        // A slab right where the camera would ease to: the follow refuses it.
-        let slab = move |p: Vec3| (p - eye).length() < 0.6 && p.z > eye.z - 0.5;
-        people[0].as_mut().unwrap().at.x += 0.2;
         let shot = d.shot.clone().unwrap();
+        // The walker moves 1 m; the follow would ease the eye toward the new ideal.
+        people[0].as_mut().unwrap().at.x += 1.0;
+        let look = look_at(&people, &shot.pick.subjects()).unwrap();
+        let ideal = look + shot.offset;
+        let next = shot.eye.lerp(ideal, 0.2 * FOLLOW_RATE);
+        let mid = shot.eye.lerp(next, 0.5);
+        // Without the slab the follow goes through.
+        assert!(track(&shot, &people, &open, 0.1).is_some());
+        // A slab centred on the middle of the move: the eye starts outside it,
+        // and the follow stops rather than pass through.
+        let slab = move |p: Vec3| (p - mid).length() < 0.05;
+        assert!(!slab(shot.eye), "the eye must start outside the slab");
+        assert!(slab(mid), "the path must run through the slab");
         assert!(track(&shot, &people, &slab, 0.1).is_none());
     }
 }
