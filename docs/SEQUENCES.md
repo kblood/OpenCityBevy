@@ -109,6 +109,15 @@ Only the last shot can have it. In that shot the game's own people and cars are 
 so nobody of them belongs in its `act`; and it needs the game's own light, so give it no `hour` and no `weather`. A sequence that
 plays at another hour ends with a fade instead.
 
+**Framing by intent** (the way to write a talk). Say whom the picture is of instead of where the camera stands: `"camera": { "frame": "wide", "of": "pax" }`.
+`frame` is `wide` (about six metres of picture), `full` (a whole person), `medium` (waist up) or `close` (head and shoulders); `of` is
+the one the picture is of, and `over` (optional) is the one whose shoulder the camera looks past; `hand: "left"` or `"right"` puts the
+camera on that side of `of` as they face the other talker; `push: "in"` or `"out"` is a slow move. Give no `from`, `path`, `orbit`,
+`follow`, `look` or `watch` with it. The camera is placed once, when the film begins, and keeps to one side of the line between two
+talkers across their shots. Somebody who walks is kept in the eye by the camera. If no place works, the sequence says which frame of
+whom failed and why. Recipe: write the talk as shots with `frame` and `of`, then run the sequence test (`cargo test -p opencity-bevy
+--test scenes`); it reports any picture that loses its speaker, cuts a head or jumps.
+
 **Who does what** (`act`). Only who is named here is in the shot. `at` or `path`; `speed` in m/s along the path, or without it the
 whole shot long; `from` seconds when they set off, negative when they are already on their way; `stops` and `starts`: a car brakes at
 the end or pulls away at the beginning; `face`: degrees (0 south, 90 east) or somebody; `does`: `talk`, `phone`, `sit`, `hands_up`,

@@ -372,3 +372,4 @@ play/end-a-pinch-of-salt.txt 600
 play/end-dead-centre.txt 600
 play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
+play/films-seek.txt 300
