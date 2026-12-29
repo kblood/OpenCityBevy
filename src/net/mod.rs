@@ -15,6 +15,7 @@ use oc_net::{
     deeds::{Chat, DeedsPlugin, TheirStars},
     mirrors::{MirrorsPlugin, MirrorsSystems},
     protocol::{Mode, Rules, Word},
+    puppets::PuppetsPlugin,
     seam::{self, Came, Cut, Friends, GiveMoney, HeardWord, Join, Leave, Open, Scoreboard, SendWord, Side, Went},
 };
 use oc_sky::wants::Told;
@@ -45,7 +46,7 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         seam::add(app);
-        app.add_plugins((MirrorsPlugin, DeedsPlugin, baggage::BaggagePlugin));
+        app.add_plugins((MirrorsPlugin, PuppetsPlugin, DeedsPlugin, baggage::BaggagePlugin));
         app.add_message::<Teleport>();
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(oc_net::wire::WirePlugin);
@@ -55,7 +56,10 @@ impl Plugin for NetPlugin {
         app.add_systems(PreUpdate, (turf.run_if(not(seam::alone)), no_turf.run_if(seam::alone).run_if(resource_exists::<Turf>)));
         app.add_systems(
             Update,
-            (asked, orders, news, show, rules, guest, posts.run_if(not(seam::alone)), welcome.run_if(not(seam::alone))).chain(),
+            (asked, orders, news, show, rules, guest, posts.run_if(not(seam::alone)), welcome.run_if(not(seam::alone)))
+                .chain()
+                // What leaves must be seen by the mirrors in the same frame, or what they hand over is never sent.
+                .before(MirrorsSystems),
         );
     }
 }

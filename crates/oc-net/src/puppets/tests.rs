@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    protocol::Word,
+    protocol::{Friend, Word},
     seam::{Friends, HeardWord, Numbered},
 };
 use bevy::time::TimeUpdateStrategy;
@@ -327,7 +327,7 @@ fn a_car_with_the_own_player_in_it_is_not_taken_from_under_them() {
 #[test]
 fn a_friend_has_a_name_is_nobodys_player_and_stays_ours() {
     let mut app = app();
-    app.insert_resource(Friends(vec![crate::protocol::Friend { number: 1, name: "Ada".into(), ping: 20, at: Vec3::ZERO, yaw: 0.0 }]));
+    app.insert_resource(Friends(vec![Friend { number: 1, name: "Ada".into(), ping: 20, at: Vec3::ZERO, yaw: 0.0 }]));
     person_mirror(&mut app, 1, Vec3::ZERO, ShownPerson { role: Role::Player, player: Some(1), ..shown() });
     run(&mut app, 0.1);
     let who = puppet(&app, 1);
@@ -623,7 +623,7 @@ fn a_late_place_is_slid_to_and_only_a_far_one_or_an_unseen_one_jumps() {
 /// The host with its own car, and the people of friends 1 and 2 beside it.
 fn two_at_my_car() -> (App, Entity, [Entity; 2]) {
     let mut app = app();
-    app.add_plugins(crate::deeds::DeedsPlugin);
+    app.add_plugins((crate::mirrors::MirrorsPlugin, crate::deeds::DeedsPlugin));
     app.configure_sets(Update, (Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
     app.init_resource::<Weather>().init_resource::<Wallet>().init_resource::<Goal>();
     app.init_resource::<Blips>().init_resource::<Wanted>();
@@ -634,15 +634,20 @@ fn two_at_my_car() -> (App, Entity, [Entity; 2]) {
     let mine = NetId { maker: 0, count: 1 };
     let vehicle = Vehicle { shape: 1.0, ..default() };
     let body = Body { half: Vec3::new(0.9, 0.7, 2.2), ..default() };
-    let car = app.world_mut().spawn((vehicle, body, Owner("core"), Numbered(mine))).id();
-    app.world_mut().resource_mut::<Known>().enter(mine, car);
+    let car = app.world_mut().spawn((vehicle, body, Owner("core"))).id();
+    // The mirrors number what is kept here.
+    app.world_mut().resource_mut::<Friends>().0 = [1, 2].map(|number| Friend { number, ..friend_at_origin() }).to_vec();
     let mirrors = [1u8, 2].map(|n| {
         let at = Vec3::new(if n == 1 { -2.0 } else { 2.0 }, 0.0, 0.0);
         let person = ShownPerson { role: Role::Player, player: Some(n), ..shown() };
         app.world_mut().spawn((NetId { maker: n, count: 0 }, Kept(n), place(at, 1.0), person)).id()
     });
     run(&mut app, 0.2);
+    assert_eq!(app.world().get::<Numbered>(car).map(|n| n.0), Some(mine));
     (app, car, mirrors)
+}
+fn friend_at_origin() -> Friend {
+    Friend { number: 0, name: String::new(), ping: 0, at: Vec3::ZERO, yaw: 0.0 }
 }
 fn friend(app: &App, n: u8) -> Entity {
     app.world().resource::<Known>().entity(NetId { maker: n, count: 0 }).expect("no puppet")
