@@ -40,15 +40,8 @@ struct Told {
 }
 
 /// A mirror of this machine's, as it is now.
-type Own = (
-    Entity,
-    &'static NetId,
-    &'static Kept,
-    &'static Place,
-    Option<&'static ShownPerson>,
-    Option<&'static ShownVehicle>,
-    &'static SeenBy,
-);
+type Own =
+    (Entity, &'static NetId, &'static Kept, &'static Place, Option<&'static ShownPerson>, Option<&'static ShownVehicle>, &'static SeenBy);
 
 /// What to send, in the order to send it around the words: what is new first, what is gone last.
 #[derive(Default)]
@@ -71,32 +64,17 @@ fn moved(a: &Place, b: &Place) -> bool {
 
 impl Mirrors {
     pub fn new() -> Self {
-        Self {
-            told: HashMap::new(),
-            copies: HashMap::new(),
-            early: HashMap::new(),
-            query: None,
-        }
+        Self { told: HashMap::new(), copies: HashMap::new(), early: HashMap::new(), query: None }
     }
 
     /// Where this machine's own player is, from their own mirror.
     pub fn own_player(&mut self, world: &mut World, me: u8) -> Option<(Vec3, f32)> {
         let query = self.query.get_or_insert_with(|| world.query());
-        query
-            .iter(world)
-            .find(|m| m.4.is_some_and(|p| p.player == Some(me)))
-            .map(|m| (m.3.at, m.3.yaw))
+        query.iter(world).find(|m| m.4.is_some_and(|p| p.player == Some(me))).map(|m| (m.3.at, m.3.yaw))
     }
 
     /// What the others must hear now. `present` has a bit for every other player, `at` says where each of them is.
-    pub fn outgoing(
-        &mut self,
-        world: &mut World,
-        me: u8,
-        present: u8,
-        at: &[(u8, Vec3)],
-        now: f64,
-    ) -> Outgoing {
+    pub fn outgoing(&mut self, world: &mut World, me: u8, present: u8, at: &[(u8, Vec3)], now: f64) -> Outgoing {
         let mut out = Outgoing::default();
         let query = self.query.get_or_insert_with(|| world.query());
         let mut seen = HashSet::new();
@@ -112,18 +90,8 @@ impl Mirrors {
                 continue;
             }
             seen.insert(id);
-            let told = self.told.entry(id).or_insert_with(|| Told {
-                to: 0,
-                kept,
-                person: None,
-                vehicle: None,
-                place,
-                sent: now,
-                due: now,
-            });
-            let changed = told.kept != kept
-                || told.person.as_ref() != person
-                || told.vehicle.as_ref() != vehicle;
+            let told = self.told.entry(id).or_insert_with(|| Told { to: 0, kept, person: None, vehicle: None, place, sent: now, due: now });
+            let changed = told.kept != kept || told.person.as_ref() != person || told.vehicle.as_ref() != vehicle;
             if changed {
                 told.kept = kept;
                 told.person = person.cloned();
@@ -143,11 +111,7 @@ impl Mirrors {
             }
             let left = told.to & !to & present;
             if left != 0 {
-                out.gones.push(Parcel::Gone {
-                    to: left,
-                    from: me,
-                    id,
-                });
+                out.gones.push(Parcel::Gone { to: left, from: me, id });
             }
             told.to = to;
             waiting.push((id, place, to));
@@ -155,11 +119,7 @@ impl Mirrors {
         self.told.retain(|&id, told| {
             let stays = seen.contains(&id);
             if !stays && told.to & present != 0 {
-                out.gones.push(Parcel::Gone {
-                    to: told.to & present,
-                    from: me,
-                    id,
-                });
+                out.gones.push(Parcel::Gone { to: told.to & present, from: me, id });
             }
             stays
         });
@@ -169,21 +129,15 @@ impl Mirrors {
         }
 
         // Places.
-        let moving = waiting
-            .iter()
-            .filter(|(id, place, _)| moved(place, &self.told[id].place))
-            .count();
+        let moving = waiting.iter().filter(|(id, place, _)| moved(place, &self.told[id].place)).count();
         let crowded = moving as f64 * BYTES_EACH / BUDGET;
         let mut batches: HashMap<u8, Vec<(NetId, Place)>> = HashMap::new();
         for (id, place, to) in waiting {
             let Some(told) = self.told.get_mut(&id) else {
                 continue;
             };
-            let nearest = at
-                .iter()
-                .filter(|(n, _)| to & (1 << n) != 0)
-                .map(|(_, p)| p.xz().distance(place.at.xz()))
-                .fold(f32::INFINITY, f32::min);
+            let nearest =
+                at.iter().filter(|(n, _)| to & (1 << n) != 0).map(|(_, p)| p.xz().distance(place.at.xz())).fold(f32::INFINITY, f32::min);
             let rate = if nearest < NEAR.0 {
                 NEAR.1
             } else if nearest < MIDDLE.0 {
@@ -195,11 +149,7 @@ impl Mirrors {
             let is_moving = moved(&place, &told.place);
             // Half a frame early rather than a whole frame late.
             let early = 0.008;
-            let due = if is_moving {
-                now + early >= told.due
-            } else {
-                now - told.sent >= STILL
-            };
+            let due = if is_moving { now + early >= told.due } else { now - told.sent >= STILL };
             if due {
                 told.place = place;
                 told.sent = now;
@@ -208,15 +158,7 @@ impl Mirrors {
             }
         }
         for (to, places) in batches {
-            out.places.extend(
-                parcel::pack(&places)
-                    .into_iter()
-                    .map(|bytes| Parcel::Places {
-                        to,
-                        from: me,
-                        bytes,
-                    }),
-            );
+            out.places.extend(parcel::pack(&places).into_iter().map(|bytes| Parcel::Places { to, from: me, bytes }));
         }
         out
     }
@@ -237,11 +179,7 @@ impl Mirrors {
         {
             place = early;
         }
-        let known = self
-            .copies
-            .get(&id)
-            .copied()
-            .filter(|&(e, _)| is_copy(world, e));
+        let known = self.copies.get(&id).copied().filter(|&(e, _)| is_copy(world, e));
         let entity = match known {
             Some((entity, _)) => entity,
             None => world.spawn((id, CopyFrom(from), kept, place)).id(),
@@ -336,9 +274,7 @@ impl Mirrors {
 
 /// Still there, and the game has not made it its own.
 fn is_copy(world: &World, entity: Entity) -> bool {
-    world
-        .get_entity(entity)
-        .is_ok_and(|e| e.contains::<CopyFrom>() && !e.contains::<SeenBy>())
+    world.get_entity(entity).is_ok_and(|e| e.contains::<CopyFrom>() && !e.contains::<SeenBy>())
 }
 
 fn despawn_copy(world: &mut World, entity: Entity) {
