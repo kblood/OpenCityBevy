@@ -4124,6 +4124,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-build"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "oc-city",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-camera"
 version = "0.1.0"
 dependencies = [
