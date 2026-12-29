@@ -84,6 +84,10 @@ const GOES_OUT: f32 = 8.0;
 const FROM_KERB: f32 = 0.33;
 /// With less than this to go aside it makes no room worth stopping for.
 const WORTH: f32 = 0.4;
+/// Two bodies whose heights differ by more than this are on different levels: one may pass over or under the other.
+pub const LEVEL: f32 = 2.5;
+/// Metres a second squared that a car loses on a slope of 100 %, going uphill only: about half of gravity.
+const CLIMB: f32 = 4.9;
 /// Cars are kept this far from the player, and spawned within the ring.
 pub const FAR: f32 = 160.0;
 const RING: (f32, f32) = (28.0, 130.0);
@@ -117,6 +121,8 @@ pub struct Thing {
     pub light: bool,
     /// A car with nobody at the wheel: it waits for no light.
     pub empty: bool,
+    /// The height of the body's bottom, or of a car's middle, on the ground. 0 in a flat town.
+    pub y: f32,
 }
 impl Thing {
     fn person(&self) -> bool {
@@ -251,6 +257,9 @@ pub struct Car {
     push_until: f64,
     /// It wants to turn round because the danger is ahead.
     shy: bool,
+    /// The height of its middle on the road, and how steep the road is there (radians, nose up when going uphill).
+    pub y: f32,
+    pub pitch: f32,
     /// Seconds it has stood for sirens.
     yielded: f32,
     /// It does not go further than this in this lane, because of a dangerous place.
@@ -495,9 +504,9 @@ impl Street {
         }
     }
     /// The nearest car right before somebody at the wheel who looks along `way`, if it goes the same way.
-    pub fn before(&self, at: Vec2, way: Vec2) -> Option<u32> {
+    pub fn before(&self, at: Vec2, way: Vec2, y: f32) -> Option<u32> {
         let ahead = |c: &Car| (c.at - at).dot(way);
-        let near = |c: &&Car| (1.0..HONK_AHEAD).contains(&ahead(c)) && (c.at - at).perp_dot(way).abs() < 2.5;
+        let near = |c: &&Car| (1.0..HONK_AHEAD).contains(&ahead(c)) && (c.at - at).perp_dot(way).abs() < 2.5 && (c.y - y).abs() <= LEVEL;
         let same = |c: &&Car| c.forward.dot(way) > 0.5 && self.now >= c.halt_until;
         self.cars.iter().filter(near).filter(same).min_by(|a, b| ahead(a).total_cmp(&ahead(b))).map(|c| c.id)
     }
@@ -677,7 +686,7 @@ impl Street {
         let (p, way) = self.graph.edges[edge].path.sample(arc - base);
         (p + right_of(way) * c.offset(arc), way)
     }
-    fn span(&self, route: &[Stretch], at: Vec2, forward: Vec2, half: Vec2) -> Option<Span> {
+    fn span(&self, route: &[Stretch], at: Vec2, forward: Vec2, half: Vec2, y: f32) -> Option<Span> {
         let mut best: Option<(f32, f32, usize, f32)> = None;
         for &(e, base) in route {
             let path = &self.graph.edges[e].path;
@@ -686,6 +695,10 @@ impl Street {
                 continue;
             }
             let (s, side) = path.project(at);
+            // On a bridge over this road, or under it: not in its way.
+            if (y - path.height(s)).abs() > LEVEL {
+                continue;
+            }
             if side.abs() < 9.0 && best.is_none_or(|b| side.abs() < b.0.abs() - 1e-3) {
                 best = Some((side, base + s, e, s));
             }
@@ -718,7 +731,7 @@ impl Street {
             if j == i || o.at.distance_squared(c.at) > (look + 6.0).powi(2) {
                 continue;
             }
-            let Some(span) = self.span(route, o.at, o.forward, o.half) else { continue };
+            let Some(span) = self.span(route, o.at, o.forward, o.half, o.y) else { continue };
             let margin = if o.cycle() && !c.cycle() { TIGHT.min(most) } else { 0.25 };
             if self.blocks(c, &span, margin) {
                 let speed = o.speed * o.forward.dot(span.way);
@@ -731,7 +744,7 @@ impl Street {
             if t.at.distance_squared(c.at) > (look + 6.0).powi(2) || (pushes && t.light) {
                 continue;
             }
-            let Some(mut span) = self.span(route, t.at, t.forward, t.half) else { continue };
+            let Some(mut span) = self.span(route, t.at, t.forward, t.half, t.y) else { continue };
             if t.person() && span.near - c.half.y < -0.5 {
                 // Who touches the side of the car is not before it, and waits for it as it did for them.
                 (span.left, span.right) = (span.left + t.half.x, span.right - t.half.x);
@@ -1504,9 +1517,10 @@ impl Street {
             };
             at - o.half.y < s + ahead && s - 8.0 - at - o.half.y < o.speed * o.speed / 5.2 + 1.2 * o.speed + 3.0
         });
+        let y = self.height_on(to, s);
         cars || self.things.iter().any(|t| {
             let (to, v) = (at - t.at, t.velocity.length());
-            !t.person() && v > 1.0 && t.velocity.dot(to) > 0.0 && to.length() < 14.0 + 3.0 * v
+            !t.person() && (t.y - y).abs() <= LEVEL && v > 1.0 && t.velocity.dot(to) > 0.0 && to.length() < 14.0 + 3.0 * v
         })
     }
     /// Could the car stand here?
@@ -1515,8 +1529,10 @@ impl Street {
         let mine = plan(at, forward, self.cars[i].half + margin);
         let free =
             |o: Vec2, f: Vec2, half: Vec2| o.distance_squared(at) > 100.0 || oc_city::collide::rects(mine, plan(o, f, half)).is_none();
-        self.cars.iter().enumerate().all(|(k, o)| k == i || free(o.at, o.forward, o.half))
-            && self.things.iter().all(|t| t.light || free(t.at, t.forward, t.half))
+        let y = self.cars[i].y;
+        let level = |o: f32| (o - y).abs() <= LEVEL;
+        self.cars.iter().enumerate().all(|(k, o)| k == i || !level(o.y) || free(o.at, o.forward, o.half))
+            && self.things.iter().all(|t| t.light || !level(t.y) || free(t.at, t.forward, t.half))
     }
     /// One moment of turning round.
     fn go_round(&mut self, i: usize, dt: f32) {
@@ -1567,6 +1583,7 @@ impl Street {
             c.still = 0.0;
             self.events.push(Event::Stuck(c.id));
         }
+        self.set_height(i);
     }
 
     // ---- making room ----------------------------------------------------------------------------------------------------
@@ -1682,10 +1699,11 @@ impl Street {
 
         let cars = self.cars.iter().filter(|o| o.id != c.id && !o.cycle() && o.speed.abs() < STANDING);
         let things = self.things.iter().filter(|t| t.on_road && !t.person() && !t.light && (t.empty || !t.siren));
-        let things = things.filter(|t| t.velocity.length() < 0.5).map(|t| (t.at, t.forward, t.half));
+        let things = things.filter(|t| t.velocity.length() < 0.5).map(|t| (t.at, t.forward, t.half, t.y));
         let (front, mut stop, mut on) = (c.s + c.half.y, f32::INFINITY, false);
-        for (at, forward, half) in cars.map(|o| (o.at, o.forward, o.half)).chain(things) {
-            if e.path.beyond(at, over + 5.0) {
+        for (at, forward, half, y) in cars.map(|o| (o.at, o.forward, o.half, o.y)).chain(things) {
+            // On a bridge over this lane, or under it, is nobody on it.
+            if e.path.beyond(at, over + 5.0) || (y - c.y).abs() > LEVEL {
                 continue;
             }
             let (s, off) = e.path.project(at);
@@ -1755,7 +1773,7 @@ impl Street {
     fn siren_near(&self, c: &Car, t: &Thing) -> bool {
         let to = c.at - t.at;
         let halts = !t.empty && self.stood(t) < HALTS && t.velocity.length() < 0.5 && t.forward.dot(to) > 0.0;
-        to.length() < 60.0 && (t.velocity.dot(to) > 0.0 || halts) && t.forward.dot(c.forward).abs() > 0.5
+        to.length() < 60.0 && (t.velocity.dot(to) > 0.0 || halts) && t.forward.dot(c.forward).abs() > 0.5 && (t.y - c.y).abs() <= LEVEL
     }
 
     /// The nearest bodies before and behind a place in a lane, as gaps between bumpers and their speeds.
@@ -2054,7 +2072,7 @@ impl Street {
             .things
             .iter()
             .filter(|t| t.velocity.length() < 0.3)
-            .filter_map(|t| Some((self.span(&route, t.at, t.forward, t.half)?, vehicle(t))))
+            .filter_map(|t| Some((self.span(&route, t.at, t.forward, t.half, t.y)?, vehicle(t))))
             .filter(|(s, _)| s.right > line.min(0.0) - c.half.x - 0.3 && s.left < line.max(0.0) + c.half.x + 0.3)
             .collect();
         let mut vehicles = matches!(first.what, What::Thing(t) if vehicle(&self.things[t]));
@@ -2230,7 +2248,7 @@ impl Street {
                 return (0..=steps).all(|n| !self.on_aside(c, route, aside, t.at + t.velocity * (n as f32 / 3.0), t.half.x));
             }
             // What stands may lie across the road: all of its length counts.
-            let Some(span) = self.span(route, t.at, t.forward, t.half) else { return true };
+            let Some(span) = self.span(route, t.at, t.forward, t.half, t.y) else { return true };
             let wide = c.half.x + 0.25;
             (0..=4).all(|n| {
                 let arc = span.near + (span.far - span.near) * n as f32 / 4.0;
@@ -2416,7 +2434,9 @@ impl Street {
             c.back = c.back.max(0.0);
             c.speed = c.speed.max(0.0);
             let before = c.speed;
-            c.speed = (c.speed + accel * dt).max(0.0);
+            // Uphill it loses some speed, and downhill it keeps what the engine gives it.
+            let climb = CLIMB * self.graph.edges[c.edge].path.grade(c.s).max(0.0);
+            c.speed = (c.speed + (accel - climb) * dt).max(0.0);
             if c.speed < 0.05 && accel <= 0.0 {
                 c.speed = 0.0;
             }
@@ -2478,6 +2498,20 @@ impl Street {
         (c.front, c.rear) = (front, rear);
         c.at = (front + rear) / 2.0;
         c.forward = (front - rear).normalize_or(c.forward);
+        self.set_height(i);
+    }
+
+    /// Takes the car's height and pitch from the lane it is in, where its middle is.
+    fn set_height(&mut self, i: usize) {
+        let c = &self.cars[i];
+        let path = &self.graph.edges[c.edge].path;
+        let (y, pitch) = (path.height(c.s), path.grade(c.s).atan());
+        (self.cars[i].y, self.cars[i].pitch) = (y, pitch);
+    }
+
+    /// The height of a lane where `s` metres along it.
+    pub fn height_on(&self, lane: usize, s: f32) -> f32 {
+        self.graph.edges[lane].path.height(s)
     }
 
     fn blink(&mut self, i: usize) {
@@ -2585,12 +2619,14 @@ impl Street {
         let (at, forward) = self.graph.edges[lane].path.sample(s);
         let half = Vec2::new(MODELS[model].half.0, MODELS[model].half.1);
         let room = |p: Vec2, long: f32| p.distance(at) > half.y + long + 3.0;
-        // In the next lane is fine; the same lane, or anything that lies about, is not.
+        let y = self.height_on(lane, s);
+        let level = |o: f32| (o - y).abs() <= LEVEL;
+        // In the next lane is fine; the same lane, or anything that lies about on the same level, is not.
         let taken = self.cars.iter().any(|o| {
             let d = o.at - at;
-            d.dot(right_of(forward)).abs() < half.x + o.half.x + 0.3 && !room(o.at, o.half.y)
+            d.dot(right_of(forward)).abs() < half.x + o.half.x + 0.3 && !room(o.at, o.half.y) && level(o.y)
         });
-        if taken || self.things.iter().any(|t| !room(t.at, t.half.y)) {
+        if taken || self.things.iter().any(|t| !room(t.at, t.half.y) && level(t.y)) {
             return None;
         }
         let e = &self.graph.edges[lane];
@@ -2681,7 +2717,10 @@ impl Street {
             flee_until: 0.0,
             reckless_until: 0.0,
             danger: Vec2::ZERO,
+            y: 0.0,
+            pitch: 0.0,
         });
+        self.set_height(self.cars.len() - 1);
         self.plan(self.cars.len() - 1);
         id
     }
@@ -2746,7 +2785,7 @@ mod tests {
     }
     pub(super) fn thing(kind: Kind, at: Vec2, forward: Vec2) -> Thing {
         let half = if matches!(kind, Kind::Walker | Kind::Player) { Vec2::splat(0.3) } else { Vec2::new(1.0, 2.1) };
-        Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false, empty: false }
+        Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false, empty: false, y: 0.0 }
     }
     #[test]
     fn a_body_far_from_the_way_ahead_is_passed_over_and_no_other() {
@@ -2770,7 +2809,7 @@ mod tests {
             for k in 0..400 {
                 let at = c.at + Vec2::new((k % 20) as f32 - 9.7, (k / 20) as f32 - 9.7) * 7.3;
                 // A body without any size: its edges are its middle.
-                let found = s.span(&route, at, c.forward, Vec2::ZERO).map(|f| (f.left, f.near));
+                let found = s.span(&route, at, c.forward, Vec2::ZERO, 0.0).map(|f| (f.left, f.near));
                 assert_eq!(found, measured(&route, at), "{} at {at}", c.id);
                 if found.is_some() { on += 1 } else { off += 1 }
             }
@@ -2781,7 +2820,8 @@ mod tests {
     fn worst(s: &Street) -> (f32, String) {
         let mut worst = (0.0, String::new());
         for (i, a) in s.cars.iter().enumerate() {
-            for b in s.cars[..i].iter().filter(|b| b.at.distance_squared(a.at) < 100.0) {
+            // On another level, a bridge over the car is not in its way.
+            for b in s.cars[..i].iter().filter(|b| b.at.distance_squared(a.at) < 100.0 && (b.y - a.y).abs() <= LEVEL) {
                 let depth = overlap(plan(a), plan(b));
                 if depth > worst.0 {
                     let tell = |c: &Car| format!("{} {} s {:.1} v {:.1}", c.id, s.graph.edges[c.edge].id, c.s, c.speed);
@@ -2792,14 +2832,17 @@ mod tests {
         worst
     }
 
-    /// Runs traffic and checks the three rules that must always hold.
-    fn watch(s: &mut Street, seconds: f32, centre: Vec2, count: usize) -> HashMap<u32, f32> {
+    /// Runs traffic and checks the rules that must always hold. Returns how far each car drove, and the car-seconds
+    /// on each kind of road (the first part of a lane's name).
+    fn watch(s: &mut Street, seconds: f32, centre: Vec2, count: usize) -> (HashMap<u32, f32>, HashMap<String, usize>) {
         // The game too asks again and again until the streets are full.
         for _ in 0..20 {
             s.populate(centre, count, count, &|_| true);
         }
         let mut driven: HashMap<u32, f32> = HashMap::new();
         let mut was: HashMap<u32, Vec2> = HashMap::new();
+        let mut ys: HashMap<u32, f32> = HashMap::new();
+        let mut visits: HashMap<String, usize> = HashMap::new();
         for step in 0..(seconds / DT) as usize {
             s.step(DT, &[], &[]);
             let time = step as f32 * DT;
@@ -2815,6 +2858,22 @@ mod tests {
                     s.lamp(c.edge),
                     c.waited
                 );
+                // Heights: a car is at the height of its road, it never jumps from one to another, and its wheels, as the
+                // car is pitched on the slope, are within 15 cm of the road. (Drawn flat, a 4.2 m bus is 17 cm off at 8 %.)
+                let path = &s.graph.edges[c.edge].path;
+                let name = s.graph.edges[c.edge].id.split(':').next().unwrap_or_default().to_string();
+                *visits.entry(name).or_default() += 1;
+                assert!((c.y - path.height(c.s)).abs() < 1e-5, "car {} is at {} m, its road at {} m", c.id, c.y, path.height(c.s));
+                let was_y = ys.insert(c.id, c.y).unwrap_or(c.y);
+                assert!((c.y - was_y).abs() <= 0.2, "at {time:.1} s car {} jumps from {was_y:.2} m to {:.2} m", c.id, c.y);
+                let half = c.model().wheelbase / 2.0;
+                if c.s - half >= 0.0 && c.s + half <= path.length() {
+                    for wheel in [c.s - half, c.s + half] {
+                        let modelled = c.y + c.pitch.sin() * (wheel - c.s);
+                        let off = (modelled - path.height(wheel)).abs();
+                        assert!(off <= 0.15, "at {time:.1} s car {} has a wheel {off:.3} m off the road", c.id);
+                    }
+                }
             }
             for e in &s.events {
                 assert!(!matches!(e, Event::Line { lamp: Some(Lamp::Red), .. }), "at {time:.0} s: {e:?}");
@@ -2822,7 +2881,7 @@ mod tests {
             let (depth, who) = worst(s);
             assert!(depth < 0.1, "at {time:.1} s cars overlap by {who}");
         }
-        driven
+        (driven, visits)
     }
 
     #[test]
@@ -2832,11 +2891,11 @@ mod tests {
             s.populate(Vec2::ZERO, 24, 24, &|_| true);
         }
         let c = s.cars[0].clone();
-        let id = s.before(c.at - c.forward * 8.0, c.forward).expect("somebody is right ahead");
+        let id = s.before(c.at - c.forward * 8.0, c.forward, c.y).expect("somebody is right ahead");
         let far = (s.car(id).unwrap().at - c.at).dot(c.forward);
         assert!(far <= 0.01, "a nearer one than {far}");
-        assert_ne!(s.before(c.at + c.forward * 8.0, -c.forward), Some(c.id), "it comes towards them");
-        assert_ne!(s.before(c.at + c.forward * 8.0, c.forward), Some(c.id), "it is behind them");
+        assert_ne!(s.before(c.at + c.forward * 8.0, -c.forward, c.y), Some(c.id), "it comes towards them");
+        assert_ne!(s.before(c.at + c.forward * 8.0, c.forward, c.y), Some(c.id), "it is behind them");
         let old = s.cars[0].pace;
         (s.cars[0].held_up, s.cars[0].nerve) = (9.0, 12.0);
         (0..9).for_each(|_| s.go_on(c.id));
@@ -2847,7 +2906,7 @@ mod tests {
     #[test]
     fn ten_minutes_without_jams_overlaps_or_red_lights_run() {
         let mut s = street(1);
-        let driven = watch(&mut s, 600.0, Vec2::ZERO, 24);
+        let (driven, _) = watch(&mut s, 600.0, Vec2::ZERO, 24);
         assert!(driven.len() > 18, "{} cars", driven.len());
         for (id, far) in driven {
             assert!(far > 800.0, "car {id} drove {far:.0} m in ten minutes");
@@ -2865,7 +2924,7 @@ mod tests {
         for (seed, x, z) in [(5, -100.0, 60.0), (6, 450.0, 0.0), (7, 0.0, 450.0)] {
             let mut s = Street::new(Graph::read(&text).unwrap(), &[], seed);
             assert_eq!(s.lights.shown.junctions.len(), 43);
-            let driven = watch(&mut s, 180.0, Vec2::new(x, z), 26);
+            let (driven, _) = watch(&mut s, 180.0, Vec2::new(x, z), 26);
             let mean = driven.values().sum::<f32>() / driven.len() as f32;
             assert!(driven.len() > 20 && mean > 500.0, "round {x}, {z}: {} cars drove {mean:.0} m each", driven.len());
         }
@@ -2903,7 +2962,7 @@ mod tests {
     fn a_town_with_bicycles_flows_and_nobody_touches_them() {
         let mut s = street(12);
         s.cycles = 4;
-        let driven = watch(&mut s, 200.0, Vec2::ZERO, 24);
+        let (driven, _) = watch(&mut s, 200.0, Vec2::ZERO, 24);
         let cycles: Vec<&Car> = s.cars.iter().filter(|c| c.cycle()).collect();
         assert!(cycles.len() == 4 && s.cars.len() > 18 && s.cars.len() <= 24, "{} of {}", cycles.len(), s.cars.len());
         for c in cycles {
@@ -3470,5 +3529,139 @@ mod tests {
             }
         }
         panic!("it never came past: {there} {past}");
+    }
+
+    fn hills_street(seed: u64) -> Street {
+        Street::new(test_town::hills(), &[], seed)
+    }
+    /// Where the bridge over the road crosses it: the lane of the road, and the middle of the crossing.
+    fn crossing(s: &Street) -> (usize, Vec2) {
+        let at = Vec2::new(200.0, -100.0);
+        (lane(s, "road:1"), at)
+    }
+
+    #[test]
+    fn the_hill_town_is_on_the_levels_it_is_drawn_on() {
+        let s = hills_street(1);
+        for e in &s.graph.edges {
+            let heights = (0..=10).map(|k| e.path.height(e.length() * k as f32 / 10.0));
+            if e.id.starts_with("bridge:") {
+                assert!(heights.clone().all(|h| (h - 6.0).abs() < 1e-4), "{}", e.id);
+            }
+            if e.id.starts_with("road:") {
+                assert!(heights.clone().all(|h| h.abs() < 1e-4), "{}", e.id);
+            }
+        }
+        let grade = |id: &str| {
+            let e = &s.graph.edges[lane(&s, id)];
+            e.path.grade(e.length() / 2.0)
+        };
+        assert!((grade("hill:0") - 0.08).abs() < 1e-3, "{}", grade("hill:0"));
+        assert!((grade("hill:2") + 0.08).abs() < 1e-3, "{}", grade("hill:2"));
+        assert!(grade("hill:1").abs() < 1e-6 && grade("road:0").abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_flat_town_has_no_heights_at_all() {
+        let mut s = street(3);
+        for _ in 0..20 {
+            s.populate(Vec2::ZERO, 24, 24, &|_| true);
+        }
+        (0..200).for_each(|_| s.step(DT, &[], &[]));
+        assert!(!s.cars.is_empty());
+        assert!(s.cars.iter().all(|c| c.y == 0.0 && c.pitch == 0.0));
+        assert!(s.graph.edges.iter().all(|e| e.path.height(e.length() / 3.0) == 0.0 && e.path.grade(1.0) == 0.0));
+    }
+
+    #[test]
+    fn uphill_a_car_loses_the_climb_and_downhill_it_gains_nothing() {
+        // Each car is alone on its lane, at the same place and speed, with the same limit: only the grade is different.
+        let after_a_step = |id: &str| {
+            let mut s = hills_street(1);
+            let lane = lane(&s, id);
+            let car = s.add(0, lane, 60.0, 1.0).expect("the lane is free");
+            let c = s.car_mut(car).unwrap();
+            (c.speed, c.pace) = (6.0, 1.0);
+            s.step(DT, &[], &[]);
+            s.car(car).unwrap().speed
+        };
+        let flat = after_a_step("road:0");
+        let up = after_a_step("hill:0");
+        let down = after_a_step("hill:2");
+        let climb = CLIMB * 0.08 * DT;
+        assert!(((flat - up) - climb).abs() < 0.004, "flat {flat}, uphill {up}, the climb {climb}");
+        assert!((flat - down).abs() < 0.004, "flat {flat}, downhill {down}");
+    }
+
+    #[test]
+    fn a_car_on_a_bridge_does_not_brake_for_a_parked_car_on_the_road_underneath() {
+        // A car comes along the road at 8 m/s, and a parked car stands where the bridge crosses it, at the height given.
+        let run = |height: f32| {
+            let mut s = hills_street(2);
+            let (lane, at) = crossing(&s);
+            let s0 = s.graph.edges[lane].path.project(at).0;
+            let car = s.add(0, lane, s0 - 45.0, 1.0).expect("the lane is free");
+            let c = s.car_mut(car).unwrap();
+            (c.speed, c.pace) = (8.0, 1.0);
+            let parked = Thing { id: 50, empty: false, y: height, ..thing(Kind::Car, at, Vec2::X) };
+            let mut speeds = vec![];
+            for _ in 0..30 {
+                s.step(DT, &[parked], &[]);
+                speeds.push(s.car(car).unwrap().speed);
+            }
+            speeds
+        };
+        let bridge = run(6.0);
+        let road = run(0.0);
+        let (bridge_last, road_last) = (*bridge.last().unwrap(), *road.last().unwrap());
+        assert!(bridge.iter().all(|v| *v > 7.0), "it slowed under the bridge: {bridge:?}");
+        // The same car on the road brakes for the parked one: it is well slower after three seconds.
+        assert!(road_last < bridge_last - 1.0, "a car on the road does not brake for the parked car: {road:?}");
+    }
+
+    #[test]
+    fn a_car_is_put_on_a_bridge_over_a_parked_car_and_not_on_the_road_under_it() {
+        let spawn = |height: f32, lane_name: &str| {
+            let mut s = hills_street(3);
+            let (road, at) = crossing(&s);
+            let lane = if lane_name == "road:1" { road } else { lane(&s, lane_name) };
+            let s0 = s.graph.edges[lane].path.project(at).0;
+            let parked = Thing { id: 50, empty: false, y: height, ..thing(Kind::Car, at, Vec2::X) };
+            s.step(DT, &[parked], &[]);
+            s.add(0, lane, s0, 1.0).is_some()
+        };
+        // On the road, a parked car on the road is in the way; a parked car on the bridge is not.
+        assert!(!spawn(0.0, "road:1"));
+        assert!(spawn(6.0, "road:1"));
+        // On the bridge, it is the other way round.
+        assert!(!spawn(6.0, "bridge:0"));
+        assert!(spawn(0.0, "bridge:0"));
+    }
+
+    #[test]
+    fn ten_minutes_on_a_hill_and_under_bridges_flow_and_nobody_changes_level_by_mistake() {
+        let mut s = hills_street(7);
+        // Cars spawn 28 to 130 m from the middle: from here the road and the bridges are both in reach.
+        let (driven, visits) = watch(&mut s, 600.0, Vec2::new(150.0, 0.0), 40);
+        assert!(driven.len() > 20, "{} cars", driven.len());
+        assert!(visits.get("bridge").copied().unwrap_or(0) > 0 && visits.get("road").copied().unwrap_or(0) > 0, "{visits:?}");
+        let mut s = hills_street(8);
+        let (driven, visits) = watch(&mut s, 600.0, Vec2::new(-500.0, 0.0), 16);
+        assert!(driven.len() > 10, "{} cars", driven.len());
+        assert!(visits.get("hill").copied().unwrap_or(0) > 0, "{visits:?}");
+    }
+
+    #[test]
+    fn the_road_under_a_body_is_the_one_on_its_level() {
+        let s = hills_street(4);
+        let at = Vec2::new(200.0, -100.0);
+        assert_eq!(s.graph.road_height(at, 6.0, 9.0), 6.0, "on the bridge");
+        assert_eq!(s.graph.road_height(at, 0.0, 9.0), 0.0, "on the road under it");
+        assert_eq!(s.graph.road_height(Vec2::new(900.0, 900.0), 3.0, 9.0), 0.0, "in nobody's town");
+        // A car on the hill is at the height of the hill, and so is the road it stands on.
+        let up = lane(&s, "hill:0");
+        let p = s.graph.edges[up].path.sample(90.0).0;
+        let h = s.graph.edges[up].path.height(90.0);
+        assert!((s.graph.road_height(p, h, 9.0) - h).abs() < 1e-4);
     }
 }

@@ -118,13 +118,13 @@ impl Street {
         let (low, high) = (run.left.min(by - reach), run.right.max(by + reach));
         // Up to where it is nearly back in its lane.
         let end = run.far + 1.6 * c.half.y + 4.5;
-        let there = |at: Vec2, half: Vec2| {
-            let span = self.span(route, at, Vec2::Y, half);
+        let there = |at: Vec2, half: Vec2, y: f32| {
+            let span = self.span(route, at, Vec2::Y, half, y);
             span.is_some_and(|s| s.far > c.half.y && s.near < end && s.right > low && s.left < high)
         };
         let near = |at: Vec2| at.distance_squared(c.at) < (end + 10.0).powi(2);
         let mut people = self.things.iter().filter(|t| t.person() && t.on_road && near(t.at));
-        people.any(|t| (0..=(WALKS * 2.0) as usize).any(|n| there(t.at + t.velocity * (n as f32 / 2.0), t.half)))
+        people.any(|t| (0..=(WALKS * 2.0) as usize).any(|n| there(t.at + t.velocity * (n as f32 / 2.0), t.half, t.y)))
     }
 }
 

@@ -28,13 +28,27 @@ pub fn right_of(forward: Vec2) -> Vec2 {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum RawPoint {
-    Named { x: f32, z: f32 },
+    /// `y` is the height of the point, 0 when the file does not give one.
+    Named {
+        x: f32,
+        z: f32,
+        #[serde(default)]
+        y: f32,
+    },
     Pair([f32; 2]),
+}
+impl RawPoint {
+    pub fn height(self) -> f32 {
+        match self {
+            RawPoint::Named { y, .. } => y,
+            RawPoint::Pair(_) => 0.0,
+        }
+    }
 }
 impl From<RawPoint> for Vec2 {
     fn from(p: RawPoint) -> Vec2 {
         match p {
-            RawPoint::Named { x, z } => Vec2::new(x, z),
+            RawPoint::Named { x, z, .. } => Vec2::new(x, z),
             RawPoint::Pair([x, z]) => Vec2::new(x, z),
         }
     }
@@ -104,29 +118,66 @@ pub struct Path {
     upto: Vec<f32>,
     /// The least and the greatest corner of the line.
     bounds: (Vec2, Vec2),
+    /// The height of each point. Empty when the whole line lies on the ground, as all of a flat town does.
+    heights: Vec<f32>,
 }
 impl Path {
-    pub fn new(mut points: Vec<Vec2>) -> Path {
-        points.dedup_by(|a, b| a.distance_squared(*b) < 1e-6);
+    pub fn new(points: Vec<Vec2>) -> Path {
+        Path::raised(points.into_iter().map(|p| (p, 0.0)).collect())
+    }
+    /// A line whose points have heights. Points that are the same place are merged.
+    pub fn raised(mut points: Vec<(Vec2, f32)>) -> Path {
+        points.dedup_by(|a, b| a.0.distance_squared(b.0) < 1e-6);
         let mut upto = vec![0.0; points.len()];
         for i in 1..points.len() {
-            upto[i] = upto[i - 1] + points[i].distance(points[i - 1]);
+            upto[i] = upto[i - 1] + points[i].0.distance(points[i - 1].0);
         }
         let none = (Vec2::INFINITY, Vec2::NEG_INFINITY);
-        let bounds = points.iter().fold(none, |(low, high), p| (low.min(*p), high.max(*p)));
-        Path { points, upto, bounds }
+        let bounds = points.iter().fold(none, |(low, high), p| (low.min(p.0), high.max(p.0)));
+        let heights = if points.iter().all(|p| p.1 == 0.0) { vec![] } else { points.iter().map(|p| p.1).collect() };
+        let points = points.into_iter().map(|p| p.0).collect();
+        Path { points, upto, bounds, heights }
     }
-    /// A bend from `a` to `b`, pulled towards `control`.
+    /// A bend from `a` to `b`, pulled towards `control`, that rises or falls from the height of `a` to that of `b`.
     pub fn bend(a: Vec2, control: Vec2, b: Vec2) -> Path {
+        Path::bend_raised((a, 0.0), control, (b, 0.0))
+    }
+    pub fn bend_raised(a: (Vec2, f32), control: Vec2, b: (Vec2, f32)) -> Path {
         const N: usize = 16;
-        Path::new(
+        Path::raised(
             (0..=N)
                 .map(|i| {
                     let t = i as f32 / N as f32;
-                    a.lerp(control, t).lerp(control.lerp(b, t), t)
+                    (a.0.lerp(control, t).lerp(control.lerp(b.0, t), t), a.1 + (b.1 - a.1) * t)
                 })
                 .collect(),
         )
+    }
+    /// The height `s` metres from the start, between the points of the line.
+    pub fn height(&self, s: f32) -> f32 {
+        match self.segment(s) {
+            Some((i, t)) if !self.heights.is_empty() => self.heights[i - 1] + (self.heights[i] - self.heights[i - 1]) * t,
+            _ => 0.0,
+        }
+    }
+    /// How steep the line is `s` metres from the start: rise over run, positive uphill.
+    pub fn grade(&self, s: f32) -> f32 {
+        match self.segment(s) {
+            Some((i, _)) if !self.heights.is_empty() => {
+                let run = self.upto[i] - self.upto[i - 1];
+                if run > 0.0 { (self.heights[i] - self.heights[i - 1]) / run } else { 0.0 }
+            }
+            _ => 0.0,
+        }
+    }
+    /// The piece `s` metres from the start lies on, as the index of its end and how far along it that is (0 to 1).
+    fn segment(&self, s: f32) -> Option<(usize, f32)> {
+        if self.points.len() < 2 {
+            return None;
+        }
+        let i = self.upto.partition_point(|&u| u <= s).clamp(1, self.points.len() - 1);
+        let run = self.upto[i] - self.upto[i - 1];
+        Some((i, if run > 0.0 { ((s - self.upto[i - 1]) / run).clamp(0.0, 1.0) } else { 0.0 }))
     }
     pub fn length(&self) -> f32 {
         self.upto.last().copied().unwrap_or(0.0)
@@ -311,7 +362,7 @@ impl Graph {
         let (lanes, connectors): (Vec<_>, Vec<_>) = raw.lanes.iter().partition(|l| l.kind == "lane");
         let (mut starts, mut ends) = (HashMap::new(), HashMap::new());
         for l in lanes {
-            let path = Path::new(l.path.iter().map(|&p| p.into()).collect());
+            let path = Path::raised(l.path.iter().map(|&p| (p.into(), p.height())).collect());
             if path.length() <= 0.0 {
                 return Err(format!("lane {} has no length", l.id));
             }
@@ -353,16 +404,18 @@ impl Graph {
             let (Some(&from), Some(&to)) = (ends.get(c.from.as_str()), starts.get(c.to.as_str())) else {
                 return Err(format!("connector {} joins nothing", c.id));
             };
-            let a = graph.edges[from].path.sample(graph.edges[from].length());
-            let b = graph.edges[to].path.sample(0.0);
+            let (end, start) = (graph.edges[from].length(), 0.0);
+            let a = graph.edges[from].path.sample(end);
+            let b = graph.edges[to].path.sample(start);
+            let (ya, yb) = (graph.edges[from].path.height(end), graph.edges[to].path.height(start));
             let turn = match c.turn.as_str() {
                 "left" => Turn::Left,
                 "right" => Turn::Right,
                 _ => Turn::Straight,
             };
             let path = match c.control {
-                Some(k) if turn != Turn::Straight => Path::bend(a.0, k.into(), b.0),
-                _ => Path::new(vec![a.0, b.0]),
+                Some(k) if turn != Turn::Straight => Path::bend_raised((a.0, ya), k.into(), (b.0, yb)),
+                _ => Path::raised(vec![(a.0, ya), (b.0, yb)]),
             };
             if path.length() <= 0.0 {
                 return Err(format!("connector {} has no length", c.id));
@@ -519,6 +572,24 @@ impl Graph {
     }
 
     /// The nearest lane to a place that runs `way`, within `reach` metres: the lane, the distance along it and to its right.
+    /// The height of the road a body at `y` stands on: of the lane nearest to `at` that lies at about that height, 0 when
+    /// there is none within `reach`. A bridge over a road is therefore its own road, not the one below it.
+    pub fn road_height(&self, at: Vec2, y: f32, reach: f32) -> f32 {
+        let mut best: Option<(f32, f32)> = None;
+        self.cells.outward(at, reach, |i| {
+            let e = &self.edges[i];
+            let (s, side) = e.path.project(at);
+            if side.abs() <= reach {
+                let h = e.path.height(s);
+                if best.is_none_or(|b| (h - y).abs() < b.0) {
+                    best = Some(((h - y).abs(), h));
+                }
+            }
+            reach
+        });
+        best.map_or(0.0, |b| b.1)
+    }
+
     pub fn nearest(&self, at: Vec2, way: Option<Vec2>, reach: f32) -> Option<(usize, f32, f32)> {
         let mut best: Option<(usize, f32, f32)> = None;
         self.cells.outward(at, reach, |i| {
