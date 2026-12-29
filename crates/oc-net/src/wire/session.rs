@@ -80,12 +80,7 @@ fn resolve(address: &str) -> Result<SocketAddr, String> {
         .map_err(|_| cannot())?
         .collect();
     // The host listens on IPv4.
-    found
-        .iter()
-        .find(|a| a.is_ipv4())
-        .or(found.first())
-        .copied()
-        .ok_or_else(cannot)
+    found.iter().find(|a| a.is_ipv4()).or(found.first()).copied().ok_or_else(cannot)
 }
 
 fn write_word(world: &mut World, from: u8, what: Word) {
@@ -116,8 +111,7 @@ impl Session {
                 let part = Part::Host { peers: Vec::new() };
                 let session = Session::new(world, Some(net), part, name);
                 *world.resource_mut::<Side>() = Side::Host;
-                world.resource_mut::<Friends>().0 =
-                    vec![friend(0, &session.name, 0, Vec3::ZERO, 0.0)];
+                world.resource_mut::<Friends>().0 = vec![friend(0, &session.name, 0, Vec3::ZERO, 0.0)];
                 Some(session)
             }
             Err(why) => {
@@ -135,11 +129,7 @@ impl Session {
             let address = address.to_string();
             std::thread::spawn(move || tell.send(resolve(&address)));
         }
-        let part = Part::Guest {
-            stage: Stage::Resolving(Mutex::new(hear)),
-            address: address.trim().to_string(),
-            stamp: None,
-        };
+        let part = Part::Guest { stage: Stage::Resolving(Mutex::new(hear)), address: address.trim().to_string(), stamp: None };
         Session::new(world, None, part, name)
     }
 
@@ -150,10 +140,7 @@ impl Session {
     fn me(&self) -> Option<u8> {
         match &self.part {
             Part::Host { .. } => Some(0),
-            Part::Guest {
-                stage: Stage::In(me),
-                ..
-            } => Some(*me),
+            Part::Guest { stage: Stage::In(me), .. } => Some(*me),
             Part::Guest { .. } => None,
         }
     }
@@ -194,76 +181,32 @@ impl Session {
         for (link, parcel) in net.received() {
             let from = peers.iter().find(|p| p.link == link).map(|p| p.number);
             match (parcel, from) {
-                (
-                    Parcel::Hello {
-                        protocol: theirs,
-                        name,
-                    },
-                    None,
-                ) => {
+                (Parcel::Hello { protocol: theirs, name }, None) => {
                     let free = (1..=MOST_GUESTS).find(|n| peers.iter().all(|p| p.number != *n));
                     let why = match free {
                         _ if theirs != protocol => Some(format!(
                             "The host runs a different version of the game (theirs speaks protocol {protocol}, yours {theirs}). \
                              Update so that both are the same."
                         )),
-                        None => Some(format!(
-                            "The game is full: {} are playing already.",
-                            MOST_GUESTS + 1
-                        )),
+                        None => Some(format!("The game is full: {} are playing already.", MOST_GUESTS + 1)),
                         Some(_) => None,
                     };
                     let (Some(number), None) = (free, &why) else {
-                        net.send(
-                            link,
-                            Parcel::Refuse {
-                                why: why.unwrap_or_default(),
-                            },
-                        );
+                        net.send(link, Parcel::Refuse { why: why.unwrap_or_default() });
                         continue;
                     };
                     let name = trimmed(&name);
                     let mut others = vec![(0, self.name.clone())];
                     others.extend(peers.iter().map(|p| (p.number, p.name.clone())));
-                    net.send(
-                        link,
-                        Parcel::Admit {
-                            you: number,
-                            others,
-                        },
-                    );
+                    net.send(link, Parcel::Admit { you: number, others });
                     for p in peers.iter() {
-                        net.send(
-                            p.link,
-                            Parcel::Came {
-                                number,
-                                name: name.clone(),
-                            },
-                        );
+                        net.send(p.link, Parcel::Came { number, name: name.clone() });
                     }
-                    world.write_message(Came {
-                        number,
-                        name: name.clone(),
-                    });
-                    peers.push(Peer {
-                        link,
-                        number,
-                        name,
-                        ping: 0,
-                        at: Vec3::ZERO,
-                        yaw: 0.0,
-                    });
+                    world.write_message(Came { number, name: name.clone() });
+                    peers.push(Peer { link, number, name, ping: 0, at: Vec3::ZERO, yaw: 0.0 });
                 }
                 (Parcel::Bye, Some(from)) => left.push(from),
-                (
-                    Parcel::Here {
-                        at,
-                        yaw,
-                        echo,
-                        held,
-                    },
-                    Some(from),
-                ) => {
+                (Parcel::Here { at, yaw, echo, held }, Some(from)) => {
                     if let Some(p) = peers.iter_mut().find(|p| p.number == from) {
                         (p.at, p.yaw) = (at, yaw);
                         if echo > 0.0 {
@@ -284,9 +227,7 @@ impl Session {
                 }
                 (mut parcel, Some(sender)) => {
                     let to = match &mut parcel {
-                        Parcel::Show { to, from, .. }
-                        | Parcel::Gone { to, from, .. }
-                        | Parcel::Places { to, from, .. } => {
+                        Parcel::Show { to, from, .. } | Parcel::Gone { to, from, .. } | Parcel::Places { to, from, .. } => {
                             *from = sender;
                             *to
                         }
@@ -305,12 +246,7 @@ impl Session {
             }
         }
         let links = net.links();
-        left.extend(
-            peers
-                .iter()
-                .filter(|p| !links.contains(&p.link))
-                .map(|p| p.number),
-        );
+        left.extend(peers.iter().filter(|p| !links.contains(&p.link)).map(|p| p.number));
         for number in left {
             let Some(i) = peers.iter().position(|p| p.number == number) else {
                 continue;
@@ -328,25 +264,15 @@ impl Session {
     fn receive_guest(&mut self, world: &mut World) -> Result<(), Over> {
         let now = self.now();
         let settings = world.resource::<WireSettings>().clone();
-        let Part::Guest {
-            stage,
-            address,
-            stamp,
-        } = &mut self.part
-        else {
+        let Part::Guest { stage, address, stamp } = &mut self.part else {
             return Ok(());
         };
-        let no_answer = || {
-            Over(Some(format!(
-                "No answer from {address}. Is the game open there, and does its UDP port get through?"
-            )))
-        };
+        let no_answer = || Over(Some(format!("No answer from {address}. Is the game open there, and does its UDP port get through?")));
         if let Stage::Resolving(hear) = stage {
             let found = hear.lock().ok().and_then(|hear| hear.try_recv().ok());
             match found {
                 Some(Ok(server)) => {
-                    let net = Net::join(server, settings.conditioner, settings.memory)
-                        .map_err(|why| Over(Some(why)))?;
+                    let net = Net::join(server, settings.conditioner, settings.memory).map_err(|why| Over(Some(why)))?;
                     self.net = Some(net);
                     *stage = Stage::Connecting;
                     self.told_last = now;
@@ -364,10 +290,7 @@ impl Session {
                 Parcel::Admit { you, others } => {
                     *stage = Stage::In(you);
                     *world.resource_mut::<Side>() = Side::Guest(you);
-                    let mut friends: Vec<Friend> = others
-                        .iter()
-                        .map(|(n, name)| friend(*n, name, 0, Vec3::ZERO, 0.0))
-                        .collect();
+                    let mut friends: Vec<Friend> = others.iter().map(|(n, name)| friend(*n, name, 0, Vec3::ZERO, 0.0)).collect();
                     friends.push(friend(you, &self.name, 0, Vec3::ZERO, 0.0));
                     world.resource_mut::<Friends>().0 = friends;
                     for (number, name) in others {
@@ -377,10 +300,7 @@ impl Session {
                 Parcel::Refuse { why } => return Err(Over(Some(why))),
                 Parcel::Bye => return Err(Over(Some("The host closed the game.".into()))),
                 Parcel::Came { number, name } => {
-                    world
-                        .resource_mut::<Friends>()
-                        .0
-                        .push(friend(number, &name, 0, Vec3::ZERO, 0.0));
+                    world.resource_mut::<Friends>().0.push(friend(number, &name, 0, Vec3::ZERO, 0.0));
                     world.write_message(Came { number, name });
                 }
                 Parcel::Went { number } => {
@@ -388,10 +308,7 @@ impl Session {
                     world.resource_mut::<Friends>().0.retain(|f| f.number != number);
                     world.write_message(Went { number });
                 }
-                Parcel::Roster {
-                    stamp: theirs,
-                    mut friends,
-                } => {
+                Parcel::Roster { stamp: theirs, mut friends } => {
                     if stamp.is_none_or(|(last, _)| theirs > last) {
                         *stamp = Some((theirs, now));
                         // Who has come or gone is told reliably; a late roster must not undo that.
@@ -419,9 +336,7 @@ impl Session {
                 return Err(Over(Some("The connection to the host was lost.".into())));
             }
             (State::Denied, _) => {
-                return Err(Over(Some(
-                    "The host would not let you in. The game may be full.".into(),
-                )));
+                return Err(Over(Some("The host would not let you in. The game may be full.".into())));
             }
             (State::Down, _) => return Err(no_answer()),
         }
@@ -434,11 +349,7 @@ impl Session {
     /// Says what there is to say.
     pub fn send(&mut self, world: &mut World) {
         let now = self.now();
-        let words: Vec<SendWord> = self
-            .words
-            .read(world.resource::<Messages<SendWord>>())
-            .cloned()
-            .collect();
+        let words: Vec<SendWord> = self.words.read(world.resource::<Messages<SendWord>>()).cloned().collect();
         let Some(me) = self.me() else {
             // Not in yet: keep the greeting going.
             if let Some(net) = &mut self.net {
@@ -449,30 +360,17 @@ impl Session {
         if self.net.is_none() {
             return;
         }
-        let own = self
-            .mirrors
-            .own_player(world, me)
-            .or_else(|| world.get_resource::<Turf>().map(|t| (t.me, 0.0)))
-            .unwrap_or_default();
+        let own = self.mirrors.own_player(world, me).or_else(|| world.get_resource::<Turf>().map(|t| (t.me, 0.0))).unwrap_or_default();
         let others: Vec<(u8, Vec3)> = {
             let mut friends = world.resource_mut::<Friends>();
             if let Part::Host { peers } = &self.part {
                 friends.0 = std::iter::once(friend(0, &self.name, 0, own.0, own.1))
-                    .chain(
-                        peers
-                            .iter()
-                            .map(|p| friend(p.number, &p.name, p.ping, p.at, p.yaw)),
-                    )
+                    .chain(peers.iter().map(|p| friend(p.number, &p.name, p.ping, p.at, p.yaw)))
                     .collect();
             } else if let Some(mine) = friends.0.iter_mut().find(|f| f.number == me) {
                 (mine.at, mine.yaw) = own;
             }
-            friends
-                .0
-                .iter()
-                .filter(|f| f.number != me)
-                .map(|f| (f.number, f.at))
-                .collect()
+            friends.0.iter().filter(|f| f.number != me).map(|f| (f.number, f.at)).collect()
         };
         let present = others.iter().fold(0u8, |all, (n, _)| all | (1 << n));
         let out = self.mirrors.outgoing(world, me, present, &others, now);
@@ -486,10 +384,7 @@ impl Session {
             Part::Host { peers } => {
                 let each = |net: &mut Net, parcels: Vec<Parcel>| {
                     for parcel in parcels {
-                        let (Parcel::Show { to, .. }
-                        | Parcel::Gone { to, .. }
-                        | Parcel::Places { to, .. }) = &parcel
-                        else {
+                        let (Parcel::Show { to, .. } | Parcel::Gone { to, .. } | Parcel::Places { to, .. }) = &parcel else {
                             continue;
                         };
                         let to = *to;
@@ -510,13 +405,7 @@ impl Session {
                 if tell {
                     for p in peers {
                         let friends = friends.clone();
-                        net.send(
-                            p.link,
-                            Parcel::Roster {
-                                stamp: now,
-                                friends,
-                            },
-                        );
+                        net.send(p.link, Parcel::Roster { stamp: now, friends });
                     }
                 }
             }
@@ -536,15 +425,7 @@ impl Session {
                 if tell {
                     let (echo, held) = stamp.map_or((0.0, 0.0), |(s, came)| (s, (now - came) as f32));
                     let (at, yaw) = own;
-                    net.send(
-                        host,
-                        Parcel::Here {
-                            at,
-                            yaw,
-                            echo,
-                            held,
-                        },
-                    );
+                    net.send(host, Parcel::Here { at, yaw, echo, held });
                 }
             }
         }
@@ -553,6 +434,8 @@ impl Session {
 
     /// The end of it, on this side: copies go, the others are told, everybody else has gone.
     pub fn end(&mut self, world: &mut World) {
+        // Words still waiting go first: somebody who leaves may just have handed something over.
+        self.send(world);
         let me = self.me();
         self.mirrors.clear(world);
         self.goodbye();
@@ -589,26 +472,12 @@ impl Drop for Session {
 }
 
 fn friend(number: u8, name: &str, ping: u32, at: Vec3, yaw: f32) -> Friend {
-    Friend {
-        number,
-        name: name.to_string(),
-        ping,
-        at,
-        yaw,
-    }
+    Friend { number, name: name.to_string(), ping, at, yaw }
 }
 
 fn apply(mirrors: &mut Mirrors, world: &mut World, parcel: Parcel, now: f64) {
     match parcel {
-        Parcel::Show {
-            from,
-            id,
-            kept,
-            place,
-            person,
-            vehicle,
-            ..
-        } => mirrors.show(world, from, id, kept, place, person, vehicle),
+        Parcel::Show { from, id, kept, place, person, vehicle, .. } => mirrors.show(world, from, id, kept, place, person, vehicle),
         Parcel::Gone { from, id, .. } => mirrors.gone(world, from, id),
         Parcel::Places { from, bytes, .. } => mirrors.places(world, from, &bytes, now),
         _ => {}

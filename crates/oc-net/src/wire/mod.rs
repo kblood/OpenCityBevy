@@ -35,6 +35,8 @@ pub struct Conditioner {
 struct Hub {
     open: bool,
     arrivals: Vec<CrossbeamIo>,
+    /// Every end ever made. A UDP socket only goes quiet when the other side closes, and so must these.
+    ends: Vec<CrossbeamIo>,
 }
 
 /// Connections inside one program instead of the network, for tests: give the same one to every `App`.
@@ -46,14 +48,12 @@ impl MemoryHub {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
     fn open(&self) {
-        *self.hub() = Hub {
-            open: true,
-            arrivals: Vec::new(),
-        };
+        *self.hub() = Hub { open: true, ..default() };
     }
     /// Without an open game nobody answers.
-    fn knock(&self, theirs: CrossbeamIo) {
+    fn knock(&self, mine: CrossbeamIo, theirs: CrossbeamIo) {
         let mut hub = self.hub();
+        hub.ends.extend([mine, theirs.clone()]);
         if hub.open {
             hub.arrivals.push(theirs);
         }
@@ -73,11 +73,7 @@ pub struct WireSettings {
 
 impl Default for WireSettings {
     fn default() -> Self {
-        Self {
-            protocol: PROTOCOL,
-            conditioner: None,
-            memory: None,
-        }
+        Self { protocol: PROTOCOL, conditioner: None, memory: None }
     }
 }
 
@@ -104,10 +100,7 @@ struct Requests {
 
 /// Bytes on the wire in the game that runs now.
 pub fn stats(world: &World) -> WireStats {
-    world
-        .get_non_send::<Wire>()
-        .and_then(|w| w.session.as_ref().map(Session::stats))
-        .unwrap_or_default()
+    world.get_non_send::<Wire>().and_then(|w| w.session.as_ref().map(Session::stats)).unwrap_or_default()
 }
 
 pub struct WirePlugin;
@@ -118,10 +111,7 @@ impl Plugin for WirePlugin {
         app.init_resource::<WireSettings>()
             .init_resource::<Requests>()
             .insert_non_send(Wire::default())
-            .add_systems(
-                PreUpdate,
-                receive.in_set(WireSystems::Receive).run_if(wanted),
-            )
+            .add_systems(PreUpdate, receive.in_set(WireSystems::Receive).run_if(wanted))
             .add_systems(PostUpdate, send.in_set(WireSystems::Send).run_if(playing))
             .add_systems(Last, quit.run_if(playing.and_then(on_message::<AppExit>)));
     }
@@ -132,12 +122,7 @@ fn playing(wire: NonSend<Wire>) -> bool {
 }
 
 /// Alone and not asked for anything, nothing runs.
-fn wanted(
-    wire: NonSend<Wire>,
-    open: Res<Messages<Open>>,
-    join: Res<Messages<Join>>,
-    leave: Res<Messages<Leave>>,
-) -> bool {
+fn wanted(wire: NonSend<Wire>, open: Res<Messages<Open>>, join: Res<Messages<Join>>, leave: Res<Messages<Leave>>) -> bool {
     wire.session.is_some() || !open.is_empty() || !join.is_empty() || !leave.is_empty()
 }
 
@@ -145,21 +130,9 @@ fn receive(world: &mut World) {
     let mut session = world.non_send_mut::<Wire>().session.take();
     let (leave, open, join) = world.resource_scope(|world, mut requests: Mut<Requests>| {
         (
-            requests
-                .leave
-                .read(world.resource::<Messages<Leave>>())
-                .count()
-                > 0,
-            requests
-                .open
-                .read(world.resource::<Messages<Open>>())
-                .last()
-                .cloned(),
-            requests
-                .join
-                .read(world.resource::<Messages<Join>>())
-                .last()
-                .cloned(),
+            requests.leave.read(world.resource::<Messages<Leave>>()).count() > 0,
+            requests.open.read(world.resource::<Messages<Open>>()).last().cloned(),
+            requests.join.read(world.resource::<Messages<Join>>()).last().cloned(),
         )
     });
     if (leave || open.is_some() || join.is_some())

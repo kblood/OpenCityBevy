@@ -13,8 +13,7 @@ use oc_net::wire::{Conditioner, DEFAULT_PORT, WirePlugin, WireSettings, WireStat
 use std::process::ExitCode;
 use std::time::Duration;
 
-const USAGE: &str =
-    "coop-probe host|join <address> [--seconds n] [--keep n] [--delay ms] [--loss percent]";
+const USAGE: &str = "coop-probe host|join <address> [--seconds n] [--keep n] [--delay ms] [--loss percent]";
 
 #[derive(Resource, Clone)]
 struct Options {
@@ -32,13 +31,7 @@ fn options() -> Option<Options> {
         "join" => false,
         _ => return None,
     };
-    let mut o = Options {
-        host,
-        address: args.next()?,
-        seconds: 20.0,
-        keep: 20,
-        conditioner: None,
-    };
+    let mut o = Options { host, address: args.next()?, seconds: 20.0, keep: 20, conditioner: None };
     let (mut delay, mut loss) = (0u64, 0.0f32);
     while let Some(flag) = args.next() {
         let value = args.next()?;
@@ -51,11 +44,8 @@ fn options() -> Option<Options> {
         }
     }
     if delay > 0 || loss > 0.0 {
-        o.conditioner = Some(Conditioner {
-            delay: Duration::from_millis(delay),
-            jitter: Duration::from_millis(delay / 10),
-            loss: loss / 100.0,
-        });
+        o.conditioner =
+            Some(Conditioner { delay: Duration::from_millis(delay), jitter: Duration::from_millis(delay / 10), loss: loss / 100.0 });
     }
     Some(o)
 }
@@ -83,19 +73,11 @@ fn main() -> ExitCode {
     };
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(
-            1.0 / 60.0,
-        ))),
-        bevy::log::LogPlugin {
-            level: bevy::log::Level::WARN,
-            ..default()
-        },
+        MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(1.0 / 60.0))),
+        bevy::log::LogPlugin { level: bevy::log::Level::WARN, ..default() },
         WirePlugin,
     ))
-    .insert_resource(WireSettings {
-        conditioner: options.conditioner,
-        ..default()
-    })
+    .insert_resource(WireSettings { conditioner: options.conditioner, ..default() })
     .insert_resource(options)
     .init_resource::<Seen>()
     .add_systems(Startup, start)
@@ -108,20 +90,10 @@ fn main() -> ExitCode {
 
 fn start(options: Res<Options>, mut open: MessageWriter<Open>, mut join: MessageWriter<Join>) {
     if options.host {
-        let port = options
-            .address
-            .rsplit_once(':')
-            .and_then(|(_, p)| p.parse().ok())
-            .unwrap_or(DEFAULT_PORT);
-        open.write(Open {
-            port,
-            name: "Host".into(),
-        });
+        let port = options.address.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(DEFAULT_PORT);
+        open.write(Open { port, name: "Host".into() });
     } else {
-        join.write(Join {
-            address: options.address.clone(),
-            name: "Guest".into(),
-        });
+        join.write(Join { address: options.address.clone(), name: "Guest".into() });
     }
 }
 
@@ -158,10 +130,7 @@ fn keep(
     let everybody = friends.0.iter().fold(0u8, |all, f| all | (1 << f.number)) & !(1 << me);
     if mine.is_empty() {
         for i in 0..=options.keep {
-            let id = NetId {
-                maker: me,
-                count: i + 1,
-            };
+            let id = NetId { maker: me, count: i + 1 };
             let mut entity = commands.spawn((id, Kept(me), walk(me, i, t), SeenBy(0), Mine(i)));
             if i > 0 && i % 4 == 0 {
                 entity.insert(ShownVehicle {
@@ -227,17 +196,8 @@ fn report(world: &mut World) {
         let stats = oc_net::wire::stats(world);
         let mut copies = world.query_filtered::<(), (With<NetId>, Without<SeenBy>)>();
         let copies = copies.iter(world).count();
-        let friends: Vec<String> = world
-            .resource::<Friends>()
-            .0
-            .iter()
-            .map(|f| {
-                format!(
-                    "{} {} ms ({:.0}, {:.0})",
-                    f.name, f.ping, f.at.x, f.at.z
-                )
-            })
-            .collect();
+        let friends: Vec<String> =
+            world.resource::<Friends>().0.iter().map(|f| format!("{} {} ms ({:.0}, {:.0})", f.name, f.ping, f.at.x, f.at.z)).collect();
         let side = *world.resource::<Side>();
         let mut seen = world.resource_mut::<Seen>();
         seen.second = now as u32;
@@ -258,17 +218,12 @@ fn report(world: &mut World) {
             received as f64 / 1000.0,
             friends.join(", ")
         );
-        world.write_message(SendWord {
-            to: None,
-            what: Word::Chat(format!("second {second}")),
-        });
+        world.write_message(SendWord { to: None, what: Word::Chat(format!("second {second}")) });
     }
     if now >= options.seconds {
         let seen = world.resource::<Seen>();
         let steady = seen.rates.get(3..).unwrap_or_default();
-        let mean = |pick: fn(&(u64, u64)) -> u64| {
-            steady.iter().map(pick).sum::<u64>() as f64 / steady.len().max(1) as f64 / 1000.0
-        };
+        let mean = |pick: fn(&(u64, u64)) -> u64| steady.iter().map(pick).sum::<u64>() as f64 / steady.len().max(1) as f64 / 1000.0;
         let pass = seen.came > 0 && seen.most_copies > 0 && seen.words > 0 && seen.cut.is_none();
         println!(
             "{}: {} came, {} copies at most, {} words heard, sent {:.1} KB/s and received {:.1} KB/s over {} steady seconds",
@@ -280,10 +235,6 @@ fn report(world: &mut World) {
             mean(|r| r.1),
             steady.len()
         );
-        world.write_message(if pass {
-            AppExit::Success
-        } else {
-            AppExit::error()
-        });
+        world.write_message(if pass { AppExit::Success } else { AppExit::error() });
     }
 }

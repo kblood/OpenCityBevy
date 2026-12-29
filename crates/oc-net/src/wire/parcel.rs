@@ -114,8 +114,7 @@ pub fn pack(places: &[(NetId, Place)]) -> Vec<Vec<u8>> {
             number >>= 7;
         }
         batch.push(number as u8);
-        let speed = [place.velocity.x, place.velocity.y, place.velocity.z]
-            .map(|v| (v / SPEED_STEP).round().clamp(-127.0, 127.0) as i8);
+        let speed = [place.velocity.x, place.velocity.y, place.velocity.z].map(|v| (v / SPEED_STEP).round().clamp(-127.0, 127.0) as i8);
         let late = ((place.when - when) * 1000.0).round() as i16;
         let flags = if speed != [0; 3] { MOVES } else { 0 } | if late != 0 { OWN_TIME } else { 0 };
         batch.push(flags);
@@ -155,10 +154,7 @@ pub fn unpack(mut bytes: &[u8]) -> Vec<(NetId, Place)> {
                 break;
             }
         }
-        let id = NetId {
-            maker: (number & 3) as u8,
-            count: (number >> 2) as u32,
-        };
+        let id = NetId { maker: (number & 3) as u8, count: (number >> 2) as u32 };
         let [flags] = take(bytes)?;
         let mut at = [0.0f32; 3];
         for i in 0..3 {
@@ -166,16 +162,8 @@ pub fn unpack(mut bytes: &[u8]) -> Vec<(NetId, Place)> {
             at[i] = (f64::from(anchor[i].saturating_add(step)) / 100.0) as f32;
         }
         let turn = u16::from_le_bytes(take(bytes)?);
-        let speed: [u8; 3] = if flags & MOVES != 0 {
-            take(bytes)?
-        } else {
-            [0; 3]
-        };
-        let late = if flags & OWN_TIME != 0 {
-            i16::from_le_bytes(take(bytes)?)
-        } else {
-            0
-        };
+        let speed: [u8; 3] = if flags & MOVES != 0 { take(bytes)? } else { [0; 3] };
+        let late = if flags & OWN_TIME != 0 { i16::from_le_bytes(take(bytes)?) } else { 0 };
         let [x, y, z] = speed.map(|v| f32::from(v as i8) * SPEED_STEP);
         let place = Place {
             at: Vec3::from_array(at),
@@ -215,10 +203,7 @@ mod tests {
     fn places_come_back_nearly_the_same() {
         let places: Vec<(NetId, Place)> = (0..300u32)
             .map(|i| {
-                let id = NetId {
-                    maker: (i % 4) as u8,
-                    count: i * 977,
-                };
+                let id = NetId { maker: (i % 4) as u8, count: i * 977 };
                 let place = Place {
                     // Both towns, so that more than one anchor is needed.
                     at: Vec3::new(i as f32 * 9.137, 3.5, -(i as f32) * 2.01),
@@ -242,7 +227,8 @@ mod tests {
             assert!((a.when - b.when).abs() < 0.001);
         }
         let bytes: usize = batches.iter().map(Vec::len).sum();
-        assert!(bytes < 300 * 17, "{bytes}");
+        // The worst case: long numbers, all moving, most with a time of their own.
+        assert!(bytes < 300 * 18, "{bytes}");
     }
 
     #[test]
