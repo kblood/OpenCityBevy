@@ -164,6 +164,10 @@ indexmap = { version = "2", default-features = false }
 # The version Bevy has; only for the icon of the window.
 winit = { version = "0.30", default-features = false }
 
+# The wire for co-op. A browser game plays alone.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oc-net = { workspace = true, features = ["wire"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgl2", "web"] }
 

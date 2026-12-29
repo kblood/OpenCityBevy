@@ -6,7 +6,6 @@
 use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
-    party::{PartyOrder, PartyState},
     bindings::{
         AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, NONE, RIDE, SIDES, SWIM, Side, WAYS, works_in,
     },
@@ -20,6 +19,7 @@ use oc_hud::{
         Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Pictured, Row, SECTIONS, SaveSlot, Section, Sheet, Track, draw_down,
         draw_loading, kind_at, map_places,
     },
+    party::{PartyOrder, PartyState},
     settings::{self, Settings},
     tips::{HINT, Moment, TIPS, Tips},
     view::*,

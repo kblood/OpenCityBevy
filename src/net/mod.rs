@@ -1,6 +1,8 @@
 //! Joins playing together to the game: what the menus ask of the net, what they show of it, who fills which street, and what a
 //! guest must not touch. The plan is in `docs/COOP.md`. Alone none of it does anything.
 
+mod baggage;
+
 use bevy::prelude::*;
 use oc_contract::{Body, Fixture, Notice, Owner, Person, Player, SaveRequest, Seated, Town, Turf};
 use oc_economy::plugin::Disk;
@@ -9,11 +11,12 @@ use oc_hud::{
     settings::Settings,
     wants::{AtTitle, NewGame, SaveBook},
 };
-use oc_sky::wants::Told;
 use oc_net::{
+    mirrors::{MirrorsPlugin, MirrorsSystems},
     protocol::{Mode, Rules},
     seam::{self, Came, Cut, Friends, GiveMoney, Join, Leave, Open, Scoreboard, Side, Went},
 };
+use oc_sky::wants::Told;
 
 /// The port of an open game, unless another is asked for.
 pub const PORT: u16 = 47800;
@@ -39,6 +42,10 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         seam::add(app);
+        app.add_plugins((MirrorsPlugin, baggage::BaggagePlugin));
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(oc_net::wire::WirePlugin);
+        app.add_systems(Update, baggage::holds.run_if(not(seam::alone)).before(MirrorsSystems).after(oc_contract::Phase::Show));
         app.init_resource::<Party>().init_resource::<NetAsk>().add_message::<PartyOrder>();
         app.world_mut().resource_mut::<Party>().available = cfg!(not(target_arch = "wasm32"));
         app.add_systems(PreUpdate, (turf.run_if(not(seam::alone)), no_turf.run_if(seam::alone).run_if(resource_exists::<Turf>)));

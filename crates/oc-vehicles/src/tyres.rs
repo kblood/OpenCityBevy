@@ -15,7 +15,7 @@ const WEAR_SPEED: f32 = 2.0;
 /// How strongly uneven drag turns the wheel, per unit of (newtons over a wheel's load).
 const PULL: f32 = 0.6;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tyre {
     pub damage: f32,
     /// 0 full, 1 flat.
@@ -87,7 +87,7 @@ pub struct Rolling {
 }
 
 /// In the order of [`Facts::wheels`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tyres(pub [Tyre; 4]);
 
 impl Tyres {

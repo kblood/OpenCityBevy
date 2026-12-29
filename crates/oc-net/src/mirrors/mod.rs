@@ -15,7 +15,7 @@ use crate::{
 };
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
 use oc_contract::{
-    Act, Body, Cast, Dead, Held, Keeper, Motion, OffRoad, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared, Vehicle,
+    Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared, Vehicle,
 };
 
 /// The [`Owner`] of a puppet.
@@ -212,7 +212,7 @@ type People<'w, 's> = Query<
         Has<Dead>,
         Has<Player>,
     ),
-    (Without<Cast>, Without<Vehicle>),
+    (Without<Cast>, Without<Vehicle>, Without<Fixture>),
 >;
 type Mirrors<'w, 's> =
     Query<'w, 's, (&'static mut Place, Option<&'static mut ShownPerson>, Option<&'static mut ShownVehicle>, &'static mut SeenBy)>;
