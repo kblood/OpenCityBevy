@@ -4,6 +4,17 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.82 · 29 December 2026
+
+Larkhaven, a second town across the bay.
+
+- A ferry sails from the new pier at the end of the mole to Larkhaven, two minutes away over open water. It costs $12. No road leads there, but your own boat or a helicopter gets there too.
+- Larkhaven has four quarters: Harrow Point, Saltmarket, Gannet Road and Larkfield. It has its own streets with names, traffic, people, parked cars and police, and it is on the map.
+- The taxi shift works over there with fares of that town, and a cab you phone for goes to the ferry and to the four quarters.
+- Out on the bay one sees farther, so the town grows out of the haze from halfway.
+- There are no shops, missions or hospital in Larkhaven yet. Who is badly hurt there wakes up in Port Wren.
+- A driver no longer stands in the street beside a car that has just come into the traffic. Cars were left empty there because of it, with a queue behind them.
+
 ## 0.5.81 · 29 December 2026
 
 The city comes and goes with you.
