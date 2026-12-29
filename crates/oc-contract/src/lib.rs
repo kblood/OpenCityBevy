@@ -499,7 +499,20 @@ impl Turf {
         let far = |p: Vec3| Vec2::new(p.x - at.x, p.z - at.z).length();
         self.others.iter().all(|&(other, bonus)| far(self.me) <= far(other) - bonus)
     }
+    /// [`Turf::mine`] for those who run without the net: where there is no turf, it is all theirs.
+    pub fn fills(turf: Option<&Turf>, at: Vec3) -> bool {
+        turf.is_none_or(|t| t.mine(at))
+    }
+    /// The same for a place on the ground.
+    pub fn fills_flat(turf: Option<&Turf>, at: Vec2) -> bool {
+        Self::fills(turf, Vec3::new(at.x, 0.0, at.y))
+    }
 }
+
+/// On somebody at a fixed post (a shopkeeper, a ranger) whom every machine makes for itself, so that its own counter and jobs work
+/// when a friend stands nearer. The net makes no mirror of such a person.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Fixture;
 
 // ---- components ---------------------------------------------------------------------------------------------------------
 
