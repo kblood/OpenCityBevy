@@ -144,7 +144,29 @@ pub fn hills() -> Graph {
     Graph::new(&hills_raw()).expect("the hill town is sound")
 }
 
+/// The made-up town of the tests, as `graph.json`: the one file that the traffic and the police tests both read.
+/// `tests/data/hill-town/graph.json` is written from `hills_generated` by the ignored test
+/// `write_the_hill_town_file`, and `the_shared_hill_town_file_is_what_its_generator_makes` keeps them the same.
+const HILLS_JSON: &str = include_str!("../../../tests/data/hill-town/graph.json");
+
 pub fn hills_raw() -> Raw {
+    serde_json::from_str(HILLS_JSON).expect("the hill town file is sound")
+}
+
+#[test]
+fn the_shared_hill_town_file_is_what_its_generator_makes() {
+    assert_eq!(serde_json::to_string_pretty(&hills_generated()).unwrap(), HILLS_JSON.trim_end());
+}
+
+/// Writes the shared file from its generator: `cargo test -p oc-traffic write_the_hill_town_file -- --ignored`.
+#[test]
+#[ignore]
+fn write_the_hill_town_file() {
+    let text = serde_json::to_string_pretty(&hills_generated()).unwrap() + "\n";
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/data/hill-town/graph.json"), text).unwrap();
+}
+
+fn hills_generated() -> Raw {
     let mut raw = Raw::default();
     ring(
         &mut raw,
@@ -176,6 +198,12 @@ pub fn hills_raw() -> Raw {
             (Vec2::new(-400.0, 100.0), 16.0),
             (Vec2::new(-600.0, 100.0), 0.0),
         ],
+    );
+    // A bridge over water: a loop 6 m up with no road beneath it.
+    ring(
+        &mut raw,
+        "lake",
+        &[(Vec2::new(400.0, -100.0), 6.0), (Vec2::new(600.0, -100.0), 6.0), (Vec2::new(600.0, 100.0), 6.0), (Vec2::new(400.0, 100.0), 6.0)],
     );
     raw
 }

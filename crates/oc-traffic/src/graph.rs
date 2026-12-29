@@ -11,7 +11,7 @@ use crate::{
     wants::{Approach, Axis},
 };
 use glam::Vec2;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Lanes shorter than this hold no car: whoever enters must also leave.
@@ -25,7 +25,7 @@ pub fn right_of(forward: Vec2) -> Vec2 {
 
 // ---- the file -----------------------------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum RawPoint {
     /// `y` is the height of the point, 0 when the file does not give one.
@@ -53,7 +53,7 @@ impl From<RawPoint> for Vec2 {
         }
     }
 }
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RawLane {
     pub id: String,
@@ -71,7 +71,7 @@ pub struct RawLane {
     pub lane_shift: i32,
     pub control: Option<[f32; 2]>,
 }
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct RawJunction {
     pub id: String,
@@ -80,13 +80,13 @@ pub struct RawJunction {
     pub incoming: Vec<String>,
     pub mode: String,
 }
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RawSpot {
     pub id: String,
     pub x: f32,
     pub z: f32,
 }
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct RawWalk {
     pub kind: String,
@@ -95,13 +95,13 @@ pub struct RawWalk {
     pub a: String,
     pub b: String,
 }
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct RawWalks {
     pub nodes: Vec<RawSpot>,
     pub edges: Vec<RawWalk>,
 }
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Raw {
     pub lanes: Vec<RawLane>,

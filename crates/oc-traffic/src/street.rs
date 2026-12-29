@@ -3639,6 +3639,26 @@ mod tests {
     }
 
     #[test]
+    fn a_car_on_the_bridge_over_water_stays_six_metres_up_all_the_way_round() {
+        let mut s = hills_street(9);
+        let lane_id = lane(&s, "lake:0");
+        let at = Vec2::new(500.0, -100.0);
+        let s0 = s.graph.edges[lane_id].path.project(at).0;
+        let id = s.add(0, lane_id, s0, 1.0).expect("a car goes onto the bridge over water");
+        let mut seen = 0;
+        // Round the loop of 800 m at 11 m/s and on: two minutes is enough for a turn at every corner.
+        for _ in 0..(120.0 / DT) as usize {
+            s.step(DT, &[], &[]);
+            if let Some(c) = s.cars.iter().find(|c| c.id == id) {
+                seen += 1;
+                assert!((c.y - 6.0).abs() < 0.05, "a car on the water bridge is at {} m, not 6", c.y);
+                assert!(c.at.x > 380.0 && c.at.x < 620.0 && c.at.y.abs() < 120.0, "off the bridge at {:?}", c.at);
+            }
+        }
+        assert!(seen > 900, "the car was on the bridge only {seen} steps");
+    }
+
+    #[test]
     fn ten_minutes_on_a_hill_and_under_bridges_flow_and_nobody_changes_level_by_mistake() {
         let mut s = hills_street(7);
         // Cars spawn 28 to 130 m from the middle: from here the road and the bridges are both in reach.

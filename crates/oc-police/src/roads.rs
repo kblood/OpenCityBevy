@@ -524,33 +524,32 @@ pub mod tests {
         assert!(round.length() >= 900.0);
     }
 
-    /// A lane 200 m long that rises 16 m (8%) from west to east, and a bridge deck 6 m up over a flat road,
-    /// both two metres apart in plan.
+    /// The made-up town of the tests, `tests/data/hill-town/graph.json`, which the traffic tests read too: a hill of
+    /// 8 % (the lane `hill:0`, from x = -587 at 1 m to x = -413 at 15 m), a bridge 6 m up over the road at (-200, -100), and
+    /// a bridge over water at x = 400 to 600.
     pub fn hill_and_bridge() -> String {
-        r#"{"lanes":[
-            {"id":"hill","kind":"lane","from":"a","to":"b","path":[{"x":-100,"z":0,"y":0},{"x":100,"z":0,"y":16}],"speedLimit":11.2},
-            {"id":"road","kind":"lane","from":"c","to":"d","path":[{"x":-100,"z":2,"y":0},{"x":100,"z":2,"y":0}],"speedLimit":11.2},
-            {"id":"deck","kind":"lane","from":"e","to":"f","path":[{"x":-100,"z":2,"y":6},{"x":100,"z":2,"y":6}],"speedLimit":11.2}
-        ]}"#
-        .to_string()
+        include_str!("../../../tests/data/hill-town/graph.json").to_string()
     }
 
     #[test]
     fn a_hill_gives_its_height_and_grade_and_a_bridge_its_own_level() {
         let roads = Roads::parse(&hill_and_bridge()).unwrap();
-        let hill = roads.edges.iter().find(|e| e.id == "hill").unwrap();
-        assert!((hill.path.height(100.0) - 8.0).abs() < 0.01, "{}", hill.path.height(100.0));
-        assert!((hill.path.grade(100.0) - 0.08).abs() < 1e-4, "{}", hill.path.grade(100.0));
-        // A car at the middle of the hill, at the height of the hill, is on the hill.
-        let mid = Vec2::new(0.0, 0.0);
-        let (h, g) = roads.road_at(mid, 8.0, 9.0);
-        assert!((h - 8.0).abs() < 0.01 && (g - 0.08).abs() < 1e-4, "{h} {g}");
-        // On the deck, two metres above the road under it, a car is on the deck, not the road.
-        let over = Vec2::new(0.0, 2.0);
-        assert!((roads.road_at(over, 6.0, 9.0).0 - 6.0).abs() < 0.01);
-        assert!(roads.road_at(over, 0.0, 9.0).0.abs() < 0.01);
+        let hill = roads.edges.iter().find(|e| e.id == "hill:0").unwrap();
+        let mid = hill.path.length() / 2.0;
+        assert!((hill.path.height(mid) - 8.0).abs() < 0.05, "{}", hill.path.height(mid));
+        assert!((hill.path.grade(mid) - 0.08).abs() < 1e-3, "{}", hill.path.grade(mid));
+        // A car in the middle of the hill, at the height of the hill, is on the hill.
+        let middle = Vec2::new(-500.0, -100.0);
+        let (h, g) = roads.road_at(middle, 8.0, 9.0);
+        assert!((h - 8.0).abs() < 0.05 && (g - 0.08).abs() < 1e-3, "{h} {g}");
+        // Where the bridge crosses the road, a car on the deck is on the deck, and one on the road is on the road.
+        let crossing = Vec2::new(-200.0, -100.0);
+        assert!((roads.road_at(crossing, 6.0, 9.0).0 - 6.0).abs() < 0.05);
+        assert!(roads.road_at(crossing, 0.0, 9.0).0.abs() < 0.05);
+        // The bridge over water has nothing beneath it, and it is 6 m up.
+        assert!((roads.road_at(Vec2::new(500.0, -100.0), 6.0, 9.0).0 - 6.0).abs() < 0.05);
         // Nothing near: flat, and no grade.
-        assert_eq!(roads.road_at(Vec2::new(0.0, 60.0), 0.0, 9.0), (0.0, 0.0));
+        assert_eq!(roads.road_at(Vec2::new(0.0, 900.0), 0.0, 9.0), (0.0, 0.0));
     }
 
     #[test]
