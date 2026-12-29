@@ -61,6 +61,8 @@ pub struct Plot {
     /// In pounds of the game's own money, as the other prices of the city.
     pub price: i64,
     pub clears: &'static [Clearing],
+    /// Whether the water of a harbour, a lake or the bay lies beside the plot, so that a jetty can stand there.
+    pub waterside: bool,
 }
 
 impl Plot {
@@ -112,6 +114,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Corridor,
         price: 1800,
         clears: &[Clearing { kind: "Site", x: -328.0, z: -269.0 }],
+        waterside: false,
     },
     Plot {
         id: "works-road",
@@ -126,6 +129,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Corridor,
         price: 1800,
         clears: &[Clearing { kind: "Site", x: -31.0, z: -267.0 }],
+        waterside: false,
     },
     Plot {
         id: "cellar-street",
@@ -140,6 +144,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Downtown,
         price: 2500,
         clears: &[Clearing { kind: "Site", x: 36.0, z: 221.0 }],
+        waterside: false,
     },
     Plot {
         id: "tide-gardens",
@@ -154,6 +159,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Downtown,
         price: 2200,
         clears: &[Clearing { kind: "Plots", x: 275.0, z: 26.0 }],
+        waterside: false,
     },
     Plot {
         id: "sawgrass-gap",
@@ -168,6 +174,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Downtown,
         price: 2500,
         clears: &[Clearing { kind: "Plots", x: 477.0, z: 155.0 }],
+        waterside: false,
     },
     // The plan puts it 46 m from the road, measured from its middle. From its front edge the lane is 9 m away, and it passes every check.
     Plot {
@@ -183,6 +190,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Midrise,
         price: 1400,
         clears: &[Clearing { kind: "Plots", x: -255.0, z: 235.0 }],
+        waterside: false,
     },
     // The plan puts it 45 m from the road, measured from its middle. From its front edge the lane is 6.5 m away, and it passes.
     Plot {
@@ -198,6 +206,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Suburb,
         price: 1000,
         clears: &[Clearing { kind: "Plots", x: 320.0, z: -226.0 }],
+        waterside: false,
     },
     Plot {
         id: "harrow-point",
@@ -213,6 +222,7 @@ pub const PLOTS: [Plot; 8] = [
         zone: Zone::Downtown,
         price: 2000,
         clears: &[],
+        waterside: false,
     },
 ];
 

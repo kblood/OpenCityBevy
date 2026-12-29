@@ -1,0 +1,646 @@
+//! Shapes: the boxes a building is made of on its plot, in the plot's own frame (`u` along the front, `v` into the plot, `y` up),
+//! with the places where somebody works or sleeps, and a walk over the boxes that says which of those places one can reach.
+//!
+//! Sizes follow the houses that exist: 0.2 m walls, 2.7 m ceilings, a 1.1 m by 2.15 m door (`oc-economy`'s `house.rs`), and the
+//! same kinds of thing in the rooms. Every storey has the same plan: a hall with the front door, a room on each side of it, and a
+//! back room with the stairs in its corners. Stairs are fifteen steps of 0.28 m, which is one storey of 2.9 m.
+
+use crate::plots::{Plot, SETBACK};
+use crate::shells::{Build, GARAGE_SLOTS, Roof, Shell, Use};
+use std::collections::VecDeque;
+
+pub const WALL: f32 = 0.2;
+pub const HIGH: f32 = 2.7;
+pub const SLAB: f32 = 0.2;
+pub const STOREY: f32 = HIGH + SLAB;
+pub const DOOR_W: f32 = 1.1;
+pub const DOOR_H: f32 = 2.15;
+/// The width of the hall, from wall to wall inside.
+pub const HALL: f32 = 2.2;
+/// From the inside of the front wall to the back wall of the front rooms.
+pub const FRONT_ZONE: f32 = 4.4;
+pub const STAIR_W: f32 = 0.9;
+pub const STEPS: usize = 15;
+pub const STEP_RUN: f32 = 0.28;
+pub const RISE: f32 = STOREY / STEPS as f32;
+/// The grid the walk uses, in metres. Thin walls are wide enough to be seen on it.
+pub const CELL: f32 = 0.2;
+/// The most a step up or down one may be.
+pub const CLIMB: f32 = 0.2;
+/// The head room a person needs on the grid.
+pub const HEAD: f32 = 2.0;
+/// Garage places: how far they go back from the front edge, and how high their walls are.
+pub const GARAGE_DEEP: f32 = 5.5;
+pub const GARAGE_HIGH: f32 = 2.5;
+/// Stone walls along the sides, which stand over the plot's edge.
+pub const BOUNDARY_HIGH: f32 = 1.8;
+/// The walls of the workshop.
+pub const WORKSHOP_HIGH: f32 = 2.6;
+
+pub const WALL_C: u32 = 0xe9e5da;
+pub const TRIM_C: u32 = 0x33383c;
+pub const ROOF_C: u32 = 0x3b3f43;
+pub const PITCHED_C: u32 = 0x5b7480;
+pub const DOOR_C: u32 = 0x7a4a2c;
+pub const GLASS_C: u32 = 0x2b3a44;
+pub const STONE_C: u32 = 0x8d8a82;
+pub const GARAGE_C: u32 = 0xa7a296;
+pub const WOOD_C: u32 = 0x8b6a48;
+pub const HOARD_C: u32 = 0xd9b13c;
+pub const VAN_C: u32 = 0x2f6f6b;
+pub const CRANE_C: u32 = 0xe0a030;
+pub const WATER_C: u32 = 0x4f7f8f;
+pub const RIM_C: u32 = 0xb9ad93;
+pub const FLOOR_C: u32 = 0x9c8f7c;
+pub const FITTING_C: u32 = 0x6b5a48;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// Floors and foundations: one can stand on them.
+    Slab,
+    /// A step of a stair: one can climb it.
+    Stair,
+    /// Walls of a house, its partitions, the lintels over doors, the walls of the garage and workshop.
+    Wall,
+    /// Stone walls along the plot's sides.
+    Boundary,
+    /// The site hoarding, taken down at the end.
+    Hoarding,
+    /// Things one walks round: beds, counters, the bar, the fridge, the cabinet, the shelves.
+    Fitting,
+    /// The van and the crane.
+    Machine,
+    /// The rim of a pool.
+    Pool,
+    /// The water in a pool: one does not walk in it.
+    Water,
+    /// A door leaf, which opens for whoever comes.
+    Door,
+    /// Glass in a window.
+    Window,
+    /// A roof, far above where one walks.
+    Roof,
+}
+
+impl Role {
+    /// Whether it stops somebody on foot, at the height of one's head.
+    pub fn blocks(self) -> bool {
+        !matches!(self, Role::Slab | Role::Stair | Role::Door | Role::Window | Role::Roof | Role::Water)
+    }
+}
+
+/// A box, from `min` to `max`, in (u, y, v).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub role: Role,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub colour: u32,
+}
+
+impl Part {
+    fn new(role: Role, u: [f32; 2], y: [f32; 2], v: [f32; 2], colour: u32) -> Part {
+        Part { role, min: [u[0], y[0], v[0]], max: [u[1], y[1], v[1]], colour }
+    }
+    pub fn centre(&self) -> [f32; 3] {
+        [0, 1, 2].map(|i| (self.min[i] + self.max[i]) / 2.0)
+    }
+    /// Whether the box covers the point, in (u, v), with some slack.
+    fn covers(&self, u: f32, v: f32, slack: f32) -> bool {
+        u >= self.min[0] - slack && u <= self.max[0] + slack && v >= self.min[2] - slack && v <= self.max[2] + slack
+    }
+}
+
+/// The parts of a building by what makes them: a stage of the work builds one of these at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Tag {
+    /// The site hoarding that goes round the plot, not at the driveway.
+    Hoarding,
+    /// The foundation slab and the walls of the ground floor.
+    Ground,
+    /// The walls and the floor of a storey above the ground: `1` or `2`.
+    Storey(u8),
+    /// The stairs up to the storey after this one: `0` for the first flight, `1` for the second.
+    Stairs(u8),
+    Roof,
+    /// A garage place, by its slot in `GARAGE_SLOTS`.
+    Garage(u8),
+    Workshop,
+    Pool,
+    /// The stone wall on the left, the right or the back: `0`, `1`, `2`.
+    Side(u8),
+    /// Things put in the rooms of the ground floor.
+    Fitting(Fit),
+    /// The van and the crane, while the crew is at work.
+    Van,
+    Crane,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Fit {
+    Bed,
+    Wardrobe,
+    Fridge,
+    Cabinet,
+    Counter,
+    Till,
+    Bar,
+    Dance,
+    Shelves,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub tag: Tag,
+    pub part: Part,
+}
+
+/// A place somebody goes to, on the plot: where a person stands, and which storey.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub name: String,
+    pub u: f32,
+    pub v: f32,
+    pub storey: u8,
+}
+
+/// Where the front wall of the shell stands, in the plot's `v`: its outer face.
+pub fn front_v(plot: &Plot) -> f32 {
+    -plot.deep / 2.0 + SETBACK
+}
+
+/// The walls, floors, stairs and fittings of a build on the plot, each tagged by what it is part of, and the places in it.
+#[derive(Clone, Debug, Default)]
+pub struct Shape {
+    pub pieces: Vec<Piece>,
+    pub places: Vec<Place>,
+}
+
+impl Shape {
+    pub fn parts(&self) -> impl Iterator<Item = &Part> {
+        self.pieces.iter().map(|p| &p.part)
+    }
+    pub fn place(&self, name: &str) -> Option<&Place> {
+        self.places.iter().find(|p| p.name == name)
+    }
+}
+
+fn push(out: &mut Vec<Piece>, tag: Tag, part: Part) {
+    out.push(Piece { tag, part });
+}
+
+/// A wall along `v` (a partition or a side), with openings along `v`, each with a door leaf and a lintel over it.
+#[allow(clippy::too_many_arguments)]
+fn wall_along_v(out: &mut Vec<Piece>, tag: Tag, u: [f32; 2], v: [f32; 2], y: [f32; 2], gaps: &[[f32; 2]], colour: u32, door: bool) {
+    let mut at = v[0];
+    for g in gaps {
+        push(out, tag, Part::new(Role::Wall, u, [y[0], y[1]], [at, g[0]], colour));
+        at = g[1];
+    }
+    push(out, tag, Part::new(Role::Wall, u, [y[0], y[1]], [at, v[1]], colour));
+    for g in gaps {
+        push(out, tag, Part::new(Role::Wall, u, [y[0] + DOOR_H, y[1]], *g, colour));
+        if door {
+            let mid = (u[0] + u[1]) / 2.0;
+            push(out, tag, Part::new(Role::Door, [mid - 0.03, mid + 0.03], [y[0], y[0] + DOOR_H], *g, DOOR_C));
+        }
+    }
+}
+
+/// A wall along `u` (the front or back), with openings along `u`.
+#[allow(clippy::too_many_arguments)]
+fn wall_along_u(out: &mut Vec<Piece>, tag: Tag, v: [f32; 2], u: [f32; 2], y: [f32; 2], gaps: &[[f32; 2]], colour: u32, door: bool) {
+    let mut at = u[0];
+    for g in gaps {
+        push(out, tag, Part::new(Role::Wall, [at, g[0]], [y[0], y[1]], v, colour));
+        at = g[1];
+    }
+    push(out, tag, Part::new(Role::Wall, [at, u[1]], [y[0], y[1]], v, colour));
+    for g in gaps {
+        push(out, tag, Part::new(Role::Wall, [g[0], g[1]], [y[0] + DOOR_H, y[1]], v, colour));
+        if door {
+            let mid = (v[0] + v[1]) / 2.0;
+            push(out, tag, Part::new(Role::Door, *g, [y[0], y[0] + DOOR_H], [mid - 0.03, mid + 0.03], DOOR_C));
+        }
+    }
+}
+
+/// The floor of a storey: the inner rectangle `[u0, u1, v0, v1]`, without the holes of the stairs.
+fn minus(r: [f32; 4], h: [f32; 4]) -> Vec<[f32; 4]> {
+    let overlaps = h[0] < r[1] && r[0] < h[1] && h[2] < r[3] && r[2] < h[3];
+    if !overlaps {
+        return vec![r];
+    }
+    let mut out = Vec::new();
+    if h[3] < r[3] {
+        out.push([r[0], r[1], h[3], r[3]]);
+    }
+    if r[2] < h[2] {
+        out.push([r[0], r[1], r[2], h[2]]);
+    }
+    let (v0, v1) = (h[2].max(r[2]), h[3].min(r[3]));
+    if r[0] < h[0] {
+        out.push([r[0], h[0], v0, v1]);
+    }
+    if h[1] < r[1] {
+        out.push([h[1], r[1], v0, v1]);
+    }
+    out
+}
+
+/// The stair footprints: `A` climbs from the ground floor to the first storey, `B` from the first to the second.
+fn stair_footprint(iu0: f32, iu1: f32, b0: f32, which: u8) -> [f32; 4] {
+    let run = STEPS as f32 * STEP_RUN;
+    if which == 0 { [iu0, iu0 + STAIR_W, b0, b0 + run] } else { [iu1 - STAIR_W, iu1, b0, b0 + run] }
+}
+
+/// Everything a build puts on the plot.
+pub fn shape(plot: &Plot, build: &Build) -> Shape {
+    let mut pieces = Vec::new();
+    let mut places = Vec::new();
+    let (cw, cd) = (plot.wide, plot.deep);
+    // The back wall of the shell: where the back garden starts. Without a shell nothing stands there, so the default depth is used.
+    let vb = front_v(plot) + build.shell.map_or(Shell::S, |s| s).size().1;
+    if let Some(shell) = build.shell {
+        house(plot, shell, build, &mut pieces, &mut places);
+    }
+    // Garage places: side walls, the back wall and a roof, open at the front.
+    for (i, (sign, a, b)) in GARAGE_SLOTS.iter().enumerate().take(build.garages as usize) {
+        let (u0, u1) = if *sign > 0.0 { (*a, *b) } else { (-*b, -*a) };
+        let v = [-cd / 2.0 + 0.5, -cd / 2.0 + 0.5 + GARAGE_DEEP];
+        let tag = Tag::Garage(i as u8);
+        push(&mut pieces, tag, Part::new(Role::Wall, [u0, u0 + WALL], [0.0, GARAGE_HIGH], v, GARAGE_C));
+        push(&mut pieces, tag, Part::new(Role::Wall, [u1 - WALL, u1], [0.0, GARAGE_HIGH], v, GARAGE_C));
+        push(&mut pieces, tag, Part::new(Role::Wall, [u0, u1], [0.0, GARAGE_HIGH], [v[1] - WALL, v[1]], GARAGE_C));
+        push(&mut pieces, tag, Part::new(Role::Roof, [u0, u1], [GARAGE_HIGH, GARAGE_HIGH + SLAB], v, ROOF_C));
+        places.push(Place { name: format!("garage {}", i + 1), u: (u0 + u1) / 2.0, v: v[0] + 2.0, storey: 0 });
+    }
+    // The stone walls on the sides and at the back, which never close the driveway.
+    {
+        let sides = [
+            (build.walls.left, [-cw / 2.0, -cw / 2.0 + WALL], [-cd / 2.0, cd / 2.0]),
+            (build.walls.right, [cw / 2.0 - WALL, cw / 2.0], [-cd / 2.0, cd / 2.0]),
+        ];
+        for (i, (on, u, v)) in sides.into_iter().enumerate() {
+            if on {
+                push(&mut pieces, Tag::Side(i as u8), Part::new(Role::Boundary, u, [0.0, BOUNDARY_HIGH], v, STONE_C));
+            }
+        }
+        if build.walls.back {
+            push(
+                &mut pieces,
+                Tag::Side(2),
+                Part::new(Role::Boundary, [-cw / 2.0, cw / 2.0], [0.0, BOUNDARY_HIGH], [cd / 2.0 - WALL, cd / 2.0], STONE_C),
+            );
+        }
+    }
+    if build.workshop {
+        workshop(plot, vb, &mut pieces, &mut places);
+    }
+    if build.pool {
+        pool(vb, &mut pieces, &mut places);
+    }
+    Shape { pieces, places }
+}
+
+fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places: &mut Vec<Place>) {
+    let (w, d) = shell.size();
+    let (hw, vf) = (w / 2.0, front_v(plot));
+    let vb = vf + d;
+    let (iu0, iu1, iv0, iv1) = (-hw + WALL, hw - WALL, vf + WALL, vb - WALL);
+    let hall = HALL / 2.0;
+    let fz = iv0 + FRONT_ZONE;
+    let b0 = fz + WALL;
+    let storeys = build.floors + 1;
+    let top = storeys as f32 * STOREY;
+    let front_gap = [-DOOR_W / 2.0, DOOR_W / 2.0];
+    let room_gap = [iv0 + 0.6, iv0 + 0.6 + DOOR_W];
+    let win = hw - 1.2;
+
+    for s in 0..storeys {
+        let y0 = s as f32 * STOREY;
+        let y = [y0, y0 + HIGH];
+        let tag = if s == 0 { Tag::Ground } else { Tag::Storey(s) };
+        // Outer walls: the front has the door on the ground floor, and a window either side on every storey.
+        let front_door: &[[f32; 2]] = if s == 0 { std::slice::from_ref(&front_gap) } else { &[] };
+        wall_along_u(out, tag, [vf, vf + WALL], [-hw, hw], y, front_door, WALL_C, s == 0);
+        wall_along_u(out, tag, [vb - WALL, vb], [-hw, hw], y, &[], WALL_C, false);
+        wall_along_v(out, tag, [-hw, -hw + WALL], [vf, vb], y, &[], WALL_C, false);
+        wall_along_v(out, tag, [hw - WALL, hw], [vf, vb], y, &[], WALL_C, false);
+        for x in [-win, win] {
+            push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vf - 0.02, vf], GLASS_C));
+            push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vb, vb + 0.02], GLASS_C));
+        }
+        // Partitions: the hall's two sides with a door each into the front rooms, and the back wall of the front rooms with its door.
+        wall_along_v(out, tag, [-hall - WALL, -hall], [iv0, fz], y, &[room_gap], WALL_C, true);
+        wall_along_v(out, tag, [hall, hall + WALL], [iv0, fz], y, &[room_gap], WALL_C, true);
+        wall_along_u(out, tag, [fz, fz + WALL], [-hw, hw], y, &[front_gap], WALL_C, true);
+        // The slab under the storey, with the holes for the stairs that come up through it.
+        if s == 0 {
+            push(out, Tag::Ground, Part::new(Role::Slab, [iu0, iu1], [-SLAB, 0.0], [iv0, iv1], FLOOR_C));
+        } else {
+            let hole = if s == 1 {
+                Some(stair_footprint(iu0, iu1, b0, 0))
+            } else if s == 2 {
+                Some(stair_footprint(iu0, iu1, b0, 1))
+            } else {
+                None
+            };
+            let mut rects = vec![[iu0, iu1, iv0, iv1]];
+            if let Some(h) = hole {
+                rects = minus([iu0, iu1, iv0, iv1], h);
+            }
+            for r in rects {
+                push(out, tag, Part::new(Role::Slab, [r[0], r[1]], [y0 - SLAB, y0], [r[2], r[3]], FLOOR_C));
+            }
+        }
+        // The roof of the top storey is the slab above it, added below with the roof.
+    }
+    // Stairs: the first flight rises from the ground floor in the back room's left corner; the second in the right corner from the first storey.
+    if build.floors >= 1 {
+        let f = stair_footprint(iu0, iu1, b0, 0);
+        for k in 1..=STEPS {
+            let (v0, v1) = (b0 + (k - 1) as f32 * STEP_RUN, b0 + k as f32 * STEP_RUN);
+            push(out, Tag::Stairs(0), Part::new(Role::Stair, [f[0], f[1]], [0.0, k as f32 * RISE], [v0, v1], FLOOR_C));
+        }
+    }
+    if build.floors >= 2 {
+        let f = stair_footprint(iu0, iu1, b0, 1);
+        for k in 1..=STEPS {
+            let (v0, v1) = (b0 + (k - 1) as f32 * STEP_RUN, b0 + k as f32 * STEP_RUN);
+            push(out, Tag::Stairs(1), Part::new(Role::Stair, [f[0], f[1]], [STOREY, STOREY + k as f32 * RISE], [v0, v1], FLOOR_C));
+        }
+    }
+    // Roof: flat, or stepped in four layers to read as pitched.
+    let tag = Tag::Roof;
+    match build.roof {
+        Some(Roof::Flat) => push(out, tag, Part::new(Role::Roof, [-hw - 0.2, hw + 0.2], [top - SLAB, top], [vf - 0.2, vb + 0.2], ROOF_C)),
+        Some(Roof::Pitched) => {
+            for k in 0..4 {
+                let inset = 0.5 * k as f32;
+                let y = top + 0.4 * k as f32;
+                push(
+                    out,
+                    tag,
+                    Part::new(
+                        Role::Roof,
+                        [-hw - 0.4 + inset, hw + 0.4 - inset],
+                        [y, y + 0.4],
+                        [vf - 0.4 + inset, vb + 0.4 - inset],
+                        PITCHED_C,
+                    ),
+                );
+            }
+        }
+        None => {}
+    }
+    // Places, and the fittings on the ground floor.
+    let lw = [-hw + WALL, -hall - WALL];
+    let rw = [hall + WALL, hw - WALL];
+    places.push(Place { name: "front door".into(), u: 0.0, v: vf - 0.6, storey: 0 });
+    places.push(Place { name: "hall".into(), u: 0.0, v: iv0 + 2.5, storey: 0 });
+    for s in 0..storeys {
+        places.push(Place { name: format!("left room {s}"), u: (lw[0] + lw[1]) / 2.0, v: iv0 + 3.0, storey: s });
+        places.push(Place { name: format!("right room {s}"), u: (rw[0] + rw[1]) / 2.0, v: iv0 + 3.0, storey: s });
+        places.push(Place { name: format!("back room {s}"), u: 0.0, v: b0 + 2.5, storey: s });
+    }
+    if let Some(usage) = build.fitting {
+        fittings(usage, build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
+    } else if build.store {
+        store(build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
+    }
+}
+
+/// `f` is `[iu0, iu1, iv0, iv1, fz, b0, hall, hw]`.
+fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, places: &mut Vec<Place>) {
+    let [iu0, iu1, iv0, iv1, fz, b0, hall, hw] = f;
+    match usage {
+        Use::Home => {
+            // Bed and wardrobe in the back room, the fridge in the right room, the cabinet for guns in the left room.
+            let tag = Tag::Fitting(Fit::Bed);
+            push(out, tag, Part::new(Role::Fitting, [iu1 - 1.8, iu1 - 0.2], [0.0, 0.6], [iv1 - 2.2, iv1 - 0.2], WOOD_C));
+            push(
+                out,
+                Tag::Fitting(Fit::Wardrobe),
+                Part::new(Role::Fitting, [iu0 + 1.1, iu0 + 1.7], [0.0, 2.0], [iv1 - 0.8, iv1 - 0.2], WOOD_C),
+            );
+            push(
+                out,
+                Tag::Fitting(Fit::Fridge),
+                Part::new(Role::Fitting, [hall + WALL + 0.1, hall + WALL + 0.8], [0.0, 1.8], [fz - 0.9, fz - 0.2], FITTING_C),
+            );
+            push(
+                out,
+                Tag::Fitting(Fit::Cabinet),
+                Part::new(Role::Fitting, [-hw + WALL + 0.1, -hw + WALL + 0.6], [0.0, 1.9], [iv0 + 1.2, iv0 + 2.4], WOOD_C),
+            );
+            places.push(Place { name: "bed".into(), u: iu1 - 1.0, v: iv1 - 3.0, storey: 0 });
+            places.push(Place { name: "wardrobe".into(), u: iu0 + 1.4, v: iv1 - 1.2, storey: 0 });
+            places.push(Place { name: "fridge".into(), u: hall + WALL + 0.45, v: fz - 1.3, storey: 0 });
+            places.push(Place { name: "cabinet".into(), u: -hw + WALL + 1.2, v: iv0 + 2.8, storey: 0 });
+        }
+        Use::Shop => {
+            // A counter across the left room with a till on it; the customers stand in front of it.
+            push(
+                out,
+                Tag::Fitting(Fit::Counter),
+                Part::new(Role::Fitting, [-hw + WALL + 0.4, -hw + WALL + 1.6], [0.0, 1.0], [iv0 + 0.4, iv0 + 1.0], WOOD_C),
+            );
+            push(
+                out,
+                Tag::Fitting(Fit::Till),
+                Part::new(Role::Fitting, [-hw + WALL + 0.7, -hw + WALL + 1.1], [1.0, 1.2], [iv0 + 0.5, iv0 + 0.8], FITTING_C),
+            );
+            places.push(Place { name: "counter".into(), u: -hw + WALL + 1.0, v: iv0 + 1.6, storey: 0 });
+        }
+        Use::Club => {
+            // A bar in the left room, and a dance floor marked out in the back room.
+            push(
+                out,
+                Tag::Fitting(Fit::Bar),
+                Part::new(Role::Fitting, [-hw + WALL + 0.4, -hall - WALL - 0.4], [0.0, 1.1], [iv0 + 0.4, iv0 + 1.0], WOOD_C),
+            );
+            push(
+                out,
+                Tag::Fitting(Fit::Dance),
+                Part::new(Role::Fitting, [iu0 + 1.2, iu1 - 0.4], [0.0, 0.02], [b0 + 1.0, b0 + 3.5], FLOOR_C),
+            );
+            places.push(Place { name: "bar".into(), u: -hw + WALL + 1.0, v: iv0 + 1.6, storey: 0 });
+            places.push(Place { name: "dance floor".into(), u: iu0 + 2.5, v: b0 + 2.25, storey: 0 });
+        }
+    }
+    if store_room {
+        store(true, f, out, places);
+    }
+}
+
+fn store(on: bool, f: [f32; 8], out: &mut Vec<Piece>, places: &mut Vec<Place>) {
+    if !on {
+        return;
+    }
+    let [_, _, iv0, _, _, _, hall, hw] = f;
+    // Shelves along the outer wall of the right room, and a place to stand in front of them.
+    push(
+        out,
+        Tag::Fitting(Fit::Shelves),
+        Part::new(Role::Fitting, [hw - WALL - 0.5, hw - WALL - 0.1], [0.0, 2.0], [iv0 + 0.3, iv0 + 3.5], WOOD_C),
+    );
+    places.push(Place { name: "store room".into(), u: hall + WALL + 0.9, v: iv0 + 2.0, storey: 0 });
+}
+
+fn workshop(plot: &Plot, vb: f32, out: &mut Vec<Piece>, places: &mut Vec<Place>) {
+    let _ = plot;
+    let (u0, u1) = (-3.0, 3.0);
+    let (v0, v1) = (vb + 1.0, vb + 5.0);
+    let tag = Tag::Workshop;
+    push(out, tag, Part::new(Role::Slab, [u0, u1], [-SLAB, 0.0], [v0, v1], FLOOR_C));
+    push(out, tag, Part::new(Role::Wall, [u0, u1], [0.0, WORKSHOP_HIGH], [v0, v0 + WALL], WALL_C));
+    push(out, tag, Part::new(Role::Wall, [u0, u1], [0.0, WORKSHOP_HIGH], [v1 - WALL, v1], WALL_C));
+    push(out, tag, Part::new(Role::Wall, [u0, u0 + WALL], [0.0, WORKSHOP_HIGH], [v0, v1], WALL_C));
+    // The right wall has the door, which faces the back garden.
+    wall_along_v(out, tag, [u1 - WALL, u1], [v0, v1], [0.0, WORKSHOP_HIGH], &[[v0 + 0.6, v0 + 0.6 + DOOR_W]], WALL_C, true);
+    push(out, tag, Part::new(Role::Roof, [u0 - 0.2, u1 + 0.2], [WORKSHOP_HIGH, WORKSHOP_HIGH + SLAB], [v0 - 0.2, v1 + 0.2], ROOF_C));
+    places.push(Place { name: "workshop".into(), u: 0.0, v: v0 + 2.0, storey: 0 });
+}
+
+fn pool(vb: f32, out: &mut Vec<Piece>, places: &mut Vec<Place>) {
+    let (u0, u1, v0, v1) = (-1.6, 1.6, vb + 1.2, vb + 6.8);
+    let tag = Tag::Pool;
+    push(out, tag, Part::new(Role::Pool, [u0, u1], [0.0, 0.6], [v0, v0 + 0.3], RIM_C));
+    push(out, tag, Part::new(Role::Pool, [u0, u1], [0.0, 0.6], [v1 - 0.3, v1], RIM_C));
+    push(out, tag, Part::new(Role::Pool, [u0, u0 + 0.3], [0.0, 0.6], [v0, v1], RIM_C));
+    push(out, tag, Part::new(Role::Pool, [u1 - 0.3, u1], [0.0, 0.6], [v0, v1], RIM_C));
+    push(out, tag, Part::new(Role::Water, [u0 + 0.3, u1 - 0.3], [-1.5, -0.3], [v0 + 0.3, v1 - 0.3], WATER_C));
+    places.push(Place { name: "pool deck".into(), u: 2.2, v: vb + 4.0, storey: 0 });
+}
+
+/// Which storey a floor surface at height `top` belongs to.
+fn storey_of(top: f32) -> usize {
+    (((top + 0.05) / STOREY).floor().max(0.0) as usize).min(2)
+}
+
+/// The walk over the plot: which cells, on which storey, one can stand on, and which of them one reaches from `from`.
+pub struct Walk {
+    u0: f32,
+    v0: f32,
+    nu: usize,
+    nv: usize,
+    reached: Vec<bool>,
+}
+
+impl Walk {
+    fn cell(&self, u: f32, v: f32) -> Option<usize> {
+        let i = ((u - self.u0) / CELL).floor();
+        let j = ((v - self.v0) / CELL).floor();
+        (i >= 0.0 && j >= 0.0 && (i as usize) < self.nu && (j as usize) < self.nv).then(|| j as usize * self.nu + i as usize)
+    }
+
+    /// Whether one reaches the place at (u, v) on the storey from the start of the walk.
+    pub fn reaches(&self, u: f32, v: f32, storey: u8) -> bool {
+        self.cell(u, v).is_some_and(|c| self.reached[c * 3 + storey as usize])
+    }
+
+    /// How many grid cells one reaches, on any storey: a rough measure of how much of the plot is open.
+    pub fn reached_cells(&self) -> usize {
+        self.reached.iter().filter(|r| **r).count()
+    }
+}
+
+/// Walks the plot from `from` (in the plot's frame): every cell is a place one can stand on if the floor is there, nothing blocks
+/// it at head height, and one can step to it from the cell one is on. The pavement in front of the plot is walkable.
+pub fn walk(plot: &Plot, shape: &Shape, from: [f32; 2]) -> Walk {
+    let (u0, v0) = (-plot.wide / 2.0 - 1.0, -plot.deep / 2.0 - plot.drive - 1.0);
+    let (u1, v1) = (plot.wide / 2.0 + 1.0, plot.deep / 2.0 + 1.0);
+    let nu = ((u1 - u0) / CELL).ceil() as usize;
+    let nv = ((v1 - v0) / CELL).ceil() as usize;
+    let n = nu * nv;
+    let mut height: Vec<[Option<f32>; 3]> = vec![[None; 3]; n];
+    let mut blockers: Vec<Vec<(f32, f32)>> = vec![Vec::new(); n];
+    let mut water = vec![false; n];
+    let mut w = Walk { u0, v0, nu, nv, reached: vec![false; n * 3] };
+
+    for j in 0..nv {
+        for i in 0..nu {
+            let (u, v) = (u0 + (i as f32 + 0.5) * CELL, v0 + (j as f32 + 0.5) * CELL);
+            let inside = u.abs() <= plot.wide / 2.0 && v.abs() <= plot.deep / 2.0;
+            let pavement = v < -plot.deep / 2.0;
+            if inside || pavement {
+                height[j * nu + i][0] = Some(0.0);
+            }
+        }
+    }
+    let cells_of = |p: &Part| {
+        let a0 = ((p.min[0] - u0) / CELL).floor().max(0.0) as usize;
+        let a1 = (((p.max[0] - u0) / CELL).ceil().max(0.0) as usize).min(nu);
+        let b0 = ((p.min[2] - v0) / CELL).floor().max(0.0) as usize;
+        let b1 = (((p.max[2] - v0) / CELL).ceil().max(0.0) as usize).min(nv);
+        (a0..a1).flat_map(move |i| (b0..b1).map(move |j| j * nu + i)).collect::<Vec<usize>>()
+    };
+    for piece in &shape.pieces {
+        let p = &piece.part;
+        for c in cells_of(p) {
+            match p.role {
+                Role::Slab => {
+                    let s = storey_of(p.max[1]);
+                    let h = &mut height[c][s];
+                    *h = Some(h.map_or(p.max[1], |old| old.max(p.max[1])));
+                }
+                Role::Stair => {
+                    // Each step is one tread: a cell stands at the step its centre is on, so a climb is one step high.
+                    let (i, j) = (c % nu, c / nu);
+                    let cu = u0 + (i as f32 + 0.5) * CELL;
+                    let cv = v0 + (j as f32 + 0.5) * CELL;
+                    if cu >= p.min[0] && cu < p.max[0] && cv >= p.min[2] && cv < p.max[2] {
+                        let s = storey_of(p.max[1]);
+                        height[c][s] = Some(p.max[1]);
+                    }
+                }
+                Role::Water => water[c] = true,
+                r if r.blocks() => blockers[c].push((p.min[1], p.max[1])),
+                _ => {}
+            }
+        }
+    }
+    let walkable = |c: usize, s: usize, h: f32| -> bool {
+        !water[c] && !blockers[c].iter().any(|(bottom, top)| *bottom < h + HEAD && *top > h + 0.4) && height[c][s].is_some()
+    };
+    let Some(start) = w.cell(from[0], from[1]) else { return w };
+    if !walkable(start, 0, 0.0) {
+        return w;
+    }
+    let mut queue = VecDeque::new();
+    w.reached[start * 3] = true;
+    queue.push_back((start, 0usize));
+    while let Some((c, s)) = queue.pop_front() {
+        let h = height[c][s].unwrap_or(0.0);
+        let (i, j) = (c % nu, c / nu);
+        let mut next = Vec::with_capacity(4);
+        if i > 0 {
+            next.push(c - 1);
+        }
+        if i + 1 < nu {
+            next.push(c + 1);
+        }
+        if j > 0 {
+            next.push(c - nu);
+        }
+        if j + 1 < nv {
+            next.push(c + nu);
+        }
+        for d in next {
+            for t in 0..3 {
+                let Some(hd) = height[d][t] else { continue };
+                if (hd - h).abs() <= CLIMB && walkable(d, t, hd) && !w.reached[d * 3 + t] {
+                    w.reached[d * 3 + t] = true;
+                    queue.push_back((d, t));
+                }
+            }
+        }
+    }
+    w
+}
+
+/// Whether a box covers a point of the plot's frame, within the slack. Used to place people on the ground.
+pub fn covered(shape: &Shape, u: f32, v: f32, slack: f32) -> bool {
+    shape.parts().any(|p| p.role.blocks() && p.covers(u, v, slack))
+}

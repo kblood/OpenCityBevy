@@ -2,6 +2,10 @@
 //! the building goes through, and what is saved. No engine here; the plugin, if there is one, lives behind the feature `game`.
 
 pub mod plots;
+pub mod shape;
+pub mod shells;
 
 #[cfg(test)]
 mod city_tests;
+#[cfg(test)]
+mod tests;

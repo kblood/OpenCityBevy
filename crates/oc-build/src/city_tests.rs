@@ -254,6 +254,7 @@ fn scan_larkhaven() {
                     zone: Zone::Downtown,
                     price: 0,
                     clears: &[],
+                    waterside: false,
                 };
                 if d.bare.tiles.iter().any(|t| x >= t.bounds.min_x && x <= t.bounds.max_x && z >= t.bounds.min_z && z <= t.bounds.max_z) {
                     let f = faults_of(d, &p);
