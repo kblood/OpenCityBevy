@@ -16,7 +16,7 @@ pub use motion::{Play, Pose, Shift, Skew, Track};
 use crate::{
     mirrors::Known,
     protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
-    seam::{self, Side},
+    seam::{self, Numbered, Side},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -137,7 +137,7 @@ fn arrive(
             // Ours until it was given away. One that is not `net` is still ours, and is left alone.
             Some((entity, Ok((None, owner)))) => {
                 if owner.is_some_and(|o| o.0 == NET) {
-                    commands.entity(entity).try_insert((Puppet { id }, follow(mirror, kept.0, *place)));
+                    commands.entity(entity).try_insert((Puppet { id }, Numbered(id), follow(mirror, kept.0, *place)));
                 }
             }
             gone => {
@@ -160,7 +160,7 @@ fn arrive(
             let Some(body) = known.entity(car).and_then(|e| bodies.get(e).ok()) else { continue };
             at = body.at;
         }
-        let entity = commands.spawn((Puppet { id }, follow(mirror, kept.0, place))).id();
+        let entity = commands.spawn((Puppet { id }, Numbered(id), follow(mirror, kept.0, place))).id();
         known.enter(id, entity);
         if let Some(v) = vehicle {
             let (model, paint, keeper) = (v.model.clone(), v.paint, v.keeper);
@@ -206,6 +206,7 @@ fn retire(
                 release.write(Release { entity, to: if street { "people" } else { "core" } });
             }
             if !taken {
+                commands.entity(entity).try_remove::<Numbered>();
                 known.forget(entity);
             }
         } else if !playing || now - *follow.gone.get_or_insert(now) >= GONE {
@@ -278,6 +279,6 @@ impl Plugin for PuppetsPlugin {
         let playing = |side: Res<Side>, puppets: Query<(), With<Follow>>| *side != Side::Alone || !puppets.is_empty();
         app.add_systems(Update, ((disown, arrive, retire).chain().after(Phase::Input).before(Phase::Think),).run_if(playing));
         app.add_systems(Update, (vehicles::dress, people::dress, people::act).chain().in_set(Phase::Think).run_if(playing));
-        app.add_systems(Update, guide.in_set(Phase::Move).run_if(playing));
+        app.add_systems(Update, (people::overhear, guide).chain().in_set(Phase::Move).run_if(playing));
     }
 }

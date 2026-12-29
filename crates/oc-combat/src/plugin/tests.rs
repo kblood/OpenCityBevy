@@ -1573,3 +1573,35 @@ fn a_service_crew_is_hurt_like_anybody_else() {
         assert!(s.health(who) < 60.0 && s.act(who) == Act::Limp, "{role:?}: {}", s.health(who));
     }
 }
+
+#[test]
+fn what_another_machine_keeps_loses_no_health_here_and_its_car_hurts_nobody() {
+    let mut s = Street::new(vec![]);
+    let afar = s.person(Role::Civilian, 12.0, 0.0);
+    s.app.world_mut().entity_mut(afar).insert(Owner(AFAR));
+    let by = Some(s.player);
+    s.send(Hurt { who: afar, by, amount: 500.0, how: Harm::Shot, at: Vec3::ZERO, push: Vec3::Z });
+    let crimes = s.crimes(0.2);
+    // The blow is a crime here; the health is for its keeper to take.
+    assert_eq!((s.health(afar), crimes), (100.0, vec![CrimeKind::Assault]));
+    assert!(s.app.world().get::<Dead>(afar).is_none());
+
+    // A car kept elsewhere says for itself whom it hits.
+    let mine = s.person(Role::Civilian, 20.0, 0.0);
+    let body = Body { velocity: Vec3::Z * 8.0, half: Vec3::new(0.9, 0.7, 2.1), ..default() };
+    let car = s.app.world_mut().spawn((Vehicle::default(), body, Owner(AFAR))).id();
+    s.send(Struck { who: mine, car, speed: 8.0, at: Vec3::ZERO });
+    s.run(0.2);
+    assert_eq!(s.health(mine), 100.0);
+    // A car of this machine's reports its hit on a stand-in, to be sent to the keeper.
+    let ours = s.app.world_mut().spawn((Vehicle::default(), body)).id();
+    s.send(Struck { who: afar, car: ours, speed: 8.0, at: Vec3::ZERO });
+    let hurt = s.watch(0.2, |h: &Hurt| h.who);
+    assert!(hurt.contains(&afar), "{hurt:?}");
+
+    // A friend who cannot be hurt is no victim.
+    let friend = s.person(Role::Player, 30.0, 0.0);
+    s.app.world_mut().entity_mut(friend).insert((Owner(AFAR), Shielded));
+    s.send(Hurt { who: friend, by, amount: 20.0, how: Harm::Fist, at: Vec3::ZERO, push: Vec3::ZERO });
+    assert!(s.crimes(0.2).is_empty());
+}

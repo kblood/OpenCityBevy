@@ -13,6 +13,11 @@ pub(super) const REACH: f32 = 8.0;
 pub(super) const PATIENCE: f32 = 3.0;
 /// A request that was not answered is made again.
 const AGAIN: f32 = 0.5;
+/// So long what somebody else asked core to do with them counts, while their keeper does not say it yet.
+const GRACE: f32 = 8.0;
+
+/// A car's number and a seat, or on foot.
+type Sat = Option<(NetId, u8)>;
 
 /// The weapon ids seen so far: the figures want them for ever.
 #[derive(Resource, Default)]
@@ -54,11 +59,48 @@ pub(super) struct Ways {
     again: f32,
     want: Option<(NetId, u8)>,
     hidden: bool,
+    /// Asked of core by somebody else (the keeper of a car, who was asked by their player), and for how much longer it counts.
+    asked: Option<(Sat, f32)>,
+    /// Where they sat last frame: core may have them out of it already when we hear who asked.
+    sat: Sat,
 }
 impl Ways {
     /// Do they go where the keeper's places say?
     pub(super) fn led(&self) -> bool {
-        self.doing == Doing::Follow
+        self.doing == Doing::Follow && self.asked.is_none()
+    }
+}
+
+/// Somebody else may ask core to seat them or to put them out before their keeper's mirror says so (`deeds`). That then counts as
+/// what they do, so that they are neither put out again nor put back. Our own requests always say what the mirror says.
+pub(super) fn overhear(
+    mut get_in: MessageReader<GetIn>,
+    mut get_out: MessageReader<GetOut>,
+    known: Res<Known>,
+    mirrors: Query<Mirror>,
+    mut people: Query<(&Follow, &mut Ways)>,
+) {
+    let said = |follow: &Follow| mirrors.get(follow.mirror).ok().and_then(|m| m.4).map(|p| p.seat);
+    let hear = |ways: &mut Ways, what: Sat| {
+        if ways.asked.is_none_or(|a| a.0 != what) {
+            ways.asked = Some((what, GRACE));
+        }
+    };
+    for g in get_in.read() {
+        if let Ok((follow, mut ways)) = people.get_mut(g.who)
+            && let Some(car) = known.id(g.car)
+            && said(follow).is_some_and(|s| s != Some((car, g.seat)))
+        {
+            hear(&mut ways, Some((car, g.seat)));
+        }
+    }
+    for g in get_out.read() {
+        // We put somebody out only when the mirror says otherwise than where they sit.
+        if let Ok((follow, mut ways)) = people.get_mut(g.who)
+            && said(follow).is_some_and(|s| s.is_some() && s == ways.sat)
+        {
+            hear(&mut ways, None);
+        }
     }
 }
 
@@ -174,7 +216,14 @@ pub(super) fn act(
             continue;
         }
         let Some(shown) = mirrors.get(follow.mirror).ok().and_then(|m| m.4) else { continue };
-        let want = shown.seat;
+        // What the keeper says, unless somebody has asked core for something the keeper has not said yet.
+        if let Some((what, left)) = &mut ways.asked {
+            *left -= dt;
+            if *what == shown.seat || *left <= 0.0 {
+                ways.asked = None;
+            }
+        }
+        let want = ways.asked.map_or(shown.seat, |a| a.0);
         let car = want.and_then(|(id, _)| known.entity(id)).and_then(|e| cars.get(e).ok().map(|b| (e, b)));
         let settled = match (want, seated) {
             (None, None) => true,
@@ -183,6 +232,7 @@ pub(super) fn act(
         };
         ways.waited = if settled || want != ways.want { 0.0 } else { ways.waited + dt };
         ways.want = want;
+        ways.sat = seated.and_then(|s| known.id(s.car).map(|id| (id, s.seat)));
         ways.since += dt;
         ways.again -= dt;
         // Seated in a car whose mirror is not here: nothing to show them in yet.
@@ -204,7 +254,7 @@ pub(super) fn act(
             (Some((_, seat)), None, Some((_, car))) => {
                 let far = body.at.distance(door(car, seat));
                 let reach = if ways.doing == Doing::Boarding { REACH + 2.0 } else { REACH };
-                if far > reach { Doing::Walking } else { Doing::Boarding }
+                if far > reach && ways.asked.is_none() { Doing::Walking } else { Doing::Boarding }
             }
             _ if *act == Act::Limp && limp != Act::Limp => Doing::Down,
             _ => Doing::Follow,

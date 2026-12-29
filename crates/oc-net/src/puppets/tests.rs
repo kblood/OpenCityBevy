@@ -1,7 +1,10 @@
 //! The puppets against a stand-in for core: it makes what is asked for and writes down the rest.
 
 use super::*;
-use crate::seam::Friends;
+use crate::{
+    protocol::Word,
+    seam::{Friends, HeardWord, Numbered},
+};
 use bevy::time::TimeUpdateStrategy;
 use oc_figures::wants::Wields;
 use std::{f32::consts::FRAC_PI_2, time::Duration};
@@ -17,6 +20,11 @@ struct Heard {
     made: usize,
     /// Core answers `GetIn` at once, as it does for whoever stands in the car.
     seats: bool,
+    /// Frames it takes to walk round and climb in.
+    slow: u32,
+    entering: Vec<(GetIn, u32)>,
+    /// How often somebody sat down.
+    sat: usize,
 }
 
 fn core(
@@ -53,16 +61,30 @@ fn core(
     }
     for g in get_in.read() {
         heard.get_in.push(*g);
-        if heard.seats
-            && !seated.contains(g.who)
-            && let Ok(mut car) = vehicles.get_mut(g.car)
-            && let Ok((_, mut act)) = bodies.get_mut(g.who)
-        {
+        // As core does: nothing for whoever is in a seat or on the way, and no seat that is taken.
+        let free = vehicles.get(g.car).is_ok_and(|c| c.seats[g.seat as usize].is_none() && !c.seats.contains(&Some(g.who)));
+        if heard.seats && free && !seated.contains(g.who) && !heard.entering.iter().any(|e| e.0.who == g.who) {
+            let slow = heard.slow;
+            heard.entering.push((*g, slow));
+        }
+    }
+    let mut entering = std::mem::take(&mut heard.entering);
+    entering.retain_mut(|(g, left)| {
+        let (Ok(mut car), Ok((_, mut act))) = (vehicles.get_mut(g.car), bodies.get_mut(g.who)) else { return false };
+        if *left > 0 {
+            *left -= 1;
+            *act = Act::GetIn;
+            return true;
+        }
+        if car.seats[g.seat as usize].is_none() {
             car.seats[g.seat as usize] = Some(g.who);
             *act = Act::Sit;
             commands.entity(g.who).insert(Seated { car: g.car, seat: g.seat });
+            heard.sat += 1;
         }
-    }
+        false
+    });
+    heard.entering = entering;
     for g in get_out.read() {
         heard.get_out.push(*g);
         if heard.seats
@@ -594,4 +616,91 @@ fn a_late_place_is_slid_to_and_only_a_far_one_or_an_unseen_one_jumps() {
         assert!((get::<Body>(&app, car).at.x - off).abs() < 1e-3, "{off} {z}");
         assert_eq!(largest > off * 0.9, jumps, "{off} {z}: {steps:?}");
     }
+}
+
+// ---- with the deeds -------------------------------------------------------------------------------------------------------
+
+/// The host with its own car, and the people of friends 1 and 2 beside it.
+fn two_at_my_car() -> (App, Entity, [Entity; 2]) {
+    let mut app = app();
+    app.add_plugins(crate::deeds::DeedsPlugin);
+    app.configure_sets(Update, (Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+    app.init_resource::<Weather>().init_resource::<Wallet>().init_resource::<Goal>();
+    app.init_resource::<Blips>().init_resource::<Wanted>();
+    {
+        let mut heard = app.world_mut().resource_mut::<Heard>();
+        (heard.seats, heard.slow) = (true, 90);
+    }
+    let mine = NetId { maker: 0, count: 1 };
+    let vehicle = Vehicle { shape: 1.0, ..default() };
+    let body = Body { half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+    let car = app.world_mut().spawn((vehicle, body, Owner("core"), Numbered(mine))).id();
+    app.world_mut().resource_mut::<Known>().enter(mine, car);
+    let mirrors = [1u8, 2].map(|n| {
+        let at = Vec3::new(if n == 1 { -2.0 } else { 2.0 }, 0.0, 0.0);
+        let person = ShownPerson { role: Role::Player, player: Some(n), ..shown() };
+        app.world_mut().spawn((NetId { maker: n, count: 0 }, Kept(n), place(at, 1.0), person)).id()
+    });
+    run(&mut app, 0.2);
+    (app, car, mirrors)
+}
+fn friend(app: &App, n: u8) -> Entity {
+    app.world().resource::<Known>().entity(NetId { maker: n, count: 0 }).expect("no puppet")
+}
+fn says(app: &mut App, from: u8, what: Word) {
+    app.world_mut().write_message(HeardWord { from, what });
+}
+fn seats(app: &App, car: Entity) -> [Option<Entity>; 4] {
+    get::<Vehicle>(app, car).seats
+}
+
+#[test]
+fn two_players_get_into_one_car_and_each_sits_down_once_and_stays() {
+    let (mut app, car, mirrors) = two_at_my_car();
+    let (one, two) = (friend(&app, 1), friend(&app, 2));
+    assert_eq!((get::<Numbered>(&app, one).0, get::<Numbered>(&app, two).0.maker), (NetId { maker: 1, count: 0 }, 2));
+    let id = NetId { maker: 0, count: 1 };
+    says(&mut app, 1, Word::GetIn { car: id, seat: 1, force: false });
+    says(&mut app, 2, Word::GetIn { car: id, seat: 2, force: false });
+    // Core is walking them in, and their keepers say nothing of it yet: they are left to core.
+    run(&mut app, 0.5);
+    for who in [one, two] {
+        assert_eq!((get::<Motion>(&app, who), get::<Act>(&app, who)), (Motion::Free, Act::GetIn));
+    }
+    run(&mut app, 3.0);
+    assert_eq!(seats(&app, car), [None, Some(one), Some(two), None], "not put out while the keeper is late to say so");
+    // Now they say it.
+    for (m, seat) in mirrors.into_iter().zip([1, 2]) {
+        change::<ShownPerson>(&mut app, m, |s| (s.seat, s.act) = (Some((id, seat)), Act::Sit));
+    }
+    run(&mut app, 10.0);
+    assert_eq!(seats(&app, car), [None, Some(one), Some(two), None]);
+    assert_eq!((heard(&app).sat, heard(&app).get_out.len()), (2, 0), "once each, and nobody moved");
+
+    // One asks to get out before the mirror says they are out: they are not put back.
+    says(&mut app, 1, Word::GetOut { car: id, dive: false });
+    run(&mut app, 1.0);
+    assert_eq!(seats(&app, car), [None, None, Some(two), None]);
+    change::<ShownPerson>(&mut app, mirrors[0], |s| (s.seat, s.act) = (None, Act::Move));
+    run(&mut app, 3.0);
+    assert_eq!((seats(&app, car)[1], heard(&app).sat), (None, 2));
+
+    // The same seat: refused, and even a mirror that claims it moves nobody.
+    says(&mut app, 1, Word::GetIn { car: id, seat: 2, force: false });
+    change::<ShownPerson>(&mut app, mirrors[0], |s| (s.seat, s.act) = (Some((id, 2)), Act::Sit));
+    run(&mut app, 3.0);
+    assert_eq!(seats(&app, car), [None, None, Some(two), None]);
+    assert!(!has::<Seated>(&app, one) && get::<Seated>(&app, two).seat == 2);
+    assert_eq!(heard(&app).sat, 2);
+}
+
+#[test]
+fn a_seat_asked_for_that_the_keeper_never_says_is_left_after_a_while() {
+    let (mut app, car, _) = two_at_my_car();
+    let one = friend(&app, 1);
+    says(&mut app, 1, Word::GetIn { car: NetId { maker: 0, count: 1 }, seat: 1, force: false });
+    run(&mut app, 6.0);
+    assert_eq!(seats(&app, car)[1], Some(one));
+    run(&mut app, 4.0);
+    assert_eq!(seats(&app, car)[1], None);
 }

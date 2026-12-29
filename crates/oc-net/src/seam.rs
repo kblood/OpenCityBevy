@@ -1,7 +1,7 @@
 //! Between the wire and the game. The wire (feature `wire`) carries these; the rest of the game never names the network library, and
 //! every other part can be tested with nothing but these messages.
 
-use crate::protocol::{Friend, Word};
+use crate::protocol::{Friend, NetId, Word};
 use bevy::prelude::*;
 
 /// What this program is just now. Written by the wire; everybody may ask it, also in run conditions: [`alone`], [`host`], [`guest`].
@@ -26,6 +26,26 @@ pub fn guest(side: Option<Res<Side>>) -> bool {
 /// Everybody who plays, the host first. Written by the wire on every machine.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Friends(pub Vec<Friend>);
+
+/// On a game entity (a person or a vehicle, not its mirror) that has a number. The mirrors write it on what is kept here, the puppets
+/// on the others'; words that name a thing are turned into entities by it. Who keeps it is [`crate::protocol::Kept`] on the mirror.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Numbered(pub NetId);
+
+/// The score of the game being played, for the screen. The host's modes write it; on a guest it is what the host last sent.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Scoreboard {
+    /// A player and their line.
+    pub rows: Vec<(u8, String)>,
+    pub seconds_left: Option<f32>,
+}
+
+/// This machine's player gives money to another.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct GiveMoney {
+    pub to: u8,
+    pub amount: i64,
+}
 
 // ---- requests to the wire ------------------------------------------------------------------------------------------------
 
@@ -78,7 +98,8 @@ pub struct HeardWord {
 
 /// The messages and resources of the seam. Every part of the game that uses them adds this; adding it twice does no harm.
 pub fn add(app: &mut App) {
-    app.init_resource::<Side>().init_resource::<Friends>();
+    app.init_resource::<Side>().init_resource::<Friends>().init_resource::<Scoreboard>();
+    app.init_resource::<crate::protocol::Rules>().add_message::<GiveMoney>();
     app.add_message::<Open>().add_message::<Join>().add_message::<Leave>();
     app.add_message::<SendWord>().add_message::<HeardWord>();
     app.add_message::<Came>().add_message::<Went>().add_message::<Cut>();
