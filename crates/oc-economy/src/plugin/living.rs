@@ -147,7 +147,7 @@ pub(super) fn rows(does: Does) -> Vec<Row> {
         Does::Tv => vec![
             Row::new("news", "News", 0).note("What the city talks about").easy(),
             Row::new("weather", "Weather", 0).note("Today, and what to wear").easy(),
-            Row::new("money", "Your businesses", 0).note("What waits in the tills").easy(),
+            Row::new("money", "Your businesses", 0).note("What they paid into your account").easy(),
         ],
         _ => Vec::new(),
     }
@@ -286,11 +286,11 @@ fn forecast(w: &Weather) -> String {
     .into()
 }
 fn takings(e: &Estate) -> String {
-    let (count, waiting) = (e.tills.len(), e.tills.values().sum::<i64>() + e.rent);
-    match (count, waiting) {
+    let (count, paid) = (e.tills.len(), e.paid_in.values().sum::<i64>() + e.rent_paid_in);
+    match (count, paid) {
         (0, 0) => "You have none. Yet".into(),
-        (_, 0) => "Nothing waits for you today".into(),
-        _ => format!("{} waits for you", money::dollars(waiting)),
+        (_, 0) => "Nothing was paid in this morning".into(),
+        _ => format!("Your businesses paid {} into your account this morning", money::dollars(paid)),
     }
 }
 
@@ -471,5 +471,5 @@ pub(super) fn leaf_key(h: &House) -> String {
 /// Whether this home is one that is walked into, or a hall for cars: its door has no list for its owner.
 pub(super) fn no_list(home: usize) -> bool {
     let id = HOMES[home].id;
-    id == HALL || house::find(id).is_some_and(|h| h.built.is_some() || h.id == house::ALDER)
+    id == HALL || house::find(id).is_some_and(|h| h.built.is_some() || house::for_sale(h.id))
 }
