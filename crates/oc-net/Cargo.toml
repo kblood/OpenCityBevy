@@ -16,6 +16,7 @@ wire = ["dep:lightyear"]
 bevy.workspace = true
 lightyear = { version = "0.31", default-features = false, features = ["std", "client", "server", "replication", "netcode", "udp", "crossbeam"], optional = true }
 oc-contract.workspace = true
+oc-figures = { workspace = true, features = ["game"] }
 serde.workspace = true
 
 [lints]

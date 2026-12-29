@@ -5,4 +5,5 @@
 //! money, missions and the saved game. Friends play together, so everybody is believed, and nothing ever has to be played again.
 
 pub mod protocol;
+pub mod puppets;
 pub mod seam;
