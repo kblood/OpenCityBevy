@@ -35,25 +35,53 @@ pub struct Edge {
 pub struct Path {
     pts: Vec<Vec2>,
     at: Vec<f32>,
+    /// The height of each point. Empty when the whole path is flat.
+    high: Vec<f32>,
 }
 impl Path {
     pub fn new(points: impl IntoIterator<Item = Vec2>) -> Path {
+        Path::raised(points.into_iter().map(|q| (q, 0.0)))
+    }
+    /// A path whose points have heights, from `graph.json`; a point without one is at 0.
+    pub fn raised(points: impl IntoIterator<Item = (Vec2, f32)>) -> Path {
         let mut p = Path::default();
-        points.into_iter().for_each(|q| p.push(q));
+        points.into_iter().for_each(|(q, y)| p.push(q, y));
+        if p.high.iter().all(|y| *y == 0.0) {
+            p.high.clear();
+        }
         p
     }
-    fn push(&mut self, q: Vec2) {
+    fn push(&mut self, q: Vec2, y: f32) {
         match self.pts.last() {
             Some(last) if last.distance(q) < 0.05 => {}
             Some(last) => {
                 self.at.push(self.at[self.at.len() - 1] + last.distance(q));
                 self.pts.push(q);
+                self.high.push(y);
             }
             None => {
                 self.pts.push(q);
                 self.at.push(0.0);
+                self.high.push(y);
             }
         }
+    }
+    /// The height `s` metres along, 0 on a flat path.
+    pub fn height(&self, s: f32) -> f32 {
+        if self.high.is_empty() {
+            return 0.0;
+        }
+        let i = self.at.partition_point(|a| *a <= s).clamp(1, self.pts.len() - 1);
+        let t = ((s - self.at[i - 1]) / (self.at[i] - self.at[i - 1])).clamp(0.0, 1.0);
+        self.high[i - 1] + (self.high[i] - self.high[i - 1]) * t
+    }
+    /// Rise over run where the path is `s` metres along: positive uphill.
+    pub fn grade(&self, s: f32) -> f32 {
+        if self.high.is_empty() || self.pts.len() < 2 {
+            return 0.0;
+        }
+        let i = self.at.partition_point(|a| *a <= s).clamp(1, self.pts.len() - 1);
+        (self.high[i] - self.high[i - 1]) / (self.at[i] - self.at[i - 1]).max(0.01)
     }
     pub fn length(&self) -> f32 {
         self.at.last().copied().unwrap_or(0.0)
@@ -101,21 +129,35 @@ impl Path {
     }
     fn append(&mut self, edge: &Path, from: f32, to: f32) {
         let steps = ((to - from).abs() / SPACING).ceil().max(1.0) as u32;
-        (0..=steps).for_each(|i| self.push(edge.sample(from + (to - from) * i as f32 / steps as f32).0));
+        (0..=steps).for_each(|i| {
+            let s = from + (to - from) * i as f32 / steps as f32;
+            self.push(edge.sample(s).0, edge.height(s));
+        });
     }
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Point {
-    Named { x: f32, z: f32 },
+    Named {
+        x: f32,
+        z: f32,
+        #[serde(default)]
+        y: f32,
+    },
     Pair([f32; 2]),
 }
 impl Point {
     fn flat(&self) -> Vec2 {
         match *self {
-            Point::Named { x, z } => Vec2::new(x, z),
+            Point::Named { x, z, .. } => Vec2::new(x, z),
             Point::Pair(p) => Vec2::from(p),
+        }
+    }
+    fn high(&self) -> f32 {
+        match *self {
+            Point::Named { y, .. } => y,
+            Point::Pair(_) => 0.0,
         }
     }
 }
@@ -174,15 +216,17 @@ impl Roads {
         let file: File = serde_json::from_str(text).map_err(|e| format!("graph.json: {e}"))?;
         let (mut names, mut roads) = (HashMap::<String, u32>::new(), Roads::default());
         for row in file.lanes {
-            let pts: Vec<Vec2> = row.path.iter().map(Point::flat).collect();
+            let pts: Vec<(Vec2, f32)> = row.path.iter().map(|p| (p.flat(), p.high())).collect();
             let (lane, turns) = (row.kind == "lane", row.u_turn || row.turn.is_some_and(|t| t != "straight"));
             let path = match pts[..] {
                 // Three points of a way through a junction are a curve with its handle in the middle.
-                [a, m, b] if !lane => Path::new((0..=10).map(|i| {
+                [(a, ya), (m, ym), (b, yb)] if !lane => Path::raised((0..=10).map(|i| {
                     let t = i as f32 / 10.0;
-                    a.lerp(m, t).lerp(m.lerp(b, t), t)
+                    let (y0, y1) = (ya + (ym - ya) * t, ym + (yb - ym) * t);
+                    let y = y0 + (y1 - y0) * t;
+                    (a.lerp(m, t).lerp(m.lerp(b, t), t), y)
                 })),
-                _ => Path::new(pts.iter().copied()),
+                _ => Path::raised(pts.iter().copied()),
             };
             if path.points().len() < 2 {
                 continue;
@@ -223,6 +267,25 @@ impl Roads {
             }
         }
         best
+    }
+
+    /// The height and the grade of the lane under a car at `p` that stands at height `y`: the lane nearest in plan
+    /// that is closest in height to `y`. Flat, (0, 0), when no lane is within `reach`.
+    pub fn road_at(&self, p: Vec2, y: f32, reach: f32) -> (f32, f32) {
+        let mut best: Option<(f32, f32, f32)> = None;
+        for e in self.edges.iter().filter(|e| e.lane) {
+            let (s, off) = e.path.nearest(p);
+            if off > reach {
+                continue;
+            }
+            // A bridge and the road under it are both near in plan; the car's own level picks one.
+            let (h, g) = (e.path.height(s), e.path.grade(s));
+            let d = (h - y).abs();
+            if best.is_none_or(|b| d < b.2) {
+                best = Some((h, g, d));
+            }
+        }
+        best.map_or((0.0, 0.0), |(h, g, _)| (h, g))
     }
 
     /// All lanes that come within `reach` of `p`.
@@ -455,5 +518,41 @@ pub mod tests {
         assert!(on.length() < 400.0, "{} m", on.length());
         let round = roads.wander(from, std::f32::consts::FRAC_PI_2, 900.0, |n| n / 2).unwrap();
         assert!(round.length() >= 900.0);
+    }
+
+    /// A lane 200 m long that rises 16 m (8%) from west to east, and a bridge deck 6 m up over a flat road,
+    /// both two metres apart in plan.
+    pub fn hill_and_bridge() -> String {
+        r#"{"lanes":[
+            {"id":"hill","kind":"lane","from":"a","to":"b","path":[{"x":-100,"z":0,"y":0},{"x":100,"z":0,"y":16}],"speedLimit":11.2},
+            {"id":"road","kind":"lane","from":"c","to":"d","path":[{"x":-100,"z":2,"y":0},{"x":100,"z":2,"y":0}],"speedLimit":11.2},
+            {"id":"deck","kind":"lane","from":"e","to":"f","path":[{"x":-100,"z":2,"y":6},{"x":100,"z":2,"y":6}],"speedLimit":11.2}
+        ]}"#
+        .to_string()
+    }
+
+    #[test]
+    fn a_hill_gives_its_height_and_grade_and_a_bridge_its_own_level() {
+        let roads = Roads::parse(&hill_and_bridge()).unwrap();
+        let hill = roads.edges.iter().find(|e| e.id == "hill").unwrap();
+        assert!((hill.path.height(100.0) - 8.0).abs() < 0.01, "{}", hill.path.height(100.0));
+        assert!((hill.path.grade(100.0) - 0.08).abs() < 1e-4, "{}", hill.path.grade(100.0));
+        // A car at the middle of the hill, at the height of the hill, is on the hill.
+        let mid = Vec2::new(0.0, 0.0);
+        let (h, g) = roads.road_at(mid, 8.0, 9.0);
+        assert!((h - 8.0).abs() < 0.01 && (g - 0.08).abs() < 1e-4, "{h} {g}");
+        // On the deck, two metres above the road under it, a car is on the deck, not the road.
+        let over = Vec2::new(0.0, 2.0);
+        assert!((roads.road_at(over, 6.0, 9.0).0 - 6.0).abs() < 0.01);
+        assert!(roads.road_at(over, 0.0, 9.0).0.abs() < 0.01);
+        // Nothing near: flat, and no grade.
+        assert_eq!(roads.road_at(Vec2::new(0.0, 60.0), 0.0, 9.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_flat_road_has_no_heights_so_nothing_changes_on_the_flat() {
+        let roads = Roads::parse(&block()).unwrap();
+        assert!(roads.edges.iter().all(|e| e.path.height(10.0) == 0.0 && e.path.grade(10.0) == 0.0));
+        assert_eq!(roads.road_at(Vec2::new(0.0, -98.0), 0.0, 9.0), (0.0, 0.0));
     }
 }
