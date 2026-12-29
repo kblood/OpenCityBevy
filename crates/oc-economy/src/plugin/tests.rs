@@ -534,7 +534,7 @@ fn a_guest_never_writes_the_players_own_saved_games() {
     g.res_mut::<saving::Disk>().visit();
     g.res_mut::<Wallet>().cash = 999_999;
     // A win saves by itself, and so does the pause menu's order and a chosen slot.
-    g.app.world_mut().write_message(win("fine-print"));
+    g.app.world_mut().write_message(MissionEnded { id: "fine-print".into(), won: true });
     g.app.world_mut().write_message(SaveRequest { load: false });
     for slot in 0..3 {
         g.app.world_mut().write_message(wants::SaveSlot { slot, load: false });
