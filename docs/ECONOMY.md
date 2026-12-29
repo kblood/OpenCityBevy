@@ -22,7 +22,7 @@ Every single sum, with its place in the code, is in [MONEY.md](MONEY.md).
 | Farm | $36–95 a job: eggs, a stray cow, sheep, milk, a field | about $215 | Each job is there again after six hours of the game, eggs after twenty |
 | Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |
 | Stolen cars | half of 60 % of the price: $70–345, army up to $1,800 | about $250 | *Was without limit; now 100, 75, 50, 25 % and then nothing until tomorrow* |
-| All nine shops of one's own | $300–3,800 a day each | about $2,900 | They cost $73,800; one has to go and collect |
+| All twelve shops of one's own | $300–3,800 a day each | about $3,350 | They cost $81,900; the takings go into the account each morning |
 | Fishing | $1–84 a fish, a tuna up to $350; the box holds twelve | about $80 from the quay by day, $230 at night, $300–350 out of a boat | With a full box and the way to the stall on the quay, where it is sold |
 | Games in the park | $10 basketball, $15 golf, $5 arcade, $10–25 air guns | $55 once a day | Only for a good result; a go costs $0, $5, $1 and $5 |
 | The zoo | $45 a pen and $60 in time: $240 the first feeding round; $60 an animal led home and $120 for all eight; $145 for the photo card, once | about $420, two rounds | *Rounds pay 100, 75, 50, 25 % and then nothing until tomorrow, $594 a day in all. The animals get out every third day at most ($600). Nothing while barred, nor for animals that shots, fists or other people's traffic drove home. Times are estimated, not yet played* |
@@ -51,14 +51,17 @@ Every single sum, with its place in the code, is in [MONEY.md](MONEY.md).
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
 | Aircraft | $4,800 ultralight, $14,000 Plover, $26,000 stunt plane, $45,000 helicopter, $60,000 twin | 3 to 32 |
 | Horses | $25–40 for a day; $1,800 pony, $2,900 heavy horse, $3,400 riding horse, half back in part exchange | 1 to 2 |
-| Homes | $600 motel room, $2,200 Marsh Cabin, $3,200 Gull Cabin, $4,500 Wren Flat, $8,500 Ibis Bungalow, $12,000 Alder Apartments, $26,000 Tidewater Hall (six cars), $38,000 house in Alderbank, $55,000 Heron House (four cars) | a third to 28 |
+| Homes | $600 motel room, $2,200 Marsh Cabin, $3,200 Gull Cabin, $4,500 Wren Flat, $8,500 Ibis Bungalow, $12,000 Alder Apartments, $26,000 Tidewater Hall (six cars), $38,000 house in Alderbank, $55,000 Heron House (four cars); across the bay in Larkhaven $8,500 Harrow Flat, $10,500 Tern Flat, $13,000 Tidewater Flat | a third to 28 |
 
 | Business | Price | A day | Pays for itself in |
 |---|---|---|---|
 | Barber | $900 | $300 | 3.0 days |
 | Kettle Corner Shop | $1,500 | $460 | 3.3 |
+| Saltmarsh Market | $1,700 | $500 | 3.4 |
 | Slice Cellar | $2,400 | $680 | 3.5 |
+| Tin Oven Pizza | $2,600 | $700 | 3.7 |
 | Cask & Crown Liquor | $3,500 | $900 | 3.9 |
+| Dry Dock Liquor | $3,800 | $950 | 4.0 |
 | Volt & Wire | $5,000 | $1,200 | 4.2 |
 | Thread & Tack | $7,500 | $1,600 | 4.7 |
 | Gullet Burger | $11,000 | $2,100 | 5.2 |
@@ -86,9 +89,13 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
 
 ## Rules
 
-* A business is bought and its money is collected at its own counter. A till holds three days, then nothing is added.
+* A business is bought, and its takings go into the account every morning by themselves, without a fee: `estate::morning` pays in what the
+  till holds, which is yesterday's takings, and today's start in the till. Buying brings today's takings, paid in the next morning. Nothing
+  is collected at a counter; the row there says what the business earns and what it last paid in. The morning shows one notice with the
+  sum of all of them.
 * On about every eighth day somebody robs one of them, only while the player is more than 120 m away and in no mission. Being there
-  within 150 seconds saves the money; otherwise half to all of it is gone.
+  within 150 seconds saves the money; otherwise a quarter to 60 % of that day's takings in its till is gone before the morning pays it in.
+* Takings of a save from before this rule, which still waited in the tills, are paid into the account once, when it is loaded.
 * A home has a bed (full health, then the save slots, or sleep until seven in the morning), a wardrobe, a fridge, coffee and a cabinet
   for weapons. Whoever has just got up cannot sleep for eight hours, or the tills would fill in a minute. In five of them (Wren Flat,
   Marsh Cabin, Gull Cabin, Ibis Bungalow, Heron House) one walks in and uses each thing where it stands (`house.rs`); in the others it
@@ -96,8 +103,11 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
 * All homes share one fridge (12 meals of 30 health; six cost $24 at a market) and one cabinet, which police never open.
 * A garage opens only for its owner. The car stays where it is parked, and the player gets out and walks out; the door shuts behind them.
   Tidewater Hall is six bays and nothing else.
-* The hint at a counter says what the business costs, or how much money waits there. Buying asks once more; his own money, his bed
-  and his lift do not.
+* The hint at a counter says what the business costs, or that it is his and paid in each morning. Buying asks once more; his own money,
+  his bed and his lift do not.
+* Three flats on the top storey of blocks across the bay in Larkhaven (Harrow Flat, Tern Flat, Tidewater Flat) are for sale like Alder
+  Apartments: the door is on the landing and the lift takes him up. They are not strangers' flats, which are locked and can be broken
+  into (`house::FOR_SALE`).
 * A robbed keeper recovers in a minute; the till needs 25 minutes to fill again (guns 40, bank 50), evenly.
 * A stolen car that has been in a garage still has no papers.
 * The car dealer has six cars on stands and takes orders for eight more cars and four bikes from his catalogue ($180–1,090). An ordered
@@ -109,20 +119,22 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
   left far away, stands on its place again.
 * **After the fire** (`StoryEnd::Burnt`): food at the diner is free, the bank is closed for lunch for ever, and shops bring a quarter
   more because nobody pays rent.
-* **After signing** (`StoryEnd::Signed`): rent waits in the lobby of Sawgrass Tower, which is a home with a lift to the roof and a
-  helicopter. Its guards take the player for a guest. Nobody robs the player's shops, keepers are polite, and at the diner nobody
+* **After signing** (`StoryEnd::Signed`): the rent of Sawgrass Tower's 412 addresses goes into the account each morning, as the takings do,
+  and its lobby shows what the last morning paid in. The tower is a home with a lift to the roof and a helicopter. Its guards take the player for a guest. Nobody robs the player's shops, keepers are polite, and at the diner nobody
   looks up.
 * Eight stalls sell only while their place is open: the beach kiosk, two on the promenade, the bakers' table until eleven, two at the
   Saturday market, one at the funfair and the bar of The Tin Gull. They are on the map while they are. A turn on the wheel costs $5.
 * A full tank lasts more than an hour of driving at 45 km/h; only what the player drives uses fuel, and nothing during a mission. The
   setting "Cars need fuel" turns it off. The table is in `crates/oc-fuel/src/tank.rs`; `a_full_tank_lasts_a_long_evening` keeps it.
-* Twelve cash machines take money into an account and give it back, without a fee and without interest. Bail and the hospital take
+* Twelve cash machines take money into an account and give it back, without a fee and without interest. The businesses and the tower's
+  rent pay into it each morning, through the same function (`estate::bank_income`), also without a fee. Bail and the hospital take
   only what the player has in the pocket.
 
 ## In the save
 
-The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
-than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars. The part `workshop`: what is fitted, by
+The part `estate`: homes, businesses with the takings that wait for the morning and what each paid in last, rent and what it paid in, aircraft,
+how many stolen cars were sold today, and the version of the rules that wrote it; less
+than 1,200 bytes with everything owned. Boats are in the water's part, cars in the list of cars. The part `workshop`: what is fitted, by
 the car's number; cars as the works made them have no line.
 
 The part `fuel`: the litres in the player's own cars, by the car's number. The part `cash`: the account.

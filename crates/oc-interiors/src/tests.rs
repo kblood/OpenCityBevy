@@ -442,6 +442,7 @@ fn every_lift_goes_up_where_it_stands() {
         with.map(|r| r.at((r.doors[0][0] + r.doors[0][1]) / 2.0, 0.0)).collect::<Vec<_>>()
     };
     let (flats, landings) = (ways(Kind::Apartment), ways(Kind::Landing));
-    assert_eq!((flats.len(), landings.len()), (8, 8));
+    // Eight flats, and the three for sale in Larkhaven.
+    assert_eq!((flats.len(), landings.len()), (11, 11));
     assert!(flats.iter().all(|f| landings.iter().any(|l| l.distance(*f) < 0.25)), "{flats:?} {landings:?}");
 }
