@@ -1,0 +1,37 @@
+{
+  "id": "mr-dunstable",
+  "name": "Find Mr Dunstable",
+  "giver": "Agatha Crewe",
+  "giver_seed": 9402,
+  "about": "Mr Dunstable has gone under the hedge in front of the hospital. He is a tortoise. He will not come out for lettuce, which is the only thing I have ever known him to want.",
+  "asked_by": "agatha",
+  "pays": 80,
+  "after": [],
+  "start": [2380.0, 13.0],
+  "people": {
+    "agatha": { "name": "Agatha Crewe", "seed": 9402, "at": [2377.5, 13.0], "yaw": 1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha on the bench.",
+      "lines": [
+        "Agatha Crewe: He was on the bench at nine. He is now, I believe, under a hedge with an opinion.",
+        "Remy: How old is he?",
+        "Agatha Crewe: Older than the hedge. Older than the council. Be careful with his feet, he has views on them."
+      ] },
+    { "goal": "look", "at": [2392.0, 44.0], "height": 0.3, "far": 12.0, "seconds": 3.0,
+      "text": "Look under the hedge in front of the hospital. Don't put your hand in.",
+      "says": ["Agatha Crewe: Is he there? Just say yes or no. Don't say the hedge is looking at you."] },
+    { "goal": "take", "thing": "Mr Dunstable", "at": [2392.0, 44.0], "seconds": 3.0, "radius": 2.5,
+      "text": "Take Mr Dunstable out from under the hedge, gently.",
+      "says": ["Agatha Crewe: Gently! He's not a bag of shopping, he's a family member."] },
+    { "goal": "go", "to": [2380.0, 13.0], "radius": 7.0, "text": "Carry him back to Agatha on the bench.",
+      "says": ["Agatha Crewe: There you are! Lettuce. Oh, you wicked old thing."] },
+    { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha.",
+      "lines": [
+        "Agatha Crewe: Home, with lettuce. He's had two leaves and a sulk.",
+        "Remy: Is that a good result?",
+        "Agatha Crewe: For a tortoise, it's a triumph. He's asked for the council to be told."
+      ] }
+  ],
+  "thanks": "$n. Mr Dunstable is home, and the council has been informed he is a pedestrian, which he has always said."
+}

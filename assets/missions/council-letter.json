@@ -1,0 +1,51 @@
+{
+  "id": "council-letter",
+  "name": "The Council's Letter",
+  "giver": "Agatha Crewe",
+  "giver_seed": 9402,
+  "about": "The council says Mr Dunstable is a hazard on the highway. They want a form signed by the harbour office. I want to go in there with a witness, and you have a face that a harbour office respects.",
+  "asked_by": "agatha",
+  "pays": 100,
+  "after": ["mr-dunstable"],
+  "start": [2380.0, 13.0],
+  "people": {
+    "agatha": { "name": "Agatha Crewe", "seed": 9402, "at": [2377.5, 13.0], "yaw": 1.5708, "does": "waits" },
+    "dorrit": { "name": "Dorrit Vane", "seed": 7101, "at": [1956.0, 9.0], "yaw": -1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha on the bench.",
+      "lines": [
+        "Agatha Crewe: The form. Two pages, one stamp, and a sentence that says Mr Dunstable is a traffic risk.",
+        "Remy: Is he?",
+        "Agatha Crewe: He is slow. The traffic is not slow. That's the council's whole argument."
+      ] },
+    { "goal": "go", "to": [1956.0, 9.0], "radius": 9.0, "text": "Take the form to the harbour office on the quay.",
+      "says": ["Agatha Crewe: Keep it flat! It has feelings about being folded."] },
+    { "goal": "talk", "with": ["dorrit"], "radius": 7.0, "text": "Ask Dorrit Vane about the form.",
+      "lines": [
+        "Dorrit Vane: A tortoise. On the highway. I've had a man in here with a cow, a dog, and a bus stop.",
+        "Remy: What do you say?",
+        "Dorrit Vane: I say it's the council's form and the council's tortoise. Shall I sign it, or shall we see what happens?"
+      ] },
+    { "goal": "choice", "ask": "Sign the form, or tear it up?", "text": "Decide with Dorrit.",
+      "picks": [
+        { "text": "Sign it. Mr Dunstable is a pedestrian of long standing", "tag": "signed", "pays": 40, "note": "Dorrit signs in green ink. A sign goes up by the bench: Tortoise Crossing.",
+          "news": { "low-tide": "The council's form for a tortoise has been signed by the harbour office. A crossing sign has gone up on the Larkhaven front, and it has a tortoise on it." } },
+        { "text": "Tear it up in front of the council's man", "tag": "torn", "note": "The form goes into the bin on the quay. Mr Dunstable is given a new hiding place: the bin.",
+          "news": { "low-tide": "A council form was torn up on the Larkhaven quay. The tortoise it concerned was last seen in a bin, and seemed pleased." } }
+      ] },
+    { "goal": "talk", "when": "signed", "with": ["agatha"], "radius": 12.0, "text": "Take the signed form back to Agatha.",
+      "lines": [
+        "Agatha Crewe: A signature in green. He'll be thrilled. He doesn't know what a signature is.",
+        "Remy: Is there anything you need?",
+        "Agatha Crewe: A sign. Tortoise Crossing. I've asked the council for a tortoise on it, and they've said yes, if it's small."
+      ] },
+    { "goal": "talk", "when": "torn", "with": ["agatha"], "radius": 12.0, "text": "Take the news back to Agatha.",
+      "lines": [
+        "Agatha Crewe: Torn! Oh, good. I'd have done it myself, but I can't tear anything, I'm too polite.",
+        "Remy: The council?",
+        "Agatha Crewe: They'll write again. They always do. And Mr Dunstable will have a new bin to hide in by Tuesday."
+      ] }
+  ],
+  "thanks": "$n. The council has been sent its form, in one piece or in several, and Mr Dunstable has been given the highway's blessing, which is to say, nothing at all."
+}

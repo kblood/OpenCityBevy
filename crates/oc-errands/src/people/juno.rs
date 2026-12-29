@@ -33,7 +33,7 @@ pub static JUNO: Person = Person {
     knows: &[
         ("barnaby", "Barnaby Skoll, on the quay. He took a ferry out for forty years. Now he looks at the place where it was."),
         ("sunniva", "Sunniva Drake mends the lamp on Gannet Light. When I swim out far she waves with a spanner. You'll need a boat."),
-        ("ingrith", "Ingrith Vale has the nights at the hospital. She's had more of my pupils than I'd like."),
+        ("ambrose", "Ambrose Tulley hires me his deckchairs when I'm not swimming. He says I'm the only one who brings them back wet."),
     ],
     quests: &[
         Quest {

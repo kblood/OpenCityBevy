@@ -1,0 +1,51 @@
+{
+  "id": "a-good-offer",
+  "name": "A Good Offer",
+  "giver": "Ambrose Tulley",
+  "giver_seed": 9401,
+  "about": "A man called Ruddle wants my stand for a car park. He's written a letter, and the letter is in the bin behind the diner. I can't reach it without looking like a bin man.",
+  "asked_by": "ambrose",
+  "pays": 90,
+  "after": ["twelve-deckchairs"],
+  "start": [1958.0, 13.0],
+  "people": {
+    "ambrose": { "name": "Ambrose Tulley", "seed": 9401, "at": [1960.0, 13.0], "yaw": -1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ambrose"], "radius": 7.0, "text": "Talk to Ambrose at the stand.",
+      "lines": [
+        "Ambrose Tulley: Ruddle wants to put a car park where my front is. He says it's for the view.",
+        "Remy: Whose view?",
+        "Ambrose Tulley: His cars. They'd have a lovely view of the sea, once they'd driven into it."
+      ] },
+    { "goal": "take", "thing": "Ruddle's letter", "at": [2412.0, 13.0], "seconds": 3.0, "radius": 2.5,
+      "text": "Fish Ruddle's letter out of the bin behind the Gannet Diner.",
+      "says": ["Ambrose Tulley: Don't read it out loud. I want to be surprised by it in my own time."] },
+    { "goal": "talk", "with": ["ambrose"], "radius": 7.0, "text": "Take the letter back to Ambrose.",
+      "lines": [
+        "Ambrose Tulley: \"Dear Sir. We are pleased to offer you a fair price for an unlicensed stand.\"",
+        "Remy: Unlicensed?",
+        "Ambrose Tulley: Since 1961. It's the only thing I've never had to renew."
+      ] },
+    { "goal": "choice", "ask": "What do you tell Ruddle?", "text": "Decide with Ambrose.",
+      "picks": [
+        { "text": "The front isn't for sale. Tell him to park his cars in the sea", "tag": "refused", "note": "The chairs stay out, and a bunting of gulls' feathers goes up over the stand.",
+          "news": { "low-tide": "A stand on the Larkhaven front has refused a car park. Its owner says the sea is free, and the cars can use it." } },
+        { "text": "Sell it, and buy the boat you've been looking at", "tag": "sold", "pays": 60, "note": "The stand is shut, and there's a card in the window with a picture of a bucket.",
+          "news": { "low-tide": "The deckchair stand on the Larkhaven front has been sold. Its owner has bought a boat, and has been seen in it, looking at the stand." } }
+      ] },
+    { "goal": "talk", "when": "refused", "with": ["ambrose"], "radius": 7.0, "text": "Talk to Ambrose.",
+      "lines": [
+        "Ambrose Tulley: Good. I'd have stood in the road if you'd said otherwise.",
+        "Remy: Would you?",
+        "Ambrose Tulley: Yes, but only in a chair. I'm not a hero."
+      ] },
+    { "goal": "talk", "when": "sold", "with": ["ambrose"], "radius": 7.0, "text": "Talk to Ambrose.",
+      "lines": [
+        "Ambrose Tulley: Sold. The boat is called Second Thoughts. It's the only one I've ever been sure of.",
+        "Remy: Will you miss the chairs?",
+        "Ambrose Tulley: I'll miss sitting in them. I never did, once I had them to sell."
+      ] }
+  ],
+  "thanks": "$n. The car park has gone to a man with a better view of the sea, and Ambrose says it's the only thing he's ever been sure of."
+}
