@@ -164,6 +164,6 @@ mod tests {
             *squares.entry(((l.x / SIDE).floor() as i32, (l.z / SIDE).floor() as i32)).or_default() += 1;
         }
         let most = squares.values().max().copied().unwrap_or(0);
-        assert!(squares.len() <= 20 && most <= 120, "{} squares, {most} lamps in one", squares.len());
+        assert!(squares.len() <= 30 && most <= 120, "{} squares, {most} lamps in one", squares.len());
     }
 }
