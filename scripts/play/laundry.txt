@@ -1,6 +1,6 @@
-# The Books, acted out: dirty money in the purse, a barber's bought as a front, a courier hired and a route planned to it, the
-# courier's run watched from the front, and a raid forced by heat. Steps marked UNTESTED have not been run in the game yet (no game run
-# was allowed in the lane): their menu labels follow the Books screens in crates/oc-laundry/src/plugin.rs and may need changes.
+# The Books, acted out: dirty money in the purse, a barber's bought as a front, a courier hired, the Plan a route page, the courier's
+# run watched from the front, and a raid forced by heat. The menu rows are matched by part of their text, and the labels are the ones
+# in crates/oc-laundry/src/plugin.rs. No route is planned: a script cannot take a criminal place over yet. Not run in the game.
 #   node scripts/smoke.mjs --play scripts/play/laundry.txt --limit 290 --out test-results/laundry
 wait 2
 tap backspace 3
@@ -37,10 +37,12 @@ choose Hire a courier
 reads 3 starts tomorrow
 shot 02-courier-hired
 
-# ---- UNTESTED: plan a route from a criminal place to the barber's (the labels after Plan a route are the screens' own)
+# ---- Plan a route: the From page lists only criminal places we own. This script takes none over (that needs a cleared hideout), so
+# the page says "Nothing yet". Once a place is owned, the rows are: its name, then the front, then "Courier 1 at 10:00".
 choose Plan a route
 until menu 3
-shot 03-plan-a-route
+reads 3 Nothing yet
+shot 03-plan-a-route-nothing-yet
 tap backspace 2
 
 # ---- a day later the courier's wage comes out of the pocket, clean; the route runs at 10
