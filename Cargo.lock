@@ -4723,6 +4723,7 @@ dependencies = [
  "oc-beasts",
  "oc-birds",
  "oc-bodywork",
+ "oc-build",
  "oc-camera",
  "oc-cash",
  "oc-chat",

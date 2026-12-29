@@ -1,0 +1,25 @@
+# Walking through the finished house on Cellar Street: from the pavement, in at the front door, the hall and a room. It needs the
+# state left by build-buy.txt, with its work finished. Not self-contained: it does not build the house itself. Doors are at the front of the shell: (36, 228.6) on the plot.
+#   node scripts/smoke.mjs --play scripts/play/build-house.txt --out test-results/build-house
+title off
+tap backspace
+guard
+weather clear
+hour 12
+wait 3
+
+# ---- from the pavement, at the door
+place 36 234 0
+wait 2
+walk 36 230
+turn 180 0.1
+shot 01-the-front
+walk 36 228.6
+shot 02-at-the-door
+
+# ---- in, and along the hall
+walk 36 224
+turn 0 0.1
+shot 03-the-hall
+walk 36 219
+shot 04-the-back-room

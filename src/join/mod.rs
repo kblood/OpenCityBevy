@@ -14,6 +14,7 @@ pub mod beasts;
 pub mod birds;
 pub mod bodywork;
 pub mod boost;
+pub mod build;
 pub mod burgle;
 pub mod camera;
 pub mod cash;
@@ -119,7 +120,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(custody::CustodyJoin);
         app.add_plugins(turf::TurfJoin);
         app.add_plugins((doors::DoorsJoin, closed::ClosedJoin, sitting::SittingJoin, partner::PartnerJoin, lifts::LiftsJoin));
-        app.add_plugins((fuel::FuelJoin, cash::CashJoin, lately::LatelyJoin));
+        app.add_plugins((fuel::FuelJoin, cash::CashJoin, lately::LatelyJoin, build::BuildJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

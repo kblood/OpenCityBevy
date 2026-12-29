@@ -53,6 +53,7 @@ oc-cycling = { path = "crates/oc-cycling", features = ["game"] }
 oc-errands = { path = "crates/oc-errands", features = ["game"] }
 oc-fuel = { path = "crates/oc-fuel", features = ["game"] }
 oc-cash = { path = "crates/oc-cash", features = ["game"] }
+oc-build = { path = "crates/oc-build", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
 oc-birds = { path = "crates/oc-birds", features = ["game"] }
 oc-bodywork = { path = "crates/oc-bodywork", features = ["game"] }
@@ -135,6 +136,7 @@ oc-errands.workspace = true
 oc-cycling.workspace = true
 oc-fuel.workspace = true
 oc-cash.workspace = true
+oc-build.workspace = true
 oc-army.workspace = true
 oc-birds.workspace = true
 oc-bodywork.workspace = true

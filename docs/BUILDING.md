@@ -80,9 +80,8 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
 - **Fittings**: `Tag::Fitting(Fit::…)` are the things one uses (bed, till, bar, counter, shelves, …).
 
 ### `oc-city`
-- **Clearing a bought plot**: `fill::fill` fills every lot. It needs a variant that skips the lots a plot lists in `clears`
-  (`fill_except(city, &[(kind, x, z)])`), so the plot is empty until built on. The test `what_fill_puts_on_a_plot_is_cleared_when_it_is_bought`
-  checks the boxes this way.
+- **Clearing a bought plot**: `fill::fill_except` skips the lots a plot's `clears` names, so the plot is empty until built on. It is used
+  at load time only; clearing a plot in a running game still needs a hook that calls it and re-sends the plot's boxes.
 - **Blocks**: when a build changes, the collision world needs its boxes: a message `BuildChanged { plot, boxes }` (or
   `collide::World::add_boxes`) that replaces the plot's boxes. Until then, the world only has the export.
 - **Streaming**: a plot's boxes must stream with its tile, like the export's boxes.
@@ -94,8 +93,8 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
 ## Not tested, not done
 
 - The stages are not shown in the game. Workers and the van are placed, but no one has watched them.
-- No plugin yet (see the final section); no sign on the plot, no buy menu, no drawing or collision boxes in the engine.
-- The fill clearing (`fill_except`) is not written in `oc-city`; the test works on the export and fill as they are.
+- The plugin is tested headless but has not been run in the game. Its wiring is `src/join/build.rs`. How the van, crane and workers look, and how fast they move (van 8 m/s, walking 1.4 m/s, 1 work-minute per game second), are guesses.
+- Bought plots are not cleared in a running game: `fill_except` exists, but only load-time use is wired.
 - Jetty is never allowed because no plot has water.
 - Upgrades are tested for one case (adding a floor under a roof that comes off first); other upgrade pairs are not walked through.
 - Prices and times are unbalanced guesses until someone plays them.

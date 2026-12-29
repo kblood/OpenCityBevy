@@ -1,0 +1,52 @@
+# Buying the Cellar Street plot, choosing a small shell and a flat roof, and starting the work. The clock is set to the
+# crew's day; the work only counts while it is between 07:00 and 18:00, so the waits here are the game's clock moving on.
+#   node scripts/smoke.mjs --play scripts/play/build-buy.txt --out test-results/build-buy
+# It leaves the house under way; build-house.txt needs it finished. Coordinates: the sign of Cellar Street is at (54.8, 234.8).
+title off
+tap backspace
+guard
+weather clear
+hour 9
+
+# ---- the sign: buy the plot
+place 50 228 0
+wait 2
+walk 54.8 234.8
+turn 0 0.1
+reads 20 E  BUY CELLAR STREET PLOT
+shot 01-the-sign
+cash 5000
+tap e
+wait 0.3
+choose Buy the plot
+reads 2 Yours after you pay
+tap enter
+reads 3 Yours: Cellar Street plot
+
+# ---- the build: a small shell and a flat roof
+choose A small shell
+tap enter
+wait 0.3
+choose A flat roof
+tap enter
+wait 0.3
+shot 02-the-build
+choose Start the work
+reads 2 The work starts
+tap enter
+reads 3 The work starts on Cellar Street plot
+tap backspace
+
+# ---- the crew: the van comes in at seven, and the boxes go up in order
+hour 7.5
+wait 20
+shot 03-the-van-in
+hour 11
+wait 20
+shot 04-the-walls-up
+hour 17.5
+wait 20
+shot 05-before-six
+hour 18.5
+wait 20
+shot 06-the-crew-gone
