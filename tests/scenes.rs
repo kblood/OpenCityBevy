@@ -278,7 +278,7 @@ fn nobody_and_no_camera_is_in_anything() {
     let spawn = app.world().resource::<Game>().places.spawn;
     let anchor = |name: &str| if name == "me" { Some(spawn) } else { anchors.iter().find(|a| a.name == name).map(|a| a.at()) };
     let look = |scene: &Scene| -> Vec<String> {
-        let mut film = match Film::settle(scene, false, &anchor) {
+        let mut film = match Film::settle_in(scene, false, &anchor, &town.solids) {
             Ok(film) => film.expect("no shots"),
             Err(e) => return vec![e],
         };
@@ -313,7 +313,7 @@ fn the_pictures_of_every_film_are_clear() {
     let spawn = app.world().resource::<Game>().places.spawn;
     let anchor = |name: &str| if name == "me" { Some(spawn) } else { anchors.iter().find(|a| a.name == name).map(|a| a.at()) };
     let look = |scene: &Scene| -> Vec<String> {
-        let mut film = match Film::settle(scene, false, &anchor) {
+        let mut film = match Film::settle_in(scene, false, &anchor, &town.solids) {
             Ok(film) => film.expect("no shots"),
             Err(e) => return vec![e],
         };

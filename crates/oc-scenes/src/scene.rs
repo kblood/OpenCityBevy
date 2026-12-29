@@ -164,6 +164,27 @@ pub struct Camera {
     pub ease: Ease,
     /// Flies to the game's own camera in the last seconds.
     pub home: Option<f32>,
+    /// Framing by intent: how much of `of` is in the picture. Where the camera stands is worked out
+    /// once, when the film begins; the shot then reads as if it had said from and look.
+    pub frame: Option<Framing>,
+    /// The one the picture is of.
+    pub of: Option<String>,
+    /// Over whose shoulder the camera looks; the camera stands behind this one.
+    pub over: Option<String>,
+    /// "left" or "right": the side of `of` the camera stands on, as `of` faces the other talker.
+    pub hand: Option<String>,
+    /// "in" or "out": a slow push in or pull out over the shot.
+    pub push: Option<String>,
+}
+
+/// How much of a person the picture takes in, from wide to close.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Framing {
+    Wide,
+    Full,
+    Medium,
+    Close,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -309,11 +330,23 @@ impl Scene {
             return Err(format!("lasts {} seconds", shot.seconds));
         }
         let moves = [c.from.is_some(), !c.path.is_empty(), c.orbit.is_some(), c.follow.is_some()];
-        if moves.iter().filter(|m| **m).count() != 1 {
-            return Err("the camera needs one of from, path, orbit and follow".into());
-        }
-        if c.watch.is_some() == c.look.is_some() && c.follow.is_none() {
-            return Err("the camera needs one of look and watch".into());
+        if c.frame.is_some() {
+            if moves.iter().any(|m| *m) || c.look.is_some() || c.watch.is_some() {
+                return Err("a framed shot takes no from, path, orbit, follow, look or watch: it says of and over".into());
+            }
+            if c.of.is_none() {
+                return Err("a framed shot needs of: whom the picture is of".into());
+            }
+            if c.push.as_deref().is_some_and(|p| p != "in" && p != "out") {
+                return Err("push is in or out".into());
+            }
+        } else {
+            if moves.iter().filter(|m| **m).count() != 1 {
+                return Err("the camera needs one of from, path, orbit and follow".into());
+            }
+            if c.watch.is_some() == c.look.is_some() && c.follow.is_none() {
+                return Err("the camera needs one of look and watch".into());
+            }
         }
         if c.path.len() == 1 || c.orbit.is_some() && (c.radius.is_none() || c.height.is_none()) {
             return Err("a path of one point, or an orbit without radius and height".into());
@@ -325,7 +358,7 @@ impl Scene {
         if here.len() != shot.act.len() {
             return Err("somebody is there twice".into());
         }
-        for who in c.watch.iter().chain(&c.follow) {
+        for who in c.watch.iter().chain(&c.follow).chain(&c.of).chain(&c.over) {
             if !here.contains(who.as_str()) {
                 return Err(format!("the camera minds {who}, who is not there"));
             }

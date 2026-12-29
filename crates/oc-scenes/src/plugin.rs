@@ -155,7 +155,7 @@ fn direct(
                 warn!("there is no sequence called {id}");
                 None
             }
-            Some(scene) => Film::settle(scene, short, &anchor).unwrap_or_else(|e| {
+            Some(scene) => Film::settle_in(scene, short, &anchor, &town.solids).unwrap_or_else(|e| {
                 error!("{e}");
                 None
             }),
