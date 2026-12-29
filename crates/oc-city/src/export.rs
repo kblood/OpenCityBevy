@@ -118,7 +118,7 @@ struct TileJson {
     binary: Binary,
     strings: Vec<Facade>,
     #[serde(default)]
-    sites: Vec<serde::de::IgnoredAny>,
+    sites: Vec<SiteJson>,
     #[serde(default)]
     props: Vec<Prop>,
     #[serde(default)]
@@ -136,6 +136,61 @@ pub struct Bounds {
     pub max_z: f32,
 }
 
+/// A site of the tile's JSON: only what the houses below need.
+#[derive(Deserialize)]
+struct SiteJson {
+    archetype: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    lot: Option<serde::de::IgnoredAny>,
+}
+
+/// Boxes per building in the tile's binary, by archetype: the walls and roof of a house are 48 boxes, of an apartment block 610.
+const HOUSE_BOXES: usize = 48;
+const APARTMENT_BOXES: usize = 610;
+
+/// A building that the tile names but gives no lot. The game draws it from its boxes, which is where its place is:
+/// its centre and its size in metres (the extent of its boxes, axis by axis).
+#[derive(Clone, Debug)]
+pub struct House {
+    pub archetype: String,
+    pub name: String,
+    pub centre: [f32; 2],
+    pub size: [f32; 2],
+}
+
+/// The sites without a lot, in order, paired with the facade groups of the same number of boxes, in facade order. The export has
+/// no other link between a site and its boxes; in every tile that has such sites the counts agree.
+fn houses_without_lot(sites: &[SiteJson], boxes: &[BoxRow]) -> Vec<House> {
+    let mut groups: std::collections::BTreeMap<i32, Vec<&BoxRow>> = std::collections::BTreeMap::new();
+    for b in boxes.iter().filter(|b| b.facade >= 0) {
+        groups.entry(b.facade).or_default().push(b);
+    }
+    let mut out = Vec::new();
+    for (archetype, count) in [("house-real", HOUSE_BOXES), ("apartment-real", APARTMENT_BOXES)] {
+        let named = sites.iter().filter(|s| s.archetype == archetype && s.lot.is_none());
+        let shapes = groups.values().filter(|g| g.len() == count);
+        for (site, group) in named.zip(shapes) {
+            let n = group.len() as f32;
+            let (x, z) = (group.iter().map(|b| b.centre[0]).sum::<f32>() / n, group.iter().map(|b| b.centre[2]).sum::<f32>() / n);
+            let low = |f: &dyn Fn(&BoxRow) -> f32| group.iter().map(|b| f(b)).fold(f32::INFINITY, f32::min);
+            let high = |f: &dyn Fn(&BoxRow) -> f32| group.iter().map(|b| f(b)).fold(f32::NEG_INFINITY, f32::max);
+            let size = [
+                high(&|b| b.centre[0] + b.size[0] / 2.0) - low(&|b| b.centre[0] - b.size[0] / 2.0),
+                high(&|b| b.centre[2] + b.size[2] / 2.0) - low(&|b| b.centre[2] - b.size[2] / 2.0),
+            ];
+            out.push(House {
+                archetype: archetype.to_string(),
+                name: site.name.clone().unwrap_or_else(|| archetype.to_string()),
+                centre: [x, z],
+                size,
+            });
+        }
+    }
+    out
+}
+
 #[derive(Debug)]
 pub struct Tile {
     pub key: String,
@@ -147,6 +202,8 @@ pub struct Tile {
     pub trees: Vec<Tree>,
     pub facades: Vec<Facade>,
     pub sites: usize,
+    /// The buildings the tile names with no lot, where the game draws them.
+    pub houses: Vec<House>,
     pub props: Vec<Prop>,
     pub lamps: Vec<Lamp>,
     pub signal_poles: Vec<SignalPole>,
@@ -251,6 +308,19 @@ fn read_tile(dir: &Path, key: &str) -> Result<Tile, String> {
         return Err(format!("tile {key}: {} bytes, expected {}", data.len(), tile.binary.bytes));
     }
     let b = &tile.binary;
+    let boxes =
+        rows(key, b, &data, "boxes", &["x", "y", "z", "width", "height", "depth", "yaw", "pitch", "colour", "flags", "facade"], |r| {
+            BoxRow {
+                centre: [r[0] as f32, r[1] as f32, r[2] as f32],
+                size: [r[3] as f32, r[4] as f32, r[5] as f32],
+                yaw: r[6] as f32,
+                pitch: r[7] as f32,
+                colour: r[8].max(0.0) as u32,
+                flags: r[9] as u8,
+                facade: r[10] as i32,
+            }
+        })?;
+    let houses = houses_without_lot(&tile.sites, &boxes);
     Ok(Tile {
         roads: rows(key, b, &data, "roads", &["x0", "z0", "x1", "z1", "class", "street"], rect)?,
         slabs: rows(key, b, &data, "slabs", &["x0", "z0", "x1", "z1", "kind", "block"], rect)?,
@@ -263,22 +333,8 @@ fn read_tile(dir: &Path, key: &str) -> Result<Tile, String> {
             colour: r[5].max(0.0) as u32,
             kind: r[6] as u8,
         })?,
-        boxes: rows(
-            key,
-            b,
-            &data,
-            "boxes",
-            &["x", "y", "z", "width", "height", "depth", "yaw", "pitch", "colour", "flags", "facade"],
-            |r| BoxRow {
-                centre: [r[0] as f32, r[1] as f32, r[2] as f32],
-                size: [r[3] as f32, r[4] as f32, r[5] as f32],
-                yaw: r[6] as f32,
-                pitch: r[7] as f32,
-                colour: r[8].max(0.0) as u32,
-                flags: r[9] as u8,
-                facade: r[10] as i32,
-            },
-        )?,
+        boxes,
+        houses,
         trees: rows(key, b, &data, "trees", &["x", "z", "s", "yaw", "species", "crown"], |r| Tree {
             x: r[0] as f32,
             z: r[1] as f32,

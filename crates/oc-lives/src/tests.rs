@@ -340,20 +340,9 @@ fn streets() -> Option<oc_people::streets::Streets> {
     Some(oc_people::streets::Streets::read(&pw, &data, &solids).expect("the streets read"))
 }
 
-/// Larkhaven's streets, read the way the game reads Port Wren's.
-fn larkhaven_streets() -> Option<oc_people::streets::Streets> {
-    let lh = root().join("towns/larkhaven");
-    if !lh.join("graph.json").is_file() {
-        return None;
-    }
-    let data = oc_city::export::City::read(&lh).expect("Larkhaven reads");
-    let solids = oc_city::collide::World::from_city(&data);
-    Some(oc_people::streets::Streets::read(&lh, &data, &solids).expect("Larkhaven's streets read"))
-}
-
 #[test]
 fn larkhaven_walks_have_routes_on_its_own_streets() {
-    let (Some(city), Some(streets)) = (lives(), larkhaven_streets()) else { return };
+    let (Some(city), Some(streets)) = (lives(), streets()) else { return };
     let (mut routes, mut walking) = (0, 0);
     for day in [1u32, 2, 5] {
         for n in city.residents() {
@@ -368,12 +357,15 @@ fn larkhaven_walks_have_routes_on_its_own_streets() {
                 let Some(route) = crate::visit::route(city, &streets, at, dest) else { continue };
                 routes += 1;
                 assert!(route.windows(2).all(|w| streets.link(w[0]).to == streets.link(w[1]).from), "{n} at {hour}: {route:?}");
-                assert_eq!(streets.link(*route.last().unwrap()).to as usize, dest.node, "{n} at {hour}: {route:?}");
+                assert_eq!(
+                    city.town(dest.id).local(streets.link(*route.last().unwrap()).to as usize),
+                    Some(dest.node),
+                    "{n} at {hour}: {route:?}"
+                );
             }
         }
     }
     note(format!("Larkhaven: {routes} of {walking} walks have a route on its streets"));
-    // Larkhaven has 41 places with doors (its 84 houses have no position in the export), so fewer walks than Port Wren.
     assert!(walking > 50 && routes * 10 >= walking * 9, "{routes} of {walking}");
 }
 
@@ -394,7 +386,11 @@ fn visitors_walk_connected_pavement_to_their_door() {
                 let Some(route) = crate::visit::route(city, &streets, at, dest) else { continue };
                 routes += 1;
                 assert!(route.windows(2).all(|w| streets.link(w[0]).to == streets.link(w[1]).from), "{n} at {hour}: {route:?}");
-                assert_eq!(streets.link(*route.last().unwrap()).to as usize, dest.node, "{n} at {hour}: {route:?}");
+                assert_eq!(
+                    city.town(dest.id).local(streets.link(*route.last().unwrap()).to as usize),
+                    Some(dest.node),
+                    "{n} at {hour}: {route:?}"
+                );
             }
         }
     }
@@ -408,5 +404,32 @@ fn describing_a_resident_names_home_job_and_now() {
     let n = city.residents().find(|&n| city.resident(n).job.is_some()).expect("somebody works");
     let line = crate::visit::describe(city, n, 1, 12.0);
     note(line.clone());
-    assert!(line.starts_with(&format!("#{n} ")) && line.contains("home ") && line.contains("job ") && line.contains("now "), "{line}");
+    // Out of doors it says "now", indoors "inside": either way it names the home and the job.
+    assert!(
+        line.starts_with(&format!("#{n} "))
+            && line.contains("home ")
+            && line.contains("job ")
+            && (line.contains("now ") || line.contains("inside ")),
+        "{line}"
+    );
+}
+
+#[test]
+fn larkhaven_homes_are_where_the_export_draws_its_houses() {
+    let Some(city) = lives() else { return };
+    let homes: Vec<_> = city.places.iter().filter(|p| p.town == 1 && p.kind == Kind::Home).collect();
+    let houses = homes.iter().filter(|p| p.archetype == "house-real").count();
+    let flats = homes.iter().filter(|p| p.archetype == "apartment-real").count();
+    note(format!("Larkhaven: {} homes ({houses} houses, {flats} apartment blocks), {} dropped", homes.len(), city.dropped.len()));
+    note(format!(
+        "dropped in Port Wren: {}, in Larkhaven: {}",
+        city.dropped.iter().filter(|d| !d.contains("(2")).count(),
+        city.dropped.iter().filter(|d| d.contains("(2")).count()
+    ));
+    for d in city.dropped.iter().filter(|d| d.contains("(2")).take(40) {
+        note(format!("dropped: {d}"));
+    }
+    // The export has 84 houses with no lot: 54 houses and 30 apartment blocks. A few may be off the pavement.
+    assert!(houses + flats >= 70 && flats >= 25, "{houses} houses, {flats} apartment blocks");
+    assert!(homes.iter().all(|p| p.door.x > 1900.0), "Larkhaven's homes are across the bay");
 }

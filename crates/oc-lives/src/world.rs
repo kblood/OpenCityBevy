@@ -77,9 +77,16 @@ pub struct Town {
     dist: Vec<f32>,
     /// `next[u * n + v]`: the node after `u` on the way to `v`.
     next: Vec<u16>,
+    /// The town's own index of each node of the streets it is cut from.
+    index: HashMap<usize, usize>,
 }
 
 impl Town {
+    /// The town's own index of a node of the streets, if the town has that node.
+    pub fn local(&self, street_node: usize) -> Option<usize> {
+        self.index.get(&street_node).copied()
+    }
+
     /// The game's link ids along the pavement from node `from` to node `to`, if every step has one.
     pub fn links(&self, from: usize, to: usize) -> Option<Vec<u32>> {
         let n = self.nodes.len();
@@ -153,7 +160,7 @@ impl Town {
                 }
             }
         }
-        Ok(Town { name, seed, nodes, edges, links, dist, next })
+        Ok(Town { name, seed, nodes, edges, links, dist, next, index: HashMap::new() })
     }
 
     pub fn node_at(&self, i: usize) -> Vec2 {
@@ -227,36 +234,66 @@ pub struct Lives {
 pub const PER_UNIT: u32 = 2;
 
 impl Lives {
-    /// Reads Port Wren from `port_wren` (the export folder) and Larkhaven from `larkhaven` (its `towns` folder).
+    /// Reads Port Wren from `port_wren` (the export folder) and Larkhaven's named lots from `larkhaven` (its `towns` folder).
     pub fn load(port_wren: &Path, larkhaven: &Path) -> Result<Lives, String> {
         let streets = streets_of(port_wren)?;
         Lives::load_with(port_wren, &streets, larkhaven)
     }
 
-    /// As [`Lives::load`], with Port Wren's streets already read: the game reads the city once and shares its streets.
+    /// As [`Lives::load`], with the game's streets already read: the game reads the city once and shares its streets.
+    /// Both towns are cut from those streets, and every house is where the export draws it.
     pub fn load_with(port_wren: &Path, streets: &Streets, larkhaven: &Path) -> Result<Lives, String> {
+        let city = oc_city::export::City::read(port_wren)?;
+        let (nodes, edges) = pavement(streets);
+        let names = [
+            ("Port Wren", json::<Layout>(&port_wren.join("layout.json"))?.seed),
+            ("Larkhaven", json::<Layout>(&larkhaven.join("layout.json"))?.seed),
+        ];
         let mut towns = Vec::new();
+        for (t, (name, seed)) in names.into_iter().enumerate() {
+            let (own, local) = cut_nodes(&nodes, t);
+            let mut town = Town::build(name, seed, own, cut_edges(&edges, &local))?;
+            town.index = local;
+            towns.push(town);
+        }
+        let reach: Vec<Vec<bool>> = towns.iter().map(largest_component).collect();
         let mut places = Vec::new();
         let mut dropped = Vec::new();
-        let pw = read_port_wren(port_wren, streets)?;
-        let lh = read_larkhaven(larkhaven)?;
-        for (index, (town, raw)) in [pw, lh].into_iter().enumerate() {
-            let town = Town::build(town.0, town.1, town.2, town.3)?;
-            let reach = largest_component(&town);
-            let mut kept = Vec::new();
-            for mut p in raw {
-                p.town = index;
-                let gap = p.door.distance(town.nodes[p.node]);
-                if !reach[p.node] || gap > DOOR_NEAR {
-                    let why =
-                        if reach[p.node] { format!("door {gap:.1} m off its pavement") } else { "not on the walkable network".to_string() };
-                    dropped.push(format!("{} ({}, {}) {} [{}]", p.name, p.door.x.round(), p.door.y.round(), p.archetype, why));
-                    continue;
+        let cands = port_wren_sites(port_wren)?.into_iter().chain(houses(&city)).chain(larkhaven_lots(larkhaven)?);
+        for c in cands {
+            let at = match c.spot {
+                Spot::Lot { centre, .. } => centre,
+                Spot::Door(d) => d,
+            };
+            let t = oc_city::outland::larkhaven(at).is_some() as usize;
+            let own = &towns[t].nodes;
+            let (door, node, gap) = match c.spot {
+                Spot::Lot { centre, yaw, width, depth } => {
+                    let (door, node, _) = door_of(centre, yaw, width, depth, own);
+                    (door, node, footprint_gap(door, centre, yaw, width, depth))
                 }
-                kept.push(p);
+                Spot::Door(d) => {
+                    let (n, g) = nearest(own, d);
+                    (d, n, g)
+                }
+            };
+            if !reach[t][node] || gap > DOOR_NEAR {
+                let why =
+                    if reach[t][node] { format!("door {gap:.1} m off its pavement") } else { "not on the walkable network".to_string() };
+                dropped.push(format!("{} ({}, {}) {} [{}]", c.name, door.x.round(), door.y.round(), c.archetype, why));
+                continue;
             }
-            places.extend(kept);
-            towns.push(town);
+            places.push(Place {
+                id: 0,
+                name: c.name,
+                town: t,
+                kind: c.kind,
+                archetype: c.archetype,
+                door,
+                node,
+                units: c.units,
+                night: c.night,
+            });
         }
         for (i, p) in places.iter_mut().enumerate() {
             p.id = i as u32;
@@ -373,9 +410,6 @@ fn largest_component(town: &Town) -> Vec<bool> {
     label.iter().map(|&l| l == best.1).collect()
 }
 
-/// What a town reads from disk, before its places are known: name, seed, nodes, raw walks and places.
-type Read = ((&'static str, u32, Vec<Vec2>, Vec<Raw>), Vec<Place>);
-
 #[derive(Deserialize)]
 struct Layout {
     seed: u32,
@@ -426,11 +460,6 @@ fn nearest(nodes: &[Vec2], p: Vec2) -> (usize, f32) {
         }
     }
     best
-}
-
-fn place(name: String, kind: Kind, archetype: &str, door: Vec2, nodes: &[Vec2], units: usize, night: bool) -> Place {
-    let (node, _) = nearest(nodes, door);
-    Place { id: 0, name, town: 0, kind, archetype: archetype.to_string(), door, node, units, night }
 }
 
 #[derive(Deserialize)]
@@ -496,10 +525,54 @@ fn pavement(streets: &Streets) -> (Vec<Vec2>, Vec<Raw>) {
     (nodes, edges)
 }
 
-fn read_port_wren(folder: &Path, streets: &Streets) -> Result<Read, String> {
-    let layout: Layout = json(&folder.join("layout.json"))?;
-    let (nodes, edges) = pavement(streets);
-    let mut places = Vec::new();
+/// Where a place is, as the export has it: a lot with its footprint, or a door already given.
+#[derive(Clone, Copy)]
+enum Spot {
+    Lot { centre: Vec2, yaw: f32, width: f32, depth: f32 },
+    Door(Vec2),
+}
+
+/// A place before its door is on a pavement.
+struct Cand {
+    name: String,
+    kind: Kind,
+    archetype: String,
+    spot: Spot,
+    units: usize,
+    night: bool,
+}
+
+/// The streets' pavement nodes in town `t` (0 Port Wren, 1 Larkhaven), and each one's index among the streets' nodes.
+fn cut_nodes(nodes: &[Vec2], t: usize) -> (Vec<Vec2>, HashMap<usize, usize>) {
+    let mut own = Vec::new();
+    let mut index = HashMap::new();
+    for (i, n) in nodes.iter().enumerate() {
+        if oc_city::outland::larkhaven(*n).is_some() as usize == t {
+            index.insert(i, own.len());
+            own.push(*n);
+        }
+    }
+    (own, index)
+}
+
+/// The walks with both ends in the town, on the town's own node indices. Each keeps the game's link id.
+fn cut_edges(edges: &[Raw], index: &HashMap<usize, usize>) -> Vec<Raw> {
+    edges.iter().filter_map(|(a, b, points, link)| Some((*index.get(a)?, *index.get(b)?, points.clone(), *link))).collect()
+}
+
+/// How far a point is from a lot's footprint: 0 on it or inside it.
+fn footprint_gap(p: Vec2, centre: Vec2, yaw: f32, width: f32, depth: f32) -> f32 {
+    let forward = Vec2::new(yaw.sin(), yaw.cos());
+    let right = Vec2::new(yaw.cos(), -yaw.sin());
+    let d = p - centre;
+    let x = (d.dot(right).abs() - width / 2.0).max(0.0);
+    let z = (d.dot(forward).abs() - depth / 2.0).max(0.0);
+    (x * x + z * z).sqrt()
+}
+
+/// The lots and doors of Port Wren's tiles and anchors, as the export names them.
+fn port_wren_sites(folder: &Path) -> Result<Vec<Cand>, String> {
+    let mut out = Vec::new();
     let mut tiles: Vec<_> = fs::read_dir(folder.join("tiles"))
         .map_err(|e| format!("{}: {e}", folder.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -512,9 +585,9 @@ fn read_port_wren(folder: &Path, streets: &Streets) -> Result<Read, String> {
             let (Some(lot), Some(fp), Some((kind, units, night))) = (s.lot, s.footprint, building(&s.archetype)) else {
                 continue;
             };
-            let (door, _, _) = door_of(Vec2::new(lot.x, lot.z), lot.yaw, fp.width, fp.depth, &nodes);
             let name = s.name.unwrap_or_else(|| s.archetype.clone());
-            places.push(place(name, kind, &s.archetype, door, &nodes, units, night));
+            let spot = Spot::Lot { centre: Vec2::new(lot.x, lot.z), yaw: lot.yaw, width: fp.width, depth: fp.depth };
+            out.push(Cand { name, kind, archetype: s.archetype, spot, units, night });
         }
     }
     let anchors: Anchors = json(&folder.join("anchors.json"))?;
@@ -533,9 +606,27 @@ fn read_port_wren(folder: &Path, streets: &Streets) -> Result<Read, String> {
         } else {
             continue;
         };
-        places.push(place(label, kind, &a.name, at, &nodes, 0, night));
+        out.push(Cand { name: label, kind, archetype: a.name, spot: Spot::Door(at), units: 0, night });
     }
-    Ok((("Port Wren", layout.seed, nodes, edges), places))
+    Ok(out)
+}
+
+/// Larkhaven's houses with no lot, where the game draws them: a house, or an apartment block of six units.
+/// Port Wren's houses with no lot are left out: they would add people to the city, and the city's people are fixed for now.
+fn houses(city: &oc_city::export::City) -> Vec<Cand> {
+    let mut out = Vec::new();
+    for tile in &city.tiles {
+        for h in &tile.houses {
+            let centre = Vec2::new(h.centre[0], h.centre[1]);
+            let Some((kind, units, night)) = building(&h.archetype).filter(|_| oc_city::outland::larkhaven(centre).is_some()) else {
+                continue;
+            };
+            let name = if h.archetype == "apartment-real" { "Apartment" } else { "House" };
+            let spot = Spot::Lot { centre, yaw: 0.0, width: h.size[0], depth: h.size[1] };
+            out.push(Cand { name: name.to_string(), kind, archetype: h.archetype.clone(), spot, units, night });
+        }
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -547,27 +638,25 @@ struct LhLot {
     yaw: f32,
 }
 
-fn read_larkhaven(folder: &Path) -> Result<Read, String> {
-    let layout: Layout = json(&folder.join("layout.json"))?;
-    let (nodes, edges) = pavement(&streets_of(folder)?);
+/// Larkhaven's named lots that are not homes: its homes are the export's houses, which carry the positions.
+fn larkhaven_lots(folder: &Path) -> Result<Vec<Cand>, String> {
     let lots: Vec<LhLot> = json(&folder.join("lots.json"))?;
-    let mut places = Vec::new();
+    let mut out = Vec::new();
     for lot in lots {
-        // Larkhaven's lots carry no size in the export: a standard lot of 12 m.
-        let (door, _, _) = door_of(Vec2::new(lot.x, lot.z), lot.yaw, 12.0, 12.0, &nodes);
         let (kind, units, night) = match lot.archetype.as_str() {
-            "apartment-real" => (Kind::Home, 6, false),
+            "apartment-real" => continue,
             "storefront-row" => (Kind::Shop, 0, false),
             other => match building(other) {
                 Some(found) => found,
                 None => continue,
             },
         };
-        places.push(place(lot.name.clone(), kind, &lot.archetype, door, &nodes, units, night));
+        // Larkhaven's lots carry no size in the export: a standard lot of 12 m.
+        let spot = Spot::Lot { centre: Vec2::new(lot.x, lot.z), yaw: lot.yaw, width: 12.0, depth: 12.0 };
+        out.push(Cand { name: lot.name, kind, archetype: lot.archetype, spot, units, night });
     }
-    Ok((("Larkhaven", layout.seed, nodes, edges), places))
+    Ok(out)
 }
-
 fn title(label: &str) -> String {
     let mut s = label.replace('-', " ");
     if let Some(first) = s.get_mut(0..1) {

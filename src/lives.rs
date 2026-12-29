@@ -14,8 +14,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// The town the street is: Port Wren is the first one in the city data.
-const GAME_TOWN: usize = 0;
 /// How far from a place's way in the interior door of the building must be to be its door.
 const DOOR_NEAR: f32 = 15.0;
 
@@ -46,12 +44,12 @@ impl oc_people::population::Feed for Feed {
     }
 }
 
-/// Each indoor place of the street's town with its door in the game: the point outside the door and the point inside.
+/// Each indoor place of either town with its door in the game: the point outside the door and the point inside.
 /// Places with no interior door in the game (the houses without one) are left out, and a visitor there stands and goes.
 fn door_map(lives: &Lives) -> HashMap<u32, (Vec2, Vec2)> {
     let doors = oc_interiors::doors::doors(&oc_interiors::rooms());
     let mut map = HashMap::new();
-    for place in lives.places.iter().filter(|p| p.town == GAME_TOWN && p.kind.indoors()) {
+    for place in lives.places.iter().filter(|p| p.kind.indoors()) {
         let nearest = doors.iter().map(|d| (d, d.middle.distance(place.door))).min_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((d, _)) = nearest.filter(|(_, gap)| *gap <= DOOR_NEAR) {
             let step = Vec2::new(0.0, d.out);
@@ -86,7 +84,7 @@ fn attach(
         warn!("lives: no city folder, so nobody comes in from their day");
         return;
     };
-    // Port Wren's streets are the game's own, read once with the city; only Larkhaven is read here.
+    // Both towns are cut from the game's own streets, read once with the city.
     let started = std::time::Instant::now();
     match Lives::load_with(&port_wren, &pavement.0, &folder.0.join("../towns/larkhaven")) {
         Ok(lives) => {
@@ -124,34 +122,31 @@ mod tests {
     use oc_lives::world::{Kind, streets_of};
     use oc_people::population::Feed as _;
 
-    /// The real city, read as the game reads it: Port Wren's streets once, Larkhaven's for its own town, and the residents' feed
-    /// asked for both. Without the city in the worktree the test says so and passes.
+    /// The real city, read as the game reads it: its streets once, and the residents' feed asked from a home in each town, with
+    /// the player standing there. Without the city in the worktree the test says so and passes.
     #[test]
     fn residents_come_in_to_both_towns_from_the_real_city() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let pw = std::env::var_os("OC_CITY").map_or_else(|| root.join("assets/city"), PathBuf::from);
         let lh = root.join("towns/larkhaven");
-        if !pw.join("layout.json").is_file() || !lh.join("graph.json").is_file() {
+        if !pw.join("layout.json").is_file() || !lh.join("layout.json").is_file() {
             eprintln!("lives: skipped: the city is not there");
             return;
         }
-        let port_wren = streets_of(&pw).expect("Port Wren's streets read");
-        let larkhaven = streets_of(&lh).expect("Larkhaven's streets read");
-        let lives = Lives::load_with(&pw, &port_wren, &lh).expect("the city reads");
+        let streets = streets_of(&pw).expect("the game's streets read");
+        let lives = Lives::load_with(&pw, &streets, &lh).expect("the city reads");
         let mut feed = Residents::new(lives);
         feed.doors = door_map(&feed.lives);
         let mut came = [0usize; 2];
-        for (town, streets) in [(GAME_TOWN, &port_wren), (1, &larkhaven)] {
-            // The feed serves one town's streets at a time: the game's is Port Wren's.
-            feed.town = town;
+        for town in 0..2 {
             let centre = feed.lives.places.iter().find(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).expect("a home");
             for day in 1..=5u32 {
                 for hour in [7.5f32, 8.25, 12.0, 17.5, 18.5] {
-                    came[town] += feed.visitors(streets, centre, day, hour).len();
+                    came[town] += feed.visitors(&streets, centre, day, hour).len();
                 }
             }
         }
-        eprintln!("lives: visitors came in over five days: Port Wren {}, Larkhaven {}", came[GAME_TOWN], came[1]);
-        assert!(came[GAME_TOWN] > 0 && came[1] > 0, "{came:?}");
+        eprintln!("lives: visitors came in over five days: Port Wren {}, Larkhaven {}", came[0], came[1]);
+        assert!(came[0] > 0 && came[1] > 0, "{came:?}");
     }
 }
