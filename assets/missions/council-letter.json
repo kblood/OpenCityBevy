@@ -15,7 +15,7 @@
   "goals": [
     { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha on the bench.",
       "lines": [
-        "Agatha Crewe: The form. Two pages, one stamp, and a sentence that says Mr Dunstable is a traffic risk.",
+        "Agatha Crewe: The form. Two pages, one stamp, and Mr Dunstable called a traffic risk.",
         "Remy: Is he?",
         "Agatha Crewe: He is slow. The traffic is not slow. That's the council's whole argument."
       ] },
@@ -23,9 +23,9 @@
       "says": ["Agatha Crewe: Keep it flat! It has feelings about being folded."] },
     { "goal": "talk", "with": ["dorrit"], "radius": 7.0, "text": "Ask Dorrit Vane about the form.",
       "lines": [
-        "Dorrit Vane: A tortoise. On the highway. I've had a man in here with a cow, a dog, and a bus stop.",
+        "Dorrit Vane: A tortoise. On the highway. A man came in with a cow, a dog and a bus stop.",
         "Remy: What do you say?",
-        "Dorrit Vane: I say it's the council's form and the council's tortoise. Shall I sign it, or shall we see what happens?"
+        "Dorrit Vane: The council's form, and the council's tortoise. Sign it, or see what happens?"
       ] },
     { "goal": "choice", "ask": "Sign the form, or tear it up?", "text": "Decide with Dorrit.",
       "picks": [
@@ -38,13 +38,13 @@
       "lines": [
         "Agatha Crewe: A signature in green. He'll be thrilled. He doesn't know what a signature is.",
         "Remy: Is there anything you need?",
-        "Agatha Crewe: A sign. Tortoise Crossing. I've asked the council for a tortoise on it, and they've said yes, if it's small."
+        "Agatha Crewe: A sign. Tortoise Crossing. The council says yes, if the tortoise is small."
       ] },
     { "goal": "talk", "when": "torn", "with": ["agatha"], "radius": 12.0, "text": "Take the news back to Agatha.",
       "lines": [
         "Agatha Crewe: Torn! Oh, good. I'd have done it myself, but I can't tear anything, I'm too polite.",
         "Remy: The council?",
-        "Agatha Crewe: They'll write again. They always do. And Mr Dunstable will have a new bin to hide in by Tuesday."
+        "Agatha Crewe: They'll write again. And Mr Dunstable will have a new bin by Tuesday."
       ] }
   ],
   "thanks": "$n. The council has been sent its form, in one piece or in several, and Mr Dunstable has been given the highway's blessing, which is to say, nothing at all."

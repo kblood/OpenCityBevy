@@ -19,7 +19,7 @@
       "lines": [
         "Ambrose Tulley: Twelve chairs, a dollar a sit, and not one of them has been paid for since June.",
         "Remy: Where are they?",
-        "Ambrose Tulley: The diner, the bank and the quay, by the look of the complaints. Take my van. It has no brakes but it has opinions."
+        "Ambrose Tulley: The diner, the bank and the quay. Take my van. It has no brakes, but opinions."
       ] },
     { "goal": "enter", "car": "van", "text": "Get into Ambrose's van." },
     { "goal": "collect", "car": "van", "at": [[2409.25, 13.65], [2376.25, 13.65], [1956.0, 9.0]], "radius": 9.0, "limit": 260.0, "shape": ["van", 0.5],

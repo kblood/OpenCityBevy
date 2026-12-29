@@ -94,3 +94,21 @@ fn the_seaplane_lands_on_free_water_and_one_walks_from_the_pier_to_dorrit() {
         at = step;
     }
 }
+
+/// The dry beach across the bay is walked on, but its water is not, and Port Wren keeps its floor at knee height: a point in its
+/// water that the coast rule does not cover is still refused.
+#[test]
+fn the_coast_refuses_its_water_and_port_wren_keeps_its_knee_high_floor() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let off = oc_city::outland::COAST.within(Vec2::new(1700.0, 30.0), -90.0);
+    assert!(map.on_foot(&solids, off).is_err(), "{off} is in the sea across the bay");
+    let wet = (-600..=700)
+        .step_by(4)
+        .flat_map(|x| (-400..=400).step_by(4).map(move |z| Vec2::new(x as f32, z as f32)))
+        .find(|p| !oc_city::outland::COAST.near(*p) && crate::sea::bottom(*p) < -0.5)
+        .expect("some water in Port Wren");
+    assert!(map.on_foot(&solids, wet).is_err(), "{wet} is water in Port Wren");
+}

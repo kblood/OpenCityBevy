@@ -1,7 +1,7 @@
 # The people of Port Wren
 
-Beside the main story ([STORY.md](STORY.md)) and the strangers and robberies ([SIDESTORIES.md](SIDESTORIES.md)): twelve ordinary people who
-live in the city. Each has a day, a voice, an opinion of Remy, and two or three quests, 30 in all. Nobody has to play them, the main story
+Beside the main story ([STORY.md](STORY.md)) and the strangers and robberies ([SIDESTORIES.md](SIDESTORIES.md)): fourteen ordinary people who
+live in the city, twelve in Port Wren and two in Larkhaven. Each has a day, a voice, an opinion of Remy, and two or three quests, 34 in all. Nobody has to play them, the main story
 never waits for one, and none of them changes it. Tone, line length and the rules for dialogue are those of STORY.md. Everything is our own
 invention. Nobody has to be killed in any of them.
 
@@ -34,6 +34,8 @@ Morning from 6, noon from 11, evening from 17, night from 22. They never walk ab
 | **Dolores Finch**, night clerk | Ledger Motor Inn | in the yard | on the telephone | at breakfast | on duty |
 | **Emeric Stout**, pigeon keeper | Midrise | before his house | in the yard | by the loft | calling one in |
 | **Hattie Quince**, corner shop | Corridor | before the shop | round the corner | down the pavement | waiting for the oven |
+| **Ambrose Tulley**, deckchairs (Larkhaven) | Larkhaven front | on the front, by his stand | outside the Gannet Diner, with a bun | on the harbour steps, on the phone to the council | by his lock-up on the quay road |
+| **Agatha Crewe**, retired teacher, and Mr Dunstable the tortoise (Larkhaven) | Second Tide and the hospital hedge | on the bench across from Second Tide | by the hospital hedge | under an umbrella by the pawn shop lane | on the telephone at her window |
 
 A choice may move somebody: Mina to the taxiway once she flies, Sunniva to a card table on the quay once a machine turns the light.
 
@@ -74,8 +76,12 @@ Each opens after the one before it, and no other mission is needed. *Choice* mar
 | | The Hedge Treaty | 80 | Who stained the washing? Evidence, and a peace. *Choice* |
 | Hattie | Short Measure | 80 | Who has been at the scale, and what it had been doing for forty years |
 | | The Last Loaf | 90 | Four hot dinners, one of them paid in buttons. *Choice* |
+| Ambrose | Twelve Deckchairs | 90 | Twelve chairs from three stops, in his van, back to the quay |
+| | A Good Offer | 90 | Fish a letter out of a bin, and decide what becomes of the stand. *Choice* |
+| Agatha | Find Mr Dunstable | 80 | Look under a hedge, take out a tortoise, carry him home |
+| | The Council's Letter | 100 | A form taken to the harbour office, and signed or torn. *Choice* |
 
-About $3,100 in all, once. At three to six minutes a quest that is below the taxi's $210 in ten minutes for most, and it is meant to be.
+About $3,640 in all, once. At three to six minutes a quest that is below the taxi's $210 in ten minutes for most, and it is meant to be.
 
 ## Choices, and what one sees of them
 
@@ -93,6 +99,8 @@ About $3,100 in all, once. At three to six minutes a quest that is below the tax
 | Check-out | **Thaddeus**: his trolley, mat and shoes at number four | **Band**: The Apologies play in the yard |
 | The Hedge Treaty | **Bench**, with a young hedge behind it | **Fence**, with a door that is never shut |
 | The Last Loaf | **Forgiven**: a soup table before the shop | **Collected**: a new oven, with flowers on it |
+| A Good Offer | **Refused**: the chairs stay out, with bunting over the stand | **Sold**: a shut stand, and a post and board for sale |
+| The Council's Letter | **Signed**: a crossing sign by the bench | **Torn**: a bin on the quay, and a tortoise who likes it |
 
 Some quests without a choice leave something, too: a tin derby in Stiltwater, a clock stall on Lake Road, two cups before the hospital,
 Winifred with the umbrella at Quayside. A radio station mentions most of them once.
@@ -119,6 +127,8 @@ Once all of somebody's quests are done, and unless they are cold, they do Remy a
 | Dolores | A bed until morning |
 | Emeric | His coat, already in the wardrobe since *The Hedge Treaty* |
 | Hattie | A tenth back at every counter |
+| Ambrose | A lift in his van to any of three Larkhaven stops |
+| Agatha | A bed until morning |
 
 ## When something goes wrong
 

@@ -10,7 +10,7 @@ the list of what Larkhaven still lacks.
 
 | What | File | Port Wren | Larkhaven | Notes |
 | --- | --- | --- | --- | --- |
-| Errands (quests) | `crates/oc-errands/src/people/*.rs` | 31 quests (12 people) | 0 | Quests name Port Wren places; a Larkhaven quest needs new people or places. |
+| Errands (quests) | `crates/oc-errands/src/people/*.rs` | 31 quests (12 people) | 4 quests (2 people) | Ambrose and Agatha. Quests name Larkhaven places; more Larkhaven people are still needed. |
 | Encounter quays | `crates/oc-encounters/src/place.rs` `QUAYS` | 2 | 0 | Ferry stages, joined game checks them. |
 | Encounter shores | `crates/oc-encounters/src/place.rs` `SHORES` | 3 | 0 | Boat encounters at the Port Wren harbour; need Larkhaven water. |
 | Collectable trials | `crates/oc-finds/src/trials.rs` `COURSES` | 9 | 0 | Course layouts; no Larkhaven course. |
@@ -33,5 +33,10 @@ the list of what Larkhaven still lacks.
   test (`a_pavement_scene_starts_in_the_town_the_player_is_in`, oc-encounters) holds that to account. Encounters at the ferry
   quays, the harbour shores and the cash machines still use Port Wren tables and are unchanged.
 
-Not done: errands. Each errand person has a fixed day of spots in Port Wren (`crates/oc-errands/src/people/*.rs`), and a Larkhaven
-errand needs its own people and quest text.
+Errands: two Larkhaven people, Ambrose Tulley and Agatha Crewe, each with a day of spots in Larkhaven and two quests (see
+[PEOPLE.md](PEOPLE.md)). A Larkhaven errand is a new person in `crates/oc-errands/src/people/` with the same tests as the rest.
+
+- **The seaplane lands on free water.** Over the Bay puts the plane down at [1885, -34], 33 m off the Larkhaven pier, and a walk from there
+  up the pier and over the beach to Dorrit is a test (`crates/oc-missions/src/tests/larkhaven.rs`).
+- **The dry beach across the bay.** `on_foot` walks the coast across the bay where it lies above the sea (-2 m), taking the ground from the
+  game's own bed. Port Wren keeps its knee-high floor (-0.5 m), and a test holds both rules.

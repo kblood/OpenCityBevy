@@ -441,7 +441,10 @@ impl Map {
         let sand = p.x > grass.x && crate::sea::bottom(p) > -2.4;
         let p = if sand { grass } else { p };
         let floor = solids.ground(p, 1.0, 0.0);
-        if floor < -0.5 || oc_city::collide::stay_in_world(p, 0.35).distance(p) > 0.01 {
+        // The coast across the bay is dry above the sea, and its beach lies lower than Port Wren's streets: its ground is the
+        // game's own, so only the water is refused there. Port Wren keeps its floor at knee height.
+        let dry_coast = oc_city::outland::COAST.near(p) && floor > oc_city::outland::SEA;
+        if !dry_coast && (floor < -0.5 || oc_city::collide::stay_in_world(p, 0.35).distance(p) > 0.01) {
             return Err("in the water or outside the city".into());
         }
         let (stand, _) = solids.slide(p, 0.35, floor + 0.35, floor + 1.8);

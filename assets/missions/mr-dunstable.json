@@ -16,7 +16,7 @@
       "lines": [
         "Agatha Crewe: He was on the bench at nine. He is now, I believe, under a hedge with an opinion.",
         "Remy: How old is he?",
-        "Agatha Crewe: Older than the hedge. Older than the council. Be careful with his feet, he has views on them."
+        "Agatha Crewe: Older than the hedge. Be careful with his feet, he has views on them."
       ] },
     { "goal": "look", "at": [2392.0, 44.0], "height": 0.3, "far": 12.0, "seconds": 3.0,
       "text": "Look under the hedge in front of the hospital. Don't put your hand in.",
