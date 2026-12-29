@@ -22,7 +22,7 @@ const MOLE_HALF: f32 = 3.0;
 const MOLE_END: f32 = 645.0;
 const MOLE_TOP: f32 = 0.62;
 /// Boats and swimmers turn round here.
-pub const FAR: Vec2 = Vec2::new(1250.0, 1000.0);
+pub const FAR: Vec2 = Vec2::new(3000.0, 1000.0);
 
 const HARBOUR_BED: f32 = SEA - 4.5;
 const BEACH_SLOPE: f32 = 0.05;

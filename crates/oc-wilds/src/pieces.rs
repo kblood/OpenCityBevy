@@ -9,7 +9,7 @@ use crate::{
     shape::Shape,
 };
 use glam::Vec2;
-use oc_city::outland::ISLES;
+use oc_city::outland::{COAST, ISLES};
 
 /// Nearer than this a square of the wetland is drawn with all its reeds. Everything ends with the haze.
 pub const NEAR: f32 = 80.0;
@@ -62,6 +62,9 @@ pub fn pieces() -> Vec<Piece> {
         land::isle_ground(&mut s, i, 40);
         add(s);
     }
+    let mut coast = Shape::default();
+    land::coast_ground(&mut coast, &COAST);
+    add(coast);
     PLACES.iter().for_each(|p| add(p.shape.clone()));
     out.extend(rim::woods());
     out

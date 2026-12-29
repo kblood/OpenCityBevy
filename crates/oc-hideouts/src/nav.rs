@@ -107,7 +107,7 @@ impl Nav {
     /// A place to stand in a cell, on the highest floor up to `reach`.
     fn stand(&self, world: &World, cell: (i32, i32), reach: f32) -> Option<Vec3> {
         let p = self.corner + Vec2::new(cell.0 as f32, cell.1 as f32) * CELL;
-        if p.x > QUAY - RADIUS {
+        if p.x > QUAY - RADIUS && !oc_city::outland::COAST.near(p) {
             return None;
         }
         let y = world.ground(p, reach, EDGE);

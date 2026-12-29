@@ -1,0 +1,47 @@
+# The land across the bay (`outland::COAST`): on foot out of the water, by car down to the water and no farther, by boat to the beach,
+# by plane over it, and on the map.
+tap backspace 3
+guard
+lines off
+hour 13
+weather clear
+quality 2
+place 1880 0 90
+wait 2
+walk 1925 5 60
+shot 01-ashore
+place 2000 -60 60
+wait 1
+shot 02-meadow
+tap m
+wait 1
+shot 03-map
+tap m
+wait 1
+place 626.4 55.4 0
+wait 2
+board skerry_speedboat 25
+until car 8
+stars 0
+bring 1800 30 90
+wait 1
+shot 04-boat
+hold w 6
+state
+shot 05-stranded
+place 8 40 0
+wait 2
+steal parked
+bring 2000 60 -90
+stars 0
+hold w 3
+shot 06-drives
+hold w 8
+state
+shot 07-at-the-water
+air plover_plane 1500 60 0 90 40
+wait 4
+shot 08-comes-in
+fly 2300 60 0 60
+shot 09-over
+air off

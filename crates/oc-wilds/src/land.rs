@@ -5,7 +5,7 @@ use crate::{
     shape::{Look, Shape, mix, shade},
 };
 use glam::{Vec2, Vec3};
-use oc_city::outland::{ISLE_FALL, Isle, KNOLLS, MARSH, ROAD, ROAD_HALF, SEA, TRACK, TRACK_HALF, lay, nearest_on};
+use oc_city::outland::{Coast, ISLE_FALL, Isle, KNOLLS, MARSH, ROAD, ROAD_HALF, SEA, TRACK, TRACK_HALF, lay, nearest_on};
 
 /// Ground is drawn a little lower than it is, so that roads and paths lie on it.
 const SUNK: f32 = 0.06;
@@ -119,6 +119,47 @@ pub fn isle_ground(out: &mut Shape, i: &Isle, sides: usize) {
             let colour = shade(colour, 0.93 + 0.14 * chance(n as i32, k as i32, i.at.x as i32));
             let (a, b, c, d) = (at(w[0], k), at(w[1], k), at(w[1], k + 1), at(w[0], k + 1));
             if n == 0 { out.tri([a, b, c], colour, look) } else { out.quad([a, b, c, d], colour, look) }
+        }
+    }
+}
+
+/// The coast across the bay: level land in rings round its middle, the beach, and the slope under water.
+pub fn coast_ground(out: &mut Shape, c: &Coast) {
+    const SIDE: usize = 14;
+    const CORNER: usize = 6;
+    // Round the core: a place on its rim, and the way out from there.
+    let (low, high) = c.core();
+    let corners = [Vec2::new(low.x, high.y), low, Vec2::new(high.x, low.y), high];
+    let mut rim = Vec::new();
+    for (k, at) in corners.into_iter().enumerate() {
+        let out = |part: f32| Vec2::from_angle((k as f32 + 1.0 + part) * std::f32::consts::FRAC_PI_2);
+        rim.extend((0..=CORNER).map(|i| (at, out(i as f32 / CORNER as f32))));
+        rim.extend((1..SIDE).map(|i| (at.lerp(corners[(k + 1) % 4], i as f32 / SIDE as f32), out(1.0))));
+    }
+    let brow = c.brow();
+    let deep = (SEA - DEEPEST) / ISLE_FALL;
+    let middle = (c.low + c.high) / 2.0;
+    // Shares of the way from the middle to the rim, then metres inland.
+    let inner = [0.0, 0.25, 0.5, 0.75].map(|t| (t, c.round));
+    let rings: Vec<(f32, f32)> =
+        inner.into_iter().chain([c.round, 70.0, 35.0, brow, brow * 0.5, 0.0, -5.0, -16.0, -deep].map(|s| (1.0, s))).collect();
+    let at = |(share, inland): (f32, f32), k: usize| {
+        let (core, way) = rim[k % rim.len()];
+        let p = middle.lerp(core, share) + way * (c.round - inland);
+        Vec3::new(p.x, c.height(p) - SUNK, p.y)
+    };
+    for (n, w) in rings.windows(2).enumerate() {
+        let (colour, look) = match w[1].1 {
+            s if s > brow => (GRASS, Look::Grass),
+            s if s == brow => (mix(GRASS, SAND, 0.25), Look::Grass),
+            s if s >= 0.0 => (SAND, Look::Earth),
+            s if s > -10.0 => (mix(SAND, MUD, 0.5), Look::Earth),
+            _ => (mix(MUD, DEEP, 0.5), Look::Earth),
+        };
+        for k in 0..rim.len() {
+            let colour = shade(colour, 0.95 + 0.1 * chance(n as i32, k as i32, 77));
+            let (a, b, c, d) = (at(w[0], k), at(w[1], k), at(w[1], k + 1), at(w[0], k + 1));
+            if n == 0 { out.tri([a, c, b], colour, look) } else { out.quad([d, c, b, a], colour, look) }
         }
     }
 }

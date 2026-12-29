@@ -99,7 +99,9 @@ pub fn refusal(desk: &Desk, st: &Stage, hero: &Hero) -> Option<String> {
     let why = match () {
         () if desk.replay.is_some() && playing.is_none() => Some("Not now."),
         () if desk.valet.is_some() => Some("One of them is on its way already."),
-        () if floats || outland::ISLES.iter().any(|isle| isle.ring(at) < 1.0) => Some("No road goes there."),
+        () if floats || outland::COAST.inland(at) > 0.0 || outland::ISLES.iter().any(|isle| isle.ring(at) < 1.0) => {
+            Some("No road goes there.")
+        }
         () if flies() => Some("Land first."),
         () => None,
     };

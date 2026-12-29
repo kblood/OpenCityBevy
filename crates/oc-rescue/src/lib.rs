@@ -39,6 +39,9 @@ pub fn yaw_of(way: Vec2) -> f32 {
 }
 /// Out at sea, in the park's lake or in the wetland, where no lane leads.
 pub fn over_water(p: Vec2) -> bool {
+    if oc_city::outland::COAST.inland(p) > 0.0 {
+        return false;
+    }
     let (middle, half) = oc_city::collide::LAKE;
     p.x > oc_city::collide::QUAY || ((p - middle) / half).length() < 1.0 || oc_city::outland::marsh(p)
 }

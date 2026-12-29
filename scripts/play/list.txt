@@ -108,6 +108,7 @@ play/side-light-winds.txt 300
 play/side-nothing-to-keep.txt 300
 play/side-strangers.txt 420
 play/stream.txt 90
+play/coast.txt 240
 play/story-11.txt 420
 play/story-14.txt 600
 play/story-20.txt 600

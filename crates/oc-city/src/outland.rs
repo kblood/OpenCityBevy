@@ -192,12 +192,59 @@ impl Isle {
     }
 }
 
-/// The highest island's ground at a place, under water too; far down where there is none near.
+/// Land for a second town: a rectangle with round corners and a beach all round, as high as the streets.
+#[derive(Clone, Copy, Debug)]
+pub struct Coast {
+    /// Where the still water begins, least and greatest corner.
+    pub low: Vec2,
+    pub high: Vec2,
+    /// The radius of its corners.
+    pub round: f32,
+    /// How steep its beach rises from the water.
+    pub slope: f32,
+}
+/// Across the bay from Port Wren.
+pub const COAST: Coast = Coast { low: v(1900.0, -420.0), high: v(2760.0, 420.0), round: 120.0, slope: 0.16 };
+impl Coast {
+    /// The rectangle whose rim is everywhere `round` from the water.
+    pub const fn core(&self) -> (Vec2, Vec2) {
+        (v(self.low.x + self.round, self.low.y + self.round), v(self.high.x - self.round, self.high.y - self.round))
+    }
+    /// Metres inland; below 0 out in the water.
+    pub fn inland(&self, p: Vec2) -> f32 {
+        let (low, high) = self.core();
+        let gap = p.distance(p.clamp(low, high));
+        self.round + if gap > 0.0 { -gap } else { (p - low).min(high - p).min_element() }
+    }
+    pub fn height(&self, p: Vec2) -> f32 {
+        let s = self.inland(p);
+        if s > 0.0 { (SEA + self.slope * s).min(0.0) } else { SEA + ISLE_FALL * s }
+    }
+    /// So far inland its beach ends.
+    pub fn brow(&self) -> f32 {
+        -SEA / self.slope
+    }
+    /// The nearest place that lies at least so far inland, which may be out in the water too; no farther than `round`.
+    pub fn within(&self, p: Vec2, inland: f32) -> Vec2 {
+        if self.inland(p) >= inland {
+            return p;
+        }
+        let (low, high) = self.core();
+        let core = p.clamp(low, high);
+        core + (p - core).normalize_or(Vec2::NEG_X) * (self.round - inland)
+    }
+    /// On it or in the water off its beach.
+    pub fn near(&self, p: Vec2) -> bool {
+        p.x > self.low.x - 60.0 && self.inland(p) > -60.0
+    }
+}
+
+/// The highest ground of the islands and of the [`COAST`] at a place, under water too; far down where there is none near.
 pub fn isle(p: Vec2) -> f32 {
     if p.x < 700.0 {
         return f32::MIN;
     }
-    ISLES.iter().map(|i| i.height(p)).fold(f32::MIN, f32::max)
+    ISLES.iter().map(|i| i.height(p)).fold(COAST.height(p), f32::max)
 }
 
 /// The ground at a place of the wetland or the sea; `sea` is the bed as it would be without all this.
@@ -210,10 +257,10 @@ pub fn bed(p: Vec2, sea: f32) -> f32 {
     if p.x > MARSH.1.x && p.x < 720.0 && p.y > MOUTH.0 - 20.0 && p.y < MOUTH.1 + 20.0 { ground.min(dug(p)) } else { ground }
 }
 
-/// The nearest shore of each island within `reach`; the place itself on land.
+/// The nearest shore of each island and of the [`COAST`] within `reach`; the place itself on land.
 pub fn shores(p: Vec2, reach: f32) -> impl Iterator<Item = Vec2> {
     let shore = move |i: &Isle| if i.ring(p) <= 1.0 { p } else { i.at_ring(p, 1.0) };
-    ISLES.iter().map(shore).filter(move |q| q.distance_squared(p) < reach * reach)
+    ISLES.iter().map(shore).chain([COAST.within(p, 0.0)]).filter(move |q| q.distance_squared(p) < reach * reach)
 }
 
 // ---- what is built on piles ---------------------------------------------------------------------------------------------
@@ -295,14 +342,20 @@ pub fn shallow(p: Vec2) -> Option<Vec2> {
         let round = |r: i32| (0..16).map(move |i| p + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * r as f32);
         return (0..48).find_map(|r| round(r).find(stands));
     }
+    let off = (SEA - WADE) / ISLE_FALL;
+    if COAST.inland(p) > -200.0 {
+        return Some(COAST.within(p, -off));
+    }
     let i = ISLES.iter().max_by(|a, b| a.inland(p).total_cmp(&b.inland(p)))?;
-    let off = 1.0 + (SEA - WADE) / ISLE_FALL / i.radii.min_element();
-    (i.inland(p) > -200.0).then(|| i.at_ring(p, off))
+    (i.inland(p) > -200.0).then(|| i.at_ring(p, 1.0 + off / i.radii.min_element()))
 }
 
 /// Where a car in the wetland may be, nearest to `p`: on the road, the track, the knolls and the country's edge down to the water.
-/// `None` outside.
+/// On the [`COAST`] everywhere down to the water. `None` elsewhere.
 pub fn wheels(p: Vec2, radius: f32) -> Option<Vec2> {
+    if COAST.near(p) {
+        return Some(COAST.within(p, (TYRES - SEA) / COAST.slope + radius));
+    }
     if !marsh(p) {
         return None;
     }
@@ -363,6 +416,29 @@ mod tests {
                 assert_eq!(wheels(p, 1.0), Some(p));
             }
         }
+    }
+
+    #[test]
+    fn the_coast_rises_from_the_water_to_the_height_of_streets() {
+        let middle = (COAST.low + COAST.high) / 2.0;
+        assert_eq!([COAST.height(middle), isle(middle), COAST.height(COAST.within(middle, 1.0))], [0.0; 3]);
+        for i in 0..64 {
+            let out = middle + Vec2::from_angle(i as f32 * 0.0982) * 900.0;
+            for want in [-12.0, 0.0, 3.0, COAST.brow()] {
+                let p = COAST.within(out, want);
+                assert!((COAST.inland(p) - want).abs() < 0.01, "{p}");
+                let next = COAST.within(out, want + 0.5);
+                assert!((0.0..0.09f32.max(ISLE_FALL * 0.51)).contains(&(COAST.height(next) - COAST.height(p))), "a step at {p}");
+            }
+            let shore = COAST.within(out, 0.0);
+            assert!((COAST.height(shore) - SEA).abs() < 1e-3 && wet(COAST.within(out, -20.0)).is_none() && wet(shore) == Some(false));
+            // Cars stop dry, swimmers find the bottom, and both only here.
+            let car = wheels(COAST.within(out, -30.0), 1.2).unwrap();
+            assert!(COAST.height(car) >= TYRES, "{car}");
+            assert!((COAST.height(shallow(COAST.within(out, -50.0)).unwrap()) - WADE).abs() < 0.01);
+            assert_eq!(wheels(out + Vec2::X * -3000.0, 1.2).filter(|_| !marsh(out + Vec2::X * -3000.0)), None);
+        }
+        assert!(ISLES.iter().all(|i| COAST.inland(i.at) < -500.0) && COAST.inland(Vec2::new(700.0, 0.0)) < -1000.0);
     }
 
     #[test]

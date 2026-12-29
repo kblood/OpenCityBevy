@@ -15,7 +15,7 @@ const MOLE: f32 = -150.0;
 const HEADLAND: f32 = 659.0;
 
 /// Flying gets hard beyond this, and impossible a little further out: least and greatest corner.
-pub const SOFT: (Vec2, Vec2) = (Vec2::new(-1500.0, -1300.0), Vec2::new(1450.0, 1300.0));
+pub const SOFT: (Vec2, Vec2) = (Vec2::new(-1500.0, -1300.0), Vec2::new(3200.0, 1300.0));
 /// How far past [`SOFT`] the push back grows, and where it ends in a wall.
 pub const RIM: f32 = 250.0;
 /// The air gets thin above this.

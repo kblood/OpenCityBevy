@@ -5,7 +5,7 @@ use bevy::math::{Vec2, Vec3};
 use oc_air::places::{self, Look};
 use oc_army::depot::Depot;
 use oc_city::collide::LAND;
-use oc_city::outland::{self, ISLES, KNOLLS, MARSH, PIERS, ROAD, ROAD_HALF, TRACK, TRACK_HALF};
+use oc_city::outland::{self, COAST, ISLES, KNOLLS, MARSH, PIERS, ROAD, ROAD_HALF, TRACK, TRACK_HALF};
 use oc_horses::places as stables;
 use oc_hud::wants::{Chart, Ground, Patch, Stroke};
 use oc_transit::{ferry::LANDINGS, lines::LINES, tram::STATIONS};
@@ -14,7 +14,7 @@ use oc_wilds::shape::{self, Brick};
 use oc_zoo::layout as zoo;
 
 /// Aircraft turn round before they are this far out over the sea.
-const SEA_END: f32 = 1700.0;
+const SEA_END: f32 = 3400.0;
 /// What is lower is no house.
 const HOUSE: f32 = 2.5;
 
@@ -95,6 +95,15 @@ fn wilds(out: &mut Chart) {
     for i in &ISLES {
         out.patches.push(Patch::oval(Ground::Sand, i.at, i.radii));
         out.patches.push(Patch::oval(Ground::Yard, i.at, i.radii * oc_wilds::land::brow(i)));
+    }
+    for (ground, inset) in [(Ground::Sand, 0.0), (Ground::Country, COAST.brow())] {
+        let (low, high) = COAST.core();
+        let wide = COAST.round - inset;
+        out.patches.push(Patch::new(ground, low - Vec2::X * wide, high + Vec2::X * wide));
+        out.patches.push(Patch::new(ground, low - Vec2::Y * wide, high + Vec2::Y * wide));
+        for at in [low, high, Vec2::new(low.x, high.y), Vec2::new(high.x, low.y)] {
+            out.patches.push(Patch::oval(ground, at, Vec2::splat(wide)));
+        }
     }
     for b in &PIERS {
         lay(out, Ground::Paved, water::flat(b.low), water::flat(b.high));

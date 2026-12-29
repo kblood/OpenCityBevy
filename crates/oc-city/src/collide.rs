@@ -9,7 +9,8 @@ use std::{collections::HashMap, sync::Arc};
 
 pub const CELL: f32 = 8.0;
 const ORIGIN: Vec2 = Vec2::new(-640.0, -1024.0);
-const NX: usize = 172;
+/// Wide enough for the land across the bay.
+const NX: usize = 430;
 const NZ: usize = 244;
 
 /// Slopes up to this steep can be walked and driven on.
@@ -154,13 +155,14 @@ struct Loose(Vec<[u64; 4]>);
 impl Loose {
     /// The rows that a rectangle touches, and its bits in each of them.
     fn span(min: Vec2, max: Vec2) -> (std::ops::RangeInclusive<usize>, [u64; 4]) {
-        let square = |v: f32| ((v + 2048.0) / 16.0).clamp(0.0, 255.0) as usize;
-        let (from, to) = (square(min.x), square(max.x));
+        // The land across the bay is in it, and not the last of the country in the west.
+        let square = |v: f32, least: f32| ((v - least) / 16.0).clamp(0.0, 255.0) as usize;
+        let (from, to) = (square(min.x, -1280.0), square(max.x, -1280.0));
         let mut bits = [0; 4];
         for (n, word) in bits.iter_mut().enumerate().take(to / 64 + 1).skip(from / 64) {
             *word = u64::MAX << from.saturating_sub(n * 64) & u64::MAX >> (63 - (to - n * 64).min(63));
         }
-        (square(min.y)..=square(max.y), bits)
+        (square(min.y, -2048.0)..=square(max.y, -2048.0), bits)
     }
     fn mark(&mut self, b: &Obb) {
         let (rows, bits) = Loose::span(Vec2::new(b.min.x, b.min.z), Vec2::new(b.max.x, b.max.z));
@@ -489,10 +491,11 @@ impl World {
         self.shore.map_or(stay_in_world as fn(Vec2, f32) -> Vec2, |s| s.wheels)(p, radius)
     }
 
-    /// Whether somebody on foot gets there: dry land, the shallow wetland, and the beach down into knee-deep water; no island.
+    /// Whether somebody on foot gets there: dry land, the shallow wetland, and the beach down into knee-deep water; no island, but the
+    /// coast across the bay.
     pub fn walks(&self, p: Vec2, radius: f32) -> bool {
         const KNEE_DEEP: f32 = -2.5;
-        if outland::marsh(p) {
+        if outland::marsh(p) || outland::COAST.near(p) {
             return self.shore.is_none_or(|s| (s.bed)(p) > KNEE_DEEP - 0.1);
         }
         stay_in_world(p, radius).distance_squared(p) < 1e-4
@@ -513,7 +516,7 @@ impl World {
         if self.walks(p, 0.5) {
             return p;
         }
-        if outland::marsh(p) {
+        if outland::marsh(p) || outland::COAST.near(p) {
             return outland::shallow(p).unwrap_or(p);
         }
         // No beach reaches out farther than this.
@@ -768,8 +771,12 @@ pub fn stay_on_land(p: Vec2, radius: f32) -> Vec2 {
     p.clamp(LAND.0 + radius, LAND.1 - radius)
 }
 
-/// Keeps a round body on dry land: out of the bay and the lake, and inside [`LAND`].
+/// Keeps a round body on dry land: out of the bay and the lake, and inside [`LAND`] or on the coast across the bay.
 pub fn stay_in_world(p: Vec2, radius: f32) -> Vec2 {
+    let coast = &outland::COAST;
+    if coast.near(p) {
+        return coast.within(p, coast.brow() + radius);
+    }
     let mut p = stay_on_land(p, radius);
     // The bay lies between two headlands. Out of it by the shorter way.
     let (east, along) = (p.x - (QUAY - radius), EDGE + radius - p.y.abs());
