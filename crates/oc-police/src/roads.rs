@@ -17,6 +17,8 @@ const ABOUT: f32 = 25.0;
 /// And where there is no room for that: only when there is no other way at all.
 const NO_ROOM: f32 = 5000.0;
 const SPACING: f32 = 2.5;
+/// Bodies whose heights differ by more than this are on different levels: the same as traffic.
+const LEVEL: f32 = 2.5;
 
 #[derive(Clone, Debug)]
 pub struct Edge {
@@ -272,20 +274,22 @@ impl Roads {
     /// The height and the grade of the lane under a car at `p` that stands at height `y`: the lane nearest in plan
     /// that is closest in height to `y`. Flat, (0, 0), when no lane is within `reach`.
     pub fn road_at(&self, p: Vec2, y: f32, reach: f32) -> (f32, f32) {
-        let mut best: Option<(f32, f32, f32)> = None;
+        // Lanes on the car's own level (within LEVEL of it) come first, then the nearest in plan: a bridge
+        // and the road under it are both near, and a flat road beside a hill starts at the hill's height.
+        let mut best: Option<(bool, f32, f32, f32)> = None;
         for e in self.edges.iter().filter(|e| e.lane) {
             let (s, off) = e.path.nearest(p);
             if off > reach {
                 continue;
             }
-            // A bridge and the road under it are both near in plan; the car's own level picks one.
             let (h, g) = (e.path.height(s), e.path.grade(s));
-            let d = (h - y).abs();
-            if best.is_none_or(|b| d < b.2) {
-                best = Some((h, g, d));
+            let apart = (h - y).abs();
+            let key = (apart > LEVEL, off);
+            if best.is_none_or(|b| key < (b.0, b.1)) {
+                best = Some((apart > LEVEL, off, h, g));
             }
         }
-        best.map_or((0.0, 0.0), |(h, g, _)| (h, g))
+        best.map_or((0.0, 0.0), |(_, _, h, g)| (h, g))
     }
 
     /// All lanes that come within `reach` of `p`.

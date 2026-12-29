@@ -20,10 +20,11 @@ const PATROLS: usize = 2;
 const ROAD_REACH: f32 = 9.0;
 /// Speed a car loses per metre of climb, as traffic does: flat roads cost nothing.
 const CLIMB: f32 = 4.9;
-/// The speed a car keeps after a step of `dt` seconds at `grade`: uphill it slows down, downhill it gains nothing.
-/// Flat, or going backwards, nothing changes.
-pub fn climbed(speed: f32, grade: f32, dt: f32) -> f32 {
-    if speed > 0.0 { (speed - CLIMB * grade.max(0.0) * dt).max(0.0) } else { speed }
+/// The speed after a step, given the speed before it and the one `drive::roll` gives: uphill the car gains less,
+/// because the climb takes off part of its acceleration. Braking, cruising, the flat and downhill are as `roll` has them.
+pub fn climbed(before: f32, rolled: f32, grade: f32, dt: f32) -> f32 {
+    let gain = rolled - before;
+    if gain <= 0.0 || grade <= 0.0 { rolled } else { before + (gain - CLIMB * grade * dt).max(0.0) }
 }
 /// The road under a car, or the ground beside it where there is no road: the same rule as traffic's `road_floor`.
 fn road_floor(road: f32, ground: f32) -> f32 {
@@ -1126,7 +1127,7 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, police: Res<Police>, mut units: 
             continue;
         }
         let (road, grade) = police.roads.road_at(at, body.at.y, ROAD_REACH);
-        unit.speed = climbed(speed, grade, dt);
+        unit.speed = climbed(unit.speed, speed, grade, dt);
         let y = road_floor(road, town.solids.ground(at, body.at.y + 0.6, 0.0));
         let v = (at - from) / dt;
         body.velocity = Vec3::new(v.x, 0.0, v.y);
@@ -1159,11 +1160,15 @@ mod climb_tests {
     use super::climbed;
 
     #[test]
-    fn uphill_a_police_car_loses_speed_downhill_and_on_the_flat_it_does_not() {
-        assert!((climbed(11.2, 0.08, 1.0) - (11.2 - 4.9 * 0.08)).abs() < 1e-5);
-        assert_eq!(climbed(11.2, 0.0, 1.0), 11.2);
-        assert_eq!(climbed(11.2, -0.08, 1.0), 11.2);
-        assert_eq!(climbed(-3.0, 0.08, 1.0), -3.0);
-        assert_eq!(climbed(0.1, 1.0, 1.0), 0.0);
+    fn uphill_a_police_car_gains_less_speed_and_downhill_or_on_the_flat_it_gains_the_same() {
+        // Accelerating by 0.1 m/s on the flat; uphill the climb takes 4.9 × 0.08 × 0.05 s off that.
+        let flat = climbed(5.0, 5.1, 0.0, 0.05);
+        let uphill = climbed(5.0, 5.1, 0.08, 0.05);
+        assert!((flat - 5.1).abs() < 1e-6);
+        assert!((uphill - (5.0 + 0.1 - 4.9 * 0.08 * 0.05)).abs() < 1e-6, "{uphill}");
+        assert_eq!(climbed(5.0, 5.1, -0.08, 0.05), 5.1);
+        // Braking is as it was, even uphill; a climb never makes a car go backwards.
+        assert_eq!(climbed(5.0, 4.9, 0.08, 0.05), 4.9);
+        assert_eq!(climbed(0.0, 0.0, 1.0, 0.05), 0.0);
     }
 }
