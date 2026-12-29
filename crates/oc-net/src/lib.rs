@@ -4,6 +4,7 @@
 //! near each other the nearer one's machine makes the new people and cars. The host keeps what there is only one of: time, weather,
 //! money, missions and the saved game. Friends play together, so everybody is believed, and nothing ever has to be played again.
 
+pub mod mirrors;
 pub mod protocol;
 pub mod seam;
 #[cfg(feature = "wire")]

@@ -6350,6 +6350,7 @@ dependencies = [
  "lightyear",
  "oc-contract",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
