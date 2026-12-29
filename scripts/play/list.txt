@@ -377,3 +377,4 @@ play/over-the-bay.txt 500
 play/harrow-row-run.txt 600
 play/quiet-hands.txt 360
 play/slack-water.txt 480
+play/save-far.txt 120
