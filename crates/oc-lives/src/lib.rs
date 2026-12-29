@@ -10,10 +10,12 @@
 pub mod day;
 pub mod near;
 pub mod people;
+pub mod visit;
 pub mod world;
 
 pub use day::{Itinerary, Leg, Where, plan, where_is};
 pub use people::{Group, Habit, Job, Resident, Shift};
+pub use visit::Residents;
 pub use world::{Kind, Lives, Place, Town, WALK};
 
 #[cfg(test)]

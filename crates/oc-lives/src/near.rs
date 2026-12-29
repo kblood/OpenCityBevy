@@ -55,6 +55,12 @@ impl Near {
 
     /// The residents out of doors within `radius` metres of the place's door at that day and hour, by number.
     pub fn near(&mut self, lives: &Lives, place: u32, radius: f32, day: u32, hour: f32) -> Vec<u32> {
+        let door = lives.place(place).door;
+        self.near_point(lives, door, radius, day, hour)
+    }
+
+    /// The residents out of doors within `radius` metres of `point` at that day and hour, by number.
+    pub fn near_point(&mut self, lives: &Lives, point: Vec2, radius: f32, day: u32, hour: f32) -> Vec<u32> {
         let minute = (hour.rem_euclid(24.0) * 60.0).floor() as u32;
         let stale = self.grid.as_ref().is_none_or(|g| g.day != day || g.minute != minute);
         if stale {
@@ -70,9 +76,8 @@ impl Near {
             self.grid = Some(Grid { day, minute, cells });
             self.rebuilds += 1;
         }
-        let door = lives.place(place).door;
         let reach = radius + MINUTE;
-        let (lo, hi) = (cell(door - Vec2::splat(reach)), cell(door + Vec2::splat(reach)));
+        let (lo, hi) = (cell(point - Vec2::splat(reach)), cell(point + Vec2::splat(reach)));
         let mut candidates: Vec<u32> = Vec::new();
         if let Some(grid) = &self.grid {
             for x in lo.0..=hi.0 {
@@ -90,7 +95,7 @@ impl Near {
         for n in candidates {
             let Ok(i) = plans.binary_search_by_key(&n, |(m, _)| *m) else { continue };
             let w = locate(lives, &plans[i].1, hour.rem_euclid(24.0));
-            if w.outdoors() && w.at().distance(door) <= radius {
+            if w.outdoors() && w.at().distance(point) <= radius {
                 out.push(n);
             }
         }

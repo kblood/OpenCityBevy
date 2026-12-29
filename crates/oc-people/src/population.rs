@@ -1,5 +1,7 @@
 //! How many people are about, and where they appear and vanish: never where the player can see it.
 
+use std::collections::BTreeSet;
+
 use crate::{
     crowd::Crowd,
     mind::{Deed, Doing, Id, Luck, Mind, Scene, WET},
@@ -70,8 +72,26 @@ pub fn criminals(hour: f32, crowd: usize) -> usize {
     }
 }
 
+/// Somebody on their way somewhere in the city's day, as the host's [`Feed`] names them.
+#[derive(Clone, Debug)]
+pub struct Visitor {
+    /// Their number among the city's people: the same number is the same person all day.
+    pub number: u32,
+    /// How they look.
+    pub seed: u32,
+    /// Where they are now, on the pavement.
+    pub at: Vec2,
+    /// The pavement links they walk; the last one ends at their door's pavement.
+    pub route: Vec<u32>,
+}
+
+/// Who is on their way at a time: the host asks with the city's day and the walking residents near the player.
+pub trait Feed: Send + Sync {
+    fn visitors(&mut self, streets: &Streets, centre: Vec2, day: u32, hour: f32) -> Vec<Visitor>;
+}
+
 /// Somebody new for the street.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Birth {
     pub seed: u32,
     pub criminal: bool,
@@ -82,6 +102,9 @@ pub struct Birth {
     pub jogs: bool,
     /// Plays at this stage.
     pub plays: Option<u16>,
+    /// A visitor's number, and the pavement links they walk to their door.
+    pub visitor: Option<u32>,
+    pub route: Vec<u32>,
 }
 
 pub struct Population {
@@ -99,6 +122,14 @@ pub struct Population {
     share: f32,
     shared: f64,
     music_at: f64,
+    /// Who is on their way somewhere, when the host has the city's day.
+    feed: Option<Box<dyn Feed>>,
+    /// The city's day, as the host gives it each frame.
+    pub day: u32,
+    /// Visitors in the street: their mind, number, and the last pavement link to their door.
+    visiting: Vec<(Id, u32, u32)>,
+    /// Residents who died in the street: they do not come back.
+    dead: BTreeSet<u32>,
 }
 impl Population {
     pub fn new(seed: u64) -> Population {
@@ -113,7 +144,37 @@ impl Population {
             share: 1.0,
             shared: 0.0,
             music_at: 0.0,
+            feed: None,
+            day: 0,
+            visiting: Vec::new(),
+            dead: BTreeSet::new(),
         }
+    }
+
+    pub fn set_feed(&mut self, feed: Box<dyn Feed>) {
+        self.feed = Some(feed);
+    }
+
+    /// The residents who died here, for the save.
+    pub fn dead(&self) -> Vec<u32> {
+        self.dead.iter().copied().collect()
+    }
+
+    pub fn restore_dead(&mut self, dead: impl IntoIterator<Item = u32>) {
+        self.dead = dead.into_iter().collect();
+    }
+
+    /// A visitor's mind is in the street: it walks to `last` and goes in there.
+    pub fn arrived(&mut self, id: Id, number: u32, last: u32) {
+        self.visiting.push((id, number, last));
+    }
+
+    /// The visitors who may come into the street now: nobody dead, nobody already here.
+    fn visitors(&mut self, streets: &Streets, centre: Vec2, hour: f32) -> Vec<Visitor> {
+        let Some(feed) = self.feed.as_mut() else { return Vec::new() };
+        let mut out = feed.visitors(streets, centre, self.day, hour);
+        out.retain(|v| !v.route.is_empty() && !self.dead.contains(&v.number) && !self.visiting.iter().any(|(_, n, _)| *n == v.number));
+        out
     }
 
     /// Takes the far ones out (as [`Deed::Leaves`]) and names newcomers. The host makes them and adds their minds.
@@ -134,13 +195,45 @@ impl Population {
         (self.share, self.shared) = (if filling { target } else { target.min(risen) }, s.now);
         let usual = wanted(streets, centre, s.hour, s.rain) as f32 * self.share;
         let want = (usual * self.full / FULL).round() as usize;
-        self.leave(crowd, s, eye, want);
+        self.leave(crowd, s, streets, eye, want);
 
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
         let (walkers, robbers) = (alive(false), alive(true));
-        let short = want.saturating_sub(walkers).min(if filling { 14 } else { 4 });
-        let rogue = robbers < criminals(s.hour, usual.round() as usize);
         let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
+        // Residents on their way come first; strangers only fill what is still missing.
+        let room = want.saturating_sub(walkers);
+        for v in self.visitors(streets, centre, s.hour) {
+            if births.iter().filter(|b| b.visitor.is_some()).count() >= room {
+                break;
+            }
+            let y = s.solids.ground(v.at, 1.0, 0.0);
+            let crowded = |p: Vec2| p.distance_squared(v.at) < 2.4 * 2.4;
+            let free = !crowd.minds.iter().any(|m| crowded(m.at))
+                && !s.others.iter().any(|o| crowded(o.at))
+                && !births.iter().any(|b| crowded(b.at))
+                && crowd.trouble.around(v.at, SHY).is_none()
+                && !in_solid(s.solids, v.at, y);
+            // Nobody sees a resident come into being: they appear out of sight, as the rest do.
+            if free && (filling || eye.misses(s.solids, v.at, y)) {
+                let link = streets.link(v.route[0]);
+                let yaw = yaw_of(link.way);
+                let visitor = Some(v.number);
+                births.push(Birth {
+                    seed: v.seed,
+                    criminal: false,
+                    at: v.at,
+                    y,
+                    yaw,
+                    link: v.route[0],
+                    jogs: false,
+                    plays: None,
+                    visitor,
+                    route: v.route,
+                });
+            }
+        }
+        let short = want.saturating_sub(walkers + births.iter().filter(|b| b.visitor.is_some()).count()).min(if filling { 14 } else { 4 });
+        let rogue = robbers < criminals(s.hour, usual.round() as usize);
         for i in 0..short + usize::from(rogue) {
             if let Some(b) = self.place(crowd, s, streets, eye, filling, &births) {
                 let criminal = i >= short;
@@ -150,9 +243,25 @@ impl Population {
         births
     }
 
-    fn leave(&mut self, crowd: &mut Crowd, s: &Scene, eye: &Eye, want: usize) {
+    fn leave(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye, want: usize) {
         let mut gone: Vec<Id> = Vec::new();
         let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y);
+        // Visitors who reached their door go in once nobody sees; a dead one is dead for good.
+        for (id, number, last) in std::mem::take(&mut self.visiting) {
+            let Some(m) = crowd.get(id) else { continue };
+            if m.dead() {
+                self.dead.insert(number);
+            } else if m.link == last && streets.link(last).b.distance(m.at) < 3.0 {
+                if hidden(m) {
+                    gone.push(id);
+                } else if let Some(m) = crowd.get_mut(id) {
+                    m.route.clear();
+                    self.visiting.push((id, number, last));
+                }
+            } else {
+                self.visiting.push((id, number, last));
+            }
+        }
         let mut dead: Vec<(f64, Id)> = crowd.minds.iter().filter(|m| m.dead()).map(|m| (m.since, m.id)).collect();
         dead.sort_by(|a, b| a.0.total_cmp(&b.0));
         let old = dead.len().saturating_sub(BODIES);
@@ -225,7 +334,18 @@ impl Population {
         let (at, link) = (stage.at, streets.nearest(stage.at)?.0);
         let seed = self.somebody(streets.district(at), s.hour);
         let y = s.solids.ground(at, 1.0, 0.0);
-        Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(stage.front), link, jogs: false, plays: Some(i as u16) })
+        Some(Birth {
+            seed,
+            criminal: false,
+            at,
+            y,
+            yaw: yaw_of(stage.front),
+            link,
+            jogs: false,
+            plays: Some(i as u16),
+            visitor: None,
+            route: Vec::new(),
+        })
     }
 
     /// Somebody of a sort that goes out there at that hour.
@@ -280,7 +400,18 @@ impl Population {
             let district = streets.district(at);
             let seed = self.somebody(district, s.hour);
             let jogs = self.luck.unit() < jogging(district, s.hour, s.rain);
-            return Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(link.way), link: id, jogs, plays: None });
+            return Some(Birth {
+                seed,
+                criminal: false,
+                at,
+                y,
+                yaw: yaw_of(link.way),
+                link: id,
+                jogs,
+                plays: None,
+                visitor: None,
+                route: Vec::new(),
+            });
         }
         None
     }

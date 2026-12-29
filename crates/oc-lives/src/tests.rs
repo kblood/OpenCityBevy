@@ -319,3 +319,48 @@ fn the_plan_of_a_day_is_short() {
     note(format!("legs a day: mean {:.1}, most {most}", total as f32 / 2000.0));
     assert!(most <= 40);
 }
+
+/// Port Wren's streets, read the way the game reads them.
+fn streets() -> Option<oc_people::streets::Streets> {
+    let pw = std::env::var_os("OC_CITY").map_or_else(|| root().join("assets/city"), PathBuf::from);
+    if !pw.join("graph.json").is_file() {
+        return None;
+    }
+    let data = oc_city::export::City::read(&pw).expect("the city reads");
+    let solids = oc_city::collide::World::from_city(&data);
+    Some(oc_people::streets::Streets::read(&pw, &data, &solids).expect("the streets read"))
+}
+
+#[test]
+fn visitors_walk_connected_pavement_to_their_door() {
+    let (Some(city), Some(streets)) = (lives(), streets()) else { return };
+    let (mut routes, mut walking) = (0, 0);
+    for day in [1u32, 2, 5] {
+        for n in city.residents() {
+            let r = city.resident(n);
+            for hour in [7.5f32, 8.25, 12.0, 17.5] {
+                let Where::Walking { to, at, .. } = where_is(city, &r, day, hour) else { continue };
+                walking += 1;
+                let dest = city.place(to);
+                if dest.town != 0 {
+                    continue;
+                }
+                let Some(route) = crate::visit::route(city, &streets, at, dest) else { continue };
+                routes += 1;
+                assert!(route.windows(2).all(|w| streets.link(w[0]).to == streets.link(w[1]).from), "{n} at {hour}: {route:?}");
+                assert_eq!(streets.link(*route.last().unwrap()).to as usize, dest.node, "{n} at {hour}: {route:?}");
+            }
+        }
+    }
+    note(format!("{routes} of {walking} walks have a route on the streets"));
+    assert!(walking > 100 && routes * 10 >= walking * 5, "{routes} of {walking}");
+}
+
+#[test]
+fn describing_a_resident_names_home_job_and_now() {
+    let Some(city) = lives() else { return };
+    let n = city.residents().find(|&n| city.resident(n).job.is_some()).expect("somebody works");
+    let line = crate::visit::describe(city, n, 1, 12.0);
+    note(line.clone());
+    assert!(line.starts_with(&format!("#{n} ")) && line.contains("home ") && line.contains("job ") && line.contains("now "), "{line}");
+}

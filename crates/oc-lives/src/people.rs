@@ -26,6 +26,7 @@ pub(crate) mod salt {
     pub const FRIEND_MEMBER: u32 = 11;
     pub const FRIENDS: u32 = 12;
     pub const WEEKEND: u32 = 14;
+    pub const LOOK: u32 = 13;
     pub const ORDER: u32 = 100;
 }
 

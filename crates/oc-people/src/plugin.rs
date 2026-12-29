@@ -61,12 +61,40 @@ impl Plugin for PeoplePlugin {
         app.add_systems(Update, sit.in_set(Phase::Move));
         let ready = resource_exists::<Town>.and_then(ready);
         app.add_systems(Update, ((treat, hear).chain().run_if(ready), pick_up).chain().in_set(Phase::React));
+        app.add_message::<Saving>().add_message::<Restored>();
+        app.add_systems(Update, lives_saves);
     }
 }
 
 /// The street network. A test or another tool may insert its own before the city is loaded.
 #[derive(Resource)]
 pub struct Pavement(pub Streets);
+
+impl People {
+    /// Who is on their way through the city's day: residents who come into the street and go in at their doors.
+    pub fn set_feed(&mut self, feed: Box<dyn crate::population::Feed>) {
+        self.population.set_feed(feed);
+    }
+}
+
+/// The save key for the residents who died in the street.
+const LIVES_KEY: &str = "lives.dead";
+
+/// The residents who died stay dead across saves.
+fn lives_saves(
+    (mut saving, mut restored): (MessageReader<Saving>, MessageReader<Restored>),
+    parts: Option<ResMut<SaveParts>>,
+    people: Option<ResMut<People>>,
+) {
+    let (Some(mut parts), Some(mut people)) = (parts, people) else { return };
+    if saving.read().count() > 0 {
+        parts.0.insert(LIVES_KEY.into(), serde_json::json!(people.population.dead()));
+    }
+    if restored.read().count() > 0 {
+        let dead = parts.0.get(LIVES_KEY).and_then(|v| serde_json::from_value::<Vec<u32>>(v.clone()).ok()).unwrap_or_default();
+        people.population.restore_dead(dead);
+    }
+}
 
 /// The minds of the street.
 #[derive(Resource)]
@@ -322,6 +350,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .as_deref()
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
     people.population.full = around.plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
+    people.population.day = around.clock.day;
     let mut births = people.population.step(&mut people.crowd, &scene, streets, &eye);
     let busy = around.goal.as_deref().is_some_and(|g| !g.text.is_empty()) || around.filming.as_deref().is_some_and(|f| f.on);
     let quiet = !busy && !hero_dead && player.stars == 0;
@@ -338,6 +367,11 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
         let mut mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
         (mind.jogs, mind.plays) = (b.jogs, b.plays);
+        if let Some(number) = b.visitor {
+            // A resident on their way walks the route to their door.
+            mind.route = b.route.iter().copied().collect();
+            people.population.arrived(mind.id, number, b.route.last().copied().unwrap_or(b.link));
+        }
         people.crowd.add(mind);
     }
 

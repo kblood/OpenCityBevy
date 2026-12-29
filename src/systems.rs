@@ -1,7 +1,7 @@
 //! The systems that make the city live, in the order their plugins are added, and what joins them. The order inside a frame comes
 //! from [`Phase`](oc_contract::Phase), not from here.
 
-use crate::{join::JoinPlugin, timetable};
+use crate::{join::JoinPlugin, lives::LivesPlugin, timetable};
 use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
@@ -46,6 +46,7 @@ impl Plugin for SystemsPlugin {
             oc_finds::plugin::FindsPlugin,
             oc_wardrobe::plugin::WardrobePlugin,
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
+            LivesPlugin { assets: self.assets.clone() },
             oc_wilds::plugin::WildsPlugin,
             oc_figures::plugin::FiguresPlugin,
             oc_air::plugin::AirPlugin { assets: self.assets.clone() },

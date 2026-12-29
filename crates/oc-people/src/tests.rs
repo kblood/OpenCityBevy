@@ -1474,7 +1474,7 @@ fn a_thief_comes_round_the_corner_when_none_is_in_the_street() {
     s.player.at.x = 75.0;
     let births = thieving(&mut s, &mut t, true, false, 20.0);
     assert_eq!(births.len(), 1, "{births:?}");
-    let b = births[0];
+    let b = births[0].clone();
     assert!(
         b.criminal && !s.streets.on_road(b.at, 0.0) && b.at.distance(s.cars[0].at) < 22.0 && b.at.distance(s.player.at) >= 30.0,
         "{b:?}"
@@ -1514,4 +1514,70 @@ fn open_doors_make_a_car_larger_on_their_side() {
     assert!(car.gap(behind) > 0.4 && open.gap(behind) < 0.0);
     assert!((open.gap(ahead) - car.gap(ahead)).abs() < 1e-4);
     assert!(open.gap(car.at + r * 1.5) < 0.0 && (open.gap(car.at - r * 1.5) - 0.6).abs() < 1e-4);
+}
+
+/// Hands the street the same visitors each time it asks.
+struct Fake(Vec<crate::population::Visitor>);
+impl crate::population::Feed for Fake {
+    fn visitors(&mut self, _: &Streets, _: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        self.0.clone()
+    }
+}
+
+/// A link whose end is out of the eye's sight and a few tens of metres from the player: (link, end, ground).
+fn hidden_end(s: &Sim, eye: &Eye) -> Option<(u32, Vec2, f32)> {
+    s.streets.links.iter().enumerate().step_by(2).find_map(|(i, l)| {
+        let y = s.solids.ground(l.b, 1.0, 0.0);
+        let d = l.b.distance(s.player.at);
+        (d > 35.0 && d < 90.0 && eye.misses(&s.solids, l.b, y)).then_some((i as u32, l.b, y))
+    })
+}
+
+#[test]
+fn visitors_come_in_unseen_on_their_way() {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Fake(vec![crate::population::Visitor { number: 7, seed: 9, at, route: vec![link] }])));
+    let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+    let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
+    let b = births.iter().find(|b| b.visitor == Some(7)).expect("the visitor comes in");
+    assert_eq!((b.route.as_slice(), b.at), (&[link][..], at));
+}
+
+#[test]
+fn the_dead_do_not_come_back_and_are_kept_for_the_save() {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.restore_dead([7]);
+    assert_eq!(population.dead(), vec![7]);
+    let visitor = |number| crate::population::Visitor { number, seed: 9, at, route: vec![link] };
+    population.set_feed(Box::new(Fake(vec![visitor(7), visitor(8)])));
+    let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+    let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
+    assert!(births.iter().all(|b| b.visitor != Some(7)), "{births:?}");
+    assert!(births.iter().any(|b| b.visitor == Some(8)), "{births:?}");
+}
+
+#[test]
+fn a_visitor_at_the_door_goes_in_when_nobody_sees() {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, y) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let id: crate::mind::Id = 42;
+    s.crowd.add(crate::mind::Mind::new(id, 9, false, at, y, link, s.now));
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.arrived(id, 7, link);
+    let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+    population.step(&mut s.crowd, &scene, &s.streets, &eye);
+    assert!(s.crowd.get(id).is_none(), "the visitor is still in the street");
 }
