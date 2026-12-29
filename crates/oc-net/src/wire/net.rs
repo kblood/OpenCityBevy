@@ -1,10 +1,11 @@
-//! Lightyear, in a small Bevy `App` of its own.
+//! Lightyear, in a small Bevy app of its own.
 //!
 //! It is built when a game is opened or joined and dropped at the end. So with `Side::Alone` there is nothing that could run, and
 //! the library's clocks and fixed steps never touch the game's. Only this file names Lightyear.
 
 use super::parcel::Parcel;
 use super::{Conditioner, MemoryHub};
+use bevy::app::SubApp;
 use bevy::prelude::*;
 use lightyear::crossbeam::CrossbeamIo;
 use lightyear::prelude::client::{ClientPlugins, NetcodeClient, NetcodeConfig as ClientNetcode};
@@ -38,7 +39,8 @@ pub struct WireStats {
 struct Inbox(Vec<(Entity, Parcel)>);
 
 pub struct Net {
-    app: App,
+    /// A `SubApp` rather than an `App`, which could not leave the thread it was made on.
+    app: SubApp,
     /// The server, or the client's connection.
     main: Entity,
     hosting: bool,
@@ -54,7 +56,7 @@ pub enum State {
     Down,
 }
 
-fn app(hosting: bool) -> App {
+fn app(hosting: bool) -> SubApp {
     let tick_duration = Duration::from_secs_f64(1.0 / 30.0);
     let mut app = App::new();
     app.set_error_handler(bevy::ecs::error::warn);
@@ -77,7 +79,7 @@ fn app(hosting: bool) -> App {
     app.add_systems(PostUpdate, count_sent.after(ConnectionSystems::Send).before(LinkSystems::Send));
     app.finish();
     app.cleanup();
-    app
+    std::mem::take(app.main_mut())
 }
 
 fn collect(mut inbox: ResMut<Inbox>, mut links: Query<(Entity, &mut MessageReceiver<Parcel>)>) {
@@ -138,10 +140,8 @@ impl Net {
         } else {
             world.spawn((server, LocalAddr(address), ServerUdpIo::default())).id()
         };
+        // This also starts the socket.
         world.trigger(Start { entity: main });
-        if memory.is_none() {
-            world.trigger(LinkStart { entity: main });
-        }
         Ok(Net { app, main, hosting: true, conditioner, memory })
     }
 
@@ -149,7 +149,7 @@ impl Net {
         let mut app = app(false);
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_nanos() as u64)
             ^ (u64::from(std::process::id()) << 40)
-            ^ (&app as *const App as u64);
+            ^ (&app as *const SubApp as u64);
         let netcode = NetcodeClient::new(
             Authentication::Manual { server_addr: server, client_id: id.max(1), private_key: KEY, protocol_id: GAME },
             ClientNetcode { client_timeout_secs: TIMEOUT_SECONDS, ..default() },
@@ -186,8 +186,8 @@ impl Net {
         // Links which the socket made itself.
         if let (true, Some(c)) = (self.hosting, self.conditioner) {
             let world = self.app.world_mut();
-            let mut new = world.query_filtered::<&mut Link, Added<LinkOf>>();
-            for mut link in new.iter_mut(world) {
+            let mut links = world.query_filtered::<&mut Link, With<LinkOf>>();
+            for mut link in links.iter_mut(world) {
                 if link.recv.conditioner.is_none() {
                     link.recv.conditioner = Some(conditioned(c));
                 }
