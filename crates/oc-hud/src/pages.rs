@@ -145,6 +145,8 @@ enum Item {
     Looking,
     /// Where friends find this game.
     Address(usize),
+    /// How friends from elsewhere get in, line by line.
+    Outside(u8),
     Player(u8),
     Rule(Rule),
     Give(u8, i64),
@@ -501,6 +503,7 @@ impl Pages {
             PartyState::Looking => items.extend([Item::Looking, Item::Leave]),
             PartyState::Open => {
                 items.extend((0..party.addresses.len()).map(Item::Address));
+                items.extend([Item::Outside(0), Item::Outside(1)]);
                 items.extend(others);
                 items.push(Item::Field(Field::Say));
                 items.extend(rules);
@@ -613,6 +616,14 @@ impl Pages {
             Item::Address(i) => {
                 let text = if i == 0 { "Friends join at" } else { "or" };
                 Row { right: format!("{}:{}", self.party.addresses[i], self.party.port), greyed: true, ..plain(text) }
+            }
+            Item::Outside(line) => {
+                let text = if line == 0 {
+                    format!("Over the internet, open UDP port {}", self.party.port)
+                } else {
+                    "or use a VPN. IPv4 only for now.".into()
+                };
+                Row { greyed: true, ..plain(&text) }
             }
             Item::Player(n) => match self.party.player(n) {
                 Some(p) => {
@@ -904,7 +915,7 @@ impl Pages {
                         Some(Do::Changed)
                     }
                     Item::Fact(_) | Item::Hint(_) => None,
-                    Item::Looking | Item::Address(_) | Item::Trouble => None,
+                    Item::Looking | Item::Address(_) | Item::Outside(_) | Item::Trouble => None,
                     Item::Together => {
                         self.show(Page::Together);
                         None

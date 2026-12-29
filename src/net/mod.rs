@@ -26,6 +26,9 @@ pub const PORT: u16 = 47800;
 const EDGE: f32 = 5.0;
 /// How many metres to the side of the host a guest comes in, and each further one as much again.
 const BESIDE: f32 = 2.0;
+/// So many seconds without a word, and the player is told.
+#[cfg(not(target_arch = "wasm32"))]
+const SLOW: f64 = 3.0;
 /// Said when the game with the host is over and the wire has no reason of its own.
 const CLOSED: &str = "The host has closed the game";
 /// Those who stand at a post of their own on every machine, so that no copy of them is sent. All of these crates' people do.
@@ -49,7 +52,7 @@ impl Plugin for NetPlugin {
         app.add_plugins((MirrorsPlugin, PuppetsPlugin, DeedsPlugin, baggage::BaggagePlugin));
         app.add_message::<Teleport>();
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_plugins(oc_net::wire::WirePlugin);
+        app.add_plugins(oc_net::wire::WirePlugin).add_systems(Update, slow.run_if(not(seam::alone)));
         app.add_systems(Update, baggage::holds.run_if(not(seam::alone)).before(MirrorsSystems).after(oc_contract::Phase::Show));
         app.init_resource::<Party>().init_resource::<NetAsk>().add_message::<PartyOrder>();
         app.world_mut().resource_mut::<Party>().available = cfg!(not(target_arch = "wasm32"));
@@ -374,6 +377,19 @@ fn welcome(
 fn random() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     std::collections::hash_map::RandomState::new().build_hasher().finish().max(1)
+}
+
+/// Says so when nothing has come from the others for some seconds: somebody is loading, or the line is bad.
+#[cfg(not(target_arch = "wasm32"))]
+fn slow(world: &mut World, mut last: Local<(u64, f64)>) {
+    let came = oc_net::wire::stats(world).received_packets;
+    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
+    if came != last.0 || came == 0 {
+        *last = (came, now);
+    } else if now - last.1 > SLOW {
+        last.1 = now;
+        world.write_message(Notice { text: "The connection is slow.".into(), big: false, answer: false });
+    }
 }
 
 /// Marks those at their posts, whom every machine has for itself.

@@ -14,8 +14,9 @@ use lightyear::prelude::*;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-/// Without an answer for so long, the other side is gone.
-const TIMEOUT_SECONDS: i32 = 5;
+/// Without an answer for so long, the other side is gone. Long, because a game may stand still while it loads a new district or its
+/// window is dragged.
+const TIMEOUT_SECONDS: i32 = 20;
 /// Netcode only tells our game apart from others on the same port. Versions are told apart by our own greeting, in plain words.
 const GAME: u64 = 0x4f43_434f_4f50_0001;
 /// Not a secret: friends play together.

@@ -207,7 +207,7 @@ fn nobody_there() {
     let hub = MemoryHub::default();
     let mut apps = vec![app(&hub, None)];
     apps[0].world_mut().write_message(Join { address: "somewhere".into(), name: "Alone".into() });
-    until(&mut apps, 10.0, "giving up", |apps| !log(&apps[0]).cut.is_empty());
+    until(&mut apps, 25.0, "giving up", |apps| !log(&apps[0]).cut.is_empty());
     assert!(log(&apps[0]).cut[0].contains("No answer"), "{:?}", log(&apps[0]).cut);
     assert_eq!(side(&apps[0]), Side::Alone);
     assert!(log(&apps[0]).went.is_empty());
@@ -220,22 +220,38 @@ fn a_lost_connection_is_noticed_on_both_sides() {
     until(&mut apps, 3.0, "the copy", |apps| copy(&mut apps[0], id(1, 1)).is_some());
     // The guest stops answering.
     let start = Instant::now();
-    until(&mut apps[..1], 8.0, "the host notices", |apps| log(&apps[0]).went == [1]);
-    assert!(start.elapsed() < Duration::from_millis(6500), "{:?}", start.elapsed());
+    until(&mut apps[..1], 25.0, "the host notices", |apps| log(&apps[0]).went == [1]);
+    assert!(start.elapsed() < Duration::from_millis(21500), "{:?}", start.elapsed());
     assert!(copy(&mut apps[0], id(1, 1)).is_none());
 
     // The other guest is told who went, also when nothing was said.
     let (_hub, mut apps) = game(2, None);
     drop(apps.remove(1));
-    until(&mut apps, 8.0, "the other guest hears", |apps| log(&apps[1]).went == [1]);
+    until(&mut apps, 25.0, "the other guest hears", |apps| log(&apps[1]).went == [1]);
 
     let (_hub, mut apps) = game(1, None);
     // The host stops answering.
     let start = Instant::now();
-    until(&mut apps[1..], 8.0, "the guest notices", |apps| !log(&apps[0]).cut.is_empty());
-    assert!(start.elapsed() < Duration::from_millis(6500), "{:?}", start.elapsed());
+    until(&mut apps[1..], 25.0, "the guest notices", |apps| !log(&apps[0]).cut.is_empty());
+    assert!(start.elapsed() < Duration::from_millis(21500), "{:?}", start.elapsed());
     assert!(log(&apps[1]).cut[0].contains("lost"));
     assert_eq!(side(&apps[1]), Side::Alone);
+}
+
+#[test]
+fn a_game_that_stands_still_for_ten_seconds_stays() {
+    let (_hub, mut apps) = game(1, None);
+    // First the host stands still, then the guest.
+    for (still, going) in [(0, 1), (1, 0)] {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(10) {
+            apps[going].update();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        run(&mut apps, 1.0);
+        assert_eq!((side(&apps[0]), side(&apps[1])), (Side::Host, Side::Guest(1)), "after {still} stood still");
+        assert!(log(&apps[0]).went.is_empty() && log(&apps[1]).cut.is_empty());
+    }
 }
 
 #[test]
