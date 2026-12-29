@@ -5,6 +5,7 @@
 //! they are not places yet; see `docs/LIVES.md`.
 
 use glam::Vec2;
+use oc_people::streets::Streets;
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
@@ -228,10 +229,16 @@ pub const PER_UNIT: u32 = 2;
 impl Lives {
     /// Reads Port Wren from `port_wren` (the export folder) and Larkhaven from `larkhaven` (its `towns` folder).
     pub fn load(port_wren: &Path, larkhaven: &Path) -> Result<Lives, String> {
+        let streets = streets_of(port_wren)?;
+        Lives::load_with(port_wren, &streets, larkhaven)
+    }
+
+    /// As [`Lives::load`], with Port Wren's streets already read: the game reads the city once and shares its streets.
+    pub fn load_with(port_wren: &Path, streets: &Streets, larkhaven: &Path) -> Result<Lives, String> {
         let mut towns = Vec::new();
         let mut places = Vec::new();
         let mut dropped = Vec::new();
-        let pw = read_port_wren(port_wren)?;
+        let pw = read_port_wren(port_wren, streets)?;
         let lh = read_larkhaven(larkhaven)?;
         for (index, (town, raw)) in [pw, lh].into_iter().enumerate() {
             let town = Town::build(town.0, town.1, town.2, town.3)?;
@@ -474,21 +481,24 @@ fn building(archetype: &str) -> Option<(Kind, usize, bool)> {
     })
 }
 
-/// A town's pavement, as the crowd walks it: the walk graph with the walks of the plazas, forecourts and parks tied in, from
-/// oc-people's streets. Every walk has the game's link id, so a visitor can be handed the walk that is in the street.
-fn pavement(folder: &Path) -> Result<(Vec<Vec2>, Vec<Raw>), String> {
+/// A town's streets as the game reads them: the walk graph with the walks of the plazas, forecourts and parks tied in.
+pub fn streets_of(folder: &Path) -> Result<Streets, String> {
     let city = oc_city::export::City::read(folder)?;
     let solids = oc_city::collide::World::from_city(&city);
-    let streets = oc_people::streets::Streets::read(folder, &city, &solids)?;
+    Streets::read(folder, &city, &solids)
+}
+
+/// A town's pavement, as the crowd walks it. Every walk has the game's link id, so a visitor can be handed the walk that is in the street.
+fn pavement(streets: &Streets) -> (Vec<Vec2>, Vec<Raw>) {
     let nodes: Vec<Vec2> = streets.nodes.clone();
     let edges: Vec<Raw> =
         streets.links.iter().enumerate().map(|(i, l)| (l.from as usize, l.to as usize, vec![l.a, l.b], i as u32)).collect();
-    Ok((nodes, edges))
+    (nodes, edges)
 }
 
-fn read_port_wren(folder: &Path) -> Result<Read, String> {
+fn read_port_wren(folder: &Path, streets: &Streets) -> Result<Read, String> {
     let layout: Layout = json(&folder.join("layout.json"))?;
-    let (nodes, edges) = pavement(folder)?;
+    let (nodes, edges) = pavement(streets);
     let mut places = Vec::new();
     let mut tiles: Vec<_> = fs::read_dir(folder.join("tiles"))
         .map_err(|e| format!("{}: {e}", folder.display()))?
@@ -539,7 +549,7 @@ struct LhLot {
 
 fn read_larkhaven(folder: &Path) -> Result<Read, String> {
     let layout: Layout = json(&folder.join("layout.json"))?;
-    let (nodes, edges) = pavement(folder)?;
+    let (nodes, edges) = pavement(&streets_of(folder)?);
     let lots: Vec<LhLot> = json(&folder.join("lots.json"))?;
     let mut places = Vec::new();
     for lot in lots {

@@ -4,7 +4,10 @@
 
 use bevy::prelude::*;
 use oc_lives::{Lives, Residents, visit};
-use oc_people::{plugin::People, population::Visitor};
+use oc_people::{
+    plugin::{Pavement, People},
+    population::Visitor,
+};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -67,19 +70,27 @@ impl Plugin for LivesPlugin {
 }
 
 /// Once the people are in the game, the residents come with them. Runs once.
-fn attach(mut done: Local<bool>, folder: Res<Folder>, people: Option<ResMut<People>>, mut commands: Commands) {
+fn attach(
+    mut done: Local<bool>,
+    folder: Res<Folder>,
+    people: Option<ResMut<People>>,
+    pavement: Option<Res<Pavement>>,
+    mut commands: Commands,
+) {
     if *done {
         return;
     }
-    let Some(mut people) = people else { return };
+    let (Some(mut people), Some(pavement)) = (people, pavement) else { return };
     *done = true;
     let Some(port_wren) = ["city", "imported/city-export"].iter().map(|p| folder.0.join(p)).find(|p| p.join("layout.json").exists()) else {
         warn!("lives: no city folder, so nobody comes in from their day");
         return;
     };
-    match Lives::load(&port_wren, &folder.0.join("../towns/larkhaven")) {
+    // Port Wren's streets are the game's own, read once with the city; only Larkhaven is read here.
+    let started = std::time::Instant::now();
+    match Lives::load_with(&port_wren, &pavement.0, &folder.0.join("../towns/larkhaven")) {
         Ok(lives) => {
-            info!("lives: {} households in the city", lives.households());
+            info!("lives: {} households in the city, read in {:.0} ms", lives.households(), started.elapsed().as_secs_f64() * 1000.0);
             let mut residents = Residents::new(lives);
             residents.doors = door_map(&residents.lives);
             let shared = Shared(Arc::new(Mutex::new(residents)));

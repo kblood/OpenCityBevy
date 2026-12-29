@@ -23,7 +23,16 @@ fn lives() -> Option<&'static Lives> {
             eprintln!("lives: skipped: the city is not there");
             return None;
         }
-        Some(Lives::load(&pw, &lh).expect("the city reads"))
+        let started = std::time::Instant::now();
+        let streets = crate::world::streets_of(&pw).expect("Port Wren's streets read");
+        note(format!(
+            "Port Wren's streets read in {:.0} ms (the game reads them once and shares them)",
+            started.elapsed().as_secs_f64() * 1000.0
+        ));
+        let started = std::time::Instant::now();
+        let lives = Lives::load_with(&pw, &streets, &lh).expect("the city reads");
+        note(format!("the places of both towns in {:.0} ms, given the streets", started.elapsed().as_secs_f64() * 1000.0));
+        Some(lives)
     })
     .as_ref()
 }
