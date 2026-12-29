@@ -137,7 +137,7 @@
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`,
-//!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
+//!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `heat n` (so much heat on the hottest criminal place; the rules bring the rest), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
 //!   `air-visitor model air|ground|parked` (sets up an aircraft for a side picture), `air-visitor off` (clears it),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
@@ -1773,6 +1773,7 @@ struct Send<'w> {
     give: MessageWriter<'w, GiveWeapon>,
     pay: MessageWriter<'w, Pay>,
     dirty: MessageWriter<'w, Dirty>,
+    heat: MessageWriter<'w, Heat>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     calm: MessageWriter<'w, oc_police::wants::ClearStars>,
     hurt: MessageWriter<'w, Hurt>,
@@ -3505,6 +3506,11 @@ fn act(
         "dirty" => {
             // Dirty money as a crime pays it: into the purse, where no shop takes it.
             send.dirty.write(Dirty { amount: number(1, 0.0) as i64, why: "script".into() });
+            done = Some(true);
+        }
+        "heat" => {
+            // Heat on the hottest criminal place, as a crime or a complaint puts it: the rules bring the letter, the watch, the warrant or the raid.
+            send.heat.write(Heat { amount: number(1, 0.0) as i64 });
             done = Some(true);
         }
         "purse" => {

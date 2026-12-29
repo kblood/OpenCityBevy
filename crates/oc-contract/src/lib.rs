@@ -1243,6 +1243,13 @@ pub struct Dirty {
     pub why: String,
 }
 
+/// Heat put on the criminal place that is hottest already, as a crime or a neighbour's complaint does. **Answered by oc-laundry.** The
+/// play script sends it as `heat <amount>`; the rules then decide what the heat brings (a letter, a watch, a warrant, a raid).
+#[derive(Message, Clone, Debug)]
+pub struct Heat {
+    pub amount: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

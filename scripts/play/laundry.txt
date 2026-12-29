@@ -1,7 +1,7 @@
-# The Books, as far as a script can go: a barber's bought for $900 (the first front), the phone's page opened, a courier hired, the
-# wages taken a day later, and a burn refused while no warrant is out. Dirty money cannot be put into the purse by a script (no
-# command does it), so no place is taken over here, and no route is planned; `scripts/play` has no such step yet.
-#   node scripts/smoke.mjs --play scripts/play/laundry.txt --limit 240 --out test-results/laundry
+# The Books, acted out: dirty money in the purse, a barber's bought as a front, a courier hired and a route planned to it, the
+# courier's run watched from the front, and a raid forced by heat. Steps marked UNTESTED have not been run in the game yet (no game run
+# was allowed in the lane): their menu labels follow the Books screens in crates/oc-laundry/src/plugin.rs and may need changes.
+#   node scripts/smoke.mjs --play scripts/play/laundry.txt --limit 290 --out test-results/laundry
 wait 2
 tap backspace 3
 title off
@@ -9,8 +9,10 @@ weather clear
 guard
 hour 9
 cash 1000
+dirty 5000
+wait 1
 
-# ---- a barber's for sale: the first front
+# ---- a barber's for sale: the first front (bought, so it is ours to run)
 place 88.97 93 0
 wait 2
 walk 88.97 103.0
@@ -24,29 +26,45 @@ tap enter
 reads 3 YOURS
 tap backspace
 
-# ---- The Books, from the phone: the purse, the couriers, the places and the fronts
+# ---- The Books, from the phone: the purse with the dirty money, the couriers, the routes
 tap t
 until menu 3
 choose The Books
 until menu 3
 shot 01-the-books
+reads 3 Dirty purse
 choose Hire a courier
 reads 3 starts tomorrow
 shot 02-courier-hired
 
-# ---- a burn with no warrant out: the books stay where they are
-choose Burn the books
-reads 3 Nothing to burn yet
-shot 03-no-warrant
+# ---- UNTESTED: plan a route from a criminal place to the barber's (the labels after Plan a route are the screens' own)
+choose Plan a route
+until menu 3
+shot 03-plan-a-route
 tap backspace 2
 
-# ---- a day later: the courier's wage is taken from the pocket, clean
-hour 9
-wait 1
+# ---- a day later the courier's wage comes out of the pocket, clean; the route runs at 10
+hour 10
+wait 2
 state
-tap t
-until menu 3
-choose The Books
-until menu 3
-shot 04-a-day-later
+shot 04-the-run-starts
+
+# ---- the courier's run, watched from the front: out of the place, into the car, along the road, in at the door
+wait 30
+shot 05-on-the-road
+wait 40
+shot 06-parked-at-the-front
+wait 20
+shot 07-courier-gone-in
+
+# ---- a raid forced by heat: heat 100 on the hottest place, the police come once the stars allow it
+stars 0
+heat 100
+hour 11
+wait 3
+shot 08-raid-cars-come
+wait 20
+shot 09-officers-go-in
+wait 25
+shot 10-officers-leave
 tap backspace 2

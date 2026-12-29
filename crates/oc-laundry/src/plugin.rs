@@ -9,7 +9,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, Clock, Dirty, Focus, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town, Wallet, Wanted,
+    Action, Clock, Dirty, Focus, Heat, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town, Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
@@ -91,6 +91,7 @@ impl Plugin for LaundryPlugin {
     fn build(&self, app: &mut App) {
         let town = resource_exists::<Town>;
         app.add_message::<Dirty>()
+            .add_message::<Heat>()
             .init_resource::<Laundering>()
             .init_resource::<Clockwork>()
             .init_resource::<Presence>()
@@ -207,6 +208,7 @@ fn clock_steps(
     mut wallet: ResMut<Wallet>,
     mut notice: MessageWriter<Notice>,
     mut paid_dirty: MessageReader<Dirty>,
+    mut heat_in: MessageReader<Heat>,
     mut outbound: ResMut<Outbound>,
 ) {
     let now = i64::from(clock.day) * 24 + clock.hour.clamp(0.0, 23.0).floor() as i64;
@@ -217,6 +219,12 @@ fn clock_steps(
     for paid in paid_dirty.read() {
         wallet.dirty += paid.amount;
         l.books.made += paid.amount;
+    }
+    // Heat that a crime or a complaint puts on the hottest place; the rules below decide what it brings.
+    for add in heat_in.read() {
+        if let Some(f) = l.fronts.iter_mut().max_by_key(|f| f.heat) {
+            f.heat = (f.heat + add.amount).clamp(0, 100);
+        }
     }
     l.dirty = wallet.dirty;
     // The fronts follow the businesses: a bought one comes in, a sold one goes with its routes.
