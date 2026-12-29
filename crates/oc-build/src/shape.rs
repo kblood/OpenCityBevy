@@ -257,7 +257,7 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
     let mut places = Vec::new();
     let (cw, cd) = (plot.wide, plot.deep);
     // The back wall of the shell: where the back garden starts. Without a shell nothing stands there, so the default depth is used.
-    let vb = front_v(plot) + build.shell.map_or(Shell::S, |s| s).size().1;
+    let vb = front_v(plot) + build.shell.unwrap_or(Shell::S).size().1;
     if let Some(shell) = build.shell {
         house(plot, shell, build, &mut pieces, &mut places);
     }
@@ -625,8 +625,8 @@ pub fn walk(plot: &Plot, shape: &Shape, from: [f32; 2]) -> Walk {
             next.push(c + nu);
         }
         for d in next {
-            for t in 0..3 {
-                let Some(hd) = height[d][t] else { continue };
+            for (t, hd) in height[d].iter().enumerate() {
+                let Some(hd) = *hd else { continue };
                 if (hd - h).abs() <= CLIMB && walkable(d, t, hd) && !w.reached[d * 3 + t] {
                     w.reached[d * 3 + t] = true;
                     queue.push_back((d, t));
