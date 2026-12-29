@@ -158,6 +158,10 @@ pub struct House {
     pub name: String,
     pub centre: [f32; 2],
     pub size: [f32; 2],
+    /// The facade group of its boxes: no two houses share one.
+    pub facade: i32,
+    /// How many boxes draw it.
+    pub boxes: usize,
 }
 
 /// The sites without a lot, in order, paired with the facade groups of the same number of boxes, in facade order. The export has
@@ -170,8 +174,8 @@ fn houses_without_lot(sites: &[SiteJson], boxes: &[BoxRow]) -> Vec<House> {
     let mut out = Vec::new();
     for (archetype, count) in [("house-real", HOUSE_BOXES), ("apartment-real", APARTMENT_BOXES)] {
         let named = sites.iter().filter(|s| s.archetype == archetype && s.lot.is_none());
-        let shapes = groups.values().filter(|g| g.len() == count);
-        for (site, group) in named.zip(shapes) {
+        let shapes = groups.iter().filter(|(_, g)| g.len() == count);
+        for (site, (&facade, group)) in named.zip(shapes) {
             let n = group.len() as f32;
             let (x, z) = (group.iter().map(|b| b.centre[0]).sum::<f32>() / n, group.iter().map(|b| b.centre[2]).sum::<f32>() / n);
             let low = |f: &dyn Fn(&BoxRow) -> f32| group.iter().map(|b| f(b)).fold(f32::INFINITY, f32::min);
@@ -185,6 +189,8 @@ fn houses_without_lot(sites: &[SiteJson], boxes: &[BoxRow]) -> Vec<House> {
                 name: site.name.clone().unwrap_or_else(|| archetype.to_string()),
                 centre: [x, z],
                 size,
+                facade,
+                boxes: group.len(),
             });
         }
     }

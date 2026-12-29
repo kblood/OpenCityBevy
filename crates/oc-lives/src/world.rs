@@ -22,6 +22,8 @@ const MAX_NODES: usize = u16::MAX as usize;
 type Raw = (usize, usize, Vec<Vec2>, u32);
 /// How far a door may stand from the nearest pavement node: a shop on a plaza is walked to straight across the open ground, 40 m at most.
 pub const DOOR_NEAR: f32 = 40.0;
+/// A house drawn from the export's boxes is left out unless its pavement is within this many metres of its outer wall.
+pub const HOUSE_DOOR_NEAR: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -55,6 +57,19 @@ pub struct Place {
     pub units: usize,
     /// Open at night, so a night shift can be worked there.
     pub night: bool,
+    /// The lot the place stands on, where the export gives one.
+    pub footprint: Option<Plot>,
+    /// For a house drawn from the export's boxes: the facade group of those boxes.
+    pub facade: Option<i32>,
+}
+
+/// A lot's footprint: its centre, the way it faces, and its size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plot {
+    pub centre: Vec2,
+    pub yaw: f32,
+    pub width: f32,
+    pub depth: f32,
 }
 
 struct Edge {
@@ -267,9 +282,11 @@ impl Lives {
             };
             let t = oc_city::outland::larkhaven(at).is_some() as usize;
             let own = &towns[t].nodes;
+            let mut footprint = None;
             let (door, node, gap) = match c.spot {
                 Spot::Lot { centre, yaw, width, depth } => {
                     let (door, node, _) = door_of(centre, yaw, width, depth, own);
+                    footprint = Some(Plot { centre, yaw, width, depth });
                     (door, node, footprint_gap(door, centre, yaw, width, depth))
                 }
                 Spot::Door(d) => {
@@ -277,7 +294,8 @@ impl Lives {
                     (d, n, g)
                 }
             };
-            if !reach[t][node] || gap > DOOR_NEAR {
+            let limit = if c.facade.is_some() { HOUSE_DOOR_NEAR } else { DOOR_NEAR };
+            if !reach[t][node] || gap > limit {
                 let why =
                     if reach[t][node] { format!("door {gap:.1} m off its pavement") } else { "not on the walkable network".to_string() };
                 dropped.push(format!("{} ({}, {}) {} [{}]", c.name, door.x.round(), door.y.round(), c.archetype, why));
@@ -293,6 +311,8 @@ impl Lives {
                 node,
                 units: c.units,
                 night: c.night,
+                footprint,
+                facade: c.facade,
             });
         }
         for (i, p) in places.iter_mut().enumerate() {
@@ -540,6 +560,7 @@ struct Cand {
     spot: Spot,
     units: usize,
     night: bool,
+    facade: Option<i32>,
 }
 
 /// The streets' pavement nodes in town `t` (0 Port Wren, 1 Larkhaven), and each one's index among the streets' nodes.
@@ -561,7 +582,7 @@ fn cut_edges(edges: &[Raw], index: &HashMap<usize, usize>) -> Vec<Raw> {
 }
 
 /// How far a point is from a lot's footprint: 0 on it or inside it.
-fn footprint_gap(p: Vec2, centre: Vec2, yaw: f32, width: f32, depth: f32) -> f32 {
+pub fn footprint_gap(p: Vec2, centre: Vec2, yaw: f32, width: f32, depth: f32) -> f32 {
     let forward = Vec2::new(yaw.sin(), yaw.cos());
     let right = Vec2::new(yaw.cos(), -yaw.sin());
     let d = p - centre;
@@ -587,7 +608,7 @@ fn port_wren_sites(folder: &Path) -> Result<Vec<Cand>, String> {
             };
             let name = s.name.unwrap_or_else(|| s.archetype.clone());
             let spot = Spot::Lot { centre: Vec2::new(lot.x, lot.z), yaw: lot.yaw, width: fp.width, depth: fp.depth };
-            out.push(Cand { name, kind, archetype: s.archetype, spot, units, night });
+            out.push(Cand { name, kind, archetype: s.archetype, spot, units, night, facade: None });
         }
     }
     let anchors: Anchors = json(&folder.join("anchors.json"))?;
@@ -606,7 +627,7 @@ fn port_wren_sites(folder: &Path) -> Result<Vec<Cand>, String> {
         } else {
             continue;
         };
-        out.push(Cand { name: label, kind, archetype: a.name, spot: Spot::Door(at), units: 0, night });
+        out.push(Cand { name: label, kind, archetype: a.name, spot: Spot::Door(at), units: 0, night, facade: None });
     }
     Ok(out)
 }
@@ -621,9 +642,8 @@ fn houses(city: &oc_city::export::City) -> Vec<Cand> {
             let Some((kind, units, night)) = building(&h.archetype).filter(|_| oc_city::outland::larkhaven(centre).is_some()) else {
                 continue;
             };
-            let name = if h.archetype == "apartment-real" { "Apartment" } else { "House" };
             let spot = Spot::Lot { centre, yaw: 0.0, width: h.size[0], depth: h.size[1] };
-            out.push(Cand { name: name.to_string(), kind, archetype: h.archetype.clone(), spot, units, night });
+            out.push(Cand { name: h.name.clone(), kind, archetype: h.archetype.clone(), spot, units, night, facade: Some(h.facade) });
         }
     }
     out
@@ -653,7 +673,7 @@ fn larkhaven_lots(folder: &Path) -> Result<Vec<Cand>, String> {
         };
         // Larkhaven's lots carry no size in the export: a standard lot of 12 m.
         let spot = Spot::Lot { centre: Vec2::new(lot.x, lot.z), yaw: lot.yaw, width: 12.0, depth: 12.0 };
-        out.push(Cand { name: lot.name, kind, archetype: lot.archetype, spot, units, night });
+        out.push(Cand { name: lot.name, kind, archetype: lot.archetype, spot, units, night, facade: None });
     }
     Ok(out)
 }
