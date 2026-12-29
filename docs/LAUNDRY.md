@@ -2,17 +2,22 @@
 
 `crates/oc-laundry` is the rules of the plan in `OPENCITY-EJENDOMME.md` section 3 (packages E2, E5, E6, E8–E11). The rules are plain
 Rust (`cargo test -p oc-laundry`, no engine). The feature `game` adds `LaundryPlugin`, which keeps the state, sends the notices,
-pays clean money into the account, and shows "The Books" on the phone.
+pays clean money into the account, and shows "The Books" on the phone with buttons for every action.
 
-This lane changes only `crates/oc-laundry` and one word in `crates/oc-hud/src/handset.rs` (`"laundry"` is a phone owner, so the page
-draws as a phone page). Everything else below is what the coordinator must join: the other crates are not changed here.
+The lane changed: `crates/oc-laundry`; `crates/oc-contract` (`Wallet.dirty`); `crates/oc-hud` (the dirty amount in its own colour, and
+`"laundry"` as a phone owner); the root wiring (`Cargo.toml`, `Cargo.lock`, `src/systems.rs`); `src/join/laundry.rs` (the join that
+reads the hideouts, the police and the theft crate); and `scripts/play/laundry.txt`. Nothing in oc-economy, oc-cash, oc-police,
+oc-hideouts or oc-theft was edited.
 
 ## What the crate does
 
-- **Purse.** `Laundry.dirty` is the dirty purse. `purse::USES` is the one table of what it may buy. `spend_dirty` refuses the rest.
+- **Purse.** The dirty purse is `Wallet.dirty` (oc-contract, `#[serde(default)]`, shown beside the money in the HUD when over 0). The
+  plugin copies it into `Laundry.dirty` (not saved there). `purse::USES` is the one table of what it may buy. `spend_dirty` refuses the rest.
 - **Places.** Five criminal places, the hideouts of `assets/hideouts/hideouts.json` (`lock-ups`, `car-barn`, `net-shed`, `top-deck`,
   `show-home`). `take_over(id, cleared, clean)`: key money from the purse, fit-out from clean. Each owned place makes its `daily` into
   a pool each morning, up to two days (`ceiling`). A full pool stops; nothing is lost.
+- **Return of the group.** A place taken over comes back to its old group 4–8 days later (`back_on`, a fixed formula, no dice), and
+  the place and its pool are lost, unless a guard is posted (`guard(id, on)`, $150 a day from clean money).
 - **Fronts.** `set_fronts(&[Business])` gives every legal business the player owns: `id`, `name`, `place`, `takings`. A front washes at
   most 50 % of its takings a day; 30 % of the washed money is lost; the rest is clean and goes to the account at once.
 - **Couriers and routes.** `hire_courier()` ($60 a day, drives from the next day). `plan(from, to, hours, courier)` refuses with a reason
@@ -23,45 +28,64 @@ draws as a phone page). Everything else below is what the coordinator must join:
 - **Raids.** Five stages, one game hour apart: `Arrive`, `GoIn`, `Search`, `CarryOut`, `Leave`. The player in the place at `GoIn` gets
   +2 stars. Away at `CarryOut`: the pools of the routes into the front (dirty) and one day's takings are lost. `Leave` closes the front
   for two days, sets heat to 30, and removes its routes. No warrant counts down, and no raid starts, while the player has stars.
+- **Burning the books.** `burn(front)`: needs a warrant and $500 clean; heat goes to 60 and the warrant is cleared.
+- **Pocket search.** `search()`: when an officer sees the player with more than $1,000 dirty, all of it is taken and one star is added.
+- **Car barn.** `car_taken()`: $120 into the pool for each stolen car, at most four a day.
 - **Bribes.** `bribe(officer, front, officer_id, stars, clean)`: patrol $200 (refused 10 % + 5 % a star), detective $2,500 (needs heat
   60; refused 20 % + 5 % a star, and then +20 heat and a star), chief $15,000 (needs two warrants or `finish_mission()`; never refused;
   heat 0 everywhere, no raid for five days, and a 15 % leak three days later). A patrol officer paid twice in one day reports you.
 - **Save.** `Laundry` is serde with `#[serde(default)]`: an empty `{}` or an old save loads with the defaults (`old_saves_load_*` test).
+  The purse is not saved in `Laundry`; it is in the wallet.
 - **Books.** `Books` counts made, spent, taken, washed, loss and clean. Every dirty dollar is in the purse, a pool, or one of these.
 
-## What the plugin does now
+## What the plugin and the join do
 
-- `clock_steps` (React): runs each game hour since the last frame (`Clock.day`, `Clock.hour`), `day()` at hour 0 and `hour()` each hour.
+- `clock_steps` (React): runs each game hour since the last frame (`Clock.day`, `Clock.hour`), `day()` at hour 0 and `hour()` each hour,
+  then `settle`:
   - `Washed` → `Wallet.account += clean`.
   - `Wages` → `Wallet::take(amount)` (cash first, then account).
-  - `Stars` → `Wanted.stars` (capped at 5). **Temporary**: the police should take an `AddStars` message (see below).
+  - `Stars` → `Wanted.stars` (capped at 5). Still written here, not by oc-police, because no `AddStars` message exists yet.
   - `Seized` → takes the lost till out of `Holdings.tills` (oc-economy's estate).
   - Every event that has words becomes a `Notice`.
 - `phone_row` (Think): one `PhoneApp { id: "books", name: "The Books" }` in `PhoneApps` while the player has a place or a front.
   **Single writer.** `PhoneApps` is "core writes them, from whoever has an app": when another app writes too, merge them.
-- `the_books` (Think): on `AppOpened { id: "books" }` opens the menu owned by `"laundry"`: the purse, each place's pool, each front's
-  heat and wash today, the routes and the couriers. Back or Accept closes it and sends `BackToPhone { id: "books" }`.
+- The Books (Think): on `AppOpened { id: "books" }` opens a menu owned by `"laundry"` with screens Home, Places, Officers, Routes and
+  the hour pickers. Home: the dirty purse, hire a courier, plan a route, routes, take a place over, pay an officer, let go of a courier,
+  empty a pool, guard toggle, burn the books per front. `Back` returns to Home, then closes and sends `BackToPhone { id: "books" }`.
+  Keys and gamepad use the menu's own `Action::{Up, Down, Accept, Back}`.
 - `saves` (React): `Saving` writes `SaveParts["laundry"]`; `Restored` reads it, or starts from the defaults.
 - The fronts are read from `Holdings.0.tills` (every key is a business the player owns), with takings from
   `oc_economy::estate::business` and names from `shops::SHOPS`. A shop east of x 1950 is in Larkhaven, the rest in Port Wren.
+- `src/join/laundry.rs` (`LaundryJoin`, React, only while laundering and in town):
+  - `HideoutNews { what: Cleared }` from oc-hideouts → the place is cleared (needed before taking it over).
+  - `Presence`: the player's `Body` inside a `LAYOUTS` rectangle of oc-hideouts → the hideout the player stands in (needed to take over
+    and for the car barn). The rectangle test is not checked in the game yet.
+  - `Spotted` from oc-police → the pocket search and its notice.
+  - `Done { what: Started }` from oc-theft while the player is in `car-barn` → the car barn's pool.
 
-**Not done in the plugin** (the page only shows; the rules are there): no buttons to hire a courier, plan a route, take a place over,
-or pay an officer; no patrol or player position (so `Sight.player_at`, `near` and `patrols` are empty); no raid actors in the world.
+## Still not done
+
+- **Couriers in the world (item 4).** The courier is counted, never walked or driven. The traffic and firm code (`src/join/firms.rs`,
+  `taxi.rs`) would send a car, but nothing in the allowed edits can ask it; a message seam in oc-contract plus a consumer in oc-police or
+  the traffic crate is needed.
+- **Raid in the world (item 5).** The stages are counted and shown as notices, but no police car, officer or box is acted out. Needs
+  `RaidStage` consumed by oc-police (see below).
+- **Buttons for the officers' bribes** are in the Books; the police side does not call `Laundry::bribe` yet.
 
 ## What the other crates must send or join
 
-### oc-contract (for the coordinator)
+### oc-police (`deals.rs`, `stops.rs`)
 
-1. `Wallet { pub dirty: i64 }`, `#[serde(default)]`, in the save. Moves the dirty purse from `Laundry.dirty` into the wallet, so that
-   robbery, the dealer and the rest write one place. `Wallet::funds()` stays clean money only.
-2. `#[derive(Message)] pub struct Dirty { pub amount: i64, pub why: String }`: a crime pays dirty money. Answered by `oc-laundry`
-   (adds to the purse and to `Books.made`).
-3. `#[derive(Message)] pub struct AddStars { pub n: u32 }`: the laundry's raids and bribes ask the police for stars. Answered by oc-police.
-4. `#[derive(Message)] pub struct RaidStage { pub front: String, pub stage: Stage }` where `Stage` is `Arrive | GoIn | Search | CarryOut |
-   Leave` (`oc_laundry::Stage`, or a copy in oc-contract). The police act each stage out in the world: cars, officers, the door.
-   `front` is the shop id (`SHOPS[..].id`), so the door is `Shop.counter` / `Shop.keeper`.
-5. `#[derive(Message)] pub struct Unmarked { pub front: String }`: a plain car outside at heat 60, and a detective at the door.
-6. `#[derive(Message)] pub struct Warrant { pub front: String, pub hours: u8 }` (0 = now): the police's own countdown view.
+- Act out raids: `RaidStage { front, stage }` (see the list below); the front is the shop id, so the door is `Shop.counter` /
+  `Shop.keeper`. Act out an unmarked car and a detective at the door at heat 60.
+- Take `AddStars` (the stars are written by the laundry until then).
+- Bribes: the laundry decides (`Laundry::bribe`). The police plugin should call it with the officer's id, the front and the stars.
+
+### oc-contract (proposed messages, not yet added)
+
+1. `#[derive(Message)] pub struct RaidStage { pub front: String, pub stage: Stage }` (`Stage` as in `oc_laundry`).
+2. `#[derive(Message)] pub struct AddStars { pub n: u32 }`.
+3. `#[derive(Message)] pub struct Warrant { pub front: String, pub hours: u8 }` (0 = now).
 
 ### oc-economy (`estate.rs`, `robbery.rs`, `dealer.rs`, `shops.rs`)
 
@@ -69,32 +93,9 @@ or pay an officer; no patrol or player position (so `Sight.player_at`, `near` an
   a stolen car sold to the dealer (`dealer.rs`); goods from the boot sold to a buyer; a van with money bags. Pickpocketing of $50 or more
   is dirty; less stays in the pocket as it is now (plan 3.2).
 - **Clean** (stay as they are): work, taxi, bus, eggs, milk, the own car sold, business takings and the rent of Sawgrass Tower.
-- Shops: dirty money is spent only where `oc_laundry::purse::may(Use)` says so (food, weapons, clothes, taxi and bus, bribes, hospital
-  and bail from the pocket, repairs, key money). Not the house, a business for sale, a dealer's car, or a boat or plane. Ask
-  `Laundry::spend_dirty(use, amount)` for the purchase.
+- Shops: dirty money is spent only where `oc_laundry::purse::may(Use)` says so. Ask `Laundry::spend_dirty(use, amount)` for the purchase.
 - `Estate.tills` stays the takings of each business. The raid's loss is taken out of it (see the plugin above). Once E1 pays the
   takings in each morning, the loss must be taken out of that morning's payment instead: tell the coordinator which one.
-
-### oc-cash (`plugin.rs`, `account.rs`)
-
-- Nothing to change for the rules: dirty money is not in cash or the account, so the machine never moves it. For the message "Ikke med
-  den" (plan 3.2), the machine needs to know about `Wallet.dirty` only when a deposit is asked for that is dirty; it is not in this lane.
-
-### oc-police (`deals.rs`, `stops.rs`)
-
-- Act out `RaidStage` and `Unmarked`. Take `AddStars` (the stars are written by the laundry until then).
-- Bribes: the laundry decides (`Laundry::bribe`). The police plugin should call it with the officer's id, the front and the stars.
-
-### oc-hideouts (`plugin`, `turf.rs`, `groups.rs`)
-
-- After the group is out of a hideout (cleared), send `#[derive(Message)] pub struct HideoutCleared { pub id: String }` (the hideout's
-  id in `hideouts.json`). Answered by `oc-laundry`: `take_over(id, true, clean)`. The key money comes from the purse. The contact's
-  menu (pay key money and fit-out) is not in this lane yet.
-- The group returns after 4–8 days if no guards are there (plan 3.3). Not in the laundry; it is the hideouts' `groups.rs`.
-
-### oc-missions (`wants.rs`)
-
-- `PhoneApps` has one writer now (the laundry). Merge with any other app before a second writer is added.
 
 ## Numbers and plan notes to check
 
@@ -105,15 +106,19 @@ or pay an officer; no patrol or player position (so `Sight.player_at`, `near` an
    example in 3.10, which gives +7). Suggested wording for the rule of thumb: *wash at most a third, and have no route into the front*.
 3. **The raid's loss of one day's takings** is taken out of `Estate.tills` (the plan says "dagens kasse, den del der ikke er hævet
    endnu"). Confirm with E1 which of the two it is once E1 pays the takings each morning.
-4. **The car barn's $120 per stolen car, at most four a day**, is not in the rules: it needs car-theft messages (oc-theft, dealer).
-5. **The group's return after 4–8 days** is not in the rules (oc-hideouts).
+4. **The car barn's $120 per stolen car, at most four a day**, is a design choice of this lane; it counts `Done { Started }` while the
+   player stands in the car barn. It does not check that the car was delivered.
+5. **The group's return after 4–8 days and the $150 guard wage** are a design choice of this lane (the plan gives the days, not the wage).
 6. **The 3.10 table's "Beskidt i pung" is the pool**, not the purse: the Net Shed's $300 is left in its pool, and the test follows that.
 7. **Timing of production:** the pool fills at the morning (`day()`), not during the day. The same totals at 18:00.
-8. **Pocket search** ("over $1.000 beskidt"), the warning at 40 with a tip for Lock-ups, and the pickpocket rule are not in the rules
-   yet (oc-police / oc-economy).
+8. **The pocket search** fires only on `Spotted`, which oc-police sends while it sees the player; by the doc it comes with stars.
 
 ## Tests
 
-`cargo test -p oc-laundry` (no features, seconds): 27 tests. The worked example of 3.10 to the dollar; the heat table of 3.6; the third
+`cargo test -p oc-laundry` (no features, seconds): 32 tests. The worked example of 3.10 to the dollar; the heat table of 3.6; the third
 rule; 200 random days (conservation of dirty money and clean money against the 30 %); the places against `hideouts.json`; old saves;
-raids, warrants, bribes and planning refusals.
+raids, warrants, bribes, planning refusals, return and guard, burning, search, car barn, and cleared places.
+`cargo test -p oc-laundry --all-features` runs the same set with the `game` feature. The root test filter is
+`cargo test -p opencity-bevy laundry`. The play script `scripts/play/laundry.txt` buys a front, opens The Books, hires a courier and
+tries to burn the books (refused without a warrant). It cannot give dirty money, so it cannot take a place over. It has not been run
+in the game.
