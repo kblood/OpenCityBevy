@@ -1,9 +1,25 @@
 {
   "depots": [
-    { "service": "medic", "name": "Ambulance run", "model": "ambulance_van", "paint": "#f1ebda", "at": "hospital-1" },
-    { "service": "fire", "name": "Fire run", "model": "fire_engine", "paint": "#9e2931", "at": "bus-stop-2" }
+    { "service": "medic", "name": "Ambulance run", "model": "ambulance_van", "paint": "#f1ebda", "at": "hospital-1", "larkhaven": [2151.7, -171.3] },
+    { "service": "fire", "name": "Fire run", "model": "fire_engine", "paint": "#9e2931", "at": "bus-stop-2", "larkhaven": [2463.1, 62.6] }
   ],
+  "larkhaven_hospital": [2151.7, -171.3],
   "races": [
+    { "id": "gannet-mile", "name": "Gannet Mile", "lane": "lh.lane:corridor.u0.0#0:f0", "fee": 40, "prize": 200,
+      "rivals": [
+        { "name": "Marit", "model": "vireo_coupe", "paint": "#6b4fa0", "seed": 5201, "pace": 1.22, "behind": 0.0 },
+        { "name": "Brannoc", "model": "skarv_gt", "paint": "#2f6f8f", "seed": 5202, "pace": 1.16, "behind": 3.5 }
+      ] },
+    { "id": "larkfield-scooter-dash", "name": "Larkfield Scooter Dash", "lane": "lh.lane:suburb.u1.0#0:f0", "fee": 15, "prize": 80,
+      "rivals": [
+        { "name": "Pim", "model": "wisp_scooter", "paint": "#2f7f9a", "seed": 5203, "pace": 1.1, "behind": 0.0 },
+        { "name": "Lowri", "model": "wisp_scooter", "paint": "#c9a227", "seed": 5204, "pace": 1.05, "behind": 3.5 }
+      ] },
+    { "id": "larkfield-sprint", "name": "Larkfield Sprint", "lane": "lh.lane:suburb.u3.0#0:f0", "fee": 35, "prize": 170,
+      "rivals": [
+        { "name": "Hesper", "model": "mote_hatch", "paint": "#5b8c3a", "seed": 5205, "pace": 1.18, "behind": 0.0 },
+        { "name": "Corwen", "model": "linden_saloon", "paint": "#8a5a2b", "seed": 5206, "pace": 1.12, "behind": 3.5 }
+      ] },
     { "id": "survey-mile", "name": "Survey Mile", "lane": "lane:downtown.v2.0#1:f0", "fee": 35, "prize": 185,
       "rivals": [
         { "name": "Dov", "model": "vireo_coupe", "paint": "#b7502f", "seed": 5101, "pace": 1.24, "behind": 0.0 },
