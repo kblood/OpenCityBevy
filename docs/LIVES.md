@@ -40,8 +40,8 @@ the arrival rule) and in `src/lives.rs` (loading the cities, and the play verbs 
 
 Measured in the oc-lives tests, debug build (`CARGO_PROFILE_DEV_DEBUG=0`), so release numbers will be lower:
 
-- Reading the city: Port Wren's streets take about 335 ms, and the places of both towns about 595 ms once the streets are read
-  (this includes Larkhaven's own streets). The game reads Port Wren's city and streets once, for its people, and `Lives` takes
+- Reading the city: Port Wren's streets take about 630 ms (debug), and the places of both towns about 460 ms once the streets are
+  read; the places now include the 84 Larkhaven houses from the export's boxes. The game reads Port Wren's city and streets once, for its people, and `Lives` takes
   those streets rather than reading them again (`Lives::load_with`). So the game reads only Larkhaven's city for the lives.
   The game logs the load time as `lives: ... read in N ms`.
 - Memory: the peak working set of a test that loads both towns is about 44 MB, against about 3.5 MB for the same test binary
@@ -76,41 +76,50 @@ Measured in the oc-lives tests, debug build (`CARGO_PROFILE_DEV_DEBUG=0`), so re
 - `resident find <number>`: the player walks to where that resident is now, or to their door if they are inside. The log says
   where they are.
 - Both need the street to have asked the residents a question first (about a second into a play), and log `the street has not
-  asked yet` otherwise. The script is `scripts/play/lives.txt`; it has not been run in the game yet.
+  asked yet` otherwise. The scripts are `scripts/play/lives.txt` (Port Wren) and `scripts/play/lives-larkhaven.txt`.
 
 ## Larkhaven
 
-- Larkhaven's streets are read the same way as Port Wren's, from its own export. Its pavement has real links, so its walks
-  have routes on them: all 96 walks in the oc-lives test have one.
-- Its places: 41 with doors (30 homes and 11 work or shops), from its named lots. Its tiles hold 84 `house-real` sites with no
-  position, so they are not places.
-- The residents' feed serves Larkhaven's streets with `Residents::town` set to 1. The root test
-  `residents_come_in_to_both_towns_from_the_real_city` asks the feed for visitors in both towns over five days.
-- Larkhaven is not in the game's world: the game walks Port Wren only. So Larkhaven's residents do not come into the game's
-  street yet. Doing that needs a second street and crowd for Larkhaven, which the game does not have.
-- Larkhaven's export has no `spawns` in its layout and no `anchors.json`. The city reader now takes both as optional: the
-  spawn is the origin for Larkhaven (the game's spawn is Port Wren's) and it has no music stages or shop doors.
+- Both towns are cut from the game's own streets (`Lives::load_with`): a pavement node belongs to Larkhaven when
+  `oc_city::outland::larkhaven` says so, and every walk keeps the game's link id. So a resident's walk is the crowd's walk, and
+  the same route code serves both towns. Larkhaven has its own town index on the streets (`Town::local`).
+- Its places: 114 with doors, 84 homes and 9 work or shops. The 84 homes are the export's houses with no lot: 54 `house-real`
+  houses (one unit each) and 30 `apartment-real` blocks (six units each). Their positions come from the tile boxes
+  (`oc_city::export::Tile::houses`, see below). The 30 named apartments in `towns/larkhaven/lots.json` are not used for homes;
+  their boxes are. Larkhaven's other named lots (towers, stores, the police and rescue stations) come from `lots.json`.
+- Larkhaven's residents come in where the player is: the feed takes the town from the player's position (`visit::town_at`).
+  The game's crowd (`oc-people`) asks the same feed, so there is no second crowd and no extra people per frame.
+- The root test `residents_come_in_to_both_towns_from_the_real_city` asks the feed from a home in each town over five days.
+- Larkhaven's export has no `spawns` in its layout and no `anchors.json`. The city reader takes both as optional.
+
+## Houses with no lot
+
+- The export draws a house with no lot as a group of boxes: 48 boxes per `house-real`, 610 per `apartment-real`, with the same
+  `facade` index. Each tile names its lot-less sites in JSON order; the groups are in facade order. `oc_city::export` pairs them
+  (`houses_without_lot`) and gives each a centre and size from its boxes. This pairing is by order, not by name, and is checked
+  only by counts: in every tile, the number of lot-less sites equals the number of groups.
+- Port Wren's lot-less houses are left out on purpose. Adding them would add homes, households and people to the city, and the
+  city's people are fixed for now. They are drawn in the game and can be added when the population is raised.
+- The exporter is not changed.
+
+## Costs of the day
+
+- The lives systems read the player's position once a game minute and the feed answers from a grid (`near`); the cost run is
+  `costs begin` / `costs end` in the release game (see `docs/COSTS.md`). Results are in the next section once run.
 
 ## Limits in this version
 
 - The door is the last pavement node by the destination. A visitor walks up to that node and then goes; the last few
   metres over open ground are not walked.
-- Only Port Wren is in the game. Larkhaven's residents are only in the feed for its streets (see above).
-- Larkhaven is read from `towns/larkhaven` beside the assets. Play folders do not have it, so in a play folder the feed is
-  not attached and the log says so.
+- Dropped places: 23 in all (18 in Port Wren, 5 in Larkhaven), off the walking network or with no pavement within 40 m of
+  the lot's edge. Their names are in `Lives::dropped`.
 
 ## Data gaps
 
-- For Larkhaven's 84 houses, the exporter would need, for each `house-real` site in `towns/larkhaven/tiles/*.json`, a `lot`
-  with `x`, `z` and `yaw`, and a `footprint` with `width` and `depth`, as Port Wren's sites have. With those, the door is worked
-  out the same way as for Port Wren's lots. The other Larkhaven sites (30 apartments, 4 towers and the rest) have no lot in the
-  tiles either; their positions come from `lots.json`, by name. Adding the same two fields to them would let the tiles be the
-  only source.
 - No schools in the city data at all. Students have no school; they work evening part-time jobs instead.
 - Larkhaven has no parks, bus stops or cafés in its data.
 - Port Wren has two cafés (diner and burger). The pizza café is dropped because it is off the walking network.
-- Twenty places are dropped in all, across both towns, because they are off the walking network or their door is too far from
-  it: parking garages on car parks, the beach, the lake and some bus stops.
+- Port Wren's lot-less houses are not places yet (see above).
 
 ## Next steps
 
