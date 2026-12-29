@@ -133,3 +133,14 @@ impl Picture {
         }
     }
 }
+
+/// `live-film <seconds>` (a debug look): the director films the nearest pair who talk, or else the nearest person walking, with the
+/// city's own solids. **Play writes it**; the scenes show it.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct LiveFilmOrder {
+    pub seconds: f32,
+}
+
+/// The two who talk with each other now, if any. **Core writes it** from the street's pairs.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct TalkingPair(pub Option<(Entity, Entity)>);

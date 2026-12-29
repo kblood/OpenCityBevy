@@ -161,7 +161,11 @@ Choices come from a seeded generator (`Director::with_seed`): one scene and one 
 
 **Following**: the same pick with subjects moved → `track` eases the eye toward subject + the stored offset (`FOLLOW_RATE` 2.0 per second), refusing any move through a solid or into a broken rule; if it refuses, the director places again (a forced cut).
 
-Not yet: chat and errands wiring, the mouth; the camera does not yet read the city's solids (the caller passes them in).
+**In the game**: `live-film <seconds>` (play step) runs the director for that long on the nearest pair who talk (`Street.pair`, chat's overheard pair), else the nearest walker, with the city's real solids (`Town.solids`). It writes the scenes' picture from the shot. A debug look for judging pictures, not a film. Cast: `oc_contract::Person` within 20 m of the player.
+
+**Glances** (chat and errands, `src/join/chat.rs` `glances`): whoever listens to the player (the chat stranger, or the errand's person from `oc_errands::wants::Talking`) looks at the player; two who talk look at each other, the second with lag 0.3 s. Only the glances this makes are taken off again. Films keep their own.
+
+**The mouth: not built.** It is a static plate in the figure's shape (`oc-figures/src/body.rs`, the `mouth` plate). Figures are drawn each frame from shared shapes (`Figure::draw`), so an open mouth needs a jaw part in those shapes, and for a near speaker one quad per frame at the head bone scaled by the openness. That is a few hours with the batch format and a picture check, so it waits.
 
 ## The list
 

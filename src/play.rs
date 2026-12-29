@@ -240,7 +240,7 @@ use oc_missions::{
 };
 use oc_platform::{fs, time::Instant};
 use oc_police::{Plan, nav::Walker as Feet};
-use oc_scenes::wants::{Roll, Seek, Showing, Stills};
+use oc_scenes::wants::{LiveFilmOrder, Roll, Seek, Showing, Stills};
 use oc_sky::wants::SkyOrder;
 use oc_traffic::wants::{Approach, Junction, Lamp, Signals};
 use oc_vehicles::bike::Bike;
@@ -1788,6 +1788,7 @@ struct Send<'w> {
     roll: MessageWriter<'w, Roll>,
     seek: MessageWriter<'w, Seek>,
     stills: MessageWriter<'w, Stills>,
+    live_film: MessageWriter<'w, LiveFilmOrder>,
     new_game: MessageWriter<'w, NewGame>,
     plug: pad::Plug<'w>,
 }
@@ -3496,6 +3497,14 @@ fn act(
                 }
             }
             done = Some(true);
+        }
+        "live-film" => {
+            // A debug look: the director films the nearest pair who talk, or else the nearest walker, for this many seconds.
+            let seconds = number(1, 10.0);
+            if first {
+                send.live_film.write(LiveFilmOrder { seconds });
+            }
+            done = (t >= seconds).then_some(true);
         }
         "film-stills" => {
             // One picture from the middle of each shot, as `name-shot.png`; nothing else of the film is played.

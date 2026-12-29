@@ -3,13 +3,14 @@
 use crate::{
     crowd::{SEED, Streets, fill},
     film::Film,
+    live::{Director, Person, Talk},
     reel::{Heard, Reel, Stage},
     scene::{CROWD, Scene, read_all},
     wants::*,
 };
 use bevy::prelude::*;
 use oc_city::graph::read_anchors;
-use oc_contract::{Filming, Town};
+use oc_contract::{Body, Filming, Player, Town};
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
@@ -78,12 +79,100 @@ impl Plugin for ScenesPlugin {
             .add_message::<Seek>()
             .add_message::<Stills>()
             .add_message::<Rolled>()
+            .add_message::<LiveFilmOrder>()
+            .init_resource::<LiveFilm>()
+            .init_resource::<TalkingPair>()
             .add_systems(PreStartup, load)
+            .add_systems(Update, live_film.after(Direct).run_if(resource_exists::<Town>))
             .add_systems(
                 Update,
                 (look_around.run_if(resource_added::<Town>), direct.run_if(resource_exists::<Town>)).chain().in_set(Direct),
             );
     }
+}
+
+/// A sentence every this many seconds in a talk, where a cut may come.
+const TALK_BEAT: f32 = 2.0;
+/// The nearest walker counts within this distance.
+const WALKER_REACH: f32 = 20.0;
+
+/// The live director's state for `live-film`: how long is left, who is in the picture, and when the talk breaks.
+#[derive(Resource, Default)]
+pub struct LiveFilm {
+    left: f32,
+    director: Director,
+    talk_clock: f32,
+    cast: Vec<Entity>,
+}
+
+/// Films the people of `live-film`: a pair who talk, else the nearest walker, from the city's own solids.
+fn live_film(
+    mut orders: MessageReader<LiveFilmOrder>,
+    time: Res<Time>,
+    town: Res<Town>,
+    pair: Res<TalkingPair>,
+    player: Query<&Body, With<Player>>,
+    people: Query<(Entity, &Body), (With<oc_contract::Person>, Without<Player>)>,
+    mut live: ResMut<LiveFilm>,
+    mut showing: ResMut<Showing>,
+    mut filming: ResMut<Filming>,
+) {
+    for order in orders.read() {
+        *live = LiveFilm { left: order.seconds, ..default() };
+        info!("live-film: {} s", order.seconds);
+    }
+    if live.left <= 0.0 {
+        return;
+    }
+    let dt = time.delta_secs();
+    live.left -= dt;
+    let Ok(me) = player.single().map(|b| b.at) else { return };
+    let people: Vec<(Entity, Body)> = people.iter().map(|(e, b)| (e, *b)).collect();
+    let find = |e: Entity| people.iter().find(|(x, _)| *x == e).copied();
+    let talking = pair.0.and_then(|(a, b)| Some((find(a)?, find(b)?)));
+    let cast: Vec<(Entity, Body)> = match talking {
+        Some((a, b)) => vec![a, b],
+        None => people
+            .iter()
+            .filter(|(_, b)| b.velocity.length() > 0.5 && b.at.distance(me) < WALKER_REACH)
+            .min_by(|a, b| a.1.at.distance(me).total_cmp(&b.1.at.distance(me)))
+            .copied()
+            .into_iter()
+            .collect(),
+    };
+    if live.left <= 0.0 || cast.is_empty() {
+        (showing.on, showing.picture) = (false, None);
+        if live.left <= 0.0 {
+            live.cast.clear();
+        }
+        return;
+    }
+    let ids: Vec<Entity> = cast.iter().map(|c| c.0).collect();
+    if ids != live.cast {
+        live.cast = ids;
+        live.director = Director::default();
+        live.talk_clock = 0.0;
+    }
+    live.talk_clock += dt;
+    let persons: Vec<Option<Person>> = cast.iter().map(|(_, b)| Some(Person { at: b.at, height: 1.7, yaw: b.yaw })).collect();
+    let talk = (cast.len() == 2).then(|| {
+        let t = live.talk_clock;
+        let speaker = ((t / 4.0) as usize) % 2;
+        Talk { speaker, to: Some(1 - speaker), mid_line: true, pause: t.rem_euclid(TALK_BEAT) < dt }
+    });
+    let solids = town.solids.clone();
+    let solid = move |p: Vec3| solids.slide(Vec2::new(p.x, p.z), 0.2, p.y - 0.2, p.y + 0.2).1.is_some();
+    if let Err(e) = live.director.step(dt, &persons, talk, &solid) {
+        warn!("live-film: {e}");
+        live.left = 0.0;
+        return;
+    }
+    let Some(shot) = live.director.shot.as_ref() else { return };
+    // The lens is up and down; the director's is across.
+    let lens = 2.0 * ((shot.fov.to_radians() * 0.5).tan() * 9.0 / 16.0).atan();
+    showing.on = true;
+    showing.picture = Some(Picture { eye: shot.eye, look: shot.look, lens, hour: None, weather: None, home: 0.0, live: true, left: 0.0 });
+    filming.set_if_neq(Filming { on: true, live: true });
 }
 
 fn load(folder: Option<Res<SceneFolder>>, mut scenes: ResMut<Scenes>) {
