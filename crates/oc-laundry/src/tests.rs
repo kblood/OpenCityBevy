@@ -533,8 +533,9 @@ fn old_saves_load_with_the_defaults() {
     assert_eq!(fresh.places.len(), 5);
     assert!(fresh.places.iter().all(|p| !p.owned && p.pool == 0));
     assert_eq!((fresh.dirty, fresh.day, fresh.fronts.len()), (0, 0, 0));
+    // The purse is the wallet's now, so an old save's purse is not read here.
     let old: Laundry = serde_json::from_str(r#"{"dirty": 300, "day": 4, "something_new": true}"#).expect("an old save loads");
-    assert_eq!((old.dirty, old.day, old.places.len()), (300, 4, 5));
+    assert_eq!((old.dirty, old.day, old.places.len()), (0, 4, 5));
 }
 
 #[test]

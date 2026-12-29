@@ -67,7 +67,8 @@ pub struct Laundry {
     pub dice: Dice,
     /// The current day, counted from 0 in a new game.
     pub day: u32,
-    /// The dirty purse.
+    /// The dirty purse. The wallet keeps it (`Wallet.dirty`): the plugin copies it in and out each frame, so it is not saved twice.
+    #[serde(skip)]
     pub dirty: i64,
     pub places: Vec<Place>,
     pub fronts: Vec<Front>,

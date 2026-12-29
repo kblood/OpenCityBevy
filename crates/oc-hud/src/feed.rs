@@ -55,6 +55,7 @@ pub struct Feed {
     /// How wide a spoken line can be in the present picture, in dots, and of how many rows.
     room: Option<(i32, usize)>,
     cash: Option<i64>,
+    dirty: i64,
     change: i64,
     change_left: f32,
 }
@@ -165,6 +166,10 @@ impl Feed {
         self.lines.retain(keep);
     }
 
+    pub fn dirty(&mut self, now: i64) {
+        self.dirty = now;
+    }
+
     pub fn cash(&mut self, now: i64) {
         if let Some(old) = self.cash.replace(now).filter(|old| *old != now) {
             self.change = if self.change_left > 0.0 { self.change } else { 0 } + now - old;
@@ -229,7 +234,8 @@ impl Feed {
             n if n > 0 => format!("+{}", dollars(n)),
             n => dollars(n),
         };
-        Money { cash: dollars(cash), change, gain: self.change > 0 }
+        let dirty = if self.dirty > 0 { dollars(self.dirty) } else { String::new() };
+        Money { cash: dollars(cash), dirty, change, gain: self.change > 0 }
     }
 }
 

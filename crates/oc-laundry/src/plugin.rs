@@ -124,6 +124,7 @@ fn clock_steps(
     let last = clockwork.last.unwrap_or(now);
     clockwork.last = Some(now);
     let l = &mut laundering.0;
+    l.dirty = wallet.dirty;
     // The fronts follow the businesses: a bought one comes in, a sold one goes with its routes.
     let fronts = fronts_of(&tills);
     let gone = l.set_fronts(&fronts);
@@ -157,6 +158,7 @@ fn clock_steps(
             notice.write(Notice { text, big: false, answer: false });
         }
     }
+    wallet.dirty = l.dirty;
 }
 
 /// The app row on the phone, while the player has a place or a front. Single writer for now; see `docs/LAUNDRY.md`.

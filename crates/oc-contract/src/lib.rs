@@ -238,6 +238,9 @@ pub struct Wallet {
     pub account: i64,
     /// What the account has paid since the economy last told the player.
     pub drawn: i64,
+    /// Dirty money: what crimes paid, in the purse. The laundry (`oc-laundry`) owns the rules for it. Kept out of `funds()`.
+    #[serde(default)]
+    pub dirty: i64,
 }
 impl Wallet {
     /// What a shop, a station or a cab can be paid with.
@@ -1261,7 +1264,7 @@ mod tests {
 
     #[test]
     fn cash_goes_first_and_the_account_pays_the_rest() {
-        let mut w = Wallet { cash: 100, account: 50, drawn: 0 };
+        let mut w = Wallet { cash: 100, account: 50, drawn: 0, dirty: 0 };
         assert!(!w.spend(151) && !w.spend(-5) && w.funds() == 150);
         assert!(w.spend(80) && (w.cash, w.account, w.drawn) == (20, 50, 0));
         assert!(w.spend(30) && (w.cash, w.account, w.drawn) == (0, 40, 10));

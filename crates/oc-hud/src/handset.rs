@@ -2,7 +2,7 @@
 //! columns, and lists, messages and pictures on the pages behind them. What stands on it is a [`Sheet`] like any other.
 
 use crate::{
-    canvas::{Area, Canvas, DIM, FAINT, Ink, LINE, RED, WHITE, cut, width, wrap},
+    canvas::{Area, Canvas, DIM, DIRTY, FAINT, Ink, LINE, RED, WHITE, cut, width, wrap},
     pages::{Look, Row, Sheet, SheetPlaces},
 };
 
@@ -109,7 +109,12 @@ pub fn draw(s: &Sheet, c: &mut Canvas) {
         c.rect(Area::new(glass.x + glass.w - 17 + i * 3, glass.y + 8 - 2 * i, 2, 2 * i + 2), DIM);
     }
     let cash = cut(&s.cash, glass.w / 2 - 30);
-    c.text(glass.x + glass.w - 22 - width(&cash), glass.y + 2, &cash, 1, DIM);
+    let mut at = glass.x + glass.w - 22 - width(&cash);
+    c.text(at, glass.y + 2, &cash, 1, DIM);
+    if !s.dirty.is_empty() {
+        at -= width(&s.dirty) + 6;
+        c.text(at, glass.y + 2, &s.dirty, 1, DIRTY);
+    }
 
     if !home {
         c.rect(p.title, HEAD);

@@ -3,7 +3,7 @@
 
 use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
-    canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
+    canvas::{AMBER, Area, Canvas, DARK, DIM, DIRTY, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
     settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
     view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
@@ -275,6 +275,8 @@ pub struct Sheet {
     pub title: String,
     /// The player's money, in shops.
     pub cash: String,
+    /// Dirty money, in its own colour beside the cash.
+    pub dirty: String,
     pub rows: Vec<Row>,
     pub chosen: usize,
     /// On the controls page: the keys or the pad column is picked.
@@ -559,6 +561,7 @@ impl Pages {
         Some(Sheet {
             title: title.into(),
             cash: String::new(),
+            dirty: String::new(),
             rows: items.iter().map(|i| self.row(page, *i, desk)).collect(),
             chosen,
             column: (page == Page::Controls && matches!(items.get(chosen), Some(Item::Bind(_)))).then_some(self.column),
@@ -1098,13 +1101,18 @@ impl Sheet {
             c.picture(area.x, area.y, m);
         }
         if !self.title.is_empty() {
-            let room = p.title.w - if self.cash.is_empty() { 2 } else { width(&self.cash) + 10 };
+            let money = width(&self.cash) + if self.dirty.is_empty() { 0 } else { width(&self.dirty) + 6 };
+            let room = p.title.w - if self.cash.is_empty() { 2 } else { money + 10 };
             let size = if width(&self.title) * 2 <= room { 2 } else { 1 };
             c.text(p.title.x + 2, p.title.y, &cut(&self.title, room), size, AMBER);
             c.rect(Area::new(p.title.x, p.title.y + p.title.h - 1, p.title.w, 1), FAINT);
         }
         if !self.cash.is_empty() {
-            c.text(p.title.x + p.title.w - 2 - width(&self.cash), p.title.y + 3, &self.cash, 1, WHITE);
+            let at = p.title.x + p.title.w - 2 - width(&self.cash);
+            c.text(at, p.title.y + 3, &self.cash, 1, WHITE);
+            if !self.dirty.is_empty() {
+                c.text(at - 6 - width(&self.dirty), p.title.y + 3, &self.dirty, 1, DIRTY);
+            }
         }
         if let Some(picture) = &self.picture {
             c.frame(Area::new(p.picture.x - 1, p.picture.y - 1, p.picture.w + 2, p.picture.h + 2), FAINT);

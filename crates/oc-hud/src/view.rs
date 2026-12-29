@@ -2,7 +2,7 @@
 //! touches, so a part is redrawn alone, and only when it changed.
 
 use crate::{
-    canvas::{AMBER, Area, BLUE, Canvas, DARK, DIM, FAINT, GREEN, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
+    canvas::{AMBER, Area, BLUE, Canvas, DARK, DIM, DIRTY, FAINT, GREEN, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH, PAD_INK},
 };
 use glam::Vec2;
@@ -633,6 +633,8 @@ pub struct Stars {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Money {
     pub cash: String,
+    /// Dirty money, in its own colour, when there is any.
+    pub dirty: String,
     /// `+$115` for a moment after a change.
     pub change: String,
     pub gain: bool,
@@ -870,9 +872,13 @@ fn draw_money(c: &mut Canvas, a: Area, m: &Money) {
     }
     let right = a.x + a.w - 1;
     c.edged_right(right, a.y + 1, &m.cash, 1, WHITE);
-    let room = a.w - width(&m.cash) - 9;
-    if !m.change.is_empty() && width(&m.change) <= room {
-        c.edged_right(right - width(&m.cash) - 6, a.y + 1, &m.change, 1, if m.gain { GREEN } else { RED });
+    let mut edge = right - width(&m.cash) - 6;
+    if !m.dirty.is_empty() {
+        c.edged_right(edge, a.y + 1, &m.dirty, 1, DIRTY);
+        edge -= width(&m.dirty) + 6;
+    }
+    if !m.change.is_empty() && width(&m.change) <= edge - a.x {
+        c.edged_right(edge, a.y + 1, &m.change, 1, if m.gain { GREEN } else { RED });
     }
 }
 
