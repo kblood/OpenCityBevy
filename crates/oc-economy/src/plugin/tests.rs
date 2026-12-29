@@ -941,11 +941,11 @@ fn a_shop_of_his_own_pays_every_day_and_is_robbed_when_he_is_away() {
     g.res_mut::<Wallet>().cash = 1000;
     g.press(&[Interact, Down, Accept, Accept]);
     assert!(g.heard("YOURS · Barber"));
-    assert_eq!((g.cash(), g.res::<Menu>().rows[0].greyed), (100, true), "nothing to collect yet");
+    assert_eq!(g.cash(), 100);
+    // The morning pays the takings into the account by itself, and nothing is left to collect at the counter.
     g.clock(3, 12.0);
-    assert!(g.heard("Your takings are waiting · $300"));
-    g.press(&[Accept, Accept, Accept, Accept]);
-    assert_eq!(g.cash(), 400, "once");
+    assert!(g.heard("Your businesses paid $300 into your account"));
+    assert_eq!((g.cash(), g.res::<Wallet>().account), (100, 300), "once");
     g.press(&[Back, Back]);
 
     // Twice somebody comes while he is far away. The first time he goes there, the second time he does not.
@@ -955,6 +955,8 @@ fn a_shop_of_his_own_pays_every_day_and_is_robbed_when_he_is_away() {
     for (n, (day, hour)) in [days[0], *days.iter().find(|d| d.0 > days[0].0 + 1).unwrap()].into_iter().enumerate() {
         g.walk_to(Vec2::new(-200.0, 0.0));
         g.clock(day - 1, 0.0);
+        // The morning banks yesterday's takings first, so the till is filled once the day has begun.
+        g.clock(day, 0.0);
         g.res_mut::<Holdings>().0.tills.insert("barber".into(), 1000);
         g.clock(day, hour - 0.1);
         assert!(!g.res::<Blips>().0.contains_key("economy/raid"));
@@ -962,11 +964,12 @@ fn a_shop_of_his_own_pays_every_day_and_is_robbed_when_he_is_away() {
         assert!(g.heard("Barber is being robbed") && g.res::<Blips>().0.contains_key("economy/raid"));
         if n == 0 {
             g.walk_to(counter_of("barber"));
-            assert!(g.heard("They ran") && till(&g) == 1000);
+            assert!(g.heard("They ran"), "{:?}", g.res::<Heard>().notices);
+            assert_eq!(till(&g), 1000, "they ran before anything was taken");
         } else {
             g.res_mut::<Clock>().dt = 5.0;
             g.run(2.0);
-            assert!(g.heard("Barber was robbed") && till(&g) <= 500, "{}", till(&g));
+            assert!(g.heard("Barber was robbed") && (400..=750).contains(&till(&g)), "{}", till(&g));
         }
         assert!(!g.res::<Blips>().0.contains_key("economy/raid"));
     }
@@ -1137,8 +1140,12 @@ fn life_goes_on_after_both_endings() {
 
     g.end(End::Signed);
     g.clock(3, 12.0);
-    g.press(&[Interact, Accept]);
-    assert_eq!(g.cash(), 350 + crate::estate::RENT);
+    // The rent is not at the counter any more: it is paid into the account the morning after.
+    assert_eq!((g.cash(), g.res::<Wallet>().account), (350, 0));
+    g.clock(4, 12.0);
+    assert_eq!((g.cash(), g.res::<Wallet>().account), (350, crate::estate::RENT));
+    // The lift to the roof is on his door's list.
+    g.press(&[Interact]);
     g.run(2.5);
     let [(_, at, Keeper::Player)] = g.craft("kestrel_heli")[..] else { panic!("his helicopter") };
     g.pick("up");

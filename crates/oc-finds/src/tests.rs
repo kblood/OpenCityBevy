@@ -40,8 +40,8 @@ fn the_map_shows_more_the_more_one_has() {
     assert_eq!(shown(0x1ff << 30), 0);
     let some = shown(0x3ff << 30);
     assert!((1..20).contains(&some), "{some}");
-    assert_eq!(shown((1 << 25) - 1), 15);
-    assert_eq!(REWARDS.map(|r| r.at), [10, 25, 40]);
+    assert_eq!(shown((1 << 25) - 1), COUNT - 25);
+    assert_eq!(REWARDS.map(|r| r.at), [10, 25, 40, 55]);
     assert!(reward(9).is_none() && reward(25).is_some_and(|r| r.pays == 4_500));
 
     let from = |x: f32, z: f32| bearing(Vec3::ZERO, Vec3::new(x, 0.0, z));
@@ -280,7 +280,7 @@ fn everything_is_paid_for_once() {
     for k in (0..COUNT).filter(|k| *k != 3) {
         paid.extend(book.take(k).map(|r| (book.count(), r.pays)));
     }
-    assert_eq!(paid, [(10, 1_500), (25, 4_500), (40, 12_000)]);
+    assert_eq!(paid, [(10, 1_500), (25, 4_500), (40, 12_000), (55, 8_000)]);
     assert!(book.take(COUNT).is_none());
 
     let jump = |ramp, far, turns| Jump { ramp, far, high: 3.0, turns };
@@ -322,7 +322,7 @@ fn a_hundred_percent_is_everything_and_nothing_less() {
     let row = |what: &str| page.iter().find(|r| r.0 == what).unwrap_or_else(|| panic!("{what}")).1.as_str();
     assert_eq!(
         [row("Game completed"), row("Tin crickets"), row("Stunt jumps"), row("Missions")],
-        ["100 %", "40 of 40", "15 of 15", "33 of 33"]
+        ["100 %", "55 of 55", "15 of 15", "33 of 33"]
     );
     assert_eq!((row("Crimes"), row("Longest jump")), ("12", "23 m"));
     assert!(row("The Grid Line").ends_with(" gold") && Book::default().page(all).iter().all(|r| !r.1.is_empty()));
@@ -338,7 +338,7 @@ fn the_save_is_small_and_forgives_nonsense() {
 
     let odd = r#"{"found":18446744073709551615,"jumps":{"3":12.5,"99":20.0,"4":-3.0},"times":{"1":200.0,"40":1.0},"crimes":3,"tally":{"foot":-5.0}}"#;
     let book = serde_json::from_str::<Book>(odd).unwrap().checked();
-    assert_eq!((book.count(), book.jumps.len(), book.times.len()), (40, 1, 1));
+    assert_eq!((book.count(), book.jumps.len(), book.times.len()), (55, 1, 1));
     assert_eq!(book.crimes, 3);
 }
 

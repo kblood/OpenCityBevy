@@ -1,0 +1,54 @@
+{
+  "id": "harrow-row-run",
+  "name": "Harrow Row Run",
+  "giver": "Cass Tollan",
+  "giver_seed": 7102,
+  "about": "The Harrow Savings Bank has a cash bag on a trolley by its side door. It's for the payroll, so it's on a timer. Drive, and don't stop to admire the architecture.",
+  "call": [
+    "Cass: It's Cass. Are you near the Gannet Diner? Say you're near the Gannet Diner.",
+    "Remy: I'm near the Gannet Diner.",
+    "Cass: Good. The bank's side door, and a van with its keys in it.", "Cass: And a man who is about to be late for his own life."
+  ],
+  "pays": 650,
+  "after": ["over-the-bay"],
+  "start": "gannet-diner-door",
+  "people": {
+    "cass": { "name": "Cass", "seed": 7102, "at": "gannet-diner-door", "yaw": 0.0, "does": "waits" },
+    "guard": { "name": "the bank's driver", "seed": 7122, "drives": "patrol", "does": "hunts", "from": 5 }
+  },
+  "cars": {
+    "cashvan": { "name": "the cash van", "model": "dray_box", "paint": "#b7a98a", "at": [2398.0, 4.0], "yaw": 1.5708, "lent": true },
+    "patrol": { "name": "the bank's car", "model": "halden_suv", "paint": "#3f6b4a", "from": 5 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["cass"], "radius": 7.0, "text": "Talk to Cass by the diner.",
+      "lines": [
+        "Cass: Thirty seconds on the meter. The van's the dull one.",
+        "Cass: The bank's sticker is the only honest thing about it.",
+        "Remy: And the police?",
+        "Cass: Busy with a man who's parked a coupe on the pavement. Don't ask me how I know."
+      ] },
+    { "goal": "enter", "car": "cashvan", "text": "Get into the cash van outside the bank." },
+    { "goal": "go", "car": "cashvan", "to": [2398.0, -4.5], "radius": 7.0, "stars": 2,
+      "text": "Pull up at the bank's side door. The alarm is going.",
+      "says": ["Cass: That's the alarm. Mostly it's for the pigeons."] },
+    { "goal": "take", "thing": "the cash bag", "at": "harrow-bank-door", "seconds": 3.0, "radius": 2.5,
+      "text": "Run to the side door and take the cash bag off the trolley.",
+      "says": ["Cass: Don't run! Walk fast, like you're late for a cup of tea."] },
+    { "goal": "enter", "car": "cashvan", "text": "Get back in the van, quick." },
+    { "goal": "escape", "from": "guard", "to": [2060.0, -4.0], "radius": 60.0, "limit": 240.0, "shape": ["cashvan", 0.4],
+      "text": "Shake off the bank's driver. He has a car, and he is cross.",
+      "says": ["Guard: Stop! You haven't signed for it! Somebody has to sign for it!"] },
+    { "goal": "deliver", "car": "cashvan", "to": [2520.0, 121.0], "radius": 9.0, "shape": ["cashvan", 0.3],
+      "text": "Park the van in the police station's yard. Cass has a space there.",
+      "says": ["Cass: Nobody searches a police car park. It's the only rule they all agree on."] },
+    { "goal": "talk", "with": ["cass"], "radius": 12.0, "text": "Talk to Cass.",
+      "lines": [
+        "Cass: Clean. Quick. The bag is in my coat.", "Cass: It's the first and last time I'll say that.",
+        "Remy: Where's Dorrit's ice money?",
+        "Cass: Dorrit has it. I have the sticker, which is worth nothing and I'm keeping it."
+      ] }
+  ],
+  "thanks": "$n. The bank has rung the police. The police have rung the bank. Everybody agrees it was an inside job, and that the inside was Larkhaven.",
+  "news": { "low-tide": "Cash van stolen outside Harrow Savings Bank, then found parked at the police station. The sergeant says he is very surprised." }
+}
