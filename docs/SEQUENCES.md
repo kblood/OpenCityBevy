@@ -133,6 +133,30 @@ sequence's own, on lanes and pavements near the picture; they keep clear of the 
 camera is never inside anything solid, a tree or somebody. Everybody watched can be seen most of the time. Every name exists. A
 short one lasts 10 to 25 seconds, an act or an ending up to 45, the intro 60 to 90. Each has at least one shot marked `short`. A cast has at most 24, a crowd at most 20 cars and 28 people.
 
+## Run-time framing (`oc-scenes::live`)
+
+For living people no film placed. Plain rules, no world types: the solid test is a closure, so the rules run on made-up scenes.
+
+**Input**
+- `people: &[Option<Person>]`: `Person { at: Vec3 (feet), height: f32, yaw: f32 (radians, facing) }`; `None` = not here (walked off, through a door).
+- `talk: Option<Talk>`: `Talk { speaker: usize, to: Option<usize>, mid_line: bool }`.
+- `solid: &dyn Fn(Vec3) -> bool` (`true` = blocked).
+- `dt: f32` seconds since the last step.
+
+**Output**
+- `Director::step(...) -> Result<bool, String>`: `Ok(true)` when the shot was replaced, `Ok(false)` when held or followed, `Err` with the first rule that stopped every candidate. The shot is `Director.shot: Option<Shot>` (`pick`, `eye`, `look`, `fov` in degrees, `offset`, `side`); `Director.cuts` counts placements.
+- `place(people, &Pick, solid, prefer_side) -> Result<Shot, String>`, `track(&Shot, people, solid, dt) -> Option<Shot>`, `check(people, &Shot, solid) -> Result<(), String>`, `options(people, talk) -> Vec<Pick>`.
+
+**Picks** (in order of preference, first one that places wins): one person → `Medium`, then `Wide`. Two present: a talk with the addressee near (≤ 6 m) → `Two` (sorted pair), then `Over` (speaker's shoulder on the addressee), then `Medium` of the speaker; a talk without addressee → `Medium` of the speaker. Three or more → `Wide` of all.
+
+**Rules** (`check`): the lens needs 0.25 m clear on every side (a wall right behind fails); no solid on the sight line; each subject inside the frame (|x|, |y| ≤ 0.8); nobody who is not a subject within 0.9 m of the lens or 0.45 m of the sight line.
+
+**Cut timing**: a voluntary cut waits for `CUT_AFTER` = 2.5 s since the last cut and for the line to end (`mid_line`). A shot that no longer fits (a subject gone, a stranger in the way) is replaced at once, even mid-line. Two talkers trading lines keep one two-shot with no cut.
+
+**Following**: the same pick with subjects moved → `track` eases the eye toward subject + the stored offset (`FOLLOW_RATE` 2.0 per second), refusing any move through a solid or into a broken rule; if it refuses, the director places again (a forced cut).
+
+Not yet: chat and errands wiring, the mouth; the camera does not yet read the city's solids (the caller passes them in).
+
 ## The list
 
 | Sequence | When | What it shows | s |
