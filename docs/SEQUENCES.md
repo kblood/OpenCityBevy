@@ -43,8 +43,11 @@ From **code**, in any system, with the messages of `oc_scenes::wants`:
 
 `Pressed::focus` is `Paused` for as long, as in the pause menu, so no system needs to know about sequences.
 
-In a **play script**: `films on` (they are off in every automatic run), `film the-napkin` plays one, `hold space 0.7` skips it,
-`until film 10` waits until one has begun and `until nofilm 90` until it is over, `new-game` begins as from the title page. See
+In a **play script**: `films on` (they are off in every automatic run), `film the-napkin` plays one, `film the-napkin 12` begins
+it at its twelfth second (the cast, camera, light and music are as they are then; the first shot is not played), `hold space 0.7`
+skips it, `until film 10` waits until one has begun and `until nofilm 90` until it is over, `new-game` begins as from the title
+page. `film-stills the-napkin` writes one picture from the middle of every shot as `the-napkin-<shot>.png` (shots counted from 0 in
+the file), silent and without the rest of the film, so a whole film can be looked through in about a minute. See
 `scripts/play/intro.txt`.
 
 ## Skipping, and the setting

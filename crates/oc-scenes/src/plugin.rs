@@ -46,9 +46,17 @@ impl Places {
     }
 }
 
+/// What is wanted next: a sequence from a second, or one picture of it (`still`, the shot's number).
+#[derive(Clone, Debug)]
+struct Want {
+    id: String,
+    at: f32,
+    still: Option<usize>,
+}
+
 #[derive(Resource, Default)]
 struct Booth {
-    waiting: VecDeque<String>,
+    waiting: VecDeque<Want>,
     running: Option<(Reel, Film)>,
     /// So many shots have their passers-by.
     filled: usize,
@@ -67,6 +75,8 @@ impl Plugin for ScenesPlugin {
             .init_resource::<Showing>()
             .init_resource::<Filming>()
             .add_message::<Roll>()
+            .add_message::<Seek>()
+            .add_message::<Stills>()
             .add_message::<Rolled>()
             .add_systems(PreStartup, load)
             .add_systems(
@@ -91,17 +101,19 @@ fn look_around(town: Res<Town>, mut booth: ResMut<Booth>) {
     oc_platform::thread::spawn(move || places.set(Places::read(&folder)).ok());
 }
 
-/// No film: at most the black of the last one goes away over the game.
-fn rest(showing: &mut ResMut<Showing>, filming: &mut ResMut<Filming>, dt: f32) {
-    if showing.on || showing.black > 0.0 {
+/// No film: at most the black of the last one goes away over the game. `stills` are the pictures still to come.
+fn rest(showing: &mut ResMut<Showing>, filming: &mut ResMut<Filming>, dt: f32, stills: usize) {
+    if showing.on || showing.black > 0.0 || showing.stills != stills {
         let black = (showing.black - dt / CLEARS).max(0.0);
-        **showing = Showing { number: showing.number, black, ..default() };
+        **showing = Showing { number: showing.number, black, stills, ..default() };
     }
     filming.set_if_neq(Filming::default());
 }
 
 fn direct(
     mut rolls: MessageReader<Roll>,
+    mut seeks: MessageReader<Seek>,
+    mut pictures: MessageReader<Stills>,
     mut rolled: MessageWriter<Rolled>,
     (time, town, scenes): (Res<Time<Real>>, Res<Town>, Res<Scenes>),
     (levers, ready): (Res<Levers>, Res<CastReady>),
@@ -109,38 +121,64 @@ fn direct(
 ) {
     if levers.stop {
         rolls.clear();
+        seeks.clear();
+        pictures.clear();
         booth.waiting.clear();
         booth.running = None;
     }
-    booth.waiting.extend(rolls.read().map(|r| r.0.clone()));
+    booth.waiting.extend(rolls.read().map(|r| Want { id: r.0.clone(), at: 0.0, still: None }));
+    booth.waiting.extend(seeks.read().map(|s| Want { id: s.id.clone(), at: s.at, still: None }));
+    for picture in pictures.read() {
+        match scenes.0.get(&picture.0) {
+            Some(scene) => {
+                booth.waiting.extend((0..scene.shots.len()).map(|shot| Want { id: picture.0.clone(), at: 0.0, still: Some(shot) }))
+            }
+            None => warn!("there is no sequence called {}", picture.0),
+        }
+    }
     let dt = time.delta_secs().min(0.1);
     if booth.running.is_none() && (booth.waiting.is_empty() || !levers.free) {
         // Nearly always: nothing to do.
-        rest(&mut showing, &mut filming, dt);
+        rest(&mut showing, &mut filming, dt, booth.waiting.iter().filter(|w| w.still.is_some()).count());
         return;
     }
     let booth = &mut *booth;
     let Some(places) = booth.places.as_ref().and_then(|p| p.get()) else { return };
     while booth.running.is_none() && levers.free {
-        let Some(id) = booth.waiting.pop_front() else { break };
+        let Some(Want { id, at, still }) = booth.waiting.pop_front() else { break };
         let anchor = |name: &str| if name == "me" { Some(levers.me) } else { places.anchors.get(name).copied() };
+        // A picture is of the whole film, whatever the short version leaves out, so that its number is the file's.
+        let short = levers.version == Version::Short && still.is_none();
         let film = match scenes.0.get(&id) {
             _ if levers.version == Version::Off => None,
             None => {
                 warn!("there is no sequence called {id}");
                 None
             }
-            Some(scene) => Film::settle(scene, levers.version == Version::Short, &anchor).unwrap_or_else(|e| {
+            Some(scene) => Film::settle(scene, short, &anchor).unwrap_or_else(|e| {
                 error!("{e}");
                 None
             }),
         };
         let Some(film) = film else {
-            rolled.write(Rolled { id, skipped: true });
+            if still.is_none() {
+                rolled.write(Rolled { id, skipped: true });
+            }
             continue;
         };
-        let stays = !levers.title && film.cuts.last().is_some_and(|c| c.shot.camera.home.is_some());
-        let mut reel = Reel::new(film.seconds, film.scene.cover && !levers.title, stays);
+        // A picture stands in the middle of its shot.
+        let at = match still {
+            Some(shot) => match film.cuts.get(shot) {
+                Some(cut) => cut.start + cut.shot.seconds / 2.0,
+                None => continue,
+            },
+            None => at,
+        };
+        let stays = !levers.title && still.is_none() && film.cuts.last().is_some_and(|c| c.shot.camera.home.is_some());
+        let mut reel = Reel::new(film.seconds, film.scene.cover && !levers.title && still.is_none(), stays).seek(at);
+        if still.is_some() {
+            reel = reel.still();
+        }
         reel.black = reel.black.max(showing.black);
         booth.number += 1;
         booth.filled = 0;
@@ -151,13 +189,16 @@ fn direct(
             cast: film.scene.cast.values().cloned().collect(),
             crowd: [0, 1].map(|i| film.cuts.iter().map(|c| c.shot.crowd[i]).max().map_or(0, |most| if most > 0 { CROWD[i] } else { 0 })),
             seconds: film.seconds,
-            music: film.scene.music.clone(),
+            music: if still.is_some() { None } else { film.scene.music.clone() },
+            still: still.is_some(),
             ..default()
         };
         booth.running = Some((reel, film));
     }
+    // The pictures still to come, after the one that may have begun just now.
+    let queued = booth.waiting.iter().filter(|w| w.still.is_some()).count();
     let Some((reel, film)) = &mut booth.running else {
-        rest(&mut showing, &mut filming, dt);
+        rest(&mut showing, &mut filming, dt, queued);
         return;
     };
     if booth.filled < film.cuts.len() {
@@ -175,6 +216,7 @@ fn direct(
     s.on = reel.stage != Stage::Over;
     s.frozen = reel.frozen();
     s.t = reel.t;
+    s.stills = queued + usize::from(reel.still);
     s.dt = if levers.paused { 0.0 } else { dt };
     (s.ring, s.hint) = (reel.ring(), reel.hold.hint > 0.0 && reel.stage != Stage::Cover);
     s.black = reel.black;
@@ -190,8 +232,9 @@ fn direct(
         s.card = frame.card.map(|(card, there)| (card.clone(), there));
         s.picture = Some(Picture::of(&frame, film.seconds - reel.t, levers.title));
         film.poses(reel.t, &town.solids, &mut s.poses);
-        if was == Stage::Running || reel.stage == Stage::Running {
-            let begun = if was == Stage::Running { before } else { -1.0 };
+        // Only what comes after the second it began at is heard; a picture is silent.
+        if (was == Stage::Running || reel.stage == Stage::Running) && !reel.still {
+            let begun = before;
             for cut in &film.cuts {
                 let new = cut.sounds.iter().filter(|(at, ..)| (begun..reel.t).contains(&(cut.start + at)));
                 s.sounds.extend(new.map(|(_, name, place)| (name.clone(), *place)));
@@ -201,7 +244,9 @@ fn direct(
     let live = s.picture.as_ref().is_some_and(|p| p.live);
     filming.set_if_neq(Filming { on: s.picture.is_some(), live });
     if reel.stage == Stage::Over {
-        rolled.write(Rolled { id: s.id.clone(), skipped: reel.skipped });
+        if !reel.still {
+            rolled.write(Rolled { id: s.id.clone(), skipped: reel.skipped });
+        }
         s.black = if reel.black >= 1.0 { 1.0 } else { 0.0 };
         booth.running = None;
         s.poses.clear();
@@ -295,5 +340,71 @@ mod tests {
         levers(&mut app, |l| l.stop = true);
         app.update();
         assert!(!app.world().resource::<Showing>().on && !app.world().resource::<Filming>().on);
+    }
+
+    #[test]
+    fn a_seek_begins_at_its_second_and_hears_only_what_comes_after() {
+        let mut app = app();
+        app.world_mut().write_message(Seek { id: "t".into(), at: 2.0 });
+        let (mut first, mut sounds, mut said) = (None, 0, vec![]);
+        for _ in 0..400 {
+            app.update();
+            let showing = app.world().resource::<Showing>();
+            sounds += showing.sounds.len();
+            if first.is_none() && showing.picture.is_some() {
+                first = Some((showing.shot, showing.t));
+            }
+            said.extend(app.world_mut().resource_mut::<Messages<Rolled>>().drain());
+            if !said.is_empty() {
+                break;
+            }
+        }
+        let (shot, t) = first.expect("it shows a picture");
+        assert_eq!(shot, 1, "the second shot");
+        assert!((t - 2.0).abs() < 0.1, "begins at its second, not {t}");
+        assert_eq!(sounds, 0, "the gulls of the first shot are before its second");
+        assert_eq!(said, [Rolled { id: "t".into(), skipped: false }]);
+    }
+
+    #[test]
+    fn a_seek_past_the_end_is_the_end() {
+        let mut app = app();
+        app.world_mut().write_message(Seek { id: "t".into(), at: 99.0 });
+        let (frames, _, said) = (0..400)
+            .find_map(|n| {
+                app.update();
+                let said: Vec<Rolled> = app.world_mut().resource_mut::<Messages<Rolled>>().drain().collect();
+                (!said.is_empty()).then_some((n, (), said))
+            })
+            .expect("it ends");
+        assert!(frames < 100 && said == [Rolled { id: "t".into(), skipped: false }], "{frames} frames, {said:?}");
+    }
+
+    #[test]
+    fn stills_are_one_picture_per_shot_in_the_middle_and_silent() {
+        let mut app = app();
+        app.world_mut().write_message(Stills("t".into()));
+        // (number of the picture, shot, second): one for each shot, once.
+        let mut pictures: Vec<(u32, usize, f32)> = vec![];
+        let (mut sounds, mut said) = (0, vec![]);
+        for _ in 0..600 {
+            app.update();
+            let showing = app.world().resource::<Showing>();
+            sounds += showing.sounds.len();
+            if showing.still && showing.black == 0.0 && showing.picture.is_some() && pictures.iter().all(|p| p.0 != showing.number) {
+                pictures.push((showing.number, showing.shot, showing.t));
+            }
+            assert!(showing.music.is_none(), "a picture has no music");
+            said.extend(app.world_mut().resource_mut::<Messages<Rolled>>().drain());
+            if !app.world().resource::<Showing>().on && app.world().resource::<Showing>().stills == 0 && pictures.len() == 2 {
+                break;
+            }
+        }
+        let shots: Vec<usize> = pictures.iter().map(|p| p.1).collect();
+        assert_eq!(shots, [0, 1], "{pictures:?}");
+        assert!((pictures[0].2 - 1.0).abs() < 0.1 && (pictures[1].2 - 3.0).abs() < 0.1, "the middles: {pictures:?}");
+        assert_eq!((sounds, said.len()), (0, 0), "silent, and nothing is rolled for a picture");
+        let showing = app.world().resource::<Showing>();
+        assert!(!showing.on && showing.stills == 0);
     }
 }

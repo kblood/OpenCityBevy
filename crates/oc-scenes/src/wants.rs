@@ -12,6 +12,19 @@ use bevy::prelude::*;
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct Roll(pub String);
 
+/// Play a sequence from its second `at`, with the cast, camera, light and music as they are at that second. The same rules as
+/// [`Roll`]; `at` is clamped to the length of the film.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Seek {
+    pub id: String,
+    pub at: f32,
+}
+
+/// One picture from the middle of every shot of a sequence, each held for a moment, with no sound and no music, and no
+/// [`Rolled`] for it. The shots are numbered from 0 in the file, as in [`Showing::shot`]. Needs the sequences on, as [`Roll`] does.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Stills(pub String);
+
 /// It is over, or was left out. Never hang a rule on `skipped`.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct Rolled {
@@ -63,6 +76,10 @@ pub struct Showing {
     /// The running number of the film, and of the shot in it: whoever is new in the picture jumps there.
     pub number: u32,
     pub shot: usize,
+    /// It is one picture from [`Stills`]: no sound, no music, and it ends after a moment.
+    pub still: bool,
+    /// How many pictures of [`Stills`] are still to come, this one included.
+    pub stills: usize,
     /// Who plays, by [`Who::Cast`](crate::film::Who); and the most cars and people that any shot adds.
     pub cast: Vec<Part>,
     pub crowd: [usize; 2],
