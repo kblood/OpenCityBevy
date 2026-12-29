@@ -6,6 +6,7 @@
 //! The plugin (feature `game`) reads the messages of the other crates and sends the notices, the phone page "The Books" and the
 //! police. See `docs/LAUNDRY.md` for what the other crates must send.
 
+pub mod books;
 pub mod couriers;
 pub mod dice;
 pub mod fronts;
@@ -25,6 +26,7 @@ pub use police::{Bribe, Officer, Outcome, Police, Raid, Stage};
 pub use purse::Use;
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// The seed of a new game. The same seed gives the same days.
 pub const DEFAULT_SEED: u64 = 0x0C17_1A0D;
@@ -77,6 +79,10 @@ pub struct Laundry {
     pub next_courier: u32,
     pub police: Police,
     pub books: Books,
+    /// The hideouts that were cleared, by id. Their places can be taken over.
+    pub cleared: BTreeSet<String>,
+    /// The car barn's cars today: the day, and how many were counted.
+    pub barn_today: (u32, u32),
 }
 
 impl Default for Laundry {
@@ -98,6 +104,8 @@ impl Laundry {
             next_courier: 1,
             police: Police::default(),
             books: Books::default(),
+            cleared: BTreeSet::new(),
+            barn_today: (0, 0),
         }
     }
 
@@ -115,8 +123,10 @@ impl Laundry {
         self.settle_heat(sight, &mut events);
         self.warn(&mut events);
         self.day += 1;
-        if !self.couriers.is_empty() {
-            events.push(Event::Wages { amount: self.wages() });
+        self.returns(&mut events);
+        let wages = self.wages() + self.guard_wages();
+        if wages > 0 {
+            events.push(Event::Wages { amount: wages });
         }
         self.produce(&mut events);
         self.chief_leak(sight, &mut events);
@@ -174,6 +184,12 @@ pub enum Event {
     Leak { front: String },
     /// An officer was paid, refused, or reported the player.
     Bribe { officer: Officer, front: String, outcome: Outcome, dirty: i64, clean: i64 },
+    /// The group came back to a place with no guard: it is theirs again, and its pool is gone.
+    Back { place: String, name: String, lost: i64 },
+    /// The books were burned at a front, for `clean` money.
+    Burned { front: String, clean: i64 },
+    /// An officer searched the pocket, and took this much dirty money.
+    Searched { dirty: i64 },
 }
 
 /// Why something cannot be done. [`Refusal::text`] says it in plain words.
@@ -201,6 +217,7 @@ pub enum Refusal {
     CourierBusy,
     NotYet,
     NoDetective,
+    NoWarrant,
 }
 
 impl Refusal {
@@ -236,6 +253,7 @@ impl Refusal {
             Refusal::CourierBusy => "That courier already drives two routes.".into(),
             Refusal::NotYet => "The chief will not talk yet. Two warrants, or the mission first.".into(),
             Refusal::NoDetective => "No detective will come until the heat is at 60.".into(),
+            Refusal::NoWarrant => "Nothing to burn yet. The books are only worth burning once a warrant is out.".into(),
         }
     }
 }

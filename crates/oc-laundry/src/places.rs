@@ -1,7 +1,7 @@
 //! Five criminal places, each the hideout of `assets/hideouts/hideouts.json`. Once taken over, a place makes dirty money every day
 //! into a pool. The pool holds at most two days of it; when it is full the place stops, and nothing is lost.
 
-use crate::{Event, Laundry, Refusal};
+use crate::{Event, Laundry, Refusal, books::BACK_DAYS};
 use serde::{Deserialize, Serialize};
 
 /// The pool holds at most this many days of production.
@@ -24,6 +24,10 @@ pub struct Place {
     pub owned: bool,
     /// Dirty money waiting to be washed.
     pub pool: i64,
+    /// A guard is posted: the group does not come back to this place.
+    pub guard: bool,
+    /// The day the group comes back, when it is not kept out.
+    pub back_on: Option<u32>,
 }
 
 impl Place {
@@ -63,6 +67,8 @@ pub fn catalogue() -> Vec<Place> {
             fit_out: s.fit_out,
             owned: false,
             pool: 0,
+            guard: false,
+            back_on: None,
         })
         .collect()
 }
@@ -112,6 +118,9 @@ impl Laundry {
         self.dirty -= key;
         self.books.spent += key;
         self.places[i].owned = true;
+        // Four to eight days, by the day and the place: the dice stay as they were.
+        let wait = (self.day + i as u32) % (BACK_DAYS.1 - BACK_DAYS.0 + 1);
+        self.places[i].back_on = Some(self.day + BACK_DAYS.0 + wait);
         Ok(Deal { dirty: key, clean: fit_out, events: vec![Event::Owned { place: id, name }] })
     }
 

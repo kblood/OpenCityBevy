@@ -1,8 +1,12 @@
-//! Joins the rules to the game: keeps the laundry, sends the notices, pays the clean money into the account, and "The Books" on the
-//! phone. The fronts are the businesses the economy holds; the police's stars are `Wanted`. It has no buttons for hiring couriers or
-//! paying officers yet: the page only shows what is there.
+//! Joins the rules to the game: keeps the laundry, sends the notices, pays the clean money, and "The Books" on the phone. There the
+//! player hires couriers, plans routes, takes places over, posts guards, empties pools, burns books and pays officers. The world
+//! tells the laundry what it sees through [`Presence`] and the methods of [`Laundry`]; `src/join/laundry.rs` does that.
 
-use crate::{Event, Laundry, Sight, dollars, fronts::Business, police::Stage};
+use crate::{
+    Event, Laundry, Refusal, Sight, dollars,
+    fronts::Business,
+    police::{Officer, Stage},
+};
 use bevy::prelude::*;
 use oc_contract::{
     Action, Clock, Focus, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town, Wallet, Wanted,
@@ -18,10 +22,18 @@ const APP: &str = "books";
 const MOST_HOURS: i64 = 48;
 /// Larkhaven is from x 1950 to 2700.
 const LARKHAVEN: f32 = 1950.0;
+/// The patrol officer the Books pay. Paying him twice in a day is reported.
+const PATROL_ID: u32 = 1;
 
 /// The laundry, as the game has it.
 #[derive(Resource, Default)]
 pub struct Laundering(pub Laundry);
+
+/// Where the player is, as the world knows it: the hideout whose ground they stand on, if any. The join writes it.
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
+pub struct Presence {
+    pub hideout: Option<String>,
+}
 
 /// The last hour counted, as day × 24 + hour. `None` until the first frame.
 #[derive(Resource, Default)]
@@ -29,12 +41,55 @@ struct Clockwork {
     last: Option<i64>,
 }
 
+/// Which page of the Books is open.
+#[derive(Resource, Default, Clone, Debug, PartialEq, Eq)]
+enum Screen {
+    #[default]
+    Home,
+    /// Pick the place a route starts at.
+    From,
+    /// Pick the front it goes to, from this place.
+    To(String),
+    /// Pick who drives it, and when.
+    Hour(String, String),
+    Places,
+    Officers,
+    Routes,
+}
+
+/// What a row does when it is chosen.
+#[derive(Clone, Debug, PartialEq)]
+enum Act {
+    Note,
+    Go(Screen),
+    Hire,
+    LetGo(u32),
+    Empty(String),
+    Guard(String, bool),
+    Burn(String),
+    Take(String),
+    Pay(Officer),
+    Plan { from: String, to: String, hours: Vec<u8>, courier: Option<u32> },
+    Drive(usize),
+    Stop(usize),
+}
+
+/// The rows of the page now shown, so that the chosen one knows what it does.
+#[derive(Resource, Default)]
+struct Book {
+    acts: Vec<Act>,
+}
+
 /// Add it after the economy's and core's plugins, so that their resources are there.
 pub struct LaundryPlugin;
 impl Plugin for LaundryPlugin {
     fn build(&self, app: &mut App) {
         let town = resource_exists::<Town>;
-        app.init_resource::<Laundering>().init_resource::<Clockwork>();
+        app.init_resource::<Laundering>()
+            .init_resource::<Clockwork>()
+            .init_resource::<Presence>()
+            .init_resource::<Screen>()
+            .init_resource::<Book>();
         app.add_systems(Update, clock_steps.in_set(Phase::React).run_if(town));
         app.add_systems(Update, (phone_row, the_books).chain().in_set(Phase::Think).run_if(town));
         app.add_systems(Update, saves.in_set(Phase::React).run_if(town));
@@ -65,7 +120,7 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
     Some(match event {
         Event::Owned { name, .. } => format!("{name} is yours. It makes dirty money every day."),
         Event::Produced { place, full: true, .. } => format!("{} is full. It waits until you empty it.", name_of(l, place)),
-        Event::Produced { .. } | Event::Idle { .. } | Event::Wages { .. } => return None,
+        Event::Produced { .. } | Event::Idle { .. } | Event::Wages { .. } | Event::Burned { .. } => return None,
         Event::Washed { front, dirty, clean, loss } => {
             format!(
                 "{}: {} washed, {} on the account. The wash kept {}.",
@@ -106,11 +161,36 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
             crate::Outcome::Refused => format!("The officer said no at {}. Nothing was taken.", name_of(l, front)),
             crate::Outcome::Reported => "The patrol officer took the money and reported you.".into(),
         },
+        Event::Back { name, lost, .. } => {
+            if *lost > 0 {
+                format!("The group is back at {name}, and has it. The {} in the pool is gone.", dollars(*lost))
+            } else {
+                format!("The group is back at {name}, and has it.")
+            }
+        }
+        Event::Searched { dirty } => {
+            format!("An officer searched you. The {} in your pocket is gone, and you have a star more.", dollars(*dirty))
+        }
     })
 }
 
+/// Pays and does what the events ask, and says them: the account for washed money, the wallet for wages, the books and bribes, the
+/// stars, and the notices. Seized till money is taken out of the economy by the caller, which holds the tills.
+pub fn settle(events: &[Event], l: &Laundry, wallet: &mut Wallet, wanted: &mut Wanted, notice: &mut MessageWriter<Notice>) {
+    for e in events {
+        match e {
+            Event::Washed { clean, .. } => wallet.account += clean,
+            Event::Wages { amount } => wallet.take(*amount),
+            Event::Stars { n } => wanted.stars = (u32::from(wanted.stars) + n).min(5) as u8,
+            _ => {}
+        }
+        if let Some(text) = words(l, e) {
+            notice.write(Notice { text, big: false, answer: false });
+        }
+    }
+}
+
 /// Runs the hours since the last frame, and does what each event asks: the account, the stars, the tills and the notices.
-#[allow(clippy::too_many_arguments)]
 fn clock_steps(
     mut laundering: ResMut<Laundering>,
     mut clockwork: ResMut<Clockwork>,
@@ -138,26 +218,13 @@ fn clock_steps(
         events.extend(l.hour(hour as u8, &sight));
     }
     for e in &events {
-        match e {
-            Event::Washed { clean, front, .. } => {
-                let _ = front;
-                wallet.account += clean;
-            }
-            Event::Wages { amount } => {
-                wallet.take(*amount);
-            }
-            Event::Stars { n } => wanted.stars = (u32::from(wanted.stars) + n).min(5) as u8,
-            Event::Seized { front, clean, .. } => {
-                if let Some(till) = tills.0.tills.get_mut(front) {
-                    *till = (*till - clean).max(0);
-                }
-            }
-            _ => {}
-        }
-        if let Some(text) = words(l, e) {
-            notice.write(Notice { text, big: false, answer: false });
+        if let Event::Seized { front, clean, .. } = e
+            && let Some(till) = tills.0.tills.get_mut(front)
+        {
+            *till = (*till - clean).max(0);
         }
     }
+    settle(&events, l, &mut wallet, &mut wanted, &mut notice);
     wallet.dirty = l.dirty;
 }
 
@@ -182,83 +249,325 @@ fn phone_row(laundering: Res<Laundering>, mut apps: ResMut<PhoneApps>) {
     }
 }
 
-/// One line per thing on the page: the purse, each place, each front and each route.
-fn page(l: &Laundry) -> Vec<(String, String, String)> {
-    let mut rows = vec![(
-        "Dirty purse".to_string(),
-        dollars(l.dirty),
-        "Dirty money cannot go in the account. Wash it at a business you own.".to_string(),
-    )];
+/// One row of a page: the text, what is at the right, the note, and what choosing it does.
+type Row = (String, String, String, Act);
+
+fn text(t: impl Into<String>, right: impl Into<String>, note: impl Into<String>, act: Act) -> Row {
+    (t.into(), right.into(), note.into(), act)
+}
+
+/// The rows of the page now open.
+fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
+    match screen {
+        Screen::Home => home(l),
+        Screen::From => {
+            let mut rows: Vec<Row> = l
+                .places
+                .iter()
+                .filter(|p| p.owned)
+                .map(|p| {
+                    text(
+                        &p.name,
+                        dollars(p.pool),
+                        "Routes start here: the pool is what the courier takes.",
+                        Act::Go(Screen::To(p.id.clone())),
+                    )
+                })
+                .collect();
+            if rows.is_empty() {
+                rows.push(text("Nothing yet", "", "Take a criminal place over first.", Act::Note));
+            }
+            rows
+        }
+        Screen::To(from) => {
+            let mut rows: Vec<Row> = l
+                .fronts
+                .iter()
+                .map(|f| {
+                    text(
+                        &f.name,
+                        format!("heat {}", f.heat),
+                        "Where the money is washed.",
+                        Act::Go(Screen::Hour(from.clone(), f.id.clone())),
+                    )
+                })
+                .collect();
+            if rows.is_empty() {
+                rows.push(text("No business yet", "", "Own a business and it can be a front.", Act::Note));
+            }
+            rows
+        }
+        Screen::Hour(from, to) => {
+            let mut rows = vec![text(
+                "Yourself, when you like",
+                "",
+                "You drive it. No set hour.",
+                Act::Plan { from: from.clone(), to: to.clone(), hours: Vec::new(), courier: None },
+            )];
+            for c in &l.couriers {
+                for hour in [10u8, 18] {
+                    rows.push(text(
+                        format!("Courier {} at {hour}:00", c.id),
+                        "",
+                        "A courier drives it by itself at that hour, once a day.",
+                        Act::Plan { from: from.clone(), to: to.clone(), hours: vec![hour], courier: Some(c.id) },
+                    ));
+                }
+            }
+            if l.couriers.is_empty() {
+                rows.push(text("No courier", "", "Hire one on the first page: a courier runs at 10 or 18.", Act::Note));
+            }
+            rows
+        }
+        Screen::Places => {
+            let there = presence.hideout.as_deref();
+            let mut rows: Vec<Row> = l
+                .places
+                .iter()
+                .filter(|p| !p.owned)
+                .map(|p| {
+                    let note = if !l.is_cleared(&p.id) {
+                        "The group is still in there. Clear the hideout first.".to_string()
+                    } else if there != Some(p.id.as_str()) {
+                        "Cleared. Go there to take it over.".to_string()
+                    } else {
+                        "Key money from the dirty purse, fit-out from clean money.".to_string()
+                    };
+                    text(format!("{} ({})", p.name, p.group), format!("key {}", dollars(p.key)), note, Act::Take(p.id.clone()))
+                })
+                .collect();
+            if rows.is_empty() {
+                rows.push(text("All taken", "", "You run every criminal place there is.", Act::Note));
+            }
+            rows
+        }
+        Screen::Officers => vec![
+            text(
+                "Patrol officer",
+                dollars(crate::police::Officer::Patrol.price()),
+                "Refused a tenth of the time, more with stars. Twice in a day, he reports you.",
+                Act::Pay(Officer::Patrol),
+            ),
+            text(
+                "Detective",
+                dollars(crate::police::Officer::Detective.price()),
+                "Only when the heat is 60. Refused a fifth of the time: then +20 heat and a star.",
+                Act::Pay(Officer::Detective),
+            ),
+            text(
+                "Chief",
+                dollars(crate::police::Officer::Chief.price()),
+                "Only after two warrants, or the mission. Heat 0 everywhere, and no raid for five days.",
+                Act::Pay(Officer::Chief),
+            ),
+        ],
+        Screen::Routes => {
+            let mut rows = Vec::new();
+            for (i, r) in l.routes.iter().enumerate() {
+                let who = match r.courier {
+                    Some(id) => format!("courier {id}"),
+                    None => "you".to_string(),
+                };
+                let hours = if r.hours.is_empty() { "any time".to_string() } else { format!("{:?}:00", r.hours) };
+                rows.push(text(
+                    format!("{} to {}", name_of(l, &r.from), name_of(l, &r.to)),
+                    who,
+                    format!("{hours}. Choose to drive it yourself now."),
+                    Act::Drive(i),
+                ));
+                rows.push(text(
+                    format!("Stop {} to {}", name_of(l, &r.from), name_of(l, &r.to)),
+                    "",
+                    "Takes the route off the list.",
+                    Act::Stop(i),
+                ));
+            }
+            if rows.is_empty() {
+                rows.push(text("No routes", "", "Plan one from the first page.", Act::Note));
+            }
+            rows
+        }
+    }
+}
+
+/// The first page: the purse, the couriers, what can be done to each place and front, and the ways to go on.
+fn home(l: &Laundry) -> Vec<Row> {
+    let mut rows = vec![
+        text("Dirty purse", dollars(l.dirty), "Dirty money cannot go in the account. Wash it at a business you own.", Act::Note),
+        text("Hire a courier", "$60 a day", "A courier runs a route from a place to a business, and is paid every day.", Act::Hire),
+        text("Plan a route", "", "From a place you run to a business you own.", Act::Go(Screen::From)),
+        text("Routes", format!("{}", l.routes.len()), "The routes you have planned.", Act::Go(Screen::Routes)),
+        text("Take a place over", "", "Once its hideout is cleared, and you are there.", Act::Go(Screen::Places)),
+        text("Pay an officer", "", "Pays the officer for the business with the most heat.", Act::Go(Screen::Officers)),
+    ];
+    for c in &l.couriers {
+        rows.push(text(format!("Let go of courier {}", c.id), "", "They stop at once.", Act::LetGo(c.id)));
+    }
     for p in l.places.iter().filter(|p| p.owned) {
-        rows.push((
-            p.name.clone(),
-            format!("pool {}", dollars(p.pool)),
-            format!("Makes {} a day. Stops at {} until you empty it.", dollars(p.daily), dollars(p.ceiling())),
+        rows.push(text(format!("Empty {}", p.name), dollars(p.pool), "Moves the pool into the dirty purse.", Act::Empty(p.id.clone())));
+        rows.push(text(
+            format!("Guard at {}", p.name),
+            if p.guard { "on" } else { "off" },
+            "A guard keeps the group out when it comes back. $150 a day, clean money.",
+            Act::Guard(p.id.clone(), !p.guard),
         ));
     }
     for f in &l.fronts {
-        let state = if f.closed(l.day) { "closed" } else { "" };
-        rows.push((
-            f.name.clone(),
-            format!("heat {}{}", f.heat, if state.is_empty() { String::new() } else { format!(" {state}") }),
-            format!(
-                "Washed {} of {} today. Heat 40: a letter. 60: a car outside. 80: a warrant. 100: the police come.",
-                dollars(f.washed),
-                dollars(f.capacity())
-            ),
-        ));
-    }
-    for r in &l.routes {
-        let who = if r.courier.is_some() { "courier" } else { "you" };
-        rows.push((format!("{} to {}", r.from, r.to), who.to_string(), format!("Hours {:?}.", r.hours)));
-    }
-    if !l.couriers.is_empty() {
-        rows.push((format!("{} couriers", l.couriers.len()), format!("{} a day", dollars(l.couriers.len() as i64 * 60)), String::new()));
-    }
-    if rows.len() == 1 {
-        rows.push((
-            "Nothing yet".into(),
-            String::new(),
-            "Take over a criminal place once its hideout is cleared, and own a business.".into(),
+        rows.push(text(
+            format!("Burn the books at {}", f.name),
+            format!("heat {}", f.heat),
+            "$500 of clean money, and the heat goes to 60. Only while a warrant is out.",
+            Act::Burn(f.id.clone()),
         ));
     }
     rows
 }
 
+/// Does what a row asks, with the wallet's clean money where a price is paid. Returns the events to say, and a line to say when
+/// there is nothing else to say (a refusal, or a plain answer).
+fn act(act: Act, l: &mut Laundry, wallet: &mut Wallet, wanted: &Wanted, presence: &Presence) -> (Vec<Event>, Option<String>) {
+    let sight = Sight { stars: u32::from(wanted.stars), ..Sight::default() };
+    let refused = |r: Refusal| (Vec::new(), Some(r.text()));
+    let said = |text: String| (Vec::new(), Some(text));
+    match act {
+        Act::Note | Act::Go(_) => (Vec::new(), None),
+        Act::Hire => {
+            let id = l.hire_courier();
+            said(format!("Courier {id} starts tomorrow, at $60 a day."))
+        }
+        Act::LetGo(id) => {
+            l.let_go(id);
+            said(format!("Courier {id} has gone."))
+        }
+        Act::Empty(id) => match l.empty_pool(&id) {
+            Ok(amount) => said(format!("{} moved into the dirty purse.", dollars(amount))),
+            Err(r) => refused(r),
+        },
+        Act::Guard(id, on) => match l.guard(&id, on) {
+            Ok(()) if on => said(format!("A guard is posted at {}.", name_of(l, &id))),
+            Ok(()) => said(format!("The guard is off at {}.", name_of(l, &id))),
+            Err(r) => refused(r),
+        },
+        Act::Burn(front) => {
+            if wallet.funds() < crate::books::BURN_PRICE {
+                return refused(Refusal::Short { need: crate::books::BURN_PRICE, have: wallet.funds() });
+            }
+            match l.burn(&front) {
+                Ok(events) => {
+                    wallet.take(crate::books::BURN_PRICE);
+                    (events, None)
+                }
+                Err(r) => refused(r),
+            }
+        }
+        Act::Take(id) => {
+            if !l.is_cleared(&id) {
+                return refused(Refusal::NotCleared);
+            }
+            if presence.hideout.as_deref() != Some(id.as_str()) {
+                return said("Go to the hideout first, and take it over there.".into());
+            }
+            match l.take_over(&id, true, wallet.funds()) {
+                Ok(deal) => {
+                    wallet.take(deal.clean);
+                    (deal.events, None)
+                }
+                Err(r) => refused(r),
+            }
+        }
+        Act::Pay(officer) => {
+            let Some(front) = l.fronts.iter().max_by_key(|f| f.heat).map(|f| f.id.clone()) else {
+                return said("No business to pay for yet.".into());
+            };
+            match l.bribe(officer, &front, PATROL_ID, u32::from(wanted.stars), wallet.funds()) {
+                Ok(b) => {
+                    wallet.take(b.clean);
+                    (b.events, None)
+                }
+                Err(r) => refused(r),
+            }
+        }
+        Act::Plan { from, to, hours, courier } => match l.plan(&from, &to, &hours, courier) {
+            Ok(_) => said(format!("The route from {} to {} is planned.", name_of(l, &from), name_of(l, &to))),
+            Err(r) => refused(r),
+        },
+        Act::Drive(i) => (l.run(i, true, &sight), None),
+        Act::Stop(i) => {
+            l.unplan(i);
+            said("The route is stopped.".into())
+        }
+    }
+}
+
+/// The Books: opening, moving, choosing and going back. Choosing a row does what it says; a row that opens a page only opens it.
+#[allow(clippy::too_many_arguments)]
 fn the_books(
     mut opened: MessageReader<AppOpened>,
     mut back: MessageWriter<BackToPhone>,
-    laundering: Res<Laundering>,
+    mut laundering: ResMut<Laundering>,
+    mut screen: ResMut<Screen>,
+    mut book: ResMut<Book>,
+    presence: Res<Presence>,
+    (mut wallet, mut wanted): (ResMut<Wallet>, ResMut<Wanted>),
     mut menu: ResMut<Menu>,
     mut pressed: ResMut<Pressed>,
-    mut play: MessageWriter<PlaySound>,
+    (mut play, mut notice): (MessageWriter<PlaySound>, MessageWriter<Notice>),
 ) {
     if opened.read().any(|a| a.id == APP) && menu.owner.is_empty() {
         *menu = Menu { owner: OWNER.into(), title: "The Books".into(), chosen: 0, ..Menu::default() };
+        *screen = Screen::Home;
         pressed.focus = Focus::Menu;
         pressed.just.clear();
     }
     if menu.owner != OWNER {
         return;
     }
-    if pressed.now(Action::Back) || pressed.now(Action::Accept) {
-        *menu = Menu::default();
-        pressed.focus = Focus::Game;
+    if pressed.now(Action::Back) {
         pressed.just.clear();
         play.write(PlaySound { name: "menu-back".into(), at: None, volume: 0.6, pitch: 1.0 });
-        back.write(BackToPhone { id: APP.into() });
-        return;
+        if *screen != Screen::Home {
+            *screen = Screen::Home;
+            menu.chosen = 0;
+        } else {
+            *menu = Menu::default();
+            pressed.focus = Focus::Game;
+            back.write(BackToPhone { id: APP.into() });
+            return;
+        }
     }
-    let rows = page(&laundering.0);
-    let n = rows.len().max(1);
+    let l = &mut laundering.0;
+    // The purse is the wallet's: the rules see it for the time of this frame, and it is written back after.
+    l.dirty = wallet.dirty;
+    let list = rows(l, &screen, &presence);
+    let n = list.len().max(1);
     let mut chosen = menu.chosen.min(n - 1);
     if pressed.now(Action::Down) || pressed.now(Action::Up) {
         chosen = (chosen + if pressed.now(Action::Down) { 1 } else { n - 1 }) % n;
         play.write(PlaySound { name: "menu-move".into(), at: None, volume: 0.6, pitch: 1.0 });
     }
-    menu.note = rows.get(chosen).map(|r| r.2.clone()).unwrap_or_default();
-    menu.rows = rows.into_iter().map(|(text, right, _)| MenuRow { text, right, greyed: false }).collect();
-    menu.chosen = chosen;
+    if pressed.now(Action::Accept) {
+        pressed.just.clear();
+        match book.acts.get(chosen).cloned().unwrap_or(Act::Note) {
+            Act::Go(next) => {
+                *screen = next;
+                chosen = 0;
+            }
+            other => {
+                let (events, said) = act(other, l, &mut wallet, &wanted, &presence);
+                settle(&events, l, &mut wallet, &mut wanted, &mut notice);
+                if let Some(text) = said {
+                    notice.write(Notice { text, big: false, answer: false });
+                }
+            }
+        }
+    }
+    wallet.dirty = l.dirty;
+    // The rows are made again after anything was done, so that the page shows what is now true.
+    let list = rows(l, &screen, &presence);
+    book.acts = list.iter().map(|r| r.3.clone()).collect();
+    menu.note = list.get(chosen).map(|r| r.2.clone()).unwrap_or_default();
+    menu.rows = list.into_iter().map(|(text, right, _, _)| MenuRow { text, right, greyed: false }).collect();
+    menu.chosen = chosen.min(menu.rows.len().saturating_sub(1));
 }
 
 fn saves(
@@ -268,10 +577,10 @@ fn saves(
     mut laundering: ResMut<Laundering>,
     mut clockwork: ResMut<Clockwork>,
 ) {
-    if saving.read().count() > 0 {
-        if let Ok(v) = serde_json::to_value(&laundering.0) {
-            parts.0.insert(KEY.into(), v);
-        }
+    if saving.read().count() > 0
+        && let Ok(v) = serde_json::to_value(&laundering.0)
+    {
+        parts.0.insert(KEY.into(), v);
     }
     if restored.read().count() > 0 {
         laundering.0 = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();

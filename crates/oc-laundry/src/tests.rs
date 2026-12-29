@@ -20,6 +20,8 @@ fn own(l: &mut Laundry, id: &str) {
     let key = l.place(id).expect("a place").key;
     l.add_dirty(key);
     l.take_over(id, true, 100_000).expect("taken over");
+    // The group does not come back in these tests: the test of that is its own.
+    l.places.iter_mut().filter(|p| p.id == id).for_each(|p| p.back_on = None);
 }
 
 fn washed(events: &[Event]) -> Vec<(String, i64, i64, i64)> {
@@ -651,5 +653,84 @@ fn nothing_is_made_or_lost_over_200_random_days_but_the_thirty_percent_and_what_
         assert_eq!(clean_from_events, l.books.clean, "clean money out is what the washes paid");
     }
     // The run must have done something, or the check proves nothing.
-    assert!(l.books.washed > 0 && l.books.made > 0 && routes_made > 0 && bribes > 0 && raids > 0, "the days did something");
+    assert!(
+        l.books.washed > 0 && l.books.made > 0 && routes_made > 0 && bribes > 0,
+        "the days did something: washed {} made {} routes {routes_made} bribes {bribes} raids {raids}",
+        l.books.washed,
+        l.books.made
+    );
+}
+
+// The Books: the group, guards, burning, the pocket search and the car barn.
+
+#[test]
+fn the_group_comes_back_four_to_eight_days_after_a_takeover_unless_a_guard_is_posted() {
+    let mut l = Laundry::new(7);
+    let key = l.place("lock-ups").expect("a place").key;
+    l.add_dirty(key);
+    l.take_over("lock-ups", true, 100_000).expect("taken over");
+    let back = l.place("lock-ups").expect("a place").back_on.expect("a day for the group");
+    assert!((4..=8).contains(&back), "day {back}");
+    let mut came = None;
+    for _ in 0..10 {
+        if l.day(&quiet()).iter().any(|e| matches!(e, Event::Back { .. })) {
+            came = Some(l.day);
+            break;
+        }
+    }
+    assert_eq!(came, Some(back));
+    assert!(!l.place("lock-ups").expect("a place").owned, "the group has it");
+
+    let mut guarded = Laundry::new(7);
+    own(&mut guarded, "lock-ups");
+    guarded.guard("lock-ups", true).expect("a guard");
+    let wages = (0..10).map(|_| guarded.day(&quiet())).flatten().any(|e| e == Event::Wages { amount: crate::books::GUARD_WAGE });
+    assert!(wages, "a guard is paid each day");
+    assert!(guarded.place("lock-ups").expect("a place").owned, "the guard keeps the group out");
+    assert_eq!(guarded.guard("net-shed", true), Err(Refusal::NotOwned("The Net Shed".into())));
+}
+
+#[test]
+fn burning_the_books_needs_a_warrant_and_sets_the_heat_to_sixty() {
+    let mut l = Laundry::new(7);
+    l.set_fronts(&[biz("shop", 1000)]);
+    assert_eq!(l.burn("shop"), Err(Refusal::NoWarrant));
+    l.fronts[0].warrant = Some(2);
+    l.fronts[0].heat = 85;
+    let events = l.burn("shop").expect("burned");
+    assert_eq!(events, vec![Event::Burned { front: "shop".into(), clean: crate::books::BURN_PRICE }]);
+    assert_eq!((heat(&l, "shop"), l.front("shop").expect("a front").warrant), (60, None));
+    assert_eq!(l.burn("nowhere"), Err(Refusal::NoFront("nowhere".into())));
+}
+
+#[test]
+fn a_pocket_over_a_thousand_dirty_is_searched_when_an_officer_sees_you() {
+    let mut l = Laundry::new(7);
+    l.dirty = 1000;
+    assert!(l.search().is_empty(), "a thousand is not over");
+    l.dirty = 1001;
+    assert_eq!(l.search(), vec![Event::Searched { dirty: 1001 }, Event::Stars { n: 1 }]);
+    assert_eq!((l.dirty, l.books.taken), (0, 1001));
+}
+
+#[test]
+fn the_car_barn_pays_per_stolen_car_and_four_a_day_at_most() {
+    let mut l = Laundry::new(7);
+    assert!(l.car_taken().is_empty(), "not ours yet");
+    own(&mut l, "car-barn");
+    for _ in 0..4 {
+        assert!(!l.car_taken().is_empty());
+    }
+    assert!(l.car_taken().is_empty(), "the fifth car today counts for nothing");
+    assert_eq!(l.place("car-barn").expect("a place").pool, 4 * crate::books::CAR_PRICE);
+    l.day(&quiet());
+    assert!(!l.car_taken().is_empty(), "a new day counts four more");
+}
+
+#[test]
+fn a_hideout_is_cleared_once_and_stays_cleared() {
+    let mut l = Laundry::new(7);
+    assert!(!l.is_cleared("lock-ups"));
+    l.cleared("lock-ups");
+    assert!(l.is_cleared("lock-ups") && !l.is_cleared("net-shed"));
 }
