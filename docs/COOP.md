@@ -1,0 +1,60 @@
+# Friends in one city
+
+Two to four players in one city: one opens their game, the others join it. Everybody goes wherever they like, also to different towns.
+
+## The rules it is built on
+
+1. **Every machine runs the streets around its own player**, with the systems it has alone: traffic, people, police, animals. They are
+   made around the player already. So two players in different districts cost nobody anything more, and there is no limit to how far
+   apart they are.
+2. **Whoever made it keeps it** (`Kept`). Its machine moves it, thinks for it and takes its health off. To the others who are near it is
+   a puppet: made with the usual `MakePerson` and `MakeCar`, `Owner("net")`, `Motion::Guided`, following about 100 ms late and evenly.
+   Figures, sound and drawing need no change.
+3. **Where players meet, the nearest one fills the street.** `oc_contract::Turf::mine(place)` says who makes new people and cars there.
+   What is there already stays with its keeper and shows on both. So meeting and parting need no change of hands, and nothing blinks.
+4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
+   behind while a friend still looks at it.
+5. **The host keeps what there is only one of:** time, weather, the purse, missions, businesses, and the saved game. If the host closes
+   the game, it is over for all.
+6. **Everybody is believed.** Friends play together, so nobody guards against cheating, nothing is predicted and nothing is rolled back.
+   Everybody has their own stars, and their own machine runs the police that hunt them.
+7. **The game does not know the network library.** Lightyear is named only in `oc-net/src/wire/`. All else uses `oc_net::protocol` (the
+   words) and `oc_net::seam` (the messages), and is tested by passing `SendWord` of one app to `HeardWord` of another.
+8. **Alone nothing changes.** With `Side::Alone` no system of this runs and no frame costs more.
+9. **Nothing hops in sight.** A puppet off its place walks or slides there; only what nobody sees may jump. Getting in and out is shown
+   with the usual motions. Two copies of one parked car are settled before either player can see it.
+
+## What goes over the wire
+
+| What | How often | Lost ones |
+| --- | --- | --- |
+| `Place` of what a player keeps, to those near it | up to 20 a second, those far away less | do not matter |
+| `ShownPerson`, `ShownVehicle`, `Kept` | when they change | sent again |
+| `Word` | when it happens | sent again, in order |
+| `SharedState` from the host | once a second and at a change | sent again |
+| `Friend`: where everybody is | twice a second, at any distance | do not matter |
+
+A mirror is an entity of its own beside the game's entity, with `NetId`, `Kept`, `Place`, `ShownPerson` or `ShownVehicle`, and `SeenBy`.
+The player's own person is a mirror like any other, with `player: Some(number)`. The wire copies a mirror to the players in its
+`SeenBy`, whoever keeps it, through the host when it is between two guests; there it arrives as an entity with the same components, but
+without `SeenBy`. When it is no longer seen or no longer there, the copy is despawned.
+
+## Who writes what
+
+| Part | Files | Does |
+| --- | --- | --- |
+| Wire | `crates/oc-net/src/wire/`, `crates/oc-net/src/bin/` | Lightyear, open and join, versions, leaving, ping, copying mirrors both ways; carries `SendWord` to `HeardWord` |
+| Mirrors | `crates/oc-net/src/mirrors/` | a mirror for everything this machine keeps, `SeenBy`, rates, changing hands |
+| Puppets | `crates/oc-net/src/puppets/` | the others' mirrors as people and vehicles, even motion, friends as people |
+| Deeds | `crates/oc-net/src/deeds/` | `Word`: seats in a shared car, shots, harm, crashes, sounds and voices, stars; the host's `SharedState` |
+| Joining it to the game | `src/net/`, `src/systems.rs`, `src/start.rs`, `Turf` where people and cars are made, the title and pause page in `oc-hud` | `--host`, `--join`, "Play together", what only the host runs, saves |
+
+`protocol.rs`, `seam.rs`, `Turf` and this page belong to everybody: change them only by adding, in a commit of its own, and say so.
+
+## The first version: what is left out on purpose
+
+- One purse, one mission list and one saved game: the host's. A guest brings nothing and keeps nothing. A guest near the host takes part
+  in a mission; the host has to be there for its steps.
+- Films are shown to the host only; a guest sees a line about it.
+- Rooms, boats, aircraft and horses come after streets, cars and weapons.
+- Over the internet the host opens one UDP port in the router, or all use a network like Tailscale. No server of ours.

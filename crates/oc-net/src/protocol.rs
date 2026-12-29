@@ -1,0 +1,193 @@
+//! What goes over the wire. A change here needs a new [`PROTOCOL`] number: two games with different ones do not play together.
+
+use bevy::prelude::*;
+use oc_contract::{Act, Cue, Fx, Harm, Keeper, OffRoad, Pastime, Role};
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL: u32 = 1;
+/// The host is 0, the guests are 1 to 3.
+pub const MOST_GUESTS: u8 = 3;
+
+/// A person or a vehicle, the same on every machine: who made it, and the maker's own count. The number stays when somebody else takes it
+/// over. An `Entity` never goes over the wire.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct NetId {
+    pub maker: u8,
+    pub count: u32,
+}
+
+/// On a mirror: whose machine moves and thinks for it just now. Everybody else only follows.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept(pub u8);
+
+// ---- components of a mirror: an entity beside the game's own one, which the wire copies to the other players -------------------
+
+/// Changes nearly every frame; the newest wins and a lost one does not matter.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub velocity: Vec3,
+    /// The keeper's clock when it was so, to draw it a moment later and evenly.
+    pub when: f64,
+}
+
+/// Changes seldom, and always arrives.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShownPerson {
+    pub role: Role,
+    pub seed: u32,
+    pub act: Act,
+    pub pastime: Option<Pastime>,
+    /// The vehicle and the seat in it.
+    pub seat: Option<(NetId, u8)>,
+    /// Weapon id, empty for bare hands.
+    pub holds: String,
+    pub dead: bool,
+    /// Which player this is: 0 the host, 1 to 3 a guest, `None` for the city's own people.
+    pub player: Option<u8>,
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShownVehicle {
+    pub model: String,
+    pub paint: u32,
+    pub keeper: Keeper,
+    pub shape: f32,
+    pub on_fire: bool,
+    pub lights: bool,
+    pub siren: bool,
+    pub horn: bool,
+    pub blinker: i8,
+    pub off_road: Option<OffRoad>,
+}
+
+/// On a mirror, on its keeper's machine only: which players are near enough to need it, one bit each. The wire hides it from the others.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeenBy(pub u8);
+
+// ---- words: always arrive, and in the order one player sent them ----------------------------------------------------------
+
+/// From any player to any other. The host passes on what is between two guests.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Word {
+    /// From the host, the first word to a new guest.
+    Welcome {
+        you: u8,
+        at: Vec3,
+        yaw: f32,
+    },
+    /// From the host, once a second and at once when it changes.
+    Shared(Box<SharedState>),
+    /// To the keeper of `what`: I want to have it, because I sit down at its wheel, or because you go away and I stay.
+    Want {
+        what: NetId,
+    },
+    /// The answer to `Want`, and also unasked for when the keeper goes away: from now on it is yours, with all that a mirror does not
+    /// say (the keys of a car, what somebody was about to do), as the giving part writes it.
+    Yours {
+        what: NetId,
+        more: Option<String>,
+    },
+    /// The answer to `Want` or `GetIn` when it cannot be.
+    Refused {
+        what: NetId,
+        why: String,
+    },
+    /// To the keeper of the car: my own person sits down there or gets up.
+    GetIn {
+        car: NetId,
+        seat: u8,
+        force: bool,
+    },
+    GetOut {
+        car: NetId,
+        dive: bool,
+    },
+    /// Everybody shows it; nobody traces it again.
+    Shot {
+        by: NetId,
+        from: Vec3,
+        to: Vec3,
+        hit: Option<NetId>,
+    },
+    /// To the keeper of `who`, who takes the health off.
+    Hurt {
+        who: NetId,
+        by: Option<NetId>,
+        amount: f32,
+        how: Harm,
+        at: Vec3,
+        push: Vec3,
+    },
+    /// To the keeper of the other car.
+    Crash {
+        car: NetId,
+        other: NetId,
+        speed: f32,
+        at: Vec3,
+    },
+    /// To the host: pays, or is paid when negative, out of the purse all share.
+    Pay {
+        amount: i64,
+        why: String,
+    },
+    Effect {
+        kind: Fx,
+        at: Vec3,
+        way: Vec3,
+        size: f32,
+    },
+    Sound {
+        name: String,
+        at: Option<Vec3>,
+        volume: f32,
+        pitch: f32,
+    },
+    Voice {
+        who: NetId,
+        what: Cue,
+    },
+    Say {
+        who: String,
+        text: String,
+        seconds: f32,
+    },
+    Notice {
+        text: String,
+        big: bool,
+    },
+    /// The sender is wanted, with so many stars; the others show it beside the name.
+    Stars(u8),
+    Chat(String),
+}
+
+/// The host's, the same for everybody.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SharedState {
+    pub clock: f64,
+    pub day: u32,
+    pub hour: f32,
+    /// rain, fog, cloud, wet, wind x, wind z, snow, cover, cold: as in `Weather`.
+    pub weather: [f32; 9],
+    pub cash: i64,
+    pub account: i64,
+    /// The goal on the screen, seconds left, and how many of how many.
+    pub goal: String,
+    pub seconds_left: Option<f32>,
+    pub count: Option<(u32, u32)>,
+    /// Marks on the map: key, place, icon by its name, shown at the rim when far.
+    pub blips: Vec<(String, Vec3, String, bool)>,
+}
+
+/// Who plays, for the list on the screen and the marks on the map.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Friend {
+    pub number: u8,
+    pub name: String,
+    /// There and back again, in milliseconds.
+    pub ping: u32,
+    /// Always known, however far away.
+    pub at: Vec3,
+    pub yaw: f32,
+}

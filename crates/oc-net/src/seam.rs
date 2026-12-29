@@ -1,0 +1,85 @@
+//! Between the wire and the game. The wire (feature `wire`) carries these; the rest of the game never names the network library, and
+//! every other part can be tested with nothing but these messages.
+
+use crate::protocol::{Friend, Word};
+use bevy::prelude::*;
+
+/// What this program is just now. Written by the wire; everybody may ask it, also in run conditions: [`alone`], [`host`], [`guest`].
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Side {
+    #[default]
+    Alone,
+    Host,
+    /// With its own number, 1 to 3.
+    Guest(u8),
+}
+pub fn alone(side: Option<Res<Side>>) -> bool {
+    side.is_none_or(|s| *s == Side::Alone)
+}
+pub fn host(side: Option<Res<Side>>) -> bool {
+    side.is_some_and(|s| *s == Side::Host)
+}
+pub fn guest(side: Option<Res<Side>>) -> bool {
+    side.is_some_and(|s| matches!(*s, Side::Guest(_)))
+}
+
+/// Everybody who plays, the host first. Written by the wire on every machine.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Friends(pub Vec<Friend>);
+
+// ---- requests to the wire ------------------------------------------------------------------------------------------------
+
+/// Opens this game for friends.
+#[derive(Message, Clone, Debug)]
+pub struct Open {
+    pub port: u16,
+    pub name: String,
+}
+#[derive(Message, Clone, Debug)]
+pub struct Join {
+    /// `address` or `address:port`.
+    pub address: String,
+    pub name: String,
+}
+/// Closes the open game, or leaves the host's.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Leave;
+
+/// To one player, or to everybody else.
+#[derive(Message, Clone, Debug)]
+pub struct SendWord {
+    pub to: Option<u8>,
+    pub what: Word,
+}
+
+// ---- facts from the wire -------------------------------------------------------------------------------------------------
+
+/// On every machine.
+#[derive(Message, Clone, Debug)]
+pub struct Came {
+    pub number: u8,
+    pub name: String,
+}
+/// On every machine, whether said or lost.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Went {
+    pub number: u8,
+}
+/// On a guest whose game with the host is over, or never began.
+#[derive(Message, Clone, Debug)]
+pub struct Cut {
+    pub why: String,
+}
+#[derive(Message, Clone, Debug)]
+pub struct HeardWord {
+    pub from: u8,
+    pub what: Word,
+}
+
+/// The messages and resources of the seam. Every part of the game that uses them adds this; adding it twice does no harm.
+pub fn add(app: &mut App) {
+    app.init_resource::<Side>().init_resource::<Friends>();
+    app.add_message::<Open>().add_message::<Join>().add_message::<Leave>();
+    app.add_message::<SendWord>().add_message::<HeardWord>();
+    app.add_message::<Came>().add_message::<Went>().add_message::<Cut>();
+}
