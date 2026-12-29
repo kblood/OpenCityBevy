@@ -63,14 +63,22 @@ oc-hideouts or oc-theft was edited.
   - `Spotted` from oc-police → the pocket search and its notice.
   - `Done { what: Started }` from oc-theft while the player is in `car-barn` → the car barn's pool.
 
-## Still not done
+## The world: couriers and raids (`src/join/laundry_runs.rs`, `src/join/laundry_road.rs`)
 
-- **Couriers in the world (item 4).** The courier is counted, never walked or driven. The traffic and firm code (`src/join/firms.rs`,
-  `taxi.rs`) would send a car, but nothing in the allowed edits can ask it; a message seam in oc-contract plus a consumer in oc-police or
-  the traffic crate is needed.
-- **Raid in the world (item 5).** The stages are counted and shown as notices, but no police car, officer or box is acted out. Needs
-  `RaidStage` consumed by oc-police (see below).
-- **Buttons for the officers' bribes** are in the Books; the police side does not call `Laundry::bribe` yet.
+- **Couriers.** When the rules send a route (`Event::Sent`, through `Outbound`) and the player is within 250 m of either end, a civilian
+  "laundry" walks out of the place, gets into a `linden_saloon` on the road, drives the shortest road over the traffic lanes to the
+  front, parks, and walks in. Made only while nobody sees the place (`unseen`), and removed when done or after 240 s. Far away it is only
+  counted. The bag is not a physical object: robbing the courier does not hand over the money yet.
+- **Raids.** At `Event::Raid { stage: Arrive }` near the player, two `police_saloon` cars come from about 200 m away with sirens, and each
+  crew of two officers gets out, goes in, comes out and leaves when the rules reach `Leave`. Made only while unseen. Not through
+  oc-police's dispatch, and the officers carry no visible bags.
+- **Not done:** the bag robbery pickup; the officers do not arrest anyone for the laundry; bribes do not call `Laundry::bribe`.
+
+## Play script
+
+- `dirty n` and `heat n` are the play commands (`Dirty` and `Heat` messages, answered by oc-laundry).
+- `scripts/play/laundry.txt` (290 s) covers the purse, a front, a route, the run watched from the front, and a forced raid. It has not
+  been run in the game; the "Plan a route" labels are untested.
 
 ## What the other crates must send or join
 
