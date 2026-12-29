@@ -12,9 +12,13 @@ use crate::{
     stages, wants,
     yard::{self, Line, Pick},
 };
-use bevy::prelude::*;
+use bevy::{math::Vec3Swizzles, prelude::*};
+use oc_city::{clear, fill::footprint};
 use oc_contract::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// What the plugin keeps, by key, in the save.
 const KEY: &str = "build";
@@ -48,6 +52,19 @@ pub fn working_between(from: f64, to: f64) -> f64 {
         })
         .sum()
 }
+/// How often a bought plot is looked at again while it cannot be cleared yet: the ground must be out of sight and empty.
+const LOOK_EVERY: f32 = 0.5;
+
+/// The plots whose ground is still to be cleared in the town, and when to look again. Nothing is looked at while nothing is pending.
+#[derive(Resource, Default)]
+pub struct Clearing {
+    pending: Vec<usize>,
+    /// The plots cleared in the town as it is now.
+    cleared: BTreeSet<usize>,
+    /// Game seconds to wait before the next look.
+    wait: f32,
+}
+
 /// Metres a second for the van and for a person on foot.
 const VAN_SPEED: f32 = 8.0;
 const WALK_SPEED: f32 = 1.4;
@@ -57,10 +74,13 @@ const VAN_OUT: f32 = 40.0;
 pub struct BuildPlugin;
 impl Plugin for BuildPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<wants::Blocks>().init_resource::<Yard>();
+        app.add_message::<wants::Blocks>().add_message::<wants::Cleared>().init_resource::<Yard>().init_resource::<Clearing>();
         app.add_systems(
             Update,
-            (signs, sign_and_menu, work, boxes, stage_notes, crew, saves).chain().after(Phase::Think).before(Phase::Move),
+            (signs, sign_and_menu, work, boxes, stage_notes, crew, saves, plan_clears, clear_plots)
+                .chain()
+                .after(Phase::Think)
+                .before(Phase::Move),
         );
     }
 }
@@ -416,6 +436,85 @@ fn door(park: Vec3, yaw: f32, seat: usize) -> Vec3 {
     Vec3::new(p.x, 0.0, p.y)
 }
 
+/// Plans what is to be cleared: every plot that is owned and not yet clear in the town. It runs only when the yard or the town changes,
+/// which is when a plot is bought or a town is loaded.
+fn plan_clears(yard: Res<Yard>, town: Option<Res<Town>>, mut clearing: ResMut<Clearing>) {
+    let Some(town) = town else { return };
+    if town.is_added() {
+        clearing.cleared.clear();
+        clearing.pending.clear();
+    }
+    if !(yard.is_changed() || town.is_changed()) {
+        return;
+    }
+    for (k, plot) in PLOTS.iter().enumerate() {
+        if yard.save.owned(plot) && !clearing.cleared.contains(&k) && !clearing.pending.contains(&k) {
+            clearing.pending.push(k);
+        }
+    }
+}
+
+/// Takes the ground of the pending plots out of the town once nobody stands on it and none of it is in sight. Each takes the city's
+/// filling and its collision, and says so with `wants::Cleared`. A look is made only every `LOOK_EVERY` seconds, and only while
+/// something is pending.
+fn clear_plots(
+    time: Res<Time>,
+    mut clearing: ResMut<Clearing>,
+    town: Option<ResMut<Town>>,
+    view: Option<Res<View>>,
+    bodies: Query<&Body>,
+    mut cleared: MessageWriter<wants::Cleared>,
+) {
+    if clearing.pending.is_empty() {
+        return;
+    }
+    clearing.wait -= time.delta_secs();
+    if clearing.wait > 0.0 {
+        return;
+    }
+    clearing.wait = LOOK_EVERY;
+    let Some(mut town) = town else { return };
+    let town = &mut *town;
+    for k in std::mem::take(&mut clearing.pending) {
+        let plot = &PLOTS[k];
+        let ground = footprint(plot.x, plot.z, plot.wide, plot.deep, plot.turn);
+        if !out_of_sight(ground, view.as_deref(), bodies.iter().map(|b| b.at)) {
+            clearing.pending.push(k);
+            continue;
+        }
+        // Some systems keep their own copy of the city from when they started; they keep it. The town's copy is changed, and copied
+        // first if it is shared: once, and only now, when nobody is looking.
+        clear::take_out(Arc::make_mut(&mut town.city), ground);
+        Arc::make_mut(&mut town.solids).lift(ground);
+        cleared.write(wants::Cleared { ground });
+        clearing.cleared.insert(k);
+    }
+}
+
+/// Whether nobody stands on the ground and none of it is in sight. In sight is what lies within the cone the traffic keeps: a place
+/// more than about 70 degrees off the way one looks. The ground is sampled on a grid, so that its corners and its middle are all
+/// looked at. Looking nearly straight up or down, the ground is in sight.
+fn out_of_sight(ground: [f32; 4], view: Option<&View>, mut feet: impl Iterator<Item = Vec3>) -> bool {
+    let [x0, z0, x1, z1] = ground;
+    let near = 1.5;
+    if feet.any(|p| (x0 - near..=x1 + near).contains(&p.x) && (z0 - near..=z1 + near).contains(&p.z)) {
+        return false;
+    }
+    let Some(view) = view else { return true };
+    let forward = view.forward.xz();
+    if forward.length() < 0.5 {
+        return false;
+    }
+    let (forward, eye) = (forward.normalize(), view.eye.xz());
+    const SAMPLES: usize = 9;
+    (0..SAMPLES).flat_map(|i| (0..SAMPLES).map(move |j| (i, j))).all(|(i, j)| {
+        let f = |k: usize| k as f32 / (SAMPLES - 1) as f32;
+        let p = Vec2::new(x0 + (x1 - x0) * f(i), z0 + (z1 - z0) * f(j));
+        let d = p - eye;
+        d.length() <= 1.0 || d.normalize().dot(forward) < 0.35
+    })
+}
+
 /// Nothing of the van or of a person there is in the picture: it is well outside of it, or all behind something solid. This is
 /// the rule the traffic keeps for the cars it makes. Without a view, nobody sees anything.
 fn unseen(view: Option<&View>, town: Option<&Town>, at: Vec3) -> bool {
@@ -649,7 +748,7 @@ fn saves(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plots::PLOTS;
+    use crate::plots::{PLOTS, Plot};
     use crate::shells::{Build, Roof, Shell};
     use bevy::MinimalPlugins;
 
@@ -989,5 +1088,138 @@ mod tests {
         let yard = app.world().resource::<Yard>();
         assert!(yard.save.owned(&plot), "the plot is still ours after loading");
         assert!(yard.save.plots[plot.id].job.is_some(), "the work is still under way");
+    }
+
+    /// The filling and the buildings that the town holds on a piece of ground: what a clearing must take out.
+    fn filling_in(city: &oc_city::export::City, ground: [f32; 4]) -> usize {
+        use oc_city::clear::inside;
+        city.tiles
+            .iter()
+            .map(|t| {
+                t.boxes.iter().filter(|b| inside(ground, b.centre[0], b.centre[2])).count()
+                    + t.trees.iter().filter(|p| inside(ground, p.x, p.z)).count()
+                    + t.props.iter().filter(|p| inside(ground, p.x, p.z)).count()
+                    + t.lamps.iter().filter(|p| inside(ground, p.x, p.z)).count()
+                    + t.signal_poles.iter().filter(|p| inside(ground, p.x, p.z)).count()
+                    + t.flats.iter().filter(|p| inside(ground, p.x, p.z)).count()
+            })
+            .sum()
+    }
+
+    /// The town as the game loads it, or nothing without the city.
+    fn real_town() -> Option<Town> {
+        let folder = oc_city::export::folder();
+        if !folder.join("layout.json").is_file() {
+            eprintln!("skipped: no city at {}", folder.display());
+            return None;
+        }
+        let city = oc_city::export::City::read(&folder).unwrap();
+        let solids = oc_city::collide::World::from_city(&city);
+        Some(Town { city: Arc::new(city), solids: Arc::new(solids), folder })
+    }
+
+    /// The solid boxes of the collision whose middle is on the ground (the pavement is a floor, not a solid).
+    fn solids_left_in(world: &oc_city::collide::World, ground: [f32; 4]) -> usize {
+        let mut n = 0;
+        let (min, max) = (Vec2::new(ground[0], ground[1]), Vec2::new(ground[2], ground[3]));
+        world.solids_between(min, max, -10.0, 100.0, |b| {
+            let inside = (ground[0]..=ground[2]).contains(&b.centre.x) && (ground[1]..=ground[3]).contains(&b.centre.z);
+            if inside && b.kind != oc_city::collide::Kind::Floor {
+                n += 1;
+            }
+        });
+        n
+    }
+
+    #[derive(Resource, Default)]
+    struct Cut(Vec<[f32; 4]>);
+
+    fn note_cut(mut cleared: MessageReader<wants::Cleared>, mut cut: ResMut<Cut>) {
+        cut.0.extend(cleared.read().map(|c| c.ground));
+    }
+
+    fn plot_ground(plot: &Plot) -> [f32; 4] {
+        footprint(plot.x, plot.z, plot.wide, plot.deep, plot.turn)
+    }
+
+    /// The player 30 m off the plot, standing outside it and looking the way away from it, with the plot bought and the town loaded.
+    /// (The sign itself stands on the plot, so that is where the player must not stand to see it cleared.)
+    fn buying_in_town(app: &mut App, plot: &Plot) {
+        app.insert_resource(real_town().unwrap()).init_resource::<Cut>().init_resource::<Clearing>();
+        app.add_systems(Update, note_cut.after(clear_plots));
+        let eye = Vec3::new(plot.x, 1.7, plot.z - 30.0);
+        let mut players = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        for mut body in players.iter_mut(app.world_mut()) {
+            body.at = Vec3::new(eye.x, 0.0, eye.z);
+        }
+        app.insert_resource(View { eye, forward: Vec3::NEG_Z });
+        app.world_mut().resource_mut::<Yard>().save.buy(plot);
+    }
+
+    #[test]
+    fn out_of_sight_is_the_cone_the_traffic_keeps_and_nobody_stands_on_the_ground() {
+        let ahead = View { eye: Vec3::new(0.0, 1.7, 0.0), forward: Vec3::Z };
+        let view = Some(&ahead);
+        let none = || std::iter::empty::<Vec3>();
+        assert!(out_of_sight([-6.0, -14.0, 6.0, -10.0], view, none()), "behind");
+        assert!(!out_of_sight([-6.0, 10.0, 6.0, 14.0], view, none()), "ahead");
+        assert!(out_of_sight([10.0, -2.0, 12.0, 2.0], view, none()), "to the side, a right angle off");
+        assert!(!out_of_sight([-6.0, -14.0, 6.0, -10.0], view, [Vec3::new(0.0, 0.0, -12.0)].into_iter()), "somebody stands on it");
+        let down = View { eye: Vec3::new(0.0, 1.7, 0.0), forward: Vec3::NEG_Y };
+        assert!(!out_of_sight([-6.0, -14.0, 6.0, -10.0], Some(&down), none()), "looking straight down sees all");
+        assert!(out_of_sight([-6.0, -14.0, 6.0, -10.0], None, none()), "without a view, nobody sees");
+    }
+
+    #[test]
+    fn a_bought_plot_is_cleared_in_the_running_town_once_out_of_sight() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        let before = filling_in(&app.world().resource::<Town>().city, ground);
+        assert!(before > 0, "the plot has filling in the town to take out");
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground], "the plot is cleared at once, in this session");
+        let town = app.world().resource::<Town>();
+        assert_eq!(filling_in(&town.city, ground), 0, "no filling is left in the city");
+        assert_eq!(solids_left_in(&town.solids, ground), 0, "no solid of the plot is left in the collision");
+    }
+
+    #[test]
+    fn a_plot_in_sight_waits_until_the_player_looks_away() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        let eye = app.world().resource::<View>().eye;
+        let towards = Vec3::new(plot.x, eye.y, plot.z) - eye;
+        app.insert_resource(View { eye, forward: towards.normalize() });
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert!(app.world().resource::<Cut>().0.is_empty(), "nothing is taken out while it is in sight");
+        assert!(filling_in(&app.world().resource::<Town>().city, ground) > 0, "the town is as it was");
+
+        let away = app.world().resource::<View>().forward * -1.0;
+        app.insert_resource(View { eye, forward: away });
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground], "once it is out of sight, it is cleared");
+    }
+
+    #[test]
+    fn somebody_on_the_plot_holds_its_clearing_back() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        let person = app.world_mut().spawn(Body { at: Vec3::new(plot.x, 0.0, plot.z), ..default() }).id();
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert!(app.world().resource::<Cut>().0.is_empty(), "not while somebody stands on it");
+        app.world_mut().despawn(person);
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground]);
     }
 }

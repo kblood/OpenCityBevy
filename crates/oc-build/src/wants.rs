@@ -21,3 +21,10 @@ pub struct Blocks {
     pub key: String,
     pub blocks: Vec<Block>,
 }
+
+/// A plot's ground has been taken out of the town, in `[min x, min z, max x, max z]`: its filling, the buildings that stood there and the
+/// kerb in front of it are gone from the city and from its collision. **Whatever draws the city builds those tiles again.**
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Cleared {
+    pub ground: [f32; 4],
+}

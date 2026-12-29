@@ -16,6 +16,7 @@ use crate::{
     stage::{Patch, Stage},
 };
 use bevy::{camera::visibility::NoAutoAabb, math::Vec3Swizzles, mesh::MeshTag, prelude::*};
+use oc_build::wants::Cleared;
 use oc_city::export::City;
 use oc_contract::Town;
 use oc_platform::{thread, time};
@@ -82,7 +83,8 @@ fn next(state: State, distance: f32, reach: f32, band: Band) -> Next {
     }
 }
 
-type Built = (usize, Vec<Chunk>);
+/// A tile's chunks, built from the city as it was in generation `u32`: see [`Stream::forget`].
+type Built = (usize, u32, Vec<Chunk>);
 
 /// Which parts of the city are on the graphics card.
 #[derive(Resource)]
@@ -93,6 +95,8 @@ pub struct Stream {
     from: Mutex<mpsc::Receiver<Built>>,
     /// Built beside the game and not yet needed.
     ready: Vec<Built>,
+    /// By tile: which version of the city its meshes were built from. Raised by [`Stream::forget`], so that what was built before is dropped.
+    gens: Vec<u32>,
     /// Everything was loaded and stays.
     whole: bool,
     pub count: Count,
@@ -129,7 +133,15 @@ impl Count {
 impl Default for Stream {
     fn default() -> Stream {
         let (send, from) = mpsc::channel();
-        Stream { tiles: Vec::new(), send, from: Mutex::new(from), ready: Vec::new(), whole: whole(), count: Count::default() }
+        Stream {
+            tiles: Vec::new(),
+            send,
+            from: Mutex::new(from),
+            ready: Vec::new(),
+            gens: Vec::new(),
+            whole: whole(),
+            count: Count::default(),
+        }
     }
 }
 
@@ -156,8 +168,27 @@ impl Stream {
         self.count.triangles += chunk.triangles;
     }
 
+    /// Lets go of the meshes of these tiles, whose city has changed: what is built next comes from the city as it is now, and whatever
+    /// was being built from the old one is dropped when it arrives. Says what to despawn; the caller does that.
+    pub fn forget(&mut self, city: &City, tiles: &[usize]) -> Vec<Entity> {
+        let mut gone = Vec::new();
+        let known = self.tiles.len();
+        for &k in tiles.iter().filter(|k| **k < known) {
+            self.gens[k] += 1;
+            let b = &city.tiles[k].bounds;
+            for layer in self.tiles[k].iter_mut() {
+                gone.append(&mut layer.held);
+                layer.centres.clear();
+                layer.bounds = Some(Rect::new(b.min_x, b.min_z, b.max_x, b.max_z));
+                layer.state = State::Gone;
+            }
+        }
+        self.ready.retain(|(k, _, _)| !tiles.contains(k));
+        gone
+    }
+
     /// Everything of a tile that is not there, and only that.
-    fn put(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, stage: &Stage, (tile, chunks): Built, wanted: [bool; 2]) {
+    fn put(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, stage: &Stage, (tile, _, chunks): Built, wanted: [bool; 2]) {
         let missing = [0, 1].map(|k| !matches!(self.tiles[tile][k].state, State::Held | State::Empty));
         for (layer, _) in self.tiles[tile].iter_mut().zip(missing).filter(|(_, missing)| *missing) {
             (layer.bounds, layer.state) = (None, State::Empty);
@@ -181,13 +212,63 @@ impl Stream {
 #[derive(Component)]
 pub struct Piece(usize);
 
+/// Rebuilds the tiles that a plot's clearing has changed. Meshes come and go as the camera moves, so the next [`stream`] builds them
+/// when they are seen; but a city that is all loaded at once has no such pass, so there they are built here, in this frame.
+#[allow(clippy::too_many_arguments)]
+pub fn forget_cleared(
+    mut commands: Commands,
+    mut stream: ResMut<Stream>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut cleared: MessageReader<Cleared>,
+    town: Option<Res<Town>>,
+    stage: Res<Stage>,
+    pieces: Query<&Piece>,
+) {
+    let Some(town) = town else { return };
+    let grounds: Vec<[f32; 4]> = cleared.read().map(|c| c.ground).collect();
+    if grounds.is_empty() {
+        return;
+    }
+    let stream = &mut *stream;
+    for tile in town.city.tiles.iter().skip(stream.tiles.len()) {
+        let b = &tile.bounds;
+        let bounds = Some(Rect::new(b.min_x, b.min_z, b.max_x, b.max_z));
+        stream.tiles.push([0, 1].map(|_| Layer { bounds, state: State::Gone, ..default() }));
+        stream.gens.push(0);
+    }
+    for ground in grounds {
+        let tiles: Vec<usize> = town
+            .city
+            .tiles
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                let b = &t.bounds;
+                b.max_x >= ground[0] && b.min_x <= ground[2] && b.max_z >= ground[1] && b.min_z <= ground[3]
+            })
+            .map(|(k, _)| k)
+            .collect();
+        for e in stream.forget(&town.city, &tiles) {
+            stream.count.triangles -= pieces.get(e).map_or(0, |p| p.0);
+            commands.entity(e).despawn();
+        }
+        if stream.whole {
+            let wanted = [true, true];
+            for (k, chunks) in at_once(&town.city, &tiles) {
+                let version = stream.gens[k];
+                stream.put(&mut commands, &mut meshes, &stage, (k, version, chunks), wanted);
+            }
+        }
+    }
+}
+
 /// How far from the camera the middle of a piece may be to be drawn. Buildings lean out of their chunk by up to half their size.
 pub fn reach(detail: bool, small: f32, haze: f32) -> f32 {
     if detail { small + 46.0 } else { haze + 75.0 }
 }
 
 /// Builds these tiles while the picture waits, on as many threads as there are tiles, up to eight.
-fn at_once(city: &City, tiles: &[usize]) -> Vec<Built> {
+fn at_once(city: &City, tiles: &[usize]) -> Vec<(usize, Vec<Chunk>)> {
     thread::scope(|s| {
         let work: Vec<_> = tiles
             .chunks(tiles.len().div_ceil(8).max(1))
@@ -262,6 +343,7 @@ pub fn stream(
         let b = &tile.bounds;
         let bounds = Some(Rect::new(b.min_x, b.min_z, b.max_x, b.max_z));
         stream.tiles.push([0, 1].map(|_| Layer { bounds, state: State::Gone, ..default() }));
+        stream.gens.push(0);
     }
 
     let (mut now, mut ask, mut go) = (Vec::new(), Vec::new(), Vec::new());
@@ -293,16 +375,18 @@ pub fn stream(
 
     if !ask.is_empty() {
         let (city, send) = (town.city.clone(), stream.send.clone());
-        thread::spawn(move || ask.into_iter().all(|k| send.send((k, citymesh::tile_chunks(&city.tiles[k]))).is_ok()));
+        let asked: Vec<(usize, u32)> = ask.iter().map(|&k| (k, stream.gens[k])).collect();
+        thread::spawn(move || asked.into_iter().all(|(k, version)| send.send((k, version, citymesh::tile_chunks(&city.tiles[k]))).is_ok()));
     }
     let near = |layers: &[Layer; 2]| std::array::from_fn(|i| layers[i].distance(at) < reaches[i] + BANDS[i].lead);
-    stream.ready.extend(stream.from.get_mut().unwrap_or_else(PoisonError::into_inner).try_iter());
+    let fresh: Vec<Built> = stream.from.get_mut().unwrap_or_else(PoisonError::into_inner).try_iter().collect();
+    stream.ready.extend(fresh.into_iter().filter(|b| stream.gens.get(b.0) == Some(&b.1)));
     // What is seen now comes now, of the rest one tile a frame.
     let mut spare = true;
-    let (ready, later) = std::mem::take(&mut stream.ready).into_iter().partition(|(k, _)| now.contains(k) || std::mem::take(&mut spare));
+    let (ready, later) = std::mem::take(&mut stream.ready).into_iter().partition(|(k, _, _)| now.contains(k) || std::mem::take(&mut spare));
     stream.ready = later;
     let ready: Vec<Built> = ready;
-    now.retain(|k| !ready.iter().any(|(r, _)| r == k));
+    now.retain(|k| !ready.iter().any(|(r, _, _)| r == k));
     for built in ready {
         let wanted = near(&stream.tiles[built.0]);
         stream.put(&mut commands, &mut meshes, &stage, built, wanted);
@@ -310,9 +394,9 @@ pub fn stream(
 
     if !now.is_empty() {
         let begun = time::Instant::now();
-        for built in at_once(&town.city, &now) {
-            let wanted = near(&stream.tiles[built.0]);
-            stream.put(&mut commands, &mut meshes, &stage, built, wanted);
+        for (k, chunks) in at_once(&town.city, &now) {
+            let wanted = near(&stream.tiles[k]);
+            stream.put(&mut commands, &mut meshes, &stage, (k, stream.gens[k], chunks), wanted);
         }
         stream.count.hasty += now.len();
         stream.count.longest_ms = stream.count.longest_ms.max(begun.elapsed().as_secs_f32() * 1000.0);
@@ -378,5 +462,31 @@ mod tests {
         }
         times.sort_by(f32::total_cmp);
         println!("{} tiles; far, near (triangles, bytes): {sums:?}; ms: {:?} to {:?}", times.len(), times.first(), times.last());
+    }
+
+    /// A tile whose city has changed is let go of at once, and the meshes built from the city before are dropped, wherever they are.
+    #[test]
+    fn a_changed_tile_is_let_go_of_and_what_was_built_from_the_old_city_is_dropped() {
+        let folder = oc_city::export::folder();
+        if !folder.join("layout.json").is_file() {
+            eprintln!("skipped: no city at {}", folder.display());
+            return;
+        }
+        let city = City::read(&folder).unwrap();
+        let n = city.tiles.len();
+        let mut stream =
+            Stream { tiles: (0..n).map(|_| [Layer::default(), Layer::default()]).collect(), gens: vec![0; n], ..Stream::default() };
+        for layer in &mut stream.tiles[0] {
+            layer.state = State::Held;
+            layer.centres.push(Vec2::ZERO);
+        }
+        stream.ready.push((0, 0, Vec::new()));
+        stream.ready.push((1, 0, Vec::new()));
+        let gone = stream.forget(&city, &[0]);
+        assert!(gone.is_empty(), "no pieces were on the card in this test");
+        assert_eq!((stream.gens[0], stream.gens[1]), (1, 0), "only the changed tile is a new version");
+        assert!(stream.tiles[0].iter().all(|l| l.state == State::Gone && l.centres.is_empty() && l.bounds.is_some()));
+        assert!(stream.tiles[1].iter().all(|l| l.state == State::Empty), "the other tiles are as they were");
+        assert_eq!(stream.ready.iter().map(|b| b.0).collect::<Vec<_>>(), vec![1], "what was built ready for the changed tile is dropped");
     }
 }

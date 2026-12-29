@@ -243,6 +243,11 @@ fn cell(v: f32, origin: f32, n: usize) -> usize {
     (((v - origin) / CELL).max(0.0) as usize).min(n - 1)
 }
 
+/// Whether a middle is in a rectangle on the ground, edges included.
+fn inside_ground(ground: [f32; 4], p: Vec3) -> bool {
+    (ground[0]..=ground[2]).contains(&p.x) && (ground[1]..=ground[3]).contains(&p.z)
+}
+
 /// The cells a box touches.
 fn cells(b: &Obb) -> impl Iterator<Item = usize> {
     let (x0, x1) = (cell(b.min.x, ORIGIN.x, NX), cell(b.max.x, ORIGIN.x, NX));
@@ -411,6 +416,46 @@ impl World {
                         *word &= !(1 << bit);
                     }
                 }
+            }
+        }
+    }
+
+    /// Takes out of the world the city's own boxes whose middle is in `ground` (`[min x, min z, max x, max z]`), except the pavement,
+    /// which stays as [`crate::clear`] leaves it. Says which it took, for [`World::unlift`]. Nothing is rebuilt.
+    pub fn lift(&mut self, ground: [f32; 4]) -> Vec<u32> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        let cells = |lo: f32, hi: f32, origin: f32, n: usize| cell(lo, origin, n)..=cell(hi, origin, n);
+        let mut taken: Vec<u32> = Vec::new();
+        for z in cells(ground[1], ground[3], ORIGIN.y, NZ) {
+            for x in cells(ground[0], ground[2], ORIGIN.x, NX) {
+                for &i in self.held(x, z) {
+                    let b = &self.fixed.boxes[i as usize];
+                    // Pavement is the only floor that is not turned: the pitched roofs and ramps are turned, whatever their size.
+                    let pavement = b.kind == Kind::Floor && b.axes == Mat3::IDENTITY;
+                    if !pavement && !self.is_gone(i) && inside_ground(ground, b.centre) {
+                        taken.push(i);
+                    }
+                }
+            }
+        }
+        taken.sort_unstable();
+        taken.dedup();
+        if !taken.is_empty() {
+            self.gone.resize(self.len().div_ceil(64), 0);
+        }
+        for &i in &taken {
+            self.gone[i as usize / 64] |= 1 << (i % 64);
+        }
+        taken
+    }
+
+    /// Puts back what [`World::lift`] took out.
+    pub fn unlift(&mut self, taken: &[u32]) {
+        for &i in taken {
+            if let Some(word) = self.gone.get_mut(i as usize / 64) {
+                *word &= !(1 << (i % 64));
             }
         }
     }

@@ -8,7 +8,7 @@ Plan: `OPENCITY-EJENDOMME.md` (packages E3, E4, E7a, E15, E17; E7b is the stages
 
 | Module | What it does | Tests |
 |---|---|---|
-| `plots` | Eight plots for sale: place, size, turn, driveway, price, the lots `fill` must give up | Plots are on the ground and clear of roads, boxes and each other; fill on a bought plot is cleared (`city_tests`) |
+| `plots` | Eight plots for sale: place, size, turn, driveway, price, the lots `fill` must give up | Plots are on the ground and clear of roads, boxes and each other; a bought plot is cleared from the running town once out of sight (`plugin` tests) |
 | `shells` | Shells S/M/L (8×10, 12×14, 16×20 m), floors, garages, workshop, pool, jetty, stone walls, roof, fittings; fit and refusal rules with reasons; price and hours; offers; refund | Each rule has a test; refusals say what to change |
 | `shape` | The boxes a build is made of, with materials for drawing and collision; door openings; stairs one step at a time; the walk over the boxes | Every allowed build walks from the pavement to every room and fitting (`tests`) |
 | `stages` | The job from one build to another, one box at a time, in working hours 07–18; the van, the crane and 2–4 workers | Minutes, hours, the day, the workers, the roof off before a floor goes on, demolition order |
@@ -96,9 +96,21 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
 - **Fittings**: `Tag::Fitting(Fit::…)` are the things one uses (bed, till, bar, counter, shelves, …).
 
 ### `oc-city`
-- **Clearing a bought plot**: `fill::fill_except` skips a lot so that it is empty until built on (tested against the real city). It is used
-  at load time only. Clearing a plot in a running game also needs the tile boxes and the collision boxes of that lot to go, which
-  `oc-city` cannot do yet.
+- **Clearing a bought plot** (done): `fill::fill_except` leaves a lot bare at load time (tested against the real city). In a running
+  game `clear::take_out(city, ground)` takes out everything whose middle is in the plot's ground (boxes, trees, props, lamps, signal
+  poles, flat paving and kerb runs); pavement and roads stay. `clear::put_back` restores it exactly. `collide::World::lift(ground)`
+  and `unlift` do the same for the collision, by the world's own bit mask, so nothing is rebuilt. Tested against the real city.
+- **When it happens** (`plugin.rs`, `clear_plots`): a bought plot is cleared once nobody's feet are on its ground and none of it is in
+  the view's cone (the traffic's 70° rule, sampled on a grid). It is looked at every half second, and only while something is pending.
+  `Town`'s city and solids are edited in place; if some system still shares the city, it is copied once, at that moment. `wants::Cleared` says so, and
+  `stream::forget_cleared` releases the tiles' meshes: they are built again from the edited city when seen, or at once in a city that
+  is all loaded. Meshes that were being built from the old city are dropped when they arrive.
+- **Still holding the filling until a restart**: every system that kept its own copy of the city or of the solids from when it started.
+  That is the `Arc`s taken from `Town` (`oc-animals`, `oc-birds`, `oc-wildlife`, the `stands` of `oc-missions`, `src/join/solids.rs`),
+  the worlds and cities read from disk at start (`src/join/cash.rs`, `cycling.rs`, `farm.rs`, `fill.rs`, `fuel.rs`, `hunting.rs`,
+  `signs.rs`, `wildlife.rs`, `wilds.rs`, `zoo.rs`, `birds.rs`, `lamplight.rs`, `tactics.rs`), `oc-army`, and the parking copied out at
+  start (`oc-police`, `oc-rescue`, the economy's `plan_parking` slots in `src/core.rs`). Each needs the same `lift` and a re-read of
+  `City::parking`. Until then they treat the plot as it was: filled and solid.
 - **Blocks**: when a build changes, the collision world needs its boxes: a message `BuildChanged { plot, boxes }` (or
   `collide::World::add_boxes`) that replaces the plot's boxes. Until then, the world only has the export.
 - **Streaming**: a plot's boxes must stream with its tile, like the export's boxes.
@@ -111,8 +123,9 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
 
 - The stages are not shown in the game. Workers and the van are placed, but no one has watched them.
 - The plugin is tested headless but has not been run in the game. Its wiring is `src/join/build.rs`. How the van, crane and workers look, and how fast they move (van 8 m/s, walking 1.4 m/s, 1 work-minute per game second), are guesses.
-- Bought plots are not cleared in a running game. `fill_except` is used at load time only: clearing the drawn boxes of a lot needs
-  `oc-city` to hide its tile boxes and its collision boxes, which is not done.
+- Bought plots are cleared in the running town, and the view that matters is checked by a cone, not by the game's renderer. The
+  clear is not seen in the game yet, and the private copies listed under `oc-city` still hold the plot's old filling until a restart.
+- A save that is loaded into a running game does not put back a plot that was cleared earlier in the same run; a restart does.
 - The crew's looks, the van's paint, the crane's shape, the walking pace and the work pace (1 work-minute per game second) are guesses.
 - The stage notice and the clock-jump credit are tested headless only, not seen in the game.
 - Jetty is never allowed because no plot has water.

@@ -66,8 +66,7 @@ pub struct Lot {
 impl Lot {
     /// Its least and greatest corner.
     pub fn rect(&self) -> [f32; 4] {
-        let (x, z) = if self.turn.is_multiple_of(2) { (self.wide / 2.0, self.deep / 2.0) } else { (self.deep / 2.0, self.wide / 2.0) };
-        [self.x - x, self.z - z, self.x + x, self.z + z]
+        footprint(self.x, self.z, self.wide, self.deep, self.turn)
     }
     /// A place on it, `u` to the right along the front and `v` to the back.
     pub fn at(&self, u: f32, v: f32) -> [f32; 2] {
@@ -223,6 +222,13 @@ fn court(lot: &Lot) -> Option<Court> {
     let ([x, z], [x1, z1]) = (lot.at(0.0, 0.0), if along { lot.at(1.0, 0.0) } else { lot.at(0.0, 1.0) });
     let (door, gate) = (lot.at(door, front + 0.4), lot.at(door, front - 1.5));
     Some(Court { lot: *lot, at: lot.at(at[0], at[1]), ahead: [x1 - x, z1 - z], door, gate })
+}
+
+/// The least and greatest corner of a piece of ground with its middle at `x`, `z`, `wide` along its front and `deep` back, turned by
+/// `turn` quarter turns as [`Lot`] has them.
+pub fn footprint(x: f32, z: f32, wide: f32, deep: f32, turn: u8) -> [f32; 4] {
+    let (half_x, half_z) = if turn.is_multiple_of(2) { (wide / 2.0, deep / 2.0) } else { (deep / 2.0, wide / 2.0) };
+    [x - half_x, z - half_z, x + half_x, z + half_z]
 }
 
 /// Puts everything into the tiles.
