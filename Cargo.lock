@@ -4390,6 +4390,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-laundry"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-leisure"
 version = "0.1.0"
 dependencies = [
