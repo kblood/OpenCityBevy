@@ -14,6 +14,7 @@ mod vehicles;
 pub use motion::{Play, Pose, Shift, Skew, Track};
 
 use crate::{
+    mirrors::Known,
     protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
     seam::{self, Side},
 };
@@ -21,36 +22,13 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 use std::collections::HashMap;
 
-/// Our name in [`Owner`].
-pub const NET: &str = "net";
+pub use crate::mirrors::NET;
 
-/// Which entity of this game stands for which number, both ways. One table for the whole crate.
-pub trait Names {
-    fn entity(&self, id: NetId) -> Option<Entity>;
-    fn bind(&mut self, id: NetId, entity: Entity);
-    fn unbind(&mut self, id: NetId);
-}
+/// So long a puppet whose mirror is gone is kept: it may be changing hands.
+const GONE: f64 = 1.0;
 
-/// The table the puppets use. To share the one of the mirrors, implement [`Names`] for it and name it here.
-pub type Book = Ledger;
-
-#[derive(Resource, Default)]
-pub struct Ledger(HashMap<NetId, Entity>);
-impl Names for Ledger {
-    fn entity(&self, id: NetId) -> Option<Entity> {
-        self.0.get(&id).copied()
-    }
-    fn bind(&mut self, id: NetId, entity: Entity) {
-        self.0.retain(|_, e| *e != entity);
-        self.0.insert(id, entity);
-    }
-    fn unbind(&mut self, id: NetId) {
-        self.0.remove(&id);
-    }
-}
-
-/// On a person or vehicle that another player keeps. To take it over, show a mirror of your own with the same number (or set its
-/// `Kept` to this machine) and take theirs away: the entity then stays.
+/// On a person or vehicle that another player keeps. When its [`Owner`] is no longer [`NET`] it has been taken over here: it is not
+/// touched any more, and stays when their mirror goes.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Puppet {
     pub id: NetId,
@@ -75,6 +53,8 @@ struct Follow {
     drawn: Option<Vec3>,
     /// Just made: it is put on its place without a slide.
     fresh: bool,
+    /// Real time at which the mirror was found gone.
+    gone: Option<f64>,
 }
 
 /// The clock of each keeper.
@@ -109,7 +89,6 @@ fn unseen(at: Vec3, view: Option<&View>) -> bool {
 struct Makes<'w> {
     person: MessageWriter<'w, MakePerson>,
     car: MessageWriter<'w, MakeCar>,
-    release: MessageWriter<'w, Release>,
 }
 
 /// New places go to their puppets, and whoever has no puppet yet gets one: vehicles first, so that people have somewhere to sit.
@@ -118,9 +97,9 @@ fn arrive(
     side: Res<Side>,
     time: Res<Time<Real>>,
     mut clocks: ResMut<Clocks>,
-    mut book: ResMut<Book>,
+    mut known: ResMut<Known>,
     mirrors: Query<Mirror>,
-    mut puppets: Query<Option<(&Puppet, &mut Follow)>>,
+    mut puppets: Query<(Option<&mut Follow>, Option<&Owner>)>,
     bodies: Query<&Body, With<Vehicle>>,
     mut makes: Makes,
 ) {
@@ -133,11 +112,20 @@ fn arrive(
         if place.is_changed() {
             clocks.0.entry(kept.0).or_default().arrived(now, place.when);
         }
-        match book.entity(id).map(|e| (e, puppets.get_mut(e))) {
-            Some((_, Ok(Some((_, mut follow))))) => {
-                (follow.mirror, follow.keeper) = (mirror, kept.0);
-                if place.is_changed() {
-                    let f = &mut *follow;
+        match known.entity(id).map(|e| (e, puppets.get_mut(e))) {
+            Some((_, Ok((Some(mut follow), _)))) => {
+                let f = &mut *follow;
+                // While it changes hands the old keeper's mirror and the new one's may both be here: the newer one counts.
+                let other = f.mirror != mirror;
+                if other && !place.is_added() && mirrors.get(f.mirror).is_ok_and(|m| *m.1 == id && theirs(*m.2, m.6, *side)) {
+                    continue;
+                }
+                f.mirror = mirror;
+                if f.keeper != kept.0 {
+                    // Another clock: the old places say nothing about it.
+                    (f.keeper, f.track, f.play, f.drawn) = (kept.0, Track::default(), Play::default(), None);
+                    f.track.push(*place);
+                } else if place.is_changed() {
                     let before = f.play.0.and_then(|t| f.track.at(t));
                     f.track.push(*place);
                     let after = f.play.0.and_then(|t| f.track.at(t));
@@ -146,15 +134,16 @@ fn arrive(
                     }
                 }
             }
-            // It was ours until now: whoever had it lets go, and it is a puppet from here.
-            Some((entity, Ok(None))) => {
-                commands.entity(entity).try_insert((Puppet { id }, follow(mirror, kept.0, *place)));
-                makes.release.write(Release { entity, to: NET });
+            // Ours until it was given away. One that is not `net` is still ours, and is left alone.
+            Some((entity, Ok((None, owner)))) => {
+                if owner.is_some_and(|o| o.0 == NET) {
+                    commands.entity(entity).try_insert((Puppet { id }, follow(mirror, kept.0, *place)));
+                }
             }
-            known => {
-                // Gone: somebody despawned it. Make it again.
-                if known.is_some() {
-                    book.unbind(id);
+            gone => {
+                // Somebody despawned it. Make it again.
+                if let Some((entity, _)) = gone {
+                    known.forget(entity);
                 }
                 new.push((vehicle.is_none(), id, mirror, kept, *place, person, vehicle));
             }
@@ -162,14 +151,17 @@ fn arrive(
     }
     new.sort_by_key(|n| (n.0, n.1));
     for (_, id, mirror, kept, place, person, vehicle) in new {
+        if known.entity(id).is_some() {
+            continue;
+        }
         let mut at = place.at;
         if let Some((car, _)) = person.and_then(|p| p.seat) {
             // Whoever sits in a car that is not here yet waits, unseen.
-            let Some(body) = book.entity(car).and_then(|e| bodies.get(e).ok()) else { continue };
+            let Some(body) = known.entity(car).and_then(|e| bodies.get(e).ok()) else { continue };
             at = body.at;
         }
         let entity = commands.spawn((Puppet { id }, follow(mirror, kept.0, place))).id();
-        book.bind(id, entity);
+        known.enter(id, entity);
         if let Some(v) = vehicle {
             let (model, paint, keeper) = (v.model.clone(), v.paint, v.keeper);
             makes.car.write(MakeCar { entity, owner: NET, model, paint, keeper, at, yaw: place.yaw, motion: Motion::Guided });
@@ -182,36 +174,43 @@ fn arrive(
 fn follow(mirror: Entity, keeper: u8, place: Place) -> Follow {
     let mut track = Track::default();
     track.push(place);
-    Follow { mirror, keeper, track, play: Play::default(), shift: Shift::default(), drawn: None, fresh: true }
+    Follow { mirror, keeper, track, play: Play::default(), shift: Shift::default(), drawn: None, fresh: true, gone: None }
 }
 
-/// The puppets whose mirrors are gone go too. What this machine has taken over stays, and so does a car with the own player in it.
+/// The puppets whose mirrors stay gone go too. What this machine has taken over stays, and so does a car with the own player in it.
 fn retire(
     mut commands: Commands,
     side: Res<Side>,
-    mut book: ResMut<Book>,
+    time: Res<Time<Real>>,
+    mut known: ResMut<Known>,
     mirrors: Query<Mirror>,
-    puppets: Query<(Entity, &Puppet, &Follow, Option<&Vehicle>, Option<&Person>)>,
+    mut puppets: Query<(Entity, &Puppet, &mut Follow, Option<&Owner>, Option<&Vehicle>, Option<&Person>)>,
     players: Query<(), With<Player>>,
     mut release: MessageWriter<Release>,
 ) {
-    for (entity, puppet, follow, vehicle, person) in &puppets {
-        let still = mirrors.get(follow.mirror).is_ok_and(|m| *m.1 == puppet.id && theirs(*m.2, m.6, *side));
-        if still {
+    let now = time.elapsed_secs_f64();
+    for (entity, puppet, mut follow, owner, vehicle, person) in &mut puppets {
+        if mirrors.get(follow.mirror).is_ok_and(|m| *m.1 == puppet.id && theirs(*m.2, m.6, *side)) {
+            follow.gone = None;
             continue;
         }
-        let taken = *side != Side::Alone && mirrors.iter().any(|m| *m.1 == puppet.id && !theirs(*m.2, m.6, *side));
+        let playing = *side != Side::Alone;
+        let net = owner.is_none_or(|o| o.0 == NET);
+        let taken = playing && (!net || mirrors.iter().any(|m| *m.1 == puppet.id && !theirs(*m.2, m.6, *side)));
         let ridden = vehicle.is_some_and(|v| v.seats.iter().flatten().any(|&who| players.contains(who)));
         if taken || ridden {
-            let street = person.is_some_and(|p| matches!(p.role, Role::Civilian | Role::Criminal));
-            commands.entity(entity).try_remove::<(Puppet, Follow, FriendName)>().try_insert(Motion::Free);
-            release.write(Release { entity, to: if street { "people" } else { "core" } });
-            if !taken {
-                book.unbind(puppet.id);
+            commands.entity(entity).try_remove::<(Puppet, Follow, FriendName)>();
+            if net {
+                let street = person.is_some_and(|p| matches!(p.role, Role::Civilian | Role::Criminal));
+                commands.entity(entity).try_insert(Motion::Free);
+                release.write(Release { entity, to: if street { "people" } else { "core" } });
             }
-        } else {
+            if !taken {
+                known.forget(entity);
+            }
+        } else if !playing || now - *follow.gone.get_or_insert(now) >= GONE {
             commands.entity(entity).try_despawn();
-            book.unbind(puppet.id);
+            known.forget(entity);
         }
     }
 }
@@ -230,20 +229,19 @@ type Guided = (
     Option<&'static Seated>,
     Option<&'static Owner>,
     Option<&'static people::Ways>,
-    Has<Vehicle>,
 );
 
 /// Where every puppet is drawn this frame.
 fn guide(time: Res<Time<Real>>, view: Option<Res<View>>, mut clocks: ResMut<Clocks>, mut puppets: Query<Guided, With<Puppet>>) {
     let (now, dt) = (time.elapsed_secs_f64(), time.delta_secs_f64());
     clocks.0.values_mut().for_each(|c| c.settle(now));
-    for (mut follow, mut body, mut motion, seated, owner, ways, vehicle) in &mut puppets {
+    for (mut follow, mut body, mut motion, seated, owner, ways) in &mut puppets {
         let f = &mut *follow;
         let Some(skew) = clocks.0.get(&f.keeper) else { continue };
         let target = now - skew.offset - skew.behind(f.track.interval());
         let when = f.play.step(target, dt);
         // In a seat, on the way in or out, knocked down here, or taken by somebody here: the game moves it.
-        let ours = seated.is_none() && ways.is_none_or(|w| w.led()) && !(vehicle && owner.is_some_and(|o| o.0 != NET));
+        let ours = seated.is_none() && ways.is_none_or(|w| w.led()) && owner.is_none_or(|o| o.0 == NET);
         let Some(pose) = f.track.at(when).filter(|_| ours) else {
             (f.drawn, f.fresh, f.shift) = (None, false, Shift::default());
             continue;
@@ -273,7 +271,7 @@ pub struct PuppetsPlugin;
 impl Plugin for PuppetsPlugin {
     fn build(&self, app: &mut App) {
         seam::add(app);
-        app.init_resource::<Book>().init_resource::<Clocks>().init_resource::<Clock>().init_resource::<people::Weapons>();
+        app.init_resource::<Known>().init_resource::<Clocks>().init_resource::<Clock>().init_resource::<people::Weapons>();
         app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<Release>();
         app.add_message::<GetIn>().add_message::<GetOut>().add_message::<Teleport>();
         // With `Side::Alone` and no puppet left, nothing of this runs.

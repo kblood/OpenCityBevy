@@ -144,7 +144,7 @@ fn run(app: &mut App, seconds: f64) {
     }
 }
 fn puppet(app: &App, n: u32) -> Entity {
-    app.world().resource::<Book>().entity(id(n)).expect("no puppet")
+    app.world().resource::<Known>().entity(id(n)).expect("no puppet")
 }
 fn get<T: Component + Clone>(app: &App, e: Entity) -> T {
     app.world().get::<T>(e).unwrap_or_else(|| panic!("{e} has no {}", std::any::type_name::<T>())).clone()
@@ -197,9 +197,11 @@ fn a_mirror_gets_a_puppet_that_looks_and_does_as_it_says_and_goes_with_it() {
 
     app.world_mut().despawn(p);
     app.world_mut().despawn(c);
-    run(&mut app, 0.1);
+    run(&mut app, 0.8);
+    assert!(app.world().get_entity(who).is_ok() && app.world().get_entity(what).is_ok(), "they may be changing hands");
+    run(&mut app, 0.4);
     assert!(app.world().get_entity(who).is_err() && app.world().get_entity(what).is_err());
-    assert_eq!(app.world().resource::<Book>().entity(id(1)), None);
+    assert_eq!(app.world().resource::<Known>().entity(id(1)), None);
 }
 
 #[test]
@@ -236,12 +238,55 @@ fn a_thing_that_becomes_ours_stays_and_one_that_becomes_theirs_is_not_made_twice
     run(&mut app, 0.1);
     assert!(app.world().get_entity(car).is_ok() && !has::<Puppet>(&app, car));
     assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("core", Motion::Free));
-    // And given away again: the same entity follows.
+    // And given away again, as the mirrors do it: the same entity follows.
     app.world_mut().despawn(own);
+    change::<Owner>(&mut app, car, |o| o.0 = NET);
     car_mirror(&mut app, 1, Vec3::ZERO);
     run(&mut app, 0.1);
     assert_eq!((puppet(&app, 1), heard(&app).made, get::<Owner>(&app, car).0), (car, 1, NET));
     assert!(has::<Puppet>(&app, car));
+}
+
+#[test]
+fn what_is_not_net_is_ours_and_is_neither_moved_nor_removed() {
+    let mut app = app();
+    let c = car_mirror(&mut app, 1, Vec3::ZERO);
+    let p = person_mirror(&mut app, 2, Vec3::new(5.0, 0.0, 0.0), shown());
+    run(&mut app, 0.2);
+    let (car, who) = (puppet(&app, 1), puppet(&app, 2));
+    for e in [car, who] {
+        change::<Owner>(&mut app, e, |o| o.0 = "core");
+        change::<Motion>(&mut app, e, |m| *m = Motion::Free);
+        change::<Body>(&mut app, e, |b| b.at.z = 3.0);
+    }
+    // Their mirrors linger, and still say something.
+    change::<ShownPerson>(&mut app, p, |s| s.act = Act::Limp);
+    run(&mut app, 0.5);
+    assert_eq!((get::<Act>(&app, who), get::<Body>(&app, who).at.z, get::<Body>(&app, car).at.z), (Act::Move, 3.0, 3.0));
+    app.world_mut().despawn(c);
+    app.world_mut().despawn(p);
+    run(&mut app, 2.0);
+    for e in [car, who] {
+        assert!(app.world().get_entity(e).is_ok() && !has::<Puppet>(&app, e));
+        assert_eq!(get::<Owner>(&app, e).0, "core");
+    }
+}
+
+#[test]
+fn a_new_keeper_with_another_clock_is_followed() {
+    let mut app = app();
+    let old = app.world_mut().spawn((id(1), Kept(1), place(Vec3::ZERO, 900.0), car())).id();
+    run(&mut app, 0.5);
+    let car_is = puppet(&app, 1);
+    let new = app.world_mut().spawn((id(1), Kept(2), place(Vec3::X * 2.0, 3.0), car())).id();
+    run(&mut app, 0.3);
+    app.world_mut().despawn(old);
+    run(&mut app, 1.5);
+    assert_eq!((puppet(&app, 1), heard(&app).made), (car_is, 1));
+    assert!((get::<Body>(&app, car_is).at.x - 2.0).abs() < 1e-3);
+    change::<Place>(&mut app, new, |p| (p.at.x, p.when) = (3.0, 4.6));
+    run(&mut app, 2.0);
+    assert!((get::<Body>(&app, car_is).at.x - 3.0).abs() < 1e-3);
 }
 
 #[test]
@@ -492,7 +537,7 @@ fn drive(road: Road, speed: f32, seconds: f64, jitter: f32, loss: f32, person: b
             }
         }
         app.update();
-        let Some(who) = app.world().resource::<Book>().entity(id(1)) else { continue };
+        let Some(who) = app.world().resource::<Known>().entity(id(1)) else { continue };
         let Some(body) = app.world().get::<Body>(who) else { continue };
         let (s, off) = road.nearest(body.at, along);
         measured += 1;

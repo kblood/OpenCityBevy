@@ -1,7 +1,7 @@
 //! What a puppet person does: what they look like and hold, and getting in and out with the usual motions.
 
-use super::{Book, Follow, FriendName, Mirror, NET, Names, unseen};
-use crate::{protocol::NetId, seam::Friends};
+use super::{Follow, FriendName, Mirror, NET, unseen};
+use crate::{mirrors::Known, protocol::NetId, seam::Friends};
 use bevy::prelude::*;
 use oc_contract::*;
 use oc_figures::wants::Wields;
@@ -85,8 +85,12 @@ pub(super) fn dress(
 ) {
     for (who, follow, mut person, mut owner, health, wields, pastime, name, dead, ways) in &mut people {
         let Some(shown) = mirrors.get(follow.mirror).ok().and_then(|m| m.4) else { continue };
-        // A crowd that was handed one of them, say after a car was taken, does not keep them.
-        owner.set_if_neq(Owner(NET));
+        // A crowd that was handed one of them, say after a car was taken, does not keep them. Any other owner has taken them over.
+        if owner.0 == "people" {
+            owner.0 = NET;
+        } else if owner.0 != NET {
+            continue;
+        }
         if (person.role, person.seed) != (shown.role, shown.seed) {
             (person.role, person.seed) = (shown.role, shown.seed);
         }
@@ -144,6 +148,7 @@ type Acting = (
     &'static mut Motion,
     Option<&'static Seated>,
     Option<&'static mut Visibility>,
+    &'static Owner,
 );
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -156,7 +161,7 @@ pub(super) struct Asks<'w> {
 pub(super) fn act(
     time: Res<Time<Real>>,
     view: Option<Res<View>>,
-    book: Res<Book>,
+    known: Res<Known>,
     mirrors: Query<Mirror>,
     cars: Query<&Body, With<Vehicle>>,
     mut people: Query<Acting, With<Person>>,
@@ -164,10 +169,13 @@ pub(super) fn act(
 ) {
     let dt = time.delta_secs();
     let view = view.as_deref();
-    for (who, follow, mut ways, body, mut act, mut walk, mut motion, seated, visibility) in &mut people {
+    for (who, follow, mut ways, body, mut act, mut walk, mut motion, seated, visibility, owner) in &mut people {
+        if owner.0 != NET {
+            continue;
+        }
         let Some(shown) = mirrors.get(follow.mirror).ok().and_then(|m| m.4) else { continue };
         let want = shown.seat;
-        let car = want.and_then(|(id, _)| book.entity(id)).and_then(|e| cars.get(e).ok().map(|b| (e, b)));
+        let car = want.and_then(|(id, _)| known.entity(id)).and_then(|e| cars.get(e).ok().map(|b| (e, b)));
         let settled = match (want, seated) {
             (None, None) => true,
             (Some((_, seat)), Some(s)) => car.is_some_and(|c| c.0 == s.car) && seat == s.seat,

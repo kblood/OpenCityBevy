@@ -32,6 +32,9 @@ pub(super) fn dress(
         } else {
             taken.remove(&entity);
         }
+        if owner.0 != NET {
+            continue;
+        }
         let Some(shown) = mirrors.get(follow.mirror).ok().and_then(|m| m.5) else { continue };
         macro_rules! keep {
             ($($field:ident),*) => {$(
