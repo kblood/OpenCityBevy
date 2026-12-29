@@ -44,8 +44,9 @@ the arrival rule) and in `src/lives.rs` (loading the cities and the F10 debug li
   along their walk.
 - In `oc-people::population`, visitors come first. Strangers only fill what the usual crowd is still missing. A visitor
   appears only where the eye cannot see, as strangers already do.
-- A visitor walks its route. When it reaches the last link's end and nobody sees it, it is removed and counted as gone. If it
-  reaches the door while in sight it stops (idle) until it is out of sight, then goes.
+- A visitor walks its route. When it reaches the end of the last link and nobody sees it, it is removed. If it arrives
+  while in sight, its route is cleared and it stays in the street until it is out of sight. Holding it still in view is not yet
+  checked in the game: the mind may still wander off, so the door is not yet reliable.
 - The dead stay dead: a visitor who dies adds its number to a set. The set is saved under the key `lives.dead` in the save
   parts, and visitors in that set never come back.
 - F10 logs the nearest resident out of doors within 60 m: their name, age, home, job, and where they are now.
