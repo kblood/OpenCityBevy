@@ -13,7 +13,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Role, Seated, Town, Vehicle, View};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Pitch, Role, Seated, Town, Vehicle, View};
 
 const PATROLS: usize = 2;
 /// How far a car may be from the lane it drives on and still be on it.
@@ -1096,9 +1096,14 @@ fn blocked(p: &Police, solids: &Solids, me: Entity, body: &Body, way: f32) -> bo
 }
 
 /// Moves the cars that follow their path.
-pub fn roll(clock: Res<Clock>, town: Res<Town>, police: Res<Police>, mut units: Query<(&mut Body, &mut Unit, &Motion)>) {
+pub fn roll(
+    clock: Res<Clock>,
+    town: Res<Town>,
+    police: Res<Police>,
+    mut units: Query<(&mut Body, &mut Unit, &Motion, Option<&mut Pitch>)>,
+) {
     let dt = clock.dt;
-    for (mut body, mut unit, motion) in &mut units {
+    for (mut body, mut unit, motion, pitch) in &mut units {
         if *motion != Motion::Guided || dt <= 0.0 {
             continue;
         }
@@ -1127,6 +1132,9 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, police: Res<Police>, mut units: 
             continue;
         }
         let (road, grade) = police.roads.road_at(at, body.at.y, ROAD_REACH);
+        if let Some(mut pitch) = pitch {
+            pitch.0 = grade.atan();
+        }
         unit.speed = climbed(unit.speed, speed, grade, dt);
         let y = road_floor(road, town.solids.ground(at, body.at.y + 0.6, 0.0));
         let v = (at - from) / dt;

@@ -21,6 +21,7 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use glam::Vec2;
 use oc_city::collide::Obb;
+use oc_contract::Pitch;
 use oc_contract::*;
 use oc_platform::time::Instant;
 use std::{collections::BTreeMap, time::Duration};
@@ -1429,7 +1430,12 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
 }
 
 /// Writes where the guided cars are.
-fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut cars: Query<(&mut Body, &Motion), With<Vehicle>>) {
+fn place(
+    mut traffic: ResMut<Traffic>,
+    clock: Res<Clock>,
+    town: Res<Town>,
+    mut cars: Query<(&mut Body, &Motion, Option<&mut Pitch>), With<Vehicle>>,
+) {
     if clock.dt <= 0.0 {
         return;
     }
@@ -1439,7 +1445,7 @@ fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut c
         if let State::Stands { since } = a.state {
             // It has just come to a stop.
             if since == clock.seconds
-                && let Ok((mut body, _)) = cars.get_mut(a.car)
+                && let Ok((mut body, _, _)) = cars.get_mut(a.car)
             {
                 body.velocity = Vec3::ZERO;
             }
@@ -1447,7 +1453,7 @@ fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut c
         }
         if let (State::Lot, Some(trip)) = (a.state, &a.trip) {
             let ((at, forward), velocity) = (trip.pose(), trip.velocity());
-            if let Ok((mut body, Motion::Guided)) = cars.get_mut(a.car) {
+            if let Ok((mut body, Motion::Guided, _)) = cars.get_mut(a.car) {
                 // It climbs the kerb with one axle after the other.
                 let axle = |by: f32| town.solids.ground(at + forward * by, a.y + 0.6, 0.2);
                 let up = (axle(1.3) + axle(-1.3)) / 2.0 - a.y;
@@ -1459,7 +1465,10 @@ fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut c
             continue;
         }
         let State::Lane(id) = a.state else { continue };
-        if let (Some(c), Ok((mut body, Motion::Guided))) = (street.car(id), cars.get_mut(a.car)) {
+        if let (Some(c), Ok((mut body, Motion::Guided, pitch))) = (street.car(id), cars.get_mut(a.car)) {
+            if let Some(mut pitch) = pitch {
+                pitch.0 = c.pitch;
+            }
             a.y = road_floor(c.y, town.solids.ground(c.at, a.y + 0.6, 0.2));
             body.at = Vec3::new(c.at.x, a.y, c.at.y);
             body.yaw = c.forward.x.atan2(c.forward.y);

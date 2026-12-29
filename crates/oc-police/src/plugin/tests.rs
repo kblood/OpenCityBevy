@@ -43,6 +43,7 @@ fn stand_in(
         let half = Vec3::new(0.3, 0.9, 0.3);
         commands.entity(m.entity).insert((
             Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half },
+            oc_contract::Pitch::default(),
             Person { role: m.role, seed: m.seed },
             (Walk::default(), Act::Move, Owner(m.owner), Health { now: 100.0, full: 100.0, armour: 0.0 }),
         ));
@@ -52,6 +53,7 @@ fn stand_in(
         let vehicle = Vehicle { model: m.model.clone(), paint: m.paint, keeper: m.keeper, shape: 1.0, ..Vehicle::default() };
         commands.entity(m.entity).insert((
             Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half },
+            oc_contract::Pitch::default(),
             vehicle,
             m.motion,
             Pedals::default(),
