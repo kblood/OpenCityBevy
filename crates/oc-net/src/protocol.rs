@@ -160,9 +160,41 @@ pub enum Word {
     /// The sender is wanted, with so many stars; the others show it beside the name.
     Stars(u8),
     Chat(String),
+    /// To the host: money from the sender's purse into that player's.
+    Give {
+        to: u8,
+        amount: i64,
+    },
+    /// To the host: moved from cash into the account of the sender's purse, or out of it when negative.
+    Banked {
+        amount: i64,
+    },
+    /// From the host: the score of the game being played, empty when there is none.
+    Score {
+        rows: Vec<(u8, String)>,
+        seconds_left: Option<f32>,
+    },
 }
 
-/// The host's, the same for everybody.
+/// What is played. Races, robbers, deathmatch, most money and hot car come later, each as a new one here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    /// Everybody does as they like.
+    #[default]
+    Free,
+}
+
+/// The rules of the game, chosen by the host. On a guest it is what the host last said.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rules {
+    /// All use the host's purse. Without it everybody has their own, and the host keeps them all.
+    pub shared_purse: bool,
+    /// Players can hurt each other.
+    pub friendly_fire: bool,
+    pub mode: Mode,
+}
+
+/// The host's, the same for everybody but the purse.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SharedState {
     pub clock: f64,
@@ -170,6 +202,8 @@ pub struct SharedState {
     pub hour: f32,
     /// rain, fog, cloud, wet, wind x, wind z, snow, cover, cold: as in `Weather`.
     pub weather: [f32; 9],
+    pub rules: Rules,
+    /// The purse of whoever this is sent to.
     pub cash: i64,
     pub account: i64,
     /// The goal on the screen, seconds left, and how many of how many.
