@@ -372,5 +372,5 @@ play/end-a-pinch-of-salt.txt 600
 play/end-dead-centre.txt 600
 play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
-play/build-buy.txt 600
-play/build-house.txt 240
+play/build-buy.txt 300
+play/build-house.txt 300
