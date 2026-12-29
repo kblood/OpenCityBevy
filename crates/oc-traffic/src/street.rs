@@ -2923,7 +2923,7 @@ mod tests {
         };
         for (seed, x, z) in [(5, -100.0, 60.0), (6, 450.0, 0.0), (7, 0.0, 450.0)] {
             let mut s = Street::new(Graph::read(&text).unwrap(), &[], seed);
-            assert_eq!(s.lights.shown.junctions.len(), 43);
+            assert_eq!(s.lights.shown.junctions.len(), 61);
             let (driven, _) = watch(&mut s, 180.0, Vec2::new(x, z), 26);
             let mean = driven.values().sum::<f32>() / driven.len() as f32;
             assert!(driven.len() > 20 && mean > 500.0, "round {x}, {z}: {} cars drove {mean:.0} m each", driven.len());

@@ -541,7 +541,8 @@ mod tests {
             let h = house(r, (r.low + r.high) / 2.0).unwrap();
             !nav::clear(&solids, Vec3::new(h.outside.x, r.floor, h.outside.y), h.inside, &[])
         };
-        let closed: Vec<&str> = rooms.iter().filter(shut).map(|r| r.name).collect();
+        // A flat up in a tower is reached by its lift and has no door to the street.
+        let closed: Vec<&str> = rooms.iter().filter(|r| !r.doors.is_empty()).filter(shut).map(|r| r.name).collect();
         // Past the test's own capture: whoever adds a room looks here.
         let _ = writeln!(std::io::stderr(), "rooms officers do not get into: {closed:?} of {}", rooms.len());
         assert!(closed.len() * 4 < rooms.len(), "{closed:?}");
