@@ -222,7 +222,7 @@ pub fn crane(plot: &Plot) -> [Part; 2] {
 }
 
 /// Where worker `i` stands: on the driveway strip, before the front of the house, so it is always open ground.
-fn spot(plot: &Plot, i: usize) -> [f32; 2] {
+pub fn spot(plot: &Plot, i: usize) -> [f32; 2] {
     let u = if i.is_multiple_of(2) { -1.2 } else { 1.2 };
     [u, -plot.deep / 2.0 + 0.6 + (i / 2) as f32 * 1.6]
 }

@@ -8,12 +8,14 @@ use crate::{
     frame,
     plots::{PLOTS, Plot},
     save::Save,
-    shape::Part,
+    shape::{self, Part, VAN_C},
+    stages::{self, spot},
     wants,
     yard::{self, Line, Pick},
 };
 use bevy::prelude::*;
 use oc_contract::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the plugin keeps, by key, in the save.
 const KEY: &str = "build";
@@ -25,12 +27,25 @@ const REACH: f32 = 4.0;
 const LEAVES: f32 = 8.0;
 const SIGN_COLOUR: u32 = 0xd9b13c;
 const POST_COLOUR: u32 = 0x33383c;
+const OUTLINE_COLOUR: u32 = 0xf2e7a0;
+const WORKER_COLOUR: u32 = 0xf2c230;
+/// Work-minutes done for each second of game time while the crew is on the plot. A guess to tune.
+const WORK_PER_SECOND: f32 = 1.0;
+/// The crew's day: from 07:00 to 18:00, as the game's hour.
+const DAY_START: f32 = stages::START_HOUR as f32;
+const DAY_END: f32 = 18.0;
+/// Metres a second for the van and for a person on foot.
+const VAN_SPEED: f32 = 8.0;
+const WALK_SPEED: f32 = 1.4;
+/// How far off the plot the van comes from and goes back to, so that it is never in sight when it appears.
+const VAN_OUT: f32 = 40.0;
+const WORKER_SIZE: Vec3 = Vec3::new(0.5, 1.7, 0.5);
 
 pub struct BuildPlugin;
 impl Plugin for BuildPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<wants::Blocks>().init_resource::<Yard>();
-        app.add_systems(Update, (signs, sign_and_menu).chain().after(Phase::Think).before(Phase::Move));
+        app.add_systems(Update, (signs, sign_and_menu, work, boxes, crew, saves).chain().after(Phase::Think).before(Phase::Move));
     }
 }
 
@@ -41,6 +56,12 @@ pub struct Yard {
     pub open: Option<Open>,
     /// Whether every sign has been sent to the boxes.
     pub signs: bool,
+    /// What was last sent for each plot, so that a box is sent again only when it changes.
+    pub drawn: BTreeMap<usize, Vec<Part>>,
+    /// The plot whose outline is drawn, while its menu is on the build page.
+    pub outline: Option<usize>,
+    /// Work-minutes not yet counted, as the clock moves on by fractions of a minute.
+    pub carry: f32,
 }
 
 /// The menu on one plot: the page, the row chosen, and the build being put together (which is the build on the plot at first).
@@ -224,6 +245,226 @@ fn close(yard: &mut Yard, menu: &mut Menu, pressed: &mut Pressed) {
     pressed.just.clear();
 }
 
+/// What stands on a plot now: the build, or the part of the work that is up at this minute. The van is left out, since it is
+/// a crew member, not part of the house.
+pub fn standing(save: &Save, plot: &Plot) -> Vec<Part> {
+    match save.scene(plot) {
+        Some(scene) => {
+            let van = stages::van(plot);
+            scene.standing.into_iter().map(|p| p.part).chain(scene.machines.into_iter().filter(|m| *m != van)).collect()
+        }
+        None => shape::shape(plot, &save.build(plot)).parts().cloned().collect(),
+    }
+}
+
+/// Counts the work on the plots while the crew is on the clock. Only the game's day counts.
+fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
+    if !(DAY_START..DAY_END).contains(&clock.hour) || clock.dt <= 0.0 {
+        return;
+    }
+    yard.carry += clock.dt * WORK_PER_SECOND;
+    let whole = yard.carry.floor();
+    if whole < 1.0 {
+        return;
+    }
+    yard.carry -= whole;
+    let minutes = whole as u32;
+    for plot in PLOTS.iter() {
+        yard.save.work(plot, minutes);
+    }
+}
+
+/// Sends the boxes of each plot whose standing parts have changed, and the outline while the build page is open.
+/// A box is sent only when it changes, so the boxes change only at the end of a step.
+fn boxes(mut yard: ResMut<Yard>, mut out: MessageWriter<wants::Blocks>) {
+    for (i, plot) in PLOTS.iter().enumerate() {
+        let parts = standing(&yard.save, plot);
+        if yard.drawn.get(&i) == Some(&parts) {
+            continue;
+        }
+        let blocks = parts.iter().map(|p| block(plot, p)).collect();
+        out.write(wants::Blocks { key: format!("build/{}", plot.id), blocks });
+        yard.drawn.insert(i, parts);
+    }
+    let outline = yard.open.as_ref().filter(|o| o.page == Page::Build).map(|o| o.plot);
+    if outline != yard.outline {
+        if let Some(old) = yard.outline {
+            out.write(wants::Blocks { key: format!("build/outline/{}", PLOTS[old].id), blocks: Vec::new() });
+        }
+        if let Some(new) = outline {
+            let plot = &PLOTS[new];
+            let blocks = frame::outline(plot, OUTLINE_COLOUR).iter().map(|p| block(plot, p)).collect();
+            out.write(wants::Blocks { key: format!("build/outline/{}", plot.id), blocks });
+        }
+        yard.outline = outline;
+    }
+}
+
+/// A van or a worker on a plot. It walks to `to` at `speed`, and when it has come to a stop after leaving, it is gone.
+/// The root draws it as a box of `size` and `colour`.
+#[derive(Component, Clone, Debug)]
+pub struct Crew {
+    pub plot: usize,
+    pub kind: Kind,
+    pub to: Vec3,
+    pub speed: f32,
+    pub leaving: bool,
+    pub size: Vec3,
+    pub colour: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Van,
+    Worker(usize),
+}
+
+/// The world point of a plot's `u` and `v`, on the ground.
+fn ground(plot: &Plot, uv: [f32; 2]) -> Vec3 {
+    let p = plot.at(uv[0], uv[1]);
+    Vec3::new(p.x, 0.0, p.y)
+}
+
+/// Where the van is parked, and where it comes from: the parking spot moved `VAN_OUT` metres back along the plot's `v`.
+fn van_spots(plot: &Plot) -> (Vec3, Vec3) {
+    let van = stages::van(plot);
+    let (u, v) = ((van.min[0] + van.max[0]) / 2.0, (van.min[2] + van.max[2]) / 2.0);
+    (ground(plot, [u, v]), ground(plot, [u, v - VAN_OUT]))
+}
+
+/// The crew on the plots: the van while work is up, and one worker for each the stage needs. The van comes in from off the
+/// plot, the workers get out once it has stopped, and at the end of the day all of them walk away and are gone.
+fn crew(mut commands: Commands, clock: Res<Clock>, yard: Res<Yard>, mut members: Query<(Entity, &mut Crew, &mut Transform)>) {
+    let working = (DAY_START..DAY_END).contains(&clock.hour);
+    let mut has_van = BTreeSet::new();
+    let mut arrived = BTreeSet::new();
+    let mut has_worker = BTreeSet::new();
+    let mut crew_wanted = BTreeMap::new();
+    for (i, plot) in PLOTS.iter().enumerate() {
+        if let Some(scene) = yard.save.scene(plot).filter(|_| working) {
+            crew_wanted.insert(i, scene.workers.len());
+        }
+    }
+    for (_, crew, transform) in members.iter_mut() {
+        if crew.leaving {
+            continue;
+        }
+        match crew.kind {
+            Kind::Van => {
+                has_van.insert(crew.plot);
+                if transform.translation.distance(crew.to) < 0.05 {
+                    arrived.insert(crew.plot);
+                }
+            }
+            Kind::Worker(k) => {
+                if crew_wanted.get(&crew.plot).is_some_and(|n| k < *n) {
+                    has_worker.insert((crew.plot, k));
+                }
+            }
+        }
+    }
+    // Whatever is not wanted any more walks away: the van to where it came from, the workers to the van.
+    for (_, mut crew, _) in members.iter_mut() {
+        if crew.leaving {
+            continue;
+        }
+        let wanted = match crew.kind {
+            Kind::Van => crew_wanted.contains_key(&crew.plot),
+            Kind::Worker(k) => crew_wanted.get(&crew.plot).is_some_and(|n| k < *n),
+        };
+        if !wanted {
+            let (van_at, van_from) = van_spots(&PLOTS[crew.plot]);
+            crew.leaving = true;
+            crew.to = match crew.kind {
+                Kind::Van => van_from,
+                Kind::Worker(_) => van_at,
+            };
+            crew.speed = if crew.kind == Kind::Van { VAN_SPEED } else { WALK_SPEED };
+        }
+    }
+    // Move, and go once a leaving member has got to its place.
+    for (entity, crew, mut transform) in members.iter_mut() {
+        let delta = crew.to - transform.translation;
+        let step = crew.speed * clock.dt;
+        if delta.length() <= step.max(0.05) {
+            transform.translation = crew.to;
+            if crew.leaving {
+                commands.entity(entity).despawn();
+            }
+        } else {
+            transform.translation += delta.normalize() * step;
+            transform.rotation = Quat::from_rotation_y(delta.x.atan2(delta.z));
+        }
+    }
+    // New members: the van when there is none, and workers once the van has stopped at the kerb.
+    for (&i, &n) in crew_wanted.iter() {
+        let plot = &PLOTS[i];
+        let (van_at, van_from) = van_spots(plot);
+        if !has_van.contains(&i) {
+            let size = frame::placed(plot, &stages::van(plot)).size;
+            commands.spawn((
+                Crew {
+                    plot: i,
+                    kind: Kind::Van,
+                    to: van_at,
+                    speed: VAN_SPEED,
+                    leaving: false,
+                    size: Vec3::from_array(size),
+                    colour: VAN_C,
+                },
+                Transform::from_translation(van_from),
+            ));
+        }
+        if arrived.contains(&i) {
+            for k in 0..n {
+                if !has_worker.contains(&(i, k)) {
+                    let to = ground(plot, spot(plot, k));
+                    commands.spawn((
+                        Crew {
+                            plot: i,
+                            kind: Kind::Worker(k),
+                            to,
+                            speed: WALK_SPEED,
+                            leaving: false,
+                            size: WORKER_SIZE,
+                            colour: WORKER_COLOUR,
+                        },
+                        Transform::from_translation(van_at),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+/// Saves the build with the rest of the game, and loads it back. Loading starts the drawing afresh.
+fn saves(
+    mut commands: Commands,
+    mut yard: ResMut<Yard>,
+    mut parts: ResMut<SaveParts>,
+    mut saving: MessageReader<Saving>,
+    mut restored: MessageReader<Restored>,
+    crew_members: Query<Entity, With<Crew>>,
+) {
+    if saving.read().count() > 0 {
+        if yard.save.plots.is_empty() {
+            parts.0.remove(KEY);
+        } else if let Ok(value) = serde_json::to_value(&yard.save) {
+            parts.0.insert(KEY.into(), value);
+        }
+    }
+    if restored.read().count() > 0 {
+        yard.save = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        yard.open = None;
+        yard.drawn.clear();
+        yard.outline = None;
+        yard.carry = 0.0;
+        for entity in crew_members.iter() {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +487,8 @@ mod tests {
             .init_resource::<Clock>()
             .init_resource::<SaveParts>()
             .add_message::<Notice>()
+            .add_message::<Saving>()
+            .add_message::<Restored>()
             .add_plugins(BuildPlugin);
         let s = frame::sign_spot(&PLOTS[cellar()]);
         app.world_mut().spawn((Player, Body { at: Vec3::new(s[0], 0.0, s[1]), ..default() }));
@@ -318,5 +561,81 @@ mod tests {
             assert_eq!(nearest(s, REACH), Some(i), "{}", p.id);
         }
         assert_eq!(nearest(Vec2::new(100_000.0, 0.0), REACH), None);
+    }
+
+    fn candidate() -> Build {
+        Build { shell: Some(Shell::S), roof: Some(Roof::Flat), ..Build::default() }
+    }
+
+    /// Owns the plot and starts the work on it, as the menu does, without the menu.
+    fn start_job(app: &mut App) {
+        let plot = PLOTS[cellar()];
+        let mut yard = app.world_mut().resource_mut::<Yard>();
+        yard.save.buy(&plot);
+        yard.save.start(&plot, candidate()).expect("the work starts");
+    }
+
+    fn crew_now(app: &mut App) -> Vec<Crew> {
+        let mut q = app.world_mut().query::<&Crew>();
+        q.iter(app.world()).cloned().collect()
+    }
+
+    fn run_clock(app: &mut App, hour: f32, dt: f32, updates: usize) {
+        for _ in 0..updates {
+            {
+                let mut clock = app.world_mut().resource_mut::<Clock>();
+                clock.hour = hour;
+                clock.dt = dt;
+            }
+            app.update();
+        }
+    }
+
+    #[test]
+    fn the_boxes_change_only_when_a_step_ends() {
+        let plot = &PLOTS[cellar()];
+        let work = stages::plan(plot, &Build::default(), &candidate());
+        let mut before = standing_at(plot, &work, 0);
+        for m in 1..=work.minutes {
+            let now = standing_at(plot, &work, m);
+            if now != before {
+                assert!(work.steps.iter().any(|s| s.start + s.minutes == m), "the boxes changed at minute {m}, which is no step's end");
+            }
+            before = now;
+        }
+    }
+
+    fn standing_at(plot: &Plot, work: &stages::Plan, minute: u32) -> Vec<Part> {
+        stages::scene_at(plot, work, minute).standing.into_iter().map(|p| p.part).collect()
+    }
+
+    #[test]
+    fn the_van_comes_in_at_seven_and_the_crew_goes_at_six() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 6.5, 0.1, 20);
+        assert!(crew_now(&mut app).is_empty(), "nothing comes before the day starts");
+        run_clock(&mut app, 8.0, 0.1, 100);
+        let crew = crew_now(&mut app);
+        assert!(crew.iter().any(|c| c.kind == Kind::Van), "the van is on the plot");
+        assert!(crew.iter().any(|c| matches!(c.kind, Kind::Worker(_))), "the workers are out");
+        run_clock(&mut app, 18.5, 0.1, 900);
+        assert!(crew_now(&mut app).is_empty(), "everyone has gone by six");
+    }
+
+    #[test]
+    fn the_save_comes_back_as_it_went_out() {
+        let mut app = world();
+        start_job(&mut app);
+        app.world_mut().write_message(Saving);
+        app.update();
+        let plot = PLOTS[cellar()];
+        assert!(app.world().resource::<SaveParts>().0.contains_key(KEY), "the build is put with the save");
+        app.world_mut().resource_mut::<Yard>().save = Save::default();
+        app.world_mut().write_message(Restored);
+        app.update();
+        let yard = app.world().resource::<Yard>();
+        assert!(yard.save.owned(&plot), "the plot is still ours after loading");
+        assert!(yard.save.plots[plot.id].job.is_some(), "the work is still under way");
     }
 }
