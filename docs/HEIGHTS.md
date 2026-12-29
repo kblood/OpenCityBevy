@@ -52,14 +52,16 @@ This lists what the traffic, police, people and core code do with height today, 
 
 | Where | What assumes flat ground | On a slope | Under or over a bridge | State |
 |---|---|---|---|---|
-| `nav.rs:26` | Direction `Vec3::new(way.x, 0.0, way.y)`: horizontal only | A police car on a hill steers as if flat | Ray test at `from + Y*h` uses fixed heights `h` and passes under a bridge | Open |
+| `nav.rs:26` | Direction `Vec3::new(way.x, 0.0, way.y)`: horizontal only | Steering is planar; the car follows its road's height through `roll`, so the route still climbs | Ray test at `from + Y*h` uses fixed heights `h` and passes under a bridge | Open for nav; driving is fixed |
 | `nav.rs:57` | `search.from.y` used as the height for every corner | Corners on a slope are checked at the start height | Corners on a bridge are checked at the start height | Open |
 | `nav.rs:132`–`194` | Test scene at height 0 | No slope test | No bridge test | Open |
 | `chase.rs:316` | `suspect.at.y += going * dt`: this is the planar `Vec2` `.y` (z), not height | Not a height bug | Not a height bug | No change needed; the name is misleading |
-| `roads.rs` | Road network is planar `Path`s without heights | A patrol car has no height to follow | A car on a bridge and one beneath share the same path | Open: the police road graph reads `graph.json` only for plan points |
-| `walks.rs:513` | Officer feet at `world.ground(p, 1.0, 0.0)` | An officer on a slope is placed at the ground beside the walk | An officer on a bridge walk is placed at the ground below | Open |
+| `roads.rs` | Road network was planar | A patrol car now follows the lane's height and grade (`Path::raised`, `road_at`) | `road_at` picks the lane on the car's own level (within `LEVEL`), so a bridge and the road beneath stay apart | Fixed |
+| `units.rs` `roll` | Patrol speed ignored slopes | Uphill loses acceleration (`climbed`, `CLIMB`); `Pitch` is set to `atan(grade)` | Patrol on a bridge keeps the deck height | Fixed |
+| `officers.rs` `reach_distance` | Reach was planar | A deck above the officer is out of reach from below (`planar.hypot(up)` when more than 3 m apart) | Same | Fixed |
+| `walks.rs:513` | Officer feet at `world.ground(p, 1.0, 0.0)` | An officer on a slope is placed at the ground beside the walk | An officer on a bridge walk is placed at the ground below | Open: walks are planar and the shared test town has no walk section |
 | `plugin.rs:818` | Helicopter `flies` uses ground at `at.y + 0.5`, margin 0 | Fine for flying | Fine | No change needed |
-| `plugin.rs:840` | Deep-water test uses `ground` at `at.y + 0.6` | Fine | A bridge over water: the deep test uses ground under the deck | Open for bridges |
+| `plugin.rs:840` | Deep-water test uses `ground` at `at.y + 0.6` | Fine | A bridge over water: the deep test uses ground under the deck | Open for bridges (the test town has a water bridge; police code does not read it yet) |
 | `heli.rs` | Altitude already exists | Fine | Fine | No change needed |
 
 ## People (`crates/oc-people`)
@@ -92,14 +94,36 @@ This lists what the traffic, police, people and core code do with height today, 
 
 ## Drawing pitch
 
-`Body` has no `pitch`, so the car mesh is drawn flat while the simulation puts its wheels on the slope. On an 8% slope, a 4.2 m bus is 0.168 m off the road at its rear wheel when drawn flat. The branch test checks the pitched wheel positions in the simulation (within 0.15 m), so the simulation is right; the drawing is not. Adding `pitch` to `Body` touches about 36 call sites, so it is left for a separate change.
+`Pitch` (`crates/oc-contract/src/lib.rs`) is an optional component: nose-up angle in radians, uphill positive. A body without it is drawn level, exactly as before, so flat towns draw the same. `place_transforms` (`src/core.rs`) applies it through `Pitch::rotation(yaw, pitch)`; with no pitch that is the plain yaw rotation. Traffic (`place()`) sets it from the car's `pitch`; police (`units::roll`) sets it to `atan(grade)`. Car spawns insert `Pitch::default()`. No existing body needed a new field, so the 36 call sites are unchanged.
+
+Tests: `Pitch::rotation` gives the plain yaw rotation at zero pitch and tilts the nose up on a slope, with the horizontal heading kept (`oc-contract` `pitch_tests`).
+
+## Citymesh (`src/citymesh.rs`), not changed
+
+Static boxes are placed with `Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch)` (~lines 143 and 589), so boxes can already be tilted. Road meshes are not: a road is drawn at plan height, so on a slope the road surface sits at the height of its plan point, not along the lane's height.
+
+To draw a sloping road, citymesh needs:
+1. Road vertices with `y` from the lane (`Path::height(s)`), and the grade for the normal, instead of a flat strip.
+2. The same heights for kerbs, lane markings and the pavement, or they float or sink on the slope.
+3. Bridge decks drawn at their own height (`bridge` ring y 6 in the shared test town), with the road beneath drawn at 0, and no mesh joining the two.
+4. Nothing else in the simulation changes: the heights are already in `graph.json`.
+
+## Pedestrians (`crates/oc-people`), not changed
+
+Left alone: `lane/lives` and `lane/coop-join` are changing `oc-people`. What (c) needs, in order:
+1. Heights on walk nodes in `graph.json` (the walk links are currently planar).
+2. `Link` (`streets.rs:40`) carries a height per end; `stage` and `nearest` (`streets.rs:332`, `:362`) choose the link by level, not plan distance alone.
+3. `mind.y` (`plugin.rs` ~415) is fixed at spawn; it has to follow the link's height.
+4. `on_road` (`streets.rs:316`), `plugin.rs:249` (`off_road && body.at.y < 3.0`) and `plugin.rs:830` (`e.to.y < at.y + 6.0`) compare heights against fixed values; they need the road height.
+5. Avoidance and crowd checks are planar; they need the same level filter as traffic (`LEVEL`).
+6. A test that a pedestrian crosses the water bridge at 6 m, and a flat-town hash proof as for traffic.
 
 ## Not done in this lane
 
-- Police cars: the road graph is still planar; the chase and nav code is still flat. No slope or bridge test for police.
-- Pedestrians: the pavement network is planar; no bridge crossing test.
-- Officers on foot: `walks.rs:513` still places feet at the ground, not the walk's height.
-- Lots: `plugin.rs` `place()` lot branch, `lot.rs` car park entry.
-- `plugin.rs` ~479, ~494, ~503 (person and dead-body height thresholds), and ~1253–1397 (sight eye heights).
+- Officers on foot: `walks.rs:513` still places feet at the ground, not the walk's height; no walk section in the shared test town.
+- Lots: `plugin.rs` `place()` lot branch (kerb climb uses `ground` only) and `lot.rs` car park entry.
+- Police navigation: `nav.rs` steers in plan and its ray test uses fixed heights; no bridge route test.
+- Pedestrians: see the section above.
+- `plugin.rs` ~479, ~494, ~503 (person and dead-body height thresholds) and ~1253–1397 (sight eye heights).
 - `street.rs` `populate`, `surplus`, `thin`, `put`, `stands_past`, `stand_off` and `graph.rs` `nearest`: plan-only.
-- Water bridge in the test town: only the `road_floor` unit test covers water.
+- Water bridge in the test town: only the `road_floor` unit test and the traffic bridge test cover it.
