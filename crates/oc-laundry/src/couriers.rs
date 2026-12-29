@@ -139,7 +139,7 @@ impl Laundry {
         }
         self.places[p].pool -= amount;
         let front_id = self.fronts[f].id.clone();
-        let mut events = Vec::new();
+        let mut events = vec![Event::Sent { from: route.from.clone(), to: route.to.clone(), dirty: amount, courier: !by_player }];
         if !by_player && sight.patrols.contains(&front_id) {
             let stop_chance = self.fronts[f].heat > STOP_HEAT;
             self.fronts[f].heat = (self.fronts[f].heat + SEEN_HEAT).min(100);

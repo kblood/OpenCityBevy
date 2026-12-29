@@ -153,6 +153,8 @@ pub enum Event {
     Produced { place: String, amount: i64, full: bool },
     /// A wash: `clean` goes to the account at once.
     Washed { front: String, dirty: i64, clean: i64, loss: i64 },
+    /// A route starts: a courier or the player drives it with `dirty` in the bag. The world acts it out where the player can see it.
+    Sent { from: String, to: String, dirty: i64, courier: bool },
     /// A patrol stopped a courier and took the bag.
     Stopped { front: String, dirty: i64 },
     /// A rival took the bag.

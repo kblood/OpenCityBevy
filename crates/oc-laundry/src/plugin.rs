@@ -29,6 +29,11 @@ const PATROL_ID: u32 = 1;
 #[derive(Resource, Default)]
 pub struct Laundering(pub Laundry);
 
+/// What the rules sent out since the world last looked: a route that starts ([`Event::Sent`]) and the stages of a raid
+/// ([`Event::Raid`]). `src/join/laundry_runs.rs` takes them out and acts them out.
+#[derive(Resource, Default)]
+pub struct Outbound(pub Vec<Event>);
+
 /// Where the player is, as the world knows it: the hideout whose ground they stand on, if any. The join writes it.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct Presence {
@@ -89,6 +94,7 @@ impl Plugin for LaundryPlugin {
             .init_resource::<Laundering>()
             .init_resource::<Clockwork>()
             .init_resource::<Presence>()
+            .init_resource::<Outbound>()
             .init_resource::<Screen>()
             .init_resource::<Book>();
         app.add_systems(Update, clock_steps.in_set(Phase::React).run_if(town));
@@ -121,7 +127,7 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
     Some(match event {
         Event::Owned { name, .. } => format!("{name} is yours. It makes dirty money every day."),
         Event::Produced { place, full: true, .. } => format!("{} is full. It waits until you empty it.", name_of(l, place)),
-        Event::Produced { .. } | Event::Idle { .. } | Event::Wages { .. } | Event::Burned { .. } => return None,
+        Event::Produced { .. } | Event::Idle { .. } | Event::Wages { .. } | Event::Burned { .. } | Event::Sent { .. } => return None,
         Event::Washed { front, dirty, clean, loss } => {
             format!(
                 "{}: {} washed, {} on the account. The wash kept {}.",
@@ -201,6 +207,7 @@ fn clock_steps(
     mut wallet: ResMut<Wallet>,
     mut notice: MessageWriter<Notice>,
     mut paid_dirty: MessageReader<Dirty>,
+    mut outbound: ResMut<Outbound>,
 ) {
     let now = i64::from(clock.day) * 24 + clock.hour.clamp(0.0, 23.0).floor() as i64;
     let last = clockwork.last.unwrap_or(now);
@@ -224,6 +231,7 @@ fn clock_steps(
         }
         events.extend(l.hour(hour as u8, &sight));
     }
+    outbound.0.extend(events.iter().filter(|e| matches!(e, Event::Sent { .. } | Event::Raid { .. })).cloned());
     for e in &events {
         if let Event::Seized { front, clean, .. } = e
             && let Some(till) = tills.0.tills.get_mut(front)
