@@ -4,6 +4,14 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.81 · 29 December 2026
+
+The city comes and goes with you.
+
+- Only the part of the city that can be seen is on the graphics card. The rest is built beside the game before you get there, and let go of behind you. Nothing looks different.
+- The game starts sooner, and needs about 300 MB less of the graphics card's memory.
+- It is the ground for a second town across the bay.
+
 ## 0.5.80 · 29 December 2026
 
 Customers in the shops, and the order to lie down.
