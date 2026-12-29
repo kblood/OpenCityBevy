@@ -3,7 +3,7 @@ use crate::{
     craft,
     dealer::{self, Offer},
     dialog::{Answer, Dialog, NO_CASH, Row},
-    estate::{self, BUSINESSES, End, Estate, HOMES},
+    estate::{self, BUSINESSES, End, Estate, HOMES, Home},
     garage::{self, Arriving, Door, Fleet, GARAGES, OwnedCar, Place},
     goods::{self, Buyer, Gives},
     house::{self, HOUSES},
@@ -477,17 +477,28 @@ fn everything_stands_on_free_ground_in_the_real_city() {
 }
 
 #[test]
-fn tills_fill_every_day_and_wait_three_days() {
+fn takings_go_into_the_account_each_morning() {
     let mut e = Estate { fenced: 3, ..Estate::default() };
-    assert_eq!((e.morning(End::Open), e.fenced), (0, 0));
+    assert_eq!((e.morning(End::Open), e.fenced), (estate::Banked::default(), 0));
     let b = estate::business("barber").unwrap();
-    e.tills.insert("barber".into(), 0);
-    assert_eq!([(); 5].map(|()| e.morning(End::Open)), [300, 600, 900, 900, 900]);
-    // Nobody pays rent after the fire, and no better day takes anything away.
-    assert_eq!((b.daily(End::Burnt), e.morning(End::Burnt), e.morning(End::Burnt), e.morning(End::Open)), (375, 1125, 1125, 1125));
-    assert_eq!(e.morning(End::Signed), 1125 + estate::RENT);
+    // Bought today: the takings start now, and the morning pays them in.
+    e.tills.insert("barber".into(), b.daily(End::Open));
+    assert_eq!([(); 4].map(|()| e.morning(End::Open).total()), [300, 300, 300, 300]);
+    assert_eq!(e.paid_in["barber"], 300);
+    // After the fire a day brings a quarter more, and nobody pays rent.
+    assert_eq!(
+        (b.daily(End::Burnt), e.morning(End::Burnt).total(), e.morning(End::Burnt).total(), e.morning(End::Open).total()),
+        (375, 300, 375, 375)
+    );
+    // The rent of the signed ending waits a day, and is paid in the morning after.
+    assert_eq!(e.morning(End::Signed).total(), 300);
+    assert_eq!(e.morning(End::Signed), estate::Banked { businesses: 300, rent: estate::RENT });
+    assert_eq!((e.rent, e.rent_paid_in), (estate::RENT, estate::RENT));
+    // Robbers take part of what waits in the till, before the morning pays it in.
+    e.tills.insert("barber".into(), 1000);
     let taken = e.robbed(b, 7);
-    assert!((562..=1125).contains(&taken) && e.tills["barber"] == 1125 - taken);
+    assert!((250..=600).contains(&taken) && e.tills["barber"] == 1000 - taken);
+    assert_eq!(e.morning(End::Signed).businesses, 1000 - taken);
     assert_eq!(e.robbed(&BUSINESSES[3], 7), 0, "that one is not his");
     // Somebody comes on about every eighth day, while the shop is open.
     for b in &BUSINESSES {
@@ -541,14 +552,49 @@ fn homes_have_garages_that_open_for_their_owner_only() {
     assert!(!tower.there(End::Burnt) && tower.there(End::Signed) && e.has(tower, End::Signed) && !e.has(tower, End::Open));
     // All there is to own fits a small part of a save, and comes back without what does not exist.
     e.tills = BUSINESSES.iter().map(|b| (b.shop.to_string(), b.takings)).collect();
+    e.paid_in = e.tills.clone();
     e.aircraft = craft::AIRCRAFT.iter().map(|a| a.model.to_string()).collect();
     let text = serde_json::to_string(&e).unwrap();
-    assert!(text.len() < 600, "{}", text.len());
+    assert!(text.len() < 1200, "{}", text.len());
     assert_eq!(serde_json::from_str::<Estate>(&text).unwrap().tidy(), e);
     let odd = r#"{"homes":["moon","alder"],"tills":{"barber":-5,"moon":9},"aircraft":["ufo"],"rent":999999}"#;
     let odd = serde_json::from_str::<Estate>(odd).unwrap().tidy();
     assert_eq!((odd.homes.len(), odd.tills["barber"], odd.tills.len(), odd.aircraft.len()), (1, 0, 1, 0));
-    assert_eq!(odd.rent, estate::RENT * estate::KEPT_DAYS);
+    assert_eq!(odd.rent, estate::RENT);
+}
+
+/// A save from before the takings went to the account has its tills paid in once; a save from now is not.
+#[test]
+fn an_old_save_pays_its_tills_into_the_account_once() {
+    let old = r#"{"tills":{"barber":700,"corner-1":100},"rent":4120}"#;
+    let mut e = serde_json::from_str::<Estate>(old).unwrap().tidy();
+    let mut account = 50;
+    estate::bank_income(&mut account, e.take_old_takings());
+    assert_eq!((account, e.tills["barber"], e.rent, e.version), (4970, 0, 0, estate::VERSION));
+    assert_eq!(e.take_old_takings(), 0, "once");
+    // Something from now on: its money is in the account already, and nothing is paid in twice.
+    let mut now = Estate { tills: [("barber".to_string(), 300)].into(), version: estate::VERSION, ..Estate::default() };
+    assert_eq!(now.take_old_takings(), 0);
+    assert_eq!(now.tills["barber"], 300);
+    // Nothing goes into the account but through `bank_income`, and never less than nothing.
+    estate::bank_income(&mut account, -5);
+    assert_eq!(account, 4970);
+}
+
+/// Larkhaven has three shops of ours to buy and three flats for sale, each with its own door and lift.
+#[test]
+fn larkhaven_sells_three_shops_and_three_flats() {
+    let across = |p: Vec2| oc_city::outland::larkhaven(p).is_some();
+    let shops: Vec<&str> = BUSINESSES.iter().filter(|b| across(b.place().counter)).map(|b| b.shop).collect();
+    assert_eq!(shops, ["saltmarsh", "pizza-2", "liquor-2"]);
+    assert!(BUSINESSES.iter().all(|b| (900..=25_000).contains(&b.price)));
+    let flats: Vec<&Home> = HOMES.iter().filter(|h| across(h.door)).collect();
+    assert_eq!(flats.len(), 3);
+    for home in flats {
+        let inside = house::find(home.id).expect("a house for every flat");
+        assert!(house::for_sale(home.id) && inside.upstairs() && home.price > 0, "{}", home.id);
+        assert!(inside.front.distance(home.door) < 14.0, "{} is far from its door", home.id);
+    }
 }
 
 #[test]

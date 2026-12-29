@@ -1,6 +1,11 @@
 //! Mission files: `assets/missions/*.json`, one mission each. A file says who and what takes part, where, and the goals in order.
 
-use crate::{map::Map, run::SEEN, sea};
+use crate::{
+    map::Map,
+    places::{FILE, Places, city_anchors},
+    run::SEEN,
+    sea,
+};
 use glam::Vec2;
 use serde::Deserialize;
 use std::{
@@ -94,7 +99,8 @@ pub enum Guards {
     Alarm,
 }
 
-/// An anchor's name, or a point. `hideout/<id>` is the heart of a hideout and `hideout/<id>/<mark>` a place in it, once the
+/// An anchor's name, a name from `places.json` (which gives its `[x, z]` and optionally a yaw), or a point `[x, z]`, resolved
+/// when the mission is read. `hideout/<id>` is the heart of a hideout and `hideout/<id>/<mark>` a place in it, once the
 /// hideouts are there.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -496,14 +502,91 @@ const AGAIN_BONUS: i64 = 5;
 const AGAIN_MOST: u32 = 20;
 
 impl Mission {
+    /// A mission with its names of places left as they are: anchors of the city, or hideouts.
     pub fn parse(text: &str) -> Result<Mission, String> {
-        let mission: Mission = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        Mission::parse_with(text, &Places::default(), None)
+    }
+
+    /// A mission with its names of places turned into points. A name that is neither in `places` nor a hideout is an anchor of the
+    /// city: with `anchors` given, it must be one of those, or it is an error.
+    pub fn parse_with(text: &str, places: &Places, anchors: Option<&BTreeSet<String>>) -> Result<Mission, String> {
+        let mut mission: Mission = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        mission.resolve(places, anchors)?;
         mission.check()?;
         Ok(mission)
     }
 
-    /// All missions of a folder, by id. A broken file is an error with its name.
+    /// Every name of a place in the file becomes its point; a yaw of the place goes to a person or car placed there without one.
+    fn resolve(&mut self, places: &Places, anchors: Option<&BTreeSet<String>>) -> Result<(), String> {
+        let name = |place: &mut Place| -> Result<Option<f32>, String> {
+            let Place::Named(text) = place else { return Ok(None) };
+            if let Some(entry) = places.get(text) {
+                let yaw = entry.yaw;
+                *place = Place::Point(entry.at);
+                return Ok(yaw);
+            }
+            let known = text.starts_with("hideout/") || anchors.is_none_or(|all| all.contains(text.as_str()));
+            if known { Ok(None) } else { Err(format!("no place or anchor called {text}")) }
+        };
+        name(&mut self.start)?;
+        for p in self.people.values_mut() {
+            if let Some(at) = p.at.as_mut()
+                && let Some(yaw) = name(at)?
+                && p.yaw == 0.0
+            {
+                p.yaw = yaw;
+            }
+            if let Some(lands) = p.lands.as_mut() {
+                name(lands)?;
+            }
+            for r in &mut p.round {
+                name(r)?;
+            }
+        }
+        for c in self.cars.values_mut() {
+            if let Some(at) = c.at.as_mut()
+                && let Some(yaw) = name(at)?
+                && c.yaw == 0.0
+            {
+                c.yaw = yaw;
+            }
+        }
+        for goal in &mut self.goals {
+            match &mut goal.what {
+                What::Go { to, .. }
+                | What::Deliver { to, .. }
+                | What::Follow { to, .. }
+                | What::Escape { to, .. }
+                | What::Lead { to, .. }
+                | What::Take { at: to, .. }
+                | What::Look { at: to, .. }
+                | What::Talk { to: Some(to), .. } => {
+                    name(to)?;
+                }
+                What::LoseWanted { hint: Some(hint), .. } => {
+                    name(hint)?;
+                }
+                What::Chase { to, .. } | What::Shadow { to, .. } => {
+                    for p in to {
+                        name(p)?;
+                    }
+                }
+                What::Collect { at, .. } => {
+                    for p in at {
+                        name(p)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// All missions of a folder, by id. A broken file is an error with its name. Its `places.json` is read first, and the names of
+    /// the city's anchors are checked when the city export is there.
     pub fn read_all(folder: &Path) -> Result<BTreeMap<String, Mission>, String> {
+        let places = Places::read(folder)?;
+        let anchors = city_anchors();
         let mut all = BTreeMap::new();
         for entry in oc_platform::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten() {
             let path = entry.path();
@@ -511,8 +594,11 @@ impl Mission {
                 continue;
             }
             let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            if path.file_name().is_some_and(|f| f == FILE) {
+                continue;
+            }
             let text = oc_platform::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
-            let mission = Mission::parse(&text).map_err(|e| format!("{name}: {e}"))?;
+            let mission = Mission::parse_with(&text, &places, anchors.as_ref()).map_err(|e| format!("{name}: {e}"))?;
             if mission.id != name {
                 return Err(format!("{name}: the id is {}", mission.id));
             }

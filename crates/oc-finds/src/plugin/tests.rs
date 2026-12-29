@@ -130,7 +130,7 @@ fn a_cricket_is_heard_seen_and_taken_and_the_tenth_pays() {
     assert!(prompt(&app).contains("TAKE THE TIN CRICKET"), "{}", prompt(&app));
     assert_eq!(get::<Heard>(&app).sounds, ["tin_cricket"]);
     tap(&mut app);
-    assert!(get::<Book>(&app).has(0) && noted(&app, "TIN CRICKET 1 OF 40") == 1);
+    assert!(get::<Book>(&app).has(0) && noted(&app, "TIN CRICKET 1 OF 55") == 1);
     assert_eq!(get::<Heard>(&app).says[0].text, CRICKETS[0].line);
     run(&mut app, 1.0);
     assert!(prompt(&app).is_empty() && get::<Scene>(&app).crickets.is_empty() && get::<Heard>(&app).pays.is_empty());

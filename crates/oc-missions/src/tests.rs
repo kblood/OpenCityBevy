@@ -172,6 +172,8 @@ impl World {
             }
             What::Take { who, .. } => {
                 self.s.at = spot;
+                // On foot for the thing itself: nobody is at the wheel any more.
+                self.s.driving = None;
                 if let Some(who) = who {
                     self.s.driving = self.run.mission.people[who].rides.clone();
                     self.s.aboard.insert(who.clone());
@@ -372,7 +374,7 @@ fn every_car_is_known_to_be_lent_or_stolen() {
         keys/suv last-address/halden left-luggage/bobbin lesson-one/hatch light-fingers/bobbin low-season/truck \
         night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch partly-true/linden penmanship/roadster reserve-duty/van \
         return-to-sender/moped second-chair/hatch the-last-loaf/van the-ledger/linden the-way-home/skarv three-tiers/pip \
-        time-served/halden";
+        time-served/halden harrow-row-run/cashvan slack-water/saloon";
     let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe dead-weight/van final-notice/mote \
         flight-plan/wages getaway-arithmetic/coupe getaway-arithmetic/hatch glass-invoice/vireo heavy-goods/truck \
         night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/hatch quay-credit-job/skarv quay-credit-job/truck \
@@ -1113,6 +1115,26 @@ fn out_there(p: Vec2) -> bool {
     wet(p) == Some(false) || p.y < -613.0 && nearest_on(&ROAD, p).distance(p) < ROAD_HALF + 2.0
 }
 
+/// Port Wren is west of the bay and Larkhaven east of it; the water between them is for boats and aircraft only.
+fn east_of_bay(p: Vec2) -> bool {
+    p.x > 1000.0
+}
+
+/// The first place of a mission that someone or something is on foot or by car, on the side of the bay that `east` says.
+fn ashore(m: &Mission, map: &Map, east: bool) -> Option<Vec2> {
+    m.places()
+        .iter()
+        .filter(|(_, _, on)| matches!(on, Ground::Foot | Ground::Car))
+        .find_map(|(_, p, _)| p.at(map).filter(|q| east_of_bay(*q) == east))
+}
+/// Where a mission first comes by air or by sea to the side of the bay that `east` says, if it does.
+fn landing(m: &Mission, map: &Map, east: bool) -> Option<Vec2> {
+    m.places()
+        .iter()
+        .filter(|(_, _, on)| matches!(on, Ground::Air | Ground::Boat))
+        .find_map(|(_, p, _)| p.at(map).filter(|q| east_of_bay(*q) == east))
+}
+
 /// The exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 fn exported() -> Option<PathBuf> {
     let folder = oc_city::export::folder();
@@ -1185,8 +1207,18 @@ fn every_place_exists_and_can_be_reached() {
                 Ground::Air | Ground::Anywhere => Ok(()),
             };
             check(format!("{id}, {what} at {p}"), there);
-            let way = map.nearest_lane(start, None).zip(map.nearest_lane(p, None)).and_then(|(a, b)| map.road(a, b));
-            check(format!("{id}, {what} at {p}"), way.map(drop).ok_or("no road from the start".into()));
+            // Across the bay one comes by air or by sea, so nothing on the water needs a road; what is on land on that shore needs one from
+            // the first place of the mission that is on land there.
+            let across = east_of_bay(p) != east_of_bay(start);
+            if !across || matches!(on, Ground::Foot | Ground::Car) {
+                let from = if across { ashore(&m, &map, east_of_bay(p)) } else { Some(start) };
+                let way = match from {
+                    Some(from) if from == p => Some(()),
+                    Some(from) => map.nearest_lane(from, None).zip(map.nearest_lane(p, None)).and_then(|(a, b)| map.road(a, b)).map(drop),
+                    None => None,
+                };
+                check(format!("{id}, {what} at {p}"), way.ok_or("no road from the start".into()));
+            }
         }
         for (what, a, b) in together(&m) {
             let (Some(a), Some(b)) = (a.at(&map), b.at(&map)) else { continue };
@@ -1243,6 +1275,96 @@ fn every_place_exists_and_can_be_reached() {
     for f in &fares {
         check(format!("a fare waits at {}", f.hailer), map.on_foot(&solids, f.hailer));
     }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+fn point(v: &serde_json::Value) -> Vec2 {
+    Vec2::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32)
+}
+
+/// Larkhaven's side work is its own: fares, calls and the hospital are on its land, and its races are on its roads, which their lanes
+/// of `towns/larkhaven/graph.json` hold, with no building in the way of the car.
+#[test]
+fn larkhaven_has_its_own_work_on_its_own_land() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let jobs = jobs();
+    let land = |p: Vec2| map::settlement_at(p) == map::Settlement::Larkhaven;
+    let mut wrong = Vec::new();
+
+    // Fares: some in each town, and each one from Larkhaven ends in Larkhaven.
+    let fares = taxi::fares(&map);
+    let there = fares.iter().filter(|f| land(f.pickup)).count();
+    assert!(there >= 3 && fares.iter().any(|f| !land(f.pickup)), "{there} fares in Larkhaven");
+    for f in fares.iter().filter(|f| land(f.pickup)) {
+        if !land(f.drop) {
+            wrong.push(format!("a fare from Larkhaven ends at {}", f.drop));
+        }
+    }
+
+    // The hospital: on a street, and reached by road from every call of each depot.
+    let hospital = point(&jobs["larkhaven_hospital"]);
+    assert!(land(hospital), "the hospital is at {hospital}");
+    let to = map.nearest_lane(hospital, None).unwrap();
+    if to.off > 15.0 {
+        wrong.push(format!("the hospital is {} m from a street", to.off));
+    }
+    for depot in jobs["depots"].as_array().unwrap() {
+        let at = point(&depot["larkhaven"]);
+        let name = depot["name"].as_str().unwrap();
+        if !land(at) {
+            wrong.push(format!("{name} stands at {at}, not in Larkhaven"));
+        }
+        let calls = emergency::sites(&map, at);
+        if calls.len() < 4 || !calls.iter().all(|p| land(*p)) {
+            wrong.push(format!("{name}: {} calls, all in Larkhaven: {}", calls.len(), calls.iter().all(|p| land(*p))));
+        }
+        for call in &calls {
+            let from = map.nearest_lane(*call, None).unwrap();
+            if map.road(from, to).is_none() {
+                wrong.push(format!("{name}: no road from {call} to the hospital"));
+            }
+        }
+        match map.nearest_lane(at, None) {
+            Some(spot) if spot.off < 20.0 => {}
+            _ => wrong.push(format!("{name} is not beside a street")),
+        }
+    }
+
+    // Races: on Larkhaven's own lanes, and the whole course is on the road and through no building.
+    let graph: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../towns/larkhaven/graph.json")).unwrap(),
+    )
+    .unwrap();
+    let lanes: BTreeSet<&str> = graph["lanes"].as_array().unwrap().iter().filter_map(|l| l["id"].as_str()).collect();
+    let courses: Vec<Course> = serde_json::from_value(jobs["races"].clone()).unwrap();
+    let mut held = 0;
+    for course in courses.iter().filter(|c| c.lane.starts_with("lh.")) {
+        held += 1;
+        let name = course.name.clone();
+        if !lanes.contains(course.lane.as_str()) {
+            wrong.push(format!("{name}: no lane {} in towns/larkhaven/graph.json", course.lane));
+            continue;
+        }
+        let race = Race::new(course.clone(), &map).unwrap();
+        if !land(race.start) {
+            wrong.push(format!("{name} starts at {}, not in Larkhaven", race.start));
+        }
+        // The track is on the lane itself; the grid is half a road to the left of it (see `Race::new`).
+        let samples = (0..=120).map(|n| race.start + race.way * (n as f32 * 2.0));
+        for p in samples.chain([race.stand(0), race.stand(1)]).map(|p| (p, 1.0)).chain([(race.grid, 4.0)]) {
+            let (p, width) = p;
+            if map.nearest_lane(p, None).is_none_or(|s| s.off > width) {
+                wrong.push(format!("{name} at {p}: off the road"));
+            }
+            if let Err(why) = map::fits(&solids, p, heading(race.way)) {
+                wrong.push(format!("{name} at {p}: {why}"));
+            }
+        }
+    }
+    assert!(held == 3, "{held} races of Larkhaven");
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
@@ -1393,5 +1515,7 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+mod larkhaven;
 mod people;
+mod places;
 mod side;

@@ -21,6 +21,9 @@ pub struct Depot {
     pub paint: String,
     /// An anchor; the vehicle stands at the nearest kerb.
     pub at: String,
+    /// The same in Larkhaven, which has no anchors: a point on its land, and the vehicle stands at the nearest kerb to it.
+    #[serde(default)]
+    pub larkhaven: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

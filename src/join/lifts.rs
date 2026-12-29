@@ -496,12 +496,11 @@ fn knock(
     let p = room.from(Vec2::new(me.at.x, me.at.z));
     let door = |d: &lifts::Neighbour| Vec2::new(d.across, d.deep).distance(p) < 1.25;
     let Some(d) = lifts::neighbours(room).into_iter().find(door) else { return };
-    if d.real && room.distance(house::find(house::ALDER).expect("it is for sale").front) > 0.5 {
-        // Another's: see `burgle`.
-        return;
-    }
     if d.real {
-        if !holdings.0.homes.contains(house::ALDER) {
+        // Another's, unless it is one of the flats for sale: see `burgle`.
+        let sale = house::FOR_SALE.iter().filter_map(|id| house::find(id)).find(|h| room.distance(h.front) <= 0.5);
+        let Some(home) = sale else { return };
+        if !holdings.0.homes.contains(home.id) {
             prompt.offer(RANK, format!("FLAT {} · For sale · ask at the door in the street", d.number));
         }
         return;

@@ -11,9 +11,9 @@
     "hails": ["Honoria: You. With the driving hands. Approach the bench."],
     "radio": { "rustline": "Drivers in Ledger Heights report a retired judge with a pad of fines. She is said to be fair, and everywhere." }
   },
-  "start": [438.0, 306.0],
+  "start": "ledger-heights-kerb",
   "people": {
-    "honoria": { "name": "Honoria", "seed": 6434, "at": [438.0, 309.0], "yaw": 3.1416, "does": "waits" },
+    "honoria": { "name": "Honoria", "seed": 6434, "at": "ledger-heights-bench", "yaw": 3.1416, "does": "waits" },
     "owner": { "name": "the owner", "seed": 6222, "drives": "saloon", "does": "hunts", "from": 2 }
   },
   "cars": {

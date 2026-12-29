@@ -4,6 +4,16 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.83 · 29 December 2026
+
+Larkhaven opens its doors.
+
+- Harrow Row has seven places to go in: Tin Oven Pizza, the gun shop Breech & Bolt, Second Tide Pawn, Dry Dock Liquor, Harrow Savings Bank, Gannet Diner and Low Road Burger. There is a grocer in Saltmarket.
+- Two filling stations with pumps and shops, and cash machines on the walls.
+- A hospital and a police station. Whoever goes down or is arrested in Larkhaven wakes up in Larkhaven, and the ambulances and police cars there drive to their own.
+- Flats and office towers with lifts to the roof, and names over more than a hundred doors.
+- Fixed: somebody arrested on foot in Larkhaven could be led off towards the station in Port Wren, across the bay.
+
 ## 0.5.82 · 29 December 2026
 
 Larkhaven, a second town across the bay.
