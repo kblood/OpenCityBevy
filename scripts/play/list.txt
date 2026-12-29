@@ -373,3 +373,7 @@ play/end-a-pinch-of-salt.txt 600
 play/end-dead-centre.txt 600
 play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
+play/over-the-bay.txt 500
+play/harrow-row-run.txt 600
+play/quiet-hands.txt 360
+play/slack-water.txt 480

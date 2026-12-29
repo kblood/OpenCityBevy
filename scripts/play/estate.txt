@@ -60,8 +60,8 @@ place 88.97 93 0
 hour 9.5
 wait 1.5
 walk 88.97 103
-reads 20 E  Barber · $300 waiting
-shot 05-money-waits
+reads 20 E  Barber · yours, paid in each morning
+shot 05-it-is-his
 hour 9.5
 wait 1.5
 hour 9.5
@@ -87,7 +87,7 @@ shot 08-in-time
 state
 walk 88.97 103
 tap e
-reads 3 Collect the takings
+reads 3 Nothing to collect
 shot 09-nothing-is-gone
 tap backspace
 
@@ -97,16 +97,14 @@ place 492 5 0
 ending signed
 wait 2
 hour 11
-reads 4 Your takings are waiting
+reads 8 into your account
+shot 10-paid-in
 walk 492.03 26.8
 turn 0 0.1
-reads 20 E  Sawgrass Tower · $4,120 waiting
+reads 20 E  Sawgrass Tower
 shot 10-tower-door
 tap e
 wait 0.3
-choose collect the rent
-wait 0.4
-state
 choose lift to the roof
 wait 2
 state

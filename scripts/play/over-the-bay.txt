@@ -1,0 +1,34 @@
+# Over the Bay, from the Port Wren mole: Dorrit's call, the Pelican off the mole, over the bay, and down on the water 34 m off her pier.
+# Then the walk from the water over the pier and the beach, to Dorrit on the quay. Ends won and paid.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission over-the-bay
+wait 2
+shot 01-start
+onto 90 get into the pelican
+shot 02-mole
+board pelican_seaplane 30
+shot 03-aboard
+reach 20 fly out over the bay
+fly 1250 60 -34 100
+shot 04-over-the-bay
+land 1400 -34 90
+shot 05-landed
+taxi 1850 -34 25 10
+reach 20 walk up to dorrit
+shot 06-by-the-pier
+out
+shot 07-out-on-the-water
+swim 1908 -1.5 10 4
+shot 08-at-the-beach
+walk 1945 9 90
+shot 10-ashore
+follow 60
+shot 11-dorrit
+won 90
+wait 3
+shot 12-paid
+state
