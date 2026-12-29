@@ -518,7 +518,7 @@ impl Mission {
 
     /// Every name of a place in the file becomes its point; a yaw of the place goes to a person or car placed there without one.
     fn resolve(&mut self, places: &Places, anchors: Option<&BTreeSet<String>>) -> Result<(), String> {
-        let mut name = |place: &mut Place| -> Result<Option<f32>, String> {
+        let name = |place: &mut Place| -> Result<Option<f32>, String> {
             let Place::Named(text) = place else { return Ok(None) };
             if let Some(entry) = places.get(text) {
                 let yaw = entry.yaw;
@@ -530,10 +530,11 @@ impl Mission {
         };
         name(&mut self.start)?;
         for p in self.people.values_mut() {
-            if let Some(yaw) = p.at.as_mut().map(&mut name).transpose()?.flatten() {
-                if p.yaw == 0.0 {
-                    p.yaw = yaw;
-                }
+            if let Some(at) = p.at.as_mut()
+                && let Some(yaw) = name(at)?
+                && p.yaw == 0.0
+            {
+                p.yaw = yaw;
             }
             if let Some(lands) = p.lands.as_mut() {
                 name(lands)?;
@@ -543,10 +544,11 @@ impl Mission {
             }
         }
         for c in self.cars.values_mut() {
-            if let Some(yaw) = c.at.as_mut().map(&mut name).transpose()?.flatten() {
-                if c.yaw == 0.0 {
-                    c.yaw = yaw;
-                }
+            if let Some(at) = c.at.as_mut()
+                && let Some(yaw) = name(at)?
+                && c.yaw == 0.0
+            {
+                c.yaw = yaw;
             }
         }
         for goal in &mut self.goals {

@@ -24,7 +24,7 @@
     { "goal": "enter", "car": "pelican", "text": "Get into the Pelican seaplane off the mole." },
     { "goal": "go", "car": "pelican", "to": [1250.0, 0.0], "radius": 150.0, "level": [20.0, 320.0], "text": "Fly out over the bay. Keep above the masts.",
       "says": ["Dorrit: Lower! No, not that low. The bay is wet, it isn't a floor."] },
-    { "goal": "deliver", "car": "pelican", "to": [1890.0, 0.0], "radius": 30.0, "level": [-1.0, 4.0], "text": "Put it down on the water by the Larkhaven pier.",
+    { "goal": "deliver", "car": "pelican", "to": [1885.0, -34.0], "radius": 30.0, "level": [-1.0, 4.0], "text": "Put it down on the water by the Larkhaven pier.",
       "says": ["Dorrit: Gently! The ice is in a trolley and the trolley is in the sea!"] },
     { "goal": "talk", "with": ["dorrit"], "radius": 12.0, "text": "Walk up to Dorrit on the quay.",
       "lines": [
