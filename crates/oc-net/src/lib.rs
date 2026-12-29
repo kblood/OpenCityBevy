@@ -6,3 +6,5 @@
 
 pub mod protocol;
 pub mod seam;
+#[cfg(feature = "wire")]
+pub mod wire;
