@@ -12,9 +12,13 @@ publish = false
 # The wire itself. Without it the crate has only the words of the protocol and the seam, quick to test.
 wire = ["dep:lightyear"]
 
+[[bin]]
+name = "coop-probe"
+required-features = ["wire"]
+
 [dependencies]
 bevy.workspace = true
-lightyear = { version = "0.31", default-features = false, features = ["std", "client", "server", "replication", "netcode", "udp", "crossbeam"], optional = true }
+lightyear = { version = "0.31", default-features = false, features = ["std", "client", "server", "netcode", "udp", "crossbeam"], optional = true }
 oc-contract.workspace = true
 serde.workspace = true
 
