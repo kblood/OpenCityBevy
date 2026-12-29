@@ -172,6 +172,8 @@ impl World {
             }
             What::Take { who, .. } => {
                 self.s.at = spot;
+                // On foot for the thing itself: nobody is at the wheel any more.
+                self.s.driving = None;
                 if let Some(who) = who {
                     self.s.driving = self.run.mission.people[who].rides.clone();
                     self.s.aboard.insert(who.clone());
@@ -372,7 +374,7 @@ fn every_car_is_known_to_be_lent_or_stolen() {
         keys/suv last-address/halden left-luggage/bobbin lesson-one/hatch light-fingers/bobbin low-season/truck \
         night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch partly-true/linden penmanship/roadster reserve-duty/van \
         return-to-sender/moped second-chair/hatch the-last-loaf/van the-ledger/linden the-way-home/skarv three-tiers/pip \
-        time-served/halden";
+        time-served/halden harrow-row-run/cashvan slack-water/saloon";
     let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe dead-weight/van final-notice/mote \
         flight-plan/wages getaway-arithmetic/coupe getaway-arithmetic/hatch glass-invoice/vireo heavy-goods/truck \
         night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/hatch quay-credit-job/skarv quay-credit-job/truck \
@@ -1113,6 +1115,26 @@ fn out_there(p: Vec2) -> bool {
     wet(p) == Some(false) || p.y < -613.0 && nearest_on(&ROAD, p).distance(p) < ROAD_HALF + 2.0
 }
 
+/// Port Wren is west of the bay and Larkhaven east of it; the water between them is for boats and aircraft only.
+fn east_of_bay(p: Vec2) -> bool {
+    p.x > 1000.0
+}
+
+/// The first place of a mission that someone or something is on foot or by car, on the side of the bay that `east` says.
+fn ashore(m: &Mission, map: &Map, east: bool) -> Option<Vec2> {
+    m.places()
+        .iter()
+        .filter(|(_, _, on)| matches!(on, Ground::Foot | Ground::Car))
+        .find_map(|(_, p, _)| p.at(map).filter(|q| east_of_bay(*q) == east))
+}
+/// Where a mission first comes by air or by sea to the side of the bay that `east` says, if it does.
+fn landing(m: &Mission, map: &Map, east: bool) -> Option<Vec2> {
+    m.places()
+        .iter()
+        .filter(|(_, _, on)| matches!(on, Ground::Air | Ground::Boat))
+        .find_map(|(_, p, _)| p.at(map).filter(|q| east_of_bay(*q) == east))
+}
+
 /// The exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 fn exported() -> Option<PathBuf> {
     let folder = oc_city::export::folder();
@@ -1185,8 +1207,18 @@ fn every_place_exists_and_can_be_reached() {
                 Ground::Air | Ground::Anywhere => Ok(()),
             };
             check(format!("{id}, {what} at {p}"), there);
-            let way = map.nearest_lane(start, None).zip(map.nearest_lane(p, None)).and_then(|(a, b)| map.road(a, b));
-            check(format!("{id}, {what} at {p}"), way.map(drop).ok_or("no road from the start".into()));
+            // Across the bay one comes by air or by sea, so nothing on the water needs a road; what is on land on that shore needs one from
+            // the first place of the mission that is on land there.
+            let across = east_of_bay(p) != east_of_bay(start);
+            if !across || matches!(on, Ground::Foot | Ground::Car) {
+                let from = if across { ashore(&m, &map, east_of_bay(p)) } else { Some(start) };
+                let way = match from {
+                    Some(from) if from == p => Some(()),
+                    Some(from) => map.nearest_lane(from, None).zip(map.nearest_lane(p, None)).and_then(|(a, b)| map.road(a, b)).map(drop),
+                    None => None,
+                };
+                check(format!("{id}, {what} at {p}"), way.ok_or("no road from the start".into()));
+            }
         }
         for (what, a, b) in together(&m) {
             let (Some(a), Some(b)) = (a.at(&map), b.at(&map)) else { continue };
@@ -1393,5 +1425,7 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+mod larkhaven;
 mod people;
+mod places;
 mod side;

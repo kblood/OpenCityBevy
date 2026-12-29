@@ -1,0 +1,16 @@
+{
+  "ledger-heights-kerb": {"at": [438.0, 306.0]},
+  "ledger-heights-bench": {"at": [438.0, 309.0]},
+  "alderbank-show-home": {"at": [123.0, -409.0]},
+  "alderbank-show-crane": {"at": [126.0, -409.0]},
+  "show-home-drive": {"at": [81.0, -404.5]},
+  "apron-start": {"at": [-812.0, 24.0]},
+  "apron-crane": {"at": [-809.0, 24.0]},
+  "airstrip-apron": {"at": [-820.0, 0.0]},
+  "port-wren-pontoon": {"at": [630.0, 235.0]},
+  "larkhaven-quay": {"at": [1956.0, 9.0]},
+  "gannet-diner-door": {"at": [2409.25, 13.65]},
+  "harrow-bank-door": {"at": [2398.25, 13.65]},
+  "second-tide-door": {"at": [2376.25, 13.65]},
+  "second-tide-counter": {"at": [2376.25, 27.0]}
+}

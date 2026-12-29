@@ -1,0 +1,47 @@
+{
+  "id": "slack-water",
+  "name": "Slack Water",
+  "giver": "Dorrit Vane",
+  "giver_seed": 7101,
+  "about": "The crates came off my pier at dusk, into a grey van, driven by a man in a hat. He's still on the road, if you hurry. The crates are not.",
+  "call": [
+    "Dorrit: Remy. Dorrit again. A grey van took my ice off the pier.",
+    "Remy: The van, or the ice?",
+    "Dorrit: The van. The ice is spoilt. The driver is called Ned, and he has a hat.", "Dorrit: Catch him and I'll pay you in cold cash."
+  ],
+  "pays": 1200,
+  "after": ["quiet-hands"],
+  "start": "larkhaven-quay",
+  "people": {
+    "dorrit": { "name": "Dorrit", "seed": 7101, "at": "larkhaven-quay", "yaw": -1.5708, "does": "waits" },
+    "ned": { "name": "Ned Scarrow", "seed": 7144, "drives": "greyvan", "does": "flees", "from": 2 }
+  },
+  "cars": {
+    "saloon": { "name": "Dorrit's saloon", "model": "linden_saloon", "paint": "#2c2f36", "at": [1948.0, 4.0], "yaw": -1.5708, "lent": true },
+    "greyvan": { "name": "the grey van", "model": "tolvan_box", "paint": "#6f7780", "at": [2080.0, -4.0], "yaw": 1.5708, "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["dorrit"], "radius": 7.0, "text": "Talk to Dorrit on the quay.",
+      "lines": [
+        "Dorrit: He came in along the quay with a trolley and a clipboard. Nobody checks a clipboard.",
+        "Remy: Which way?",
+        "Dorrit: East, along the front, as if the Gannet Diner had ordered him a sandwich."
+      ] },
+    { "goal": "enter", "car": "saloon", "text": "Get into Dorrit's saloon, on the quay road." },
+    { "goal": "chase", "who": "ned", "radius": 14.0, "hold": 4.0,
+      "to": [[2200.0, 4.0], [2300.0, -4.0], [2420.0, -4.0], [2550.0, -4.0]],
+      "text": "Catch the grey van. Stay on it until it stops.",
+      "says": ["Dorrit: That's my ice, Remy! Mind the trolley, it's a good trolley!"] },
+    { "goal": "deliver", "car": "saloon", "to": [1948.0, 4.0], "radius": 9.0,
+      "text": "Bring Dorrit's saloon back to the quay.",
+      "says": ["Ned: That's not fair, I was only passing!"] },
+    { "goal": "talk", "with": ["dorrit"], "radius": 12.0, "text": "Talk to Dorrit.",
+      "lines": [
+        "Dorrit: Ned's in the police station cells.", "Dorrit: The crates are in the freezer at the Gannet Diner.",
+        "Remy: And the cold cash?",
+        "Dorrit: Cold, and in an envelope. Don't open it on the quay, the seagulls are professionals."
+      ] }
+  ],
+  "thanks": "$n. Ned has asked for his hat back. The sergeant says no, and then says he'll think about it.",
+  "news": { "low-tide": "A grey van chased along the Larkhaven front, and its driver was found in the police station with a hat and no ice." }
+}

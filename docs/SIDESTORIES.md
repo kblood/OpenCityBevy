@@ -79,6 +79,28 @@ $4,760, and $500 more unseen. Each takes about twenty-five minutes. The better e
 different last scene and what the radio says. What makes a robbery easier costs something in its preparation: the movers' overalls and the
 clerk $500 each, Ines $350, Dot $400. (Times are estimates until somebody has played them.)
 
+## Larkhaven: a line of four
+
+Across the bay, in Larkhaven, three people of the harbour and the coast give four missions in a row. They are not strangers in the street:
+they ring, as the givers of the main story do, and each mission waits for the one before. Nobody needs them, and none of them changes
+the main story.
+
+| Who | Wants | Gives |
+|---|---|---|
+| **Dorrit Vane**, harbour office, Larkhaven. Keeps the pier and its ice | Her crates on the quay, and nobody else's | *Over the Bay* and *Slack Water* |
+| **Cass Tollan**, driver off Ledger High Street. Has a sticker she is proud of | Money that is not hers, moved fast | *Harrow Row Run* |
+| **Abel Quint**, pawnbroker at Second Tide. Pawns other people's regrets | His watch case back, and the watchman's chair kept out of it | *Quiet Hands* |
+
+| # | Mission | After | What one does |
+|---|---|---|---|
+| L1 | Over the Bay | High Water | Dorrit rings from Larkhaven: the ferry has gone. Fly the seaplane off the Port Wren mole over the bay and land by her pier |
+| L2 | Harrow Row Run | L1 | A cash van from outside Harrow Savings. The alarm goes, a bank driver follows: shake him off and park in the police station's yard |
+| L3 | Quiet Hands | L2 | On foot into Second Tide Pawn, past a watchman in a chair. Take the case from behind the counter, unseen if one can, and bring it out |
+| L4 | Slack Water | L3 | Ned Scarrow drove off with Dorrit's crates in a grey van. Chase him along the Larkhaven front until he stops |
+
+The shops, the police station and the rescue station are those of `oc-economy` and the Larkhaven lots. Larkhaven has no hospital in its
+lots, so the rescue station stands in for it where a story needs one.
+
 ## In the files
 
 Missions are `assets/missions/<id>.json` as all others, with a `side` entry: `who` stands on the street and calls (`hails`), `radio` is
@@ -87,3 +109,8 @@ one stranger stands in the city at a time. The tests in `crates/oc-missions/src/
 `scripts/play/side-*.txt` play the strangers' first missions, Time Served, Flight Plan, Second Chair and three
 ways through the robberies in the game; `side-look.txt` only looks at four of the others.
 `side-kerbs.txt` goes to the kerbs where Gus is fetched and set down in Dead Weight, and to Neri's in Last Known Address.
+
+Names of places are in `assets/missions/places.json`: a name with `at` and, optionally, `yaw`. A mission writes a name where it would write
+`[x, z]`; `Mission::parse_with` turns it into the point when the file is read. A name that is not there is an anchor of the city or a
+hideout, and it must be one of the city's anchors when the city export is there. The four Larkhaven missions are `over-the-bay`,
+`harrow-row-run`, `quiet-hands` and `slack-water`; `tests/larkhaven.rs` checks their places against the shops and the roads of the city.
