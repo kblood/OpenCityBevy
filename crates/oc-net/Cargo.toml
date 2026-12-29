@@ -17,6 +17,7 @@ bevy.workspace = true
 lightyear = { version = "0.31", default-features = false, features = ["std", "client", "server", "replication", "netcode", "udp", "crossbeam"], optional = true }
 oc-contract.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
