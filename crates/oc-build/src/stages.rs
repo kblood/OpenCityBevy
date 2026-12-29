@@ -212,12 +212,20 @@ pub fn van(plot: &Plot) -> Part {
     }
 }
 
-/// The crane: a mast in the side gap on the right, and a jib over the plot.
-pub fn crane(plot: &Plot) -> [Part; 2] {
+/// The crane, in the side gap on the right: a base, a tower with a cab on top, a jib out over the plot with its counter-jib behind,
+/// and a cable hanging from the tip to a hook. Each is a box, so the crane is made of several pieces and not one bar.
+pub fn crane(plot: &Plot) -> Vec<Part> {
     let (u, v) = (plot.wide / 2.0 - 1.5, -plot.deep / 2.0 + 2.0);
-    [
-        Part { role: Role::Machine, min: [u - 0.3, 0.0, v - 0.3], max: [u + 0.3, CRANE_HIGH, v + 0.3], colour: CRANE_C },
-        Part { role: Role::Machine, min: [u - 9.0, CRANE_HIGH - 0.2, v - 0.3], max: [u + 0.3, CRANE_HIGH + 0.2, v + 0.3], colour: CRANE_C },
+    let top = CRANE_HIGH;
+    let part = |min: [f32; 3], max: [f32; 3]| Part { role: Role::Machine, min, max, colour: CRANE_C };
+    vec![
+        part([u - 0.9, 0.0, v - 0.9], [u + 0.9, 0.5, v + 0.9]),
+        part([u - 0.25, 0.5, v - 0.25], [u + 0.25, top, v + 0.25]),
+        part([u - 0.5, top - 0.4, v - 0.4], [u + 0.5, top + 0.2, v + 0.4]),
+        part([u - 9.0, top - 0.2, v - 0.2], [u + 0.4, top + 0.2, v + 0.2]),
+        part([u - 0.4, top - 0.2, v - 0.2], [u + 2.5, top + 0.2, v + 0.2]),
+        part([u - 8.95, top - 6.0, v - 0.04], [u - 8.85, top - 0.2, v + 0.04]),
+        part([u - 9.2, top - 6.4, v - 0.25], [u - 8.6, top - 5.8, v + 0.25]),
     ]
 }
 
@@ -413,7 +421,8 @@ mod tests {
                 );
             }
             assert!(sc.machines.iter().any(|m| m.max[0] < -DRIVE_HALF && m.role == Role::Machine), "the van is parked beside the driveway");
-            let crane_up = sc.machines.len() == 3;
+            // The van is the one machine; the crane is all the rest.
+            let crane_up = sc.machines.len() > 1;
             assert_eq!(
                 crane_up,
                 matches!(stage, Stage::Storey(_) | Stage::Stairs(_) | Stage::Roof),
