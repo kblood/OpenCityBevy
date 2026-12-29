@@ -58,6 +58,22 @@ Harrow Point. `drive` is the driveway from the front edge to the kerb.
 - Demolition pays `40 %` of the price of what stands, less a fee of $300 (never below zero). The fee is my number; the plan said
   "40 % back", and I could not confirm the fee from the plan.
 - A roof is what makes a build *finished*. Fittings need a roof.
+- **Clock jumps count as work.** When the clock jumps by more than half an hour in one step (a bed, a ward, a cell, or the `hour`
+  debug step), the working hours it skipped are worked at 60 work-minutes each. A night asleep counts for nothing. A loaded save
+  is not a jump: the first step after a load is taken as the start.
+- **Stage notices.** When a plot's work reaches a new stage, one short line goes to the notice path: `Crew at <plot>: <stage>.`
+  Each stage is told once, and a loaded save does not tell its current stage again.
+
+## The crew and the van
+
+- The crew are the game's own figures (`MakePerson`, with the firefighter look: turnout with yellow trim and a helmet, standing in for
+  hi-vis). The van is `tolvan_box` from `assets/cars` (`MakeCar`, guided, painted `0x3e5a5e`). Core draws and walks them, as it does
+  the other service people and vehicles.
+- They appear only where the player cannot see them: the traffic spawn rule (`unseen`: outside a 70° cone of the view, or behind
+  solids). With no view, they count as unseen.
+- The van parks at the kerb. The crew get out by its doors (`GetOut`), walk to their spots, and work. At six they walk back and get
+  in (`GetIn`), and the van leaves once they are in, or after `LEFT_WAIT` (60 s).
+- The crane is built of parts: base, tower, cab, jib, counter-jib, cable and hook. It shows in the storey, stair and roof stages.
 
 ## Hooks needed from the other crates
 
@@ -80,8 +96,9 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
 - **Fittings**: `Tag::Fitting(Fit::…)` are the things one uses (bed, till, bar, counter, shelves, …).
 
 ### `oc-city`
-- **Clearing a bought plot**: `fill::fill_except` skips the lots a plot's `clears` names, so the plot is empty until built on. It is used
-  at load time only; clearing a plot in a running game still needs a hook that calls it and re-sends the plot's boxes.
+- **Clearing a bought plot**: `fill::fill_except` skips a lot so that it is empty until built on (tested against the real city). It is used
+  at load time only. Clearing a plot in a running game also needs the tile boxes and the collision boxes of that lot to go, which
+  `oc-city` cannot do yet.
 - **Blocks**: when a build changes, the collision world needs its boxes: a message `BuildChanged { plot, boxes }` (or
   `collide::World::add_boxes`) that replaces the plot's boxes. Until then, the world only has the export.
 - **Streaming**: a plot's boxes must stream with its tile, like the export's boxes.
@@ -94,7 +111,10 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
 
 - The stages are not shown in the game. Workers and the van are placed, but no one has watched them.
 - The plugin is tested headless but has not been run in the game. Its wiring is `src/join/build.rs`. How the van, crane and workers look, and how fast they move (van 8 m/s, walking 1.4 m/s, 1 work-minute per game second), are guesses.
-- Bought plots are not cleared in a running game: `fill_except` exists, but only load-time use is wired.
+- Bought plots are not cleared in a running game. `fill_except` is used at load time only: clearing the drawn boxes of a lot needs
+  `oc-city` to hide its tile boxes and its collision boxes, which is not done.
+- The crew's looks, the van's paint, the crane's shape, the walking pace and the work pace (1 work-minute per game second) are guesses.
+- The stage notice and the clock-jump credit are tested headless only, not seen in the game.
 - Jetty is never allowed because no plot has water.
 - Upgrades are tested for one case (adding a floor under a roof that comes off first); other upgrade pairs are not walked through.
 - Prices and times are unbalanced guesses until someone plays them.

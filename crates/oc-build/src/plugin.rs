@@ -32,6 +32,22 @@ const WORK_PER_SECOND: f32 = 1.0;
 /// The crew's day: from 07:00 to 18:00, as the game's hour.
 const DAY_START: f32 = stages::START_HOUR as f32;
 const DAY_END: f32 = 18.0;
+/// A clock step bigger than this in one frame is a jump, not the clock running on.
+const JUMP_HOURS: f64 = 0.5;
+/// A working hour skipped by a jump counts as an hour's work, at the same pace as the clock running on.
+const MINUTES_PER_HOUR: f64 = 60.0;
+
+/// The hours of the working day that fall between two game times, both in hours since day 0.
+pub fn working_between(from: f64, to: f64) -> f64 {
+    let (first, last) = ((from / 24.0).floor() as i64, (to / 24.0).floor() as i64);
+    (first..=last)
+        .map(|day| {
+            let base = day as f64 * 24.0;
+            let (start, end) = (base + f64::from(DAY_START), base + f64::from(DAY_END));
+            (to.min(end) - from.max(start)).max(0.0)
+        })
+        .sum()
+}
 /// Metres a second for the van and for a person on foot.
 const VAN_SPEED: f32 = 8.0;
 const WALK_SPEED: f32 = 1.4;
@@ -42,7 +58,10 @@ pub struct BuildPlugin;
 impl Plugin for BuildPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<wants::Blocks>().init_resource::<Yard>();
-        app.add_systems(Update, (signs, sign_and_menu, work, boxes, crew, saves).chain().after(Phase::Think).before(Phase::Move));
+        app.add_systems(
+            Update,
+            (signs, sign_and_menu, work, boxes, stage_notes, crew, saves).chain().after(Phase::Think).before(Phase::Move),
+        );
     }
 }
 
@@ -59,6 +78,10 @@ pub struct Yard {
     pub outline: Option<usize>,
     /// Work-minutes not yet counted, as the clock moves on by fractions of a minute.
     pub carry: f32,
+    /// The game time last seen, in hours since day 0, so that a jump of the clock (a bed, a ward, a cell) can be seen.
+    pub seen: Option<f64>,
+    /// The stage each plot's work was last announced at, so that a stage is told once.
+    pub told: BTreeMap<usize, stages::Stage>,
 }
 
 /// The menu on one plot: the page, the row chosen, and the build being put together (which is the build on the plot at first).
@@ -256,10 +279,17 @@ pub fn standing(save: &Save, plot: &Plot) -> Vec<Part> {
 
 /// Counts the work on the plots while the crew is on the clock. Only the game's day counts.
 fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
-    if !(DAY_START..DAY_END).contains(&clock.hour) || clock.dt <= 0.0 {
-        return;
+    let now = f64::from(clock.day) * 24.0 + f64::from(clock.hour);
+    if let Some(last) = yard.seen {
+        // The clock jumped while they slept, or lay in a ward or a cell: the working hours in between are worked.
+        if now - last > JUMP_HOURS {
+            yard.carry += (working_between(last, now) * MINUTES_PER_HOUR) as f32;
+        }
     }
-    yard.carry += clock.dt * WORK_PER_SECOND;
+    yard.seen = Some(now);
+    if (DAY_START..DAY_END).contains(&clock.hour) && clock.dt > 0.0 {
+        yard.carry += clock.dt * WORK_PER_SECOND;
+    }
     let whole = yard.carry.floor();
     if whole < 1.0 {
         return;
@@ -268,6 +298,18 @@ fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
     let minutes = whole as u32;
     for plot in PLOTS.iter() {
         yard.save.work(plot, minutes);
+    }
+}
+
+/// Tells the player, once, when a plot's work reaches a new stage: a short line through the notice path.
+fn stage_notes(mut yard: ResMut<Yard>, mut notice: MessageWriter<Notice>) {
+    for (i, plot) in PLOTS.iter().enumerate() {
+        let Some(stage) = yard.save.scene(plot).and_then(|s| s.stage) else { continue };
+        if yard.told.get(&i) == Some(&stage) {
+            continue;
+        }
+        yard.told.insert(i, stage);
+        notice.write(Notice { text: format!("Crew at {}: {}.", plot.name, stage.text()), big: false, answer: false });
     }
 }
 
@@ -589,6 +631,15 @@ fn saves(
         yard.drawn.clear();
         yard.outline = None;
         yard.carry = 0.0;
+        // The clock is loaded too, and must not be taken for a jump.
+        yard.seen = None;
+        // A stage the loaded work is already at was told before the save, so it is not told again.
+        yard.told.clear();
+        for (i, plot) in PLOTS.iter().enumerate() {
+            if let Some(stage) = yard.save.scene(plot).and_then(|s| s.stage) {
+                yard.told.insert(i, stage);
+            }
+        }
         for entity in crew_members.iter() {
             commands.entity(entity).try_despawn();
         }
@@ -679,6 +730,98 @@ mod tests {
         let yard = app.world().resource::<Yard>();
         assert!(yard.save.plots[plot.id].job.is_some(), "the job is saved");
         assert_eq!(app.world().resource::<Wallet>().cash, 10_000 - 1900, "the work costs its money");
+    }
+
+    #[test]
+    fn working_hours_are_counted_across_days() {
+        assert_eq!(working_between(0.0, 24.0), 11.0, "one working day");
+        assert_eq!(working_between(8.0, 16.0), 8.0, "a hospital stay in the working day");
+        assert_eq!(working_between(17.0, 30.0), 1.0, "the evening before, and none of the night");
+        assert_eq!(working_between(20.0, 31.0), 0.0, "a night's sleep is no work");
+        assert_eq!(working_between(20.0, 55.0), 11.0, "a night and a full day after it");
+    }
+
+    #[test]
+    fn a_clock_jump_while_asleep_counts_the_working_hours_it_skipped() {
+        let mut app = world();
+        let plot = PLOTS[cellar()];
+        // Eight o'clock, standing still, before anything else: the clock's first step is no jump.
+        run_clock(&mut app, 8.0, 0.0, 1);
+        app.world_mut().resource_mut::<Yard>().save.buy(&plot);
+        app.world_mut().resource_mut::<Wallet>().cash = 10_000;
+        let candidate = Build { shell: Some(Shell::S), roof: Some(Roof::Flat), ..Build::default() };
+        let start = yard::picks(&candidate).iter().position(|p| *p == Pick::Start).unwrap();
+        open_at(&mut app, Page::Build, candidate, start);
+        press(&mut app, Action::Accept);
+        app.update();
+        let before = app.world().resource::<Yard>().save.plots[plot.id].job.as_ref().map(|j| j.minute);
+        // Asleep until four in the afternoon: eight working hours pass, all at once.
+        {
+            let mut clock = app.world_mut().resource_mut::<Clock>();
+            (clock.day, clock.hour) = (0, 16.0);
+        }
+        app.update();
+        let after = app.world().resource::<Yard>().save.plots[plot.id].job.as_ref().map(|j| j.minute);
+        assert_eq!(before, Some(0), "the job has just begun");
+        assert_eq!(after, Some(480), "eight working hours of work were done");
+    }
+
+    #[test]
+    fn a_night_asleep_does_no_work_on_the_house() {
+        let mut app = world();
+        let plot = PLOTS[cellar()];
+        run_clock(&mut app, 20.0, 0.0, 1);
+        app.world_mut().resource_mut::<Yard>().save.buy(&plot);
+        app.world_mut().resource_mut::<Wallet>().cash = 10_000;
+        let candidate = Build { shell: Some(Shell::S), roof: Some(Roof::Flat), ..Build::default() };
+        let start = yard::picks(&candidate).iter().position(|p| *p == Pick::Start).unwrap();
+        open_at(&mut app, Page::Build, candidate, start);
+        press(&mut app, Action::Accept);
+        app.update();
+        {
+            let mut clock = app.world_mut().resource_mut::<Clock>();
+            (clock.day, clock.hour) = (1, 7.0);
+        }
+        app.update();
+        let minute = app.world().resource::<Yard>().save.plots[plot.id].job.as_ref().map(|j| j.minute);
+        assert_eq!(minute, Some(0), "from eight at night to seven in the morning there is no working time");
+    }
+
+    #[derive(Resource, Default)]
+    struct Heard(Vec<String>);
+
+    fn hear(mut notices: MessageReader<Notice>, mut heard: ResMut<Heard>) {
+        heard.0.extend(notices.read().map(|n| n.text.clone()).filter(|t| t.starts_with("Crew at")));
+    }
+
+    #[test]
+    fn each_new_stage_of_the_work_is_told_once() {
+        let mut app = world();
+        app.init_resource::<Heard>().add_systems(Update, hear.after(stage_notes));
+        let plot = PLOTS[cellar()];
+        run_clock(&mut app, 8.0, 0.0, 1);
+        app.world_mut().resource_mut::<Yard>().save.buy(&plot);
+        app.world_mut().resource_mut::<Wallet>().cash = 10_000;
+        let candidate = Build { shell: Some(Shell::S), roof: Some(Roof::Flat), ..Build::default() };
+        let start = yard::picks(&candidate).iter().position(|p| *p == Pick::Start).unwrap();
+        open_at(&mut app, Page::Build, candidate, start);
+        press(&mut app, Action::Accept);
+        app.update();
+        app.update();
+        let first = app.world().resource::<Heard>().0.clone();
+        assert_eq!(first, vec![format!("Crew at {}: putting up the hoarding.", plot.name)], "the first stage is told");
+        // Skip to the end of the work: each later stage is told once, and none is told twice.
+        // An hour at a time, as the play script does: a jump of a whole day would finish the job in one frame, past its stages.
+        for hour in 9..=18 {
+            {
+                let mut clock = app.world_mut().resource_mut::<Clock>();
+                (clock.day, clock.hour, clock.dt) = (0, hour as f32, 0.0);
+            }
+            app.update();
+        }
+        let heard = app.world().resource::<Heard>().0.clone();
+        assert!(heard.windows(2).all(|w| w[0] != w[1]), "no stage is told twice in a row: {heard:?}");
+        assert!(heard.len() > 1, "the work goes on to later stages: {heard:?}");
     }
 
     #[test]
