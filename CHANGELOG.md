@@ -4,6 +4,22 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.80 · 29 December 2026
+
+Customers in the shops, and the order to lie down.
+
+- One to three customers walk about in the shops near you while they are open. They go from shelf to shelf and take a thing down now and then.
+- A gun, a shot or a robbery frightens them: hands go up, some cower and some run for the door. Leave them alone for long, and somebody phones the police.
+- With a gun in your hand, E orders everybody in the room down on the floor, the guard too. They stay down for a while, and longer as long as you or your friend aims at them.
+- A blow meets the one it was meant for. Before, whoever stood a little nearer got it, such as the friend you were protecting.
+- Whoever threatens the friend you protect strikes once and then waits, as was always meant. Two blows at once left you no time to step in.
+- After you have been knocked down, you have a moment on your feet before the next blow comes.
+- A helicopter has to stand on the ground before a delivery counts. "Set it down." says so.
+- Somebody who flees by car no longer gets away at the end of the way while you are right behind.
+- Cars that had come to stand beside their lane find back into it.
+- For testers: every one of the 25 side stories now has a script that plays it from the first ring to the pay.
+- For testers: the script that plays the whole story counts a mission won that runs straight on into the next, and gets into the car of the mission and not into another of the same make.
+
 ## 0.5.79 · 28 December 2026
 
 Lights and an anchor for the boats.
