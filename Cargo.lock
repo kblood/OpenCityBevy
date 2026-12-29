@@ -6350,6 +6350,7 @@ dependencies = [
  "oc-contract",
  "oc-figures",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
