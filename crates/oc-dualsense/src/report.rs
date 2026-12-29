@@ -82,9 +82,7 @@ fn common(report: &mut [u8], at: usize, o: &Output) {
     // Lights we do not give back to the pad, or hand them back with a release: the pad then shows its own state.
     c[FLAGS1] = match (o.light, o.players) {
         (None, None) => FLAG1_RELEASE_LEDS,
-        (light, players) => {
-            (if light.is_some() { FLAG1_LIGHT } else { 0 }) | (if players.is_some() { FLAG1_PLAYERS } else { 0 })
-        }
+        (light, players) => (if light.is_some() { FLAG1_LIGHT } else { 0 }) | (if players.is_some() { FLAG1_PLAYERS } else { 0 }),
     };
     c[MOTOR_WEAK] = o.weak;
     c[MOTOR_STRONG] = o.strong;

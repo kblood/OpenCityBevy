@@ -30,14 +30,19 @@ pub fn hurt(amount: f32) -> Option<Feel> {
     (amount > 0.5).then_some(Feel { heavy: 0.25 + 0.6 * hard, light: 0.4, seconds: 0.12 + 0.2 * hard })
 }
 
-const SHOT: Feel = Feel { heavy: 0.12, light: 0.45, seconds: 0.07 };
+pub const SHOT: Feel = Feel { heavy: 0.12, light: 0.45, seconds: 0.07 };
 
 pub fn rumble(
     (game, on_pad, settings): (Res<Game>, Res<OnPad>, Res<Settings>),
     (mut crashes, mut wounds, mut shots): (MessageReader<Crash>, MessageReader<Hurt>, MessageReader<Fired>),
     pads: Query<Entity, With<Gamepad>>,
     mut ask: MessageWriter<GamepadRumbleRequest>,
+    dualsense: Res<DualSense>,
 ) {
+    // A DualSense takes its motors from the fine path in `dualsense`, with the same hits: two paths would shake it twice.
+    if dualsense.connected {
+        return;
+    }
     let mine = |c: &&Crash| game.at_wheel.is_some_and(|m| c.car == m || c.other == Some(m));
     let hits = crashes.read().filter(mine).filter_map(|c| crash(c.speed));
     let wounds = wounds.read().filter(|h| h.who == game.me).filter_map(|h| hurt(h.amount));

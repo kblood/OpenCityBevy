@@ -5,7 +5,9 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{
+        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES,
+    },
     view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
 };
 use glam::Vec2;
@@ -151,6 +153,8 @@ enum Set {
     Dead,
     Invert,
     Rumble,
+    Adaptive,
+    ControllerLight,
     ToggleRun,
     ToggleAim,
     ToggleCrouch,
@@ -172,7 +176,7 @@ enum Set {
     Snow,
     Replays,
 }
-const SETS: [Set; 38] = [
+const SETS: [Set; 40] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -191,6 +195,8 @@ const SETS: [Set; 38] = [
     Set::Dead,
     Set::Invert,
     Set::Rumble,
+    Set::Adaptive,
+    Set::ControllerLight,
     Set::ToggleRun,
     Set::ToggleAim,
     Set::ToggleCrouch,
@@ -216,7 +222,9 @@ fn section(set: Set) -> Section {
     use Set::*;
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
-        Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch | Locks => Section::Hands,
+        Mouse | Stick | Dead | Invert | Rumble | Adaptive | ControllerLight | ToggleRun | ToggleAim | ToggleCrouch | Locks => {
+            Section::Hands
+        }
         Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
         | Replays => Section::Comfort,
         _ => Section::Picture,
@@ -833,6 +841,8 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Dead => ("Stick dead zone", String::new(), Some((s.dead - 1) as f32 / 9.0)),
         Set::Invert => ("Look up is down", on(s.invert), None),
         Set::Rumble => ("Gamepad shakes", on(s.rumble), None),
+        Set::Adaptive => ("Adaptive triggers", ADAPTIVE[s.adaptive].into(), None),
+        Set::ControllerLight => ("Controller light", on(s.controller_light), None),
         Set::ToggleRun => ("Run", toggle(s.toggle_run), None),
         Set::ToggleAim => ("Aim", toggle(s.toggle_aim), None),
         Set::ToggleCrouch => ("Crouch", toggle(s.toggle_crouch), None),
@@ -900,6 +910,8 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Dead => slide(&mut s.dead, step, 1, 10),
         Set::Invert => flip(&mut s.invert, step),
         Set::Rumble => flip(&mut s.rumble, step),
+        Set::Adaptive => pick(&mut s.adaptive, step, ADAPTIVE.len()),
+        Set::ControllerLight => flip(&mut s.controller_light, step),
         Set::ToggleRun => flip(&mut s.toggle_run, step),
         Set::ToggleAim => flip(&mut s.toggle_aim, step),
         Set::ToggleCrouch => flip(&mut s.toggle_crouch, step),

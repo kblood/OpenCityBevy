@@ -107,7 +107,7 @@ fn to_byte(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// The two triggers for this scene, at this setting. Light halves the resistance and never clicks harder than 3.
+/// The two triggers for this scene, at this setting. Light keeps springs at strength 2 or less and clicks at 3 or less.
 pub fn triggers(scene: &Scene, level: Level) -> (Trigger, Trigger) {
     let (right, left) = match (scene.hand, scene.drive) {
         (_, Some(d)) if d.engine_off || d.wrecked => (Trigger::Off, Trigger::Off),

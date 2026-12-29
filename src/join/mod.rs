@@ -27,6 +27,8 @@ pub mod customers;
 pub mod cycling;
 pub mod den;
 pub mod doors;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dualsense;
 pub mod encounters;
 pub mod errands;
 pub mod estate;
@@ -195,6 +197,10 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Dark>();
         app.add_plugins((workshop::WorkshopJoin, boost::BoostJoin));
         app.add_plugins(citylife::CitylifeJoin);
+        // The DualSense flag is read by the rumble on every target; the pad itself only exists on native.
+        app.init_resource::<DualSense>();
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(dualsense::DualSenseJoin);
         app.add_plugins(errands::ErrandsJoin);
         app.add_plugins(cycling::CyclingJoin);
         app.add_plugins(wardrobe::WardrobeJoin);

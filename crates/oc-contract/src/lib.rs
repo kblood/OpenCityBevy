@@ -229,6 +229,12 @@ pub struct Wanted {
     pub cooling: f32,
 }
 
+/// Written by the DualSense glue each frame: a DualSense is plugged in and takes the motors itself, so the other rumble stays quiet.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DualSense {
+    pub connected: bool,
+}
+
 /// Written by the economy, in whole dollars, and by the cash machines. Others send [`Pay`].
 #[derive(Resource, Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Wallet {

@@ -4,11 +4,14 @@
 
 use oc_dualsense::{
     device::Pad,
-    feel::{Level, Pulse, Scene, Weapon, Hand, Drive, output},
+    feel::{Hand, Level, Pulse, Scene, Weapon, output},
     report::Output,
     trigger::Trigger,
 };
-use std::{thread, time::{Duration, Instant}};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 /// The whole run may not take longer than this.
 const LIMIT: Duration = Duration::from_secs(20);
@@ -35,7 +38,10 @@ fn main() {
         ("right trigger: a pistol's click", Output { right: Trigger::Weapon { start: 3, end: 7, strength: 4 }, ..Output::REST }),
         ("right trigger: springy, as the accelerator", Output { right: Trigger::Feedback { zone: 6, strength: 2 }, ..Output::REST }),
         ("left trigger: firmer, as the brake", Output { left: Trigger::Feedback { zone: 4, strength: 4 }, ..Output::REST }),
-        ("right trigger: buzzing at 30 hertz", Output { right: Trigger::Vibration { zone: 0, amplitude: 4, frequency: 30 }, ..Output::REST }),
+        (
+            "right trigger: buzzing at 30 hertz",
+            Output { right: Trigger::Vibration { zone: 0, amplitude: 4, frequency: 30 }, ..Output::REST },
+        ),
         ("weak motor: a shot from a pistol", Output { weak: 51, strong: 115, ..Output::REST }),
         ("strong motor: a crash", Output { weak: 120, strong: 200, ..Output::REST }),
         ("both motors: a heartbeat at low health", Output { weak: 20, strong: 80, ..Output::REST }),
@@ -49,13 +55,12 @@ fn main() {
         pad.set(o);
         thread::sleep(STEP);
     }
-    // The same effects, computed by the game's own functions, for a last check of the whole picture.
+    // One step through the game's own feel function, the way the game sends it.
     let scene = Scene { hand: Some(Hand { weapon: Some(Weapon::Pistol), loaded: 6 }), health: 1.0, ..Scene::default() };
     println!("a pistol in the hand, loaded: the feel as the game would send it");
     pad.set(output(&scene, Level::Full, true, true, &[(Pulse { weak: 0.2, strong: 0.45, seconds: 0.07 }, 0.0)], 0.01));
     thread::sleep(STEP);
-    let _ = Drive { throttle: 0.0, brake: 0.0, engine_off: false, wrecked: false };
-    println!("Done: the pad goes back to rest, with its own lights."); 
+    println!("Done: the pad goes back to rest, with its own lights.");
     pad.set(Output::REST);
     thread::sleep(Duration::from_millis(200));
     drop(pad);

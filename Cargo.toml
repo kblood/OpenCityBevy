@@ -72,6 +72,7 @@ oc-zoo = { path = "crates/oc-zoo", features = ["game"] }
 oc-interiors = { path = "crates/oc-interiors" }
 oc-farm = { path = "crates/oc-farm", features = ["game"] }
 oc-scenes = { path = "crates/oc-scenes", features = ["game"] }
+oc-dualsense = { path = "crates/oc-dualsense" }
 
 [workspace.lints.clippy]
 # Bevy systems take what they need as arguments, and `chunks_exact(4)` reads better than `as_chunks::<4>().0`.
@@ -164,6 +165,10 @@ winit = { version = "0.30", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgl2", "web"] }
+
+# The DualSense over HID: native only, never in the web build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oc-dualsense = { workspace = true, features = ["hid"] }
 
 [dev-dependencies]
 # The shader compiler Bevy uses, for checking our shader without a graphics card.
