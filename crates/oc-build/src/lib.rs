@@ -2,6 +2,7 @@
 //! the building goes through, and what is saved. No engine here; the plugin, if there is one, lives behind the feature `game`.
 
 pub mod plots;
+pub mod save;
 pub mod shape;
 pub mod shells;
 pub mod stages;
