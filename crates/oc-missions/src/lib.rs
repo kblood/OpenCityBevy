@@ -10,6 +10,7 @@ pub mod fire;
 pub mod map;
 pub mod mission;
 pub mod phone;
+pub mod places;
 #[cfg(feature = "game")]
 pub mod plugin;
 pub mod race;
