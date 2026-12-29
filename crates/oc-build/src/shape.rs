@@ -131,9 +131,6 @@ pub enum Tag {
     Side(u8),
     /// Things put in the rooms of the ground floor.
     Fitting(Fit),
-    /// The van and the crane, while the crew is at work.
-    Van,
-    Crane,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

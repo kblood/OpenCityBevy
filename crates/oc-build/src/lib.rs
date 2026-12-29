@@ -4,6 +4,7 @@
 pub mod plots;
 pub mod shape;
 pub mod shells;
+pub mod stages;
 
 #[cfg(test)]
 mod city_tests;
