@@ -98,8 +98,8 @@ pub(super) fn hear(mut heard: MessageReader<HeardWord>, mut given: MessageReader
         purses.give(0, g.to, g.amount);
     }
     for h in heard.read() {
-        match &h.what {
-            &Word::Pay { amount, ref why } => {
+        match h.what {
+            Word::Pay { amount, ref why } => {
                 let paid = purses.with(h.from, |w| {
                     if amount < 0 {
                         w.cash = w.cash.saturating_sub(amount);
@@ -114,15 +114,15 @@ pub(super) fn hear(mut heard: MessageReader<HeardWord>, mut given: MessageReader
                     purses.tell(h.from, format!("{whose} has not got ${amount}{what}."));
                 }
             }
-            &Word::Banked { amount } => {
+            Word::Banked { amount } => {
                 purses.with(h.from, |w| {
                     let moved = amount.clamp(-w.account.max(0), w.cash.max(0));
                     w.cash -= moved;
                     w.account += moved;
                 });
             }
-            &Word::Give { to, amount } => purses.give(h.from, to, amount),
-            &Word::Install(id) => {
+            Word::Give { to, amount } => purses.give(h.from, to, amount),
+            Word::Install(id) => {
                 purses.installs.0.insert(h.from, id);
             }
             _ => {}

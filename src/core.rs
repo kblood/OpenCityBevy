@@ -219,6 +219,10 @@ fn answer_release(
     let mut gifts = Vec::new();
     for r in asked.read() {
         if let Ok((mut owner, vehicle)) = owners.get_mut(r.entity) {
+            // What another player's machine keeps changes hands only through the net, whoever here thinks it has a claim.
+            if owner.0 == AFAR && r.to != AFAR {
+                continue;
+            }
             owner.set_if_neq(Owner(r.to));
             if r.to == CORE && vehicle.is_some_and(|v| v.keeper == Keeper::Player) && game.last_car != Some(r.entity) {
                 gifts.push(r.entity);

@@ -139,7 +139,7 @@ impl Net {
             hub.open();
             world.spawn((server, Endpoint::default(), Linked)).id()
         } else {
-            world.spawn((server, LocalAddr(address), ServerUdpIo::default())).id()
+            world.spawn((server, LocalAddr(address), ServerUdpIo)).id()
         };
         // This also starts the socket.
         world.trigger(Start { entity: main });
@@ -173,14 +173,14 @@ impl Net {
 
     /// Receives what has come and sends what waits.
     pub fn pump(&mut self) {
-        if self.hosting {
-            if let Some(hub) = &self.memory {
-                for io in hub.arrivals() {
-                    let link = Link::default().with_conditioner(self.conditioner.map(conditioned));
-                    let world = self.app.world_mut();
-                    let entity = world.spawn((LinkOf { endpoint: self.main }, link, io)).id();
-                    world.trigger(LinkStart { entity });
-                }
+        if self.hosting
+            && let Some(hub) = &self.memory
+        {
+            for io in hub.arrivals() {
+                let link = Link::default().with_conditioner(self.conditioner.map(conditioned));
+                let world = self.app.world_mut();
+                let entity = world.spawn((LinkOf { endpoint: self.main }, link, io)).id();
+                world.trigger(LinkStart { entity });
             }
         }
         self.app.update();

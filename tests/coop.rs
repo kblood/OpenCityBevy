@@ -1,0 +1,220 @@
+//! Two whole games in one process, in the real city, joined by a wire in memory: they meet, walk, drive, take over each other's car,
+//! go far apart and meet again. No window and no sound. Needs the city: `node tools/fetch-assets.mjs`.
+
+use bevy::{
+    input::{ButtonState, keyboard::KeyboardInput},
+    prelude::*,
+    tasks::{AsyncComputeTaskPool, block_on},
+    time::TimeUpdateStrategy,
+};
+use oc_contract::*;
+use oc_net::{
+    mirrors::Known,
+    seam::{Friends, Numbered, Side},
+    wire::{MemoryHub, WireSettings},
+};
+use opencity_bevy::{
+    game::{Game, Loader},
+    net::NetAsk,
+    start,
+};
+use std::{path::Path, time::Duration};
+
+struct City {
+    app: App,
+    me: Entity,
+}
+
+impl City {
+    fn new(assets: &Path, hub: &MemoryHub) -> Self {
+        let mut app = App::new();
+        start::add_bare(&mut app, assets, 3);
+        start::add_game(&mut app, assets, true, true);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)))
+            .insert_resource(WireSettings { memory: Some(hub.clone()), ..default() })
+            .add_systems(Startup, |mut loader: ResMut<Loader>| loader.wait());
+        app.finish();
+        app.cleanup();
+        let ready = (0..60).any(|_| {
+            frame(&mut app);
+            app.world().get_resource::<Game>().is_some_and(|g| g.ready)
+        });
+        assert!(ready, "the city never came");
+        let me = app.world().resource::<Game>().me;
+        Self { app, me }
+    }
+    fn at(&self, e: Entity) -> Vec3 {
+        self.app.world().get::<Body>(e).map_or(Vec3::INFINITY, |b| b.at)
+    }
+    fn here(&self) -> Vec3 {
+        self.at(self.me)
+    }
+    fn side(&self) -> Side {
+        *self.app.world().resource::<Side>()
+    }
+    /// What stands here for what the other game calls `theirs`.
+    fn of(&self, other: &City, theirs: Entity) -> Option<Entity> {
+        let id = other.app.world().get::<Numbered>(theirs)?.0;
+        self.app.world().resource::<Known>().entity(id).filter(|&e| self.app.world().get::<Body>(e).is_some())
+    }
+    fn seat(&self) -> Option<Entity> {
+        self.app.world().get::<Seated>(self.me).map(|s| s.car)
+    }
+    fn teleport(&mut self, at: Vec3, yaw: f32) {
+        let who = self.me;
+        self.app.world_mut().write_message(Teleport { who, at, yaw });
+    }
+    /// Beside the driver's door.
+    fn beside(&mut self, car: Entity) {
+        let body = *self.app.world().get::<Body>(car).unwrap();
+        self.teleport(body.at + Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 0.6), body.yaw);
+    }
+    fn get_in(&mut self, car: Entity) {
+        let who = self.me;
+        self.app.world_mut().write_message(GetIn { who, car, seat: 0, force: true });
+    }
+    fn get_out(&mut self) {
+        let who = self.me;
+        self.app.world_mut().write_message(GetOut { who, dive: false });
+    }
+    fn key(&mut self, key_code: KeyCode, state: ButtonState) {
+        let logical_key = bevy::input::keyboard::Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified);
+        let window = Entity::PLACEHOLDER;
+        self.app.world_mut().write_message(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window });
+    }
+    /// The cars of this game's own traffic within 200 m of its player.
+    fn traffic(&mut self) -> usize {
+        let here = self.here();
+        let world = self.app.world_mut();
+        let mut q = world.query_filtered::<(&Body, &Owner), With<Vehicle>>();
+        q.iter(world).filter(|(b, o)| o.0 == "traffic" && b.at.distance(here) < 200.0).count()
+    }
+}
+
+/// One frame, and whatever it gave another thread to work out.
+fn frame(app: &mut App) {
+    app.update();
+    block_on(AsyncComputeTaskPool::get().spawn(async {}));
+}
+
+fn run(g: &mut [City; 2], seconds: f32) {
+    for _ in 0..(seconds * 30.0) as usize {
+        g.iter_mut().for_each(|c| frame(&mut c.app));
+    }
+}
+
+fn until(g: &mut [City; 2], what: &str, done: impl Fn(&[City; 2]) -> bool) {
+    for _ in 0..600 {
+        if done(g) {
+            return;
+        }
+        run(g, 1.0 / 30.0);
+    }
+    panic!("never: {what}; host at {}, guest at {}", g[0].here(), g[1].here());
+}
+
+fn see_each_other(g: &[City; 2]) -> bool {
+    let sees = |a: &City, b: &City| a.of(b, b.me).is_some_and(|e| a.at(e).distance(b.here()) < 1.5);
+    sees(&g[0], &g[1]) && sees(&g[1], &g[0])
+}
+
+#[test]
+fn two_whole_games_meet_walk_drive_part_and_meet_again() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    if !assets.join("imported/city-export/layout.json").exists() {
+        println!("skipped: the city is not there");
+        return;
+    }
+    let hub = MemoryHub::default();
+    let mut g = [City::new(&assets, &hub), City::new(&assets, &hub)];
+    g[0].app.insert_resource(NetAsk { host: Some(47800), name: Some("Ann".into()), join: None });
+    run(&mut g, 0.2);
+    g[1].app.insert_resource(NetAsk { join: Some("memory".into()), name: Some("Ben".into()), host: None });
+    until(&mut g, "Ben gets in", |g| g[1].side() == Side::Guest(1) && g[0].app.world().resource::<Friends>().0.len() == 2);
+    until(&mut g, "Ben is put beside Ann", |g| g[1].here().distance(g[0].here()) < 8.0);
+    run(&mut g, 3.0);
+    until(&mut g, "they see each other", see_each_other);
+
+    // Ben walks, and Ann sees it.
+    let start = g[1].here();
+    g[1].key(KeyCode::KeyW, ButtonState::Pressed);
+    run(&mut g, 1.5);
+    g[1].key(KeyCode::KeyW, ButtonState::Released);
+    run(&mut g, 1.0);
+    assert!(g[1].here().distance(start) > 1.0, "Ben stands still at {start}");
+    until(&mut g, "Ann sees where Ben walked to", see_each_other);
+
+    // A parked car that both have: the nearest of Ann's that Ben has too.
+    let here = g[0].here();
+    let world = g[0].app.world_mut();
+    let mut parked: Vec<(Entity, f32)> = world
+        .query::<(Entity, &Vehicle, &Body, &Owner)>()
+        .iter(world)
+        .filter(|(_, v, b, o)| v.keeper == Keeper::Civilian && v.seats[0].is_none() && b.velocity.length() < 0.1 && o.0 != "net")
+        .map(|(e, _, b, _)| (e, b.at.distance(here)))
+        .collect();
+    parked.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let (hers, his) = parked.iter().find_map(|&(e, _)| g[1].of(&g[0], e).map(|m| (e, m))).expect("no parked car that both have");
+
+    // Ben drives it off, and Ann sees it go with him in it.
+    g[1].beside(his);
+    run(&mut g, 0.5);
+    g[1].get_in(his);
+    until(&mut g, "Ben sits in the car", |g| g[1].seat().is_some());
+    let car = g[1].seat().unwrap();
+    let from = g[1].at(car);
+    g[1].key(KeyCode::KeyW, ButtonState::Pressed);
+    run(&mut g, 2.0);
+    g[1].key(KeyCode::KeyW, ButtonState::Released);
+    g[1].key(KeyCode::Space, ButtonState::Pressed);
+    run(&mut g, 4.0);
+    g[1].key(KeyCode::Space, ButtonState::Released);
+    assert!(g[1].at(car).distance(from) > 3.0, "the car did not move from {from}");
+    until(&mut g, "Ann sees the car where Ben left it", |g| g[0].of(&g[1], car).is_some_and(|e| g[0].at(e).distance(g[1].at(car)) < 2.0));
+    let seen = g[0].of(&g[1], car).unwrap();
+    assert!(seen == hers, "Ann has two of that car");
+
+    // Ann takes it over.
+    g[1].get_out();
+    until(&mut g, "Ben gets out", |g| g[1].seat().is_none());
+    run(&mut g, 1.0);
+    g[1].teleport(g[1].here() + Vec3::new(3.0, 0.0, 3.0), 0.0);
+    g[0].beside(hers);
+    run(&mut g, 0.5);
+    g[0].get_in(hers);
+    until(&mut g, "Ann sits in the car", |g| g[0].seat().is_some());
+    until(&mut g, "Ben sees Ann in it", |g| g[1].of(&g[0], g[0].me).is_some_and(|p| g[1].app.world().get::<Seated>(p).is_some()));
+    g[0].get_out();
+    until(&mut g, "Ann gets out", |g| g[0].seat().is_none());
+
+    // Far apart, each with traffic of its own.
+    let home = g[1].here();
+    let (away, far) = {
+        let town = g[1].app.world().resource::<Town>();
+        let spot = town
+            .city
+            .parking
+            .iter()
+            .map(|p| Vec2::new(p.from[0] + p.to[0], p.from[1] + p.to[1]) / 2.0)
+            .min_by(|a, b| {
+                let off = |p: &Vec2| (p.distance(Vec2::new(home.x, home.z)) - 3000.0).abs();
+                off(a).total_cmp(&off(b))
+            })
+            .expect("no parking in the city");
+        let at = Vec3::new(spot.x, town.solids.ground(spot, 100.0, 0.0), spot.y);
+        (at, at.distance(home))
+    };
+    assert!(far > 1000.0, "the city is only {far} m");
+    g[1].teleport(away, 0.0);
+    run(&mut g, 20.0);
+    let (hers_now, his_now) = (g[0].traffic(), g[1].traffic());
+    println!("apart {far:.0} m, traffic: Ann {hers_now}, Ben {his_now}");
+    assert!(hers_now > 0 && his_now > 0, "traffic: Ann {hers_now}, Ben {his_now}");
+    assert_eq!((g[1].side(), g[0].app.world().resource::<Friends>().0.len()), (Side::Guest(1), 2));
+
+    // And back.
+    let beside = g[0].here() + Vec3::X * 2.0;
+    g[1].teleport(beside, 0.0);
+    run(&mut g, 3.0);
+    until(&mut g, "they see each other again", see_each_other);
+}

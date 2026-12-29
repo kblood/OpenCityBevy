@@ -12,7 +12,7 @@ const SAME_CRASH: f64 = 1.0;
 pub(super) struct Crashes(HashMap<(Entity, Entity), f64>);
 impl Crashes {
     /// True if this pair has not been told of a moment ago.
-    fn new(&mut self, pair: (Entity, Entity), now: f64) -> bool {
+    fn fresh(&mut self, pair: (Entity, Entity), now: f64) -> bool {
         self.0.retain(|_, at| (now - *at).abs() < SAME_CRASH);
         self.0.insert(pair, now).is_none()
     }
@@ -52,7 +52,7 @@ pub(super) fn hear(
         let Some(other) = c.other else { continue };
         let pair = if names.afar(c.car) { (other, c.car) } else { (c.car, other) };
         if names.afar(pair.1) && !names.afar(pair.0) {
-            crashed.new(pair, clock.seconds);
+            crashed.fresh(pair, clock.seconds);
         }
     }
     for h in heard.read() {
@@ -66,7 +66,7 @@ pub(super) fn hear(
             }
             Word::Crash { car, other, speed, at } => {
                 let (Some(theirs), Some(mine)) = (names.entity(car), names.entity(other)) else { continue };
-                if !names.afar(mine) && crashed.new((mine, theirs), clock.seconds) {
+                if !names.afar(mine) && crashed.fresh((mine, theirs), clock.seconds) {
                     echo.crash.insert(out.p1().write(Crash { car: mine, other: Some(theirs), speed, at }).id);
                 }
             }

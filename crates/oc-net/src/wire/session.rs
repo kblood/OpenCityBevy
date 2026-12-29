@@ -269,7 +269,7 @@ impl Session {
         };
         let no_answer = || Over(Some(format!("No answer from {address}. Is the game open there, and does its UDP port get through?")));
         if let Stage::Resolving(hear) = stage {
-            let found = hear.lock().ok().and_then(|hear| hear.try_recv().ok());
+            let found = hear.get_mut().ok().and_then(|hear| hear.try_recv().ok());
             match found {
                 Some(Ok(server)) => {
                     let net = Net::join(server, settings.conditioner, settings.memory).map_err(|why| Over(Some(why)))?;
