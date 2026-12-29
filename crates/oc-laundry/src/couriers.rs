@@ -34,6 +34,27 @@ impl Courier {
     }
 }
 
+/// Where a bag is: with the courier on the road, or on the ground where the courier was knocked down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BagState {
+    #[default]
+    Carried,
+    Ground,
+}
+
+/// The dirty money a courier carries on one route. It is washed at the front when it is delivered (`Laundry::deliver`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bag {
+    pub id: u32,
+    /// The place it left, and where what is not washed goes back to.
+    pub from: String,
+    /// The front it is taken to.
+    pub front: String,
+    pub dirty: i64,
+    pub state: BagState,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Route {
@@ -139,7 +160,12 @@ impl Laundry {
         }
         self.places[p].pool -= amount;
         let front_id = self.fronts[f].id.clone();
-        let mut events = vec![Event::Sent { from: route.from.clone(), to: route.to.clone(), dirty: amount, courier: !by_player }];
+        // A courier's bag stays on the road until it is delivered; the player's own route is washed at once.
+        let bag = (!by_player).then(|| {
+            self.last_bag += 1;
+            self.last_bag
+        });
+        let mut events = vec![Event::Sent { from: route.from.clone(), to: route.to.clone(), dirty: amount, courier: !by_player, bag }];
         if !by_player && sight.patrols.contains(&front_id) {
             let stop_chance = self.fronts[f].heat > STOP_HEAT;
             self.fronts[f].heat = (self.fronts[f].heat + SEEN_HEAT).min(100);
@@ -155,7 +181,10 @@ impl Laundry {
             events.push(Event::Rival { front: front_id, dirty: amount });
             return events;
         }
-        self.wash(f, amount, &mut events);
+        match bag {
+            Some(id) => self.bags.push(Bag { id, from: route.from.clone(), front: front_id, dirty: amount, state: BagState::Carried }),
+            None => self.wash(f, amount, &mut events),
+        }
         events
     }
 
@@ -176,5 +205,88 @@ impl Laundry {
     /// Wages for the couriers we have. Clean money.
     pub(crate) fn wages(&self) -> i64 {
         WAGE * self.couriers.len() as i64
+    }
+}
+
+impl Laundry {
+    fn take_bag(&mut self, id: u32) -> Option<Bag> {
+        let k = self.bags.iter().position(|b| b.id == id)?;
+        Some(self.bags.remove(k))
+    }
+
+    /// Puts money back where it came from: its place's pool, or the purse when that place is gone.
+    fn give_back(&mut self, from: &str, amount: i64) {
+        if amount <= 0 {
+            return;
+        }
+        match self.place_index(from) {
+            Some(p) => self.places[p].pool += amount,
+            None => self.dirty += amount,
+        }
+    }
+
+    /// The bag reaches its front. It is washed there as far as the front has room and is open; the rest goes back to its place.
+    /// A bag that is not there (a stopped run, or one already settled) does nothing.
+    pub fn deliver(&mut self, id: u32) -> Vec<Event> {
+        let mut events = Vec::new();
+        let Some(bag) = self.take_bag(id) else { return events };
+        let Some(f) = self.front_index(&bag.front) else {
+            self.give_back(&bag.from, bag.dirty);
+            return events;
+        };
+        if self.fronts[f].closed(self.day) {
+            self.give_back(&bag.from, bag.dirty);
+            return events;
+        }
+        let amount = self.fronts[f].room(self.day).clamp(0, bag.dirty);
+        self.give_back(&bag.from, bag.dirty - amount);
+        if amount > 0 {
+            self.wash(f, amount, &mut events);
+        }
+        events
+    }
+
+    /// The courier was knocked down or robbed: the bag lies on the ground where it stands, until it is picked up or lost.
+    pub fn drop_bag(&mut self, id: u32) {
+        if let Some(b) = self.bags.iter_mut().find(|b| b.id == id) {
+            b.state = BagState::Ground;
+        }
+    }
+
+    /// The player picks the bag up: its money is in the purse now. Returns how much.
+    pub fn pick_up(&mut self, id: u32) -> i64 {
+        match self.take_bag(id) {
+            Some(b) => {
+                self.dirty += b.dirty;
+                b.dirty
+            }
+            None => 0,
+        }
+    }
+
+    /// A stranger takes the bag and gets away with it: the money is gone. Returns how much.
+    pub fn lose_bag(&mut self, id: u32) -> i64 {
+        match self.take_bag(id) {
+            Some(b) => {
+                self.books.taken += b.dirty;
+                b.dirty
+            }
+            None => 0,
+        }
+    }
+
+    /// After loading a game: a bag on the road counts as delivered, a bag on the ground goes back to its place's pool.
+    pub fn restore_bags(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        for bag in self.bags.clone() {
+            match bag.state {
+                BagState::Carried => events.extend(self.deliver(bag.id)),
+                BagState::Ground => {
+                    self.take_bag(bag.id);
+                    self.give_back(&bag.from, bag.dirty);
+                }
+            }
+        }
+        events
     }
 }

@@ -1451,3 +1451,19 @@ mod tests {
         assert_eq!(Hunt::default().smells(Vec2::ZERO, Vec2::Y), 0.0);
     }
 }
+
+/// What the world did to a courier's bag: it arrived at its front, lies on the ground where the courier was knocked down, was picked up
+/// by the player, or a stranger got away with it. **Answered by oc-laundry** (`Laundry::deliver`, `drop_bag`, `pick_up`, `lose_bag`).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BagAction {
+    pub bag: u32,
+    pub what: BagWhat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BagWhat {
+    Delivered,
+    Ground,
+    PickedUp,
+    Lost,
+}

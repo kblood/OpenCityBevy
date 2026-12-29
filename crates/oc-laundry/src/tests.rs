@@ -24,6 +24,15 @@ fn own(l: &mut Laundry, id: &str) {
     l.places.iter_mut().filter(|p| p.id == id).for_each(|p| p.back_on = None);
 }
 
+/// The bags of these runs reach their fronts, as the world delivers them (or as the next frame does, for a run nobody sees).
+fn arrive(l: &mut Laundry, events: &[Event]) -> Vec<Event> {
+    let ids: Vec<u32> = events.iter().filter_map(|e| match e {
+        Event::Sent { bag: Some(id), .. } => Some(*id),
+        _ => None,
+    }).collect();
+    ids.into_iter().flat_map(|id| l.deliver(id)).collect()
+}
+
 fn washed(events: &[Event]) -> Vec<(String, i64, i64, i64)> {
     events
         .iter()
@@ -202,7 +211,8 @@ fn the_worked_example_of_section_3_10_to_the_dollar() {
     l.plan("net-shed", "volt", &[18], Some(c1)).unwrap();
     l.plan("lock-ups", "cask", &[18], Some(c2)).unwrap();
     assert!(l.hour(10, &quiet()).is_empty(), "nothing runs at 10 with these routes");
-    let evening = l.hour(18, &quiet());
+    let sent = l.hour(18, &quiet());
+    let evening = [sent.clone(), arrive(&mut l, &sent)].concat();
 
     // Net Shed → Volt & Wire: washes $600 (the room), loses $180, $420 clean. Lock-ups → Cask & Crown: $450, loses $135, $315 clean.
     assert_eq!(washed(&evening), vec![("volt".into(), 600, 420, 180), ("cask".into(), 450, 315, 135)],);
@@ -237,7 +247,8 @@ fn the_example_heat_reaches_21_after_three_days_and_56_after_eight() {
             l.day(&quiet());
             heats.push((heat(&l, "volt"), heat(&l, "cask")));
         }
-        l.hour(18, &quiet());
+        let sent = l.hour(18, &quiet());
+        arrive(&mut l, &sent);
     }
     // Each morning settles the washes of the day before: the 3rd push has seen three washing days, the last one eight.
     assert_eq!(heats[2], (21, 21), "after three washing days");
@@ -733,4 +744,93 @@ fn a_hideout_is_cleared_once_and_stays_cleared() {
     assert!(!l.is_cleared("lock-ups"));
     l.cleared("lock-ups");
     assert!(l.is_cleared("lock-ups") && !l.is_cleared("net-shed"));
+}
+
+// Bags: a courier's money is on the road until it is delivered, dropped, picked up or lost. It is in one place at a time.
+
+fn courier_route(l: &mut Laundry) {
+    own(l, "net-shed");
+    l.day(&quiet());
+    let c = l.hire_courier();
+    l.day(&quiet());
+    l.plan("net-shed", "volt", &[18], Some(c)).unwrap();
+}
+
+fn bag_of(events: &[Event]) -> (u32, i64) {
+    events
+        .iter()
+        .find_map(|e| match e {
+            Event::Sent { bag: Some(id), dirty, .. } => Some((*id, *dirty)),
+            _ => None,
+        })
+        .expect("a courier's bag")
+}
+
+#[test]
+fn a_courier_bag_is_washed_only_when_it_is_delivered() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    courier_route(&mut l);
+    let total = l.dirty_total();
+    let sent = l.hour(18, &quiet());
+    let (id, amount) = bag_of(&sent);
+    assert!(washed(&sent).is_empty(), "nothing is washed on the road");
+    assert_eq!(l.bags.len(), 1);
+    assert_eq!(l.dirty_total(), total, "the money is on the road, not lost");
+    invariant(&l);
+    let arrived = l.deliver(id);
+    let washed_now: i64 = washed(&arrived).iter().map(|w| w.1).sum();
+    assert_eq!(washed_now, amount.min(600), "washed at the front, up to its room");
+    assert!(l.bags.is_empty());
+    assert_eq!(l.dirty_total(), total - washed_now, "delivered: the rest is back in the pool, the washed part is out of the dirty money");
+    invariant(&l);
+}
+
+#[test]
+fn a_dropped_bag_is_picked_up_into_the_purse_or_lost_to_a_stranger() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    courier_route(&mut l);
+    let (id, amount) = bag_of(&l.hour(18, &quiet()));
+    l.drop_bag(id);
+    assert_eq!(l.bags[0].state, crate::BagState::Ground);
+    invariant(&l);
+    assert_eq!(l.pick_up(id), amount);
+    assert_eq!(l.dirty, amount, "the player has it in the purse");
+    assert!(l.bags.is_empty());
+    invariant(&l);
+
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    courier_route(&mut l);
+    let (id, amount) = bag_of(&l.hour(18, &quiet()));
+    l.drop_bag(id);
+    assert_eq!(l.lose_bag(id), amount);
+    assert_eq!(l.books.taken, amount, "a stranger got away with it");
+    assert!(l.bags.is_empty());
+    invariant(&l);
+}
+
+#[test]
+fn after_loading_a_game_a_bag_on_the_road_is_delivered_and_one_on_the_ground_goes_back() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    courier_route(&mut l);
+    let (_, amount) = bag_of(&l.hour(18, &quiet()));
+    let pool = l.place("net-shed").unwrap().pool;
+    let events = l.restore_bags();
+    assert!(l.bags.is_empty());
+    assert_eq!(washed(&events).iter().map(|w| w.1).sum::<i64>() + (l.place("net-shed").unwrap().pool - pool), amount, "all of it, washed or back in the pool");
+    invariant(&l);
+
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    courier_route(&mut l);
+    let (id, amount) = bag_of(&l.hour(18, &quiet()));
+    let pool = l.place("net-shed").unwrap().pool;
+    l.drop_bag(id);
+    assert!(l.restore_bags().is_empty(), "nothing is washed");
+    assert_eq!(l.place("net-shed").unwrap().pool, pool + amount, "the bag on the ground goes back to the pool");
+    assert!(l.bags.is_empty());
+    invariant(&l);
 }

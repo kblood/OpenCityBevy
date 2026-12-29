@@ -18,7 +18,7 @@ pub mod purse;
 #[cfg(test)]
 mod tests;
 
-pub use couriers::{Courier, Route};
+pub use couriers::{Bag, BagState, Courier, Route};
 pub use dice::Dice;
 pub use fronts::{Business, Front};
 pub use places::Place;
@@ -83,6 +83,10 @@ pub struct Laundry {
     pub cleared: BTreeSet<String>,
     /// The car barn's cars today: the day, and how many were counted.
     pub barn_today: (u32, u32),
+    /// The bags the couriers carry: dirty money on the road. Each dollar is in one place: here, a pool, the purse or the books.
+    pub bags: Vec<Bag>,
+    /// The last bag number given.
+    pub last_bag: u32,
 }
 
 impl Default for Laundry {
@@ -106,6 +110,8 @@ impl Laundry {
             books: Books::default(),
             cleared: BTreeSet::new(),
             barn_today: (0, 0),
+            bags: Vec::new(),
+            last_bag: 0,
         }
     }
 
@@ -154,7 +160,8 @@ pub enum Event {
     /// A wash: `clean` goes to the account at once.
     Washed { front: String, dirty: i64, clean: i64, loss: i64 },
     /// A route starts: a courier or the player drives it with `dirty` in the bag. The world acts it out where the player can see it.
-    Sent { from: String, to: String, dirty: i64, courier: bool },
+    /// `bag` is the courier's bag, which stays on the road until it is delivered; the player's own route has none and washes at once.
+    Sent { from: String, to: String, dirty: i64, courier: bool, bag: Option<u32> },
     /// A patrol stopped a courier and took the bag.
     Stopped { front: String, dirty: i64 },
     /// A rival took the bag.

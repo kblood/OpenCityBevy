@@ -9,7 +9,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, Clock, Dirty, Focus, Heat, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town, Wallet, Wanted,
+    Action, BagAction, BagWhat, Clock, Dirty, Focus, Heat, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town,
+    Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
@@ -92,6 +93,7 @@ impl Plugin for LaundryPlugin {
         let town = resource_exists::<Town>;
         app.add_message::<Dirty>()
             .add_message::<Heat>()
+            .add_message::<BagAction>()
             .init_resource::<Laundering>()
             .init_resource::<Clockwork>()
             .init_resource::<Presence>()
@@ -209,6 +211,7 @@ fn clock_steps(
     mut notice: MessageWriter<Notice>,
     mut paid_dirty: MessageReader<Dirty>,
     mut heat_in: MessageReader<Heat>,
+    mut bag_in: MessageReader<BagAction>,
     mut outbound: ResMut<Outbound>,
 ) {
     let now = i64::from(clock.day) * 24 + clock.hour.clamp(0.0, 23.0).floor() as i64;
@@ -232,6 +235,19 @@ fn clock_steps(
     let gone = l.set_fronts(&fronts);
     let sight = Sight { stars: u32::from(wanted.stars), ..Sight::default() };
     let mut events = gone;
+    // What the world did to the couriers' bags since the last frame. The purse is written back at the end of this step.
+    for action in bag_in.read() {
+        match action.what {
+            BagWhat::Delivered => events.extend(l.deliver(action.bag)),
+            BagWhat::Ground => l.drop_bag(action.bag),
+            BagWhat::PickedUp => {
+                l.pick_up(action.bag);
+            }
+            BagWhat::Lost => {
+                l.lose_bag(action.bag);
+            }
+        }
+    }
     for t in (last + 1)..=now.min(last + MOST_HOURS) {
         let hour = t.rem_euclid(24);
         if hour == 0 {
@@ -607,6 +623,8 @@ fn saves(
     }
     if restored.read().count() > 0 {
         laundering.0 = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        // A run under way counts as delivered; a bag on the ground goes back to its place. The notices of that are not shown.
+        laundering.0.restore_bags();
         clockwork.last = None;
     }
 }

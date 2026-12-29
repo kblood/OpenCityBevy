@@ -7,9 +7,10 @@
 use crate::join::laundry_road::{ahead, drive_pedals, flat, heading, lane_point, line, unseen, walk_to, STOP};
 use bevy::prelude::*;
 use oc_contract::{
-    Alarm, AlarmKind, Body, Clock, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals, Person, Phase, Player, Role, Seated, Town,
-    Vehicle, View, Walk,
+    Alarm, AlarmKind, BagAction, BagWhat, Body, Clock, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals, Person, Phase, Player,
+    Role, Seated, Town, Vehicle, View, Walk,
 };
+use oc_figures::figure::Carries;
 use oc_economy::shops::SHOPS;
 use oc_hideouts::layout::LAYOUTS;
 use oc_laundry::{Event, Stage, plugin::{Laundering, Outbound}};
@@ -77,6 +78,8 @@ struct Courier {
     yaw: f32,
     /// The front's door, and the road to it.
     door: Vec2,
+    /// The bag the courier carries, until it is delivered (the rules wash it then).
+    bag: Option<u32>,
     line: Vec<Vec2>,
     leg: usize,
     /// The courier and the car, once they are made.
@@ -152,21 +155,46 @@ fn approaches(graph: &Graph, door: Vec2) -> Vec<(Vec2, Vec<Vec2>)> {
     out
 }
 
+/// The courier's bag reaches the front (or the run ends): the rules deliver it there.
+fn hand_over(bag: &mut Option<u32>, bags: &mut MessageWriter<BagAction>) {
+    if let Some(bag) = bag.take() {
+        bags.write(BagAction { bag, what: BagWhat::Delivered });
+    }
+}
+
 /// Takes the events the rules sent out, and keeps a run or a raid for each one the player is near.
-fn start(mut outbound: ResMut<Outbound>, traffic: Res<Traffic>, mut runs: ResMut<Runs>, me: Query<&Body, With<Player>>, clock: Res<Clock>) {
+fn start(
+    mut outbound: ResMut<Outbound>,
+    traffic: Res<Traffic>,
+    mut runs: ResMut<Runs>,
+    me: Query<&Body, With<Player>>,
+    clock: Res<Clock>,
+    mut bags: MessageWriter<BagAction>,
+) {
     let me = me.single().ok().map(|b| flat(b.at));
     for event in outbound.0.drain(..) {
         match event {
-            Event::Sent { from, to, courier: true, .. } => {
+            Event::Sent { from, to, courier: true, bag, .. } => {
+                // A bag nobody acts out is delivered at once, as the rules settle it. The same when the run cannot be shown.
+                let settle = |bags: &mut MessageWriter<BagAction>| {
+                    if let Some(bag) = bag {
+                        bags.write(BagAction { bag, what: BagWhat::Delivered });
+                    }
+                };
                 let (Some(place), Some(shop)) = (LAYOUTS.iter().find(|l| l.id == from), SHOPS.iter().find(|s| s.id == to)) else {
+                    settle(&mut bags);
                     continue;
                 };
                 let out = flat(place.open.first().map_or(place.at, |b| (b.0 + b.1) / 2.0));
                 let door = shop.counter;
                 if !near(me, out) && !near(me, door) {
+                    settle(&mut bags);
                     continue;
                 }
-                let Some(road) = line(&traffic.street.graph, out, door) else { continue };
+                let Some(road) = line(&traffic.street.graph, out, door) else {
+                    settle(&mut bags);
+                    continue;
+                };
                 let spot = road[0];
                 let yaw = heading(road.get(1).map_or(Vec2::Y, |n| *n - spot));
                 runs.couriers.push(Courier {
@@ -174,6 +202,7 @@ fn start(mut outbound: ResMut<Outbound>, traffic: Res<Traffic>, mut runs: ResMut
                     spot,
                     yaw,
                     door,
+                    bag,
                     line: road,
                     leg: 1,
                     made: None,
@@ -240,6 +269,7 @@ fn courier(
     mut people: MessageWriter<MakePerson>,
     mut made: MessageWriter<MakeCar>,
     mut made_count: Local<u32>,
+    mut bags: MessageWriter<BagAction>,
 ) {
     let now = clock.seconds;
     let me = me.single().ok().map(|b| flat(b.at));
@@ -250,10 +280,13 @@ fn courier(
         let Some((person, car)) = c.made else {
             // Not made yet: made when nobody sees the place, and dropped when the player walks off or it takes too long.
             if now - c.since > GIVE_UP || (!near(me, c.out) && !near(me, c.door)) {
+                hand_over(&mut c.bag, &mut bags);
                 gone.push(k);
             } else if unseen(eye, c.out) && unseen(eye, c.spot) {
                 *made_count += 1;
                 let (person, car) = (commands.spawn_empty().id(), commands.spawn_empty().id());
+                // The bag in the courier's arms: a dark box, as the figures carry one.
+                commands.entity(person).insert(Carries { size: Vec3::new(0.42, 0.5, 0.26), colour: 0x2b_2b_2b });
                 people.write(MakePerson {
                     entity: person,
                     owner: OWNER,
@@ -278,6 +311,7 @@ fn courier(
             continue;
         };
         if now - c.since > GIVE_UP {
+            hand_over(&mut c.bag, &mut bags);
             commands.entity(person).try_despawn();
             commands.entity(car).try_despawn();
             gone.push(k);
@@ -332,6 +366,7 @@ fn courier(
                     commands.entity(person).try_despawn();
                     c.part = Part::Parked;
                     c.parked_at = now;
+                    hand_over(&mut c.bag, &mut bags);
                     *walk = Walk::default();
                 }
             }
