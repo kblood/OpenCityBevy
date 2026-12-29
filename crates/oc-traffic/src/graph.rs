@@ -603,8 +603,8 @@ mod tests {
 
     #[test]
     fn the_nearest_lane_is_the_same_in_the_real_city() {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
-        let Ok(text) = std::fs::read_to_string(file) else {
+        let file = oc_city::export::folder().join("graph.json");
+        let Ok(text) = std::fs::read_to_string(&file) else {
             assert!(std::env::var_os("REQUIRE_ASSETS").is_none(), "the city export is missing");
             eprintln!("SKIPPED: run `node tools/fetch-assets.mjs` first");
             return;

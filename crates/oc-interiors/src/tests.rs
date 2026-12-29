@@ -14,8 +14,7 @@ const STEP: f32 = 0.35;
 fn town() -> Option<&'static (World, Vec<Room>)> {
     static TOWN: OnceLock<Option<(World, Vec<Room>)>> = OnceLock::new();
     TOWN.get_or_init(|| {
-        let here = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
-        let folder = std::env::var_os("OC_CITY").map_or_else(here, Into::into);
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("SKIPPED: no city export");
             return None;
@@ -317,11 +316,10 @@ fn a_real_door_hangs_in_every_doorway() {
     let built = |r: &Room| matches!(r.kind, Kind::Garage | Kind::Cabin | Kind::House | Kind::Landing | Kind::Roof);
     let ways: usize = rooms.iter().filter(|r| !built(r)).map(|r| r.doors.len()).sum();
     let stops: usize = lifts::shafts(&rooms).iter().map(|s| s.stops.len()).sum();
-    assert_eq!((stops, doors.len()), (92 * 3 + 7 * 2, ways + stops));
+    assert_eq!((stops, doors.len()), (122 * 3 + 11 * 2, ways + stops));
     assert!(ways > 120, "{ways}");
     let Some((world, _)) = town() else { return };
-    let here = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
-    let city = City::read(&std::env::var_os("OC_CITY").map_or_else(here, Into::into)).unwrap();
+    let city = City::read(&oc_city::export::folder()).unwrap();
     let boxes: Vec<_> = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| b.flags & SOLID == 0).collect();
     let (mut faults, mut painted) = (Vec::new(), 0);
     for d in doors.iter().filter(|d| !rooms[d.room].upstairs() && d.style != doors::Style::Lift) {
@@ -428,7 +426,7 @@ fn leaves_shut_the_opening_and_leave_it() {
 fn every_lift_goes_up_where_it_stands() {
     let rooms = rooms();
     let shafts = lifts::shafts(&rooms);
-    assert_eq!(shafts.len(), 92 + 7);
+    assert_eq!(shafts.len(), 122 + 11);
     for shaft in &shafts {
         let stops: Vec<&Room> = shaft.stops.iter().map(|s| &rooms[s.room]).collect();
         let cabin = |r: &Room| r.at(r.cabin().unwrap(), r.depth() - lifts::DEEP / 2.0);

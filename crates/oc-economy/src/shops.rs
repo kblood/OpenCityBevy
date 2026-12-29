@@ -133,7 +133,7 @@ pub const REACH: f32 = 1.8;
 
 /// Counters from the city export's anchors (seed 1704). The dealer's and the broker's booths and the tow hut are ours: see `buildings`.
 #[rustfmt::skip]
-pub const SHOPS: [Shop; 47] = [
+pub const SHOPS: [Shop; 57] = [
     shop("market", "Wren Corner Market", Kind::Market, [72.97, 103.341], [72.97, 105.1]),
     shop("armory", "Latch & Lead", Kind::Guns, [102.97, 104.221], [102.97, 106.1]),
     shop("outfitter", "Thread & Tack", Kind::Clothes, [60.92, 104.341], [62.2, 105.6]),
@@ -184,4 +184,15 @@ pub const SHOPS: [Shop; 47] = [
     shop("spin-cycle", "Spin Cycle Arms", Kind::Guns, [-98.93, -351.885], [-98.93, -354.99]),
     shop("rinse-load", "Rinse & Load", Kind::Guns, [-206.14, -246.345], [-206.14, -243.24]),
     shop("jeweller", "Spun Gold", Kind::Jeweller, [-206.14, -543.505], [-206.14, -540.4]),
+    // Larkhaven: Harrow Row, a grocer and two filling stations, all of them buildings of the first city.
+    shop("pizza-2", "Tin Oven Pizza", Kind::Pizza, [2354.25, 29.525], [2354.25, 31.359]),
+    shop("breech", "Breech & Bolt", Kind::Guns, [2365.25, 29.525], [2365.25, 31.359]),
+    shop("pawn-2", "Second Tide Pawn", Kind::Pawn, [2376.25, 29.525], [2376.25, 31.359]),
+    shop("liquor-2", "Dry Dock Liquor", Kind::Liquor, [2387.25, 29.525], [2387.25, 31.359]),
+    shop("bank-2", "Harrow Savings Bank", Kind::Bank, [2398.25, 29.525], [2398.25, 31.359]),
+    shop("diner-2", "Gannet Diner", Kind::Diner, [2409.25, 29.525], [2409.25, 31.359]),
+    shop("burger-2", "Low Road Burger", Kind::Burgers, [2420.25, 29.525], [2420.25, 31.359]),
+    shop("saltmarsh", "Saltmarsh Market", Kind::Market, [2260.844, -103.26], [2261.905, -101.455]),
+    shop("egret-gas", "Egret Gas", Kind::Fuel, [2088.662, -121.958], [2088.662, -120.155]),
+    shop("tidewater-fuel", "Tidewater Fuel Stop", Kind::Fuel, [2143.595, -44.852], [2143.595, -46.655]),
 ];

@@ -150,7 +150,7 @@ mod tests {
     /// Whatever else is built: the lamps on which the parrot waits stand where its story has them.
     #[test]
     fn the_lost_parrots_lamps_stand_in_the_city() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("graph.json").is_file() {
             eprintln!("skipped: no city at {}", folder.display());
             return;

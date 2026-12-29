@@ -187,7 +187,6 @@ mod tests {
     use oc_camera::wants::LensAt;
     use oc_city::{collide::World, export::City, graph};
     use oc_zoo::layout::{FIELD, GROUNDS, ROAD, ROAD_X, inside};
-    use std::path::Path;
 
     #[test]
     fn every_piece_becomes_a_mesh_and_a_view_of_all_of_them_is_not_too_much() {
@@ -221,7 +220,7 @@ mod tests {
 
     #[test]
     fn the_zoo_stands_on_empty_ground_and_its_road_meets_the_street() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

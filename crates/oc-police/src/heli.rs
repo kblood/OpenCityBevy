@@ -483,7 +483,7 @@ mod tests {
     /// The real city, where it has been fetched: up from low between its trees, over somebody, home without stars, and down when shot.
     #[test]
     fn it_flies_into_no_tree_of_the_real_city() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.exists() {
             return;
         }

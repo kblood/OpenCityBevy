@@ -736,7 +736,7 @@ mod tests {
     /// Needs the exported city, which `tools/fetch-assets.mjs` fetches; without it there is nothing to test.
     #[test]
     fn the_real_city_has_car_parks_to_drive_to() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        let folder = oc_city::export::folder();
         let Ok(text) = std::fs::read_to_string(folder.join("graph.json")) else {
             return println!("SKIPPED: no city export in {}", folder.display());
         };

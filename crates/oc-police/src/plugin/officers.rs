@@ -12,7 +12,7 @@ use crate::{
     right,
     sight::glance,
     wanted::OFFICER_CALL,
-    wants::{AtDoor, Cuffed, HoldDoor, Kneels, PlayerHeld, STATION},
+    wants::{AtDoor, Cuffed, HoldDoor, Kneels, PlayerHeld, station},
     wrap, yaw_of,
 };
 use bevy::prelude::*;
@@ -949,7 +949,8 @@ pub fn cuff(
         next.by = p.arrest.map(|a| a.by).or(Some(mark.who));
         if now - since > ALONE {
             // Nobody answered: do it here.
-            out.teleport.write(Teleport { who: mark.who, at: STATION.0, yaw: STATION.1 });
+            let (at, yaw) = station(mark.at);
+            out.teleport.write(Teleport { who: mark.who, at, yaw });
             out.setback.write(Setback { arrested: true });
             p.stand_down();
         }

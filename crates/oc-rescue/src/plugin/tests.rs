@@ -10,7 +10,7 @@ use oc_contract::{
     Act, Action, Body, Clock, Dead, Died, Fired, Harm, Health, Hurt, Owner, Pedals, Person, Player, Pressed, Seated, Vehicle, View, Walk,
     Wallet,
 };
-use std::{path::Path, sync::Arc};
+use std::sync::Arc;
 
 /// What core does, as far as we notice.
 fn stand_in(
@@ -1288,7 +1288,7 @@ fn nobody_has_an_ambulance_towed_away_while_its_medics_are_at_work() {
 /// Where scripts/play/rescue-fire.txt burns a car: in a parking lot, about 20 m beside the street.
 #[test]
 fn the_engine_and_the_tow_truck_get_to_a_wreck_in_a_parking_lot_of_the_real_city() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = oc_city::export::folder();
     if !folder.join("graph.json").is_file() {
         eprintln!("skipped: no city at {}", folder.display());
         return;

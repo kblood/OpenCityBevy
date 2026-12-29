@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn no_road_house_or_thing_of_the_city_is_touched() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

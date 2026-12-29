@@ -79,9 +79,9 @@ use Action::{Accept, Back, Down, Interact, Up};
 #[test]
 fn money_is_paid_in_and_taken_out_again() {
     let mut g = Game::new(750);
-    assert_eq!((g.heard().built, g.heard().line.as_str()), (12, LINE));
+    assert_eq!((g.heard().built, g.heard().line.as_str()), (MACHINES.len(), LINE));
     let marks = g.app.world().resource::<Blips>().0.values().filter(|b| b.icon == BlipIcon::Cash).count();
-    assert_eq!(marks, 12);
+    assert_eq!(marks, MACHINES.len());
     g.press(&[Interact]);
     assert_eq!((g.menu().owner.as_str(), g.menu().title.as_str(), g.focus()), ("cash", "Account · $0", Focus::Menu));
     assert!(g.menu().rows[0].greyed, "there is nothing to take out");

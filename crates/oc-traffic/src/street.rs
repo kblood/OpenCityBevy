@@ -2857,9 +2857,9 @@ mod tests {
     /// Needs the exported city, which `tools/fetch-assets.mjs` fetches; without it there is nothing to test.
     #[test]
     fn the_real_city_flows_too() {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
-        let Ok(text) = std::fs::read_to_string(file) else {
-            eprintln!("SKIPPED: no {file}");
+        let file = oc_city::export::folder().join("graph.json");
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            eprintln!("SKIPPED: no {file:?}");
             return;
         };
         for (seed, x, z) in [(5, -100.0, 60.0), (6, 450.0, 0.0), (7, 0.0, 450.0)] {
@@ -2873,9 +2873,9 @@ mod tests {
 
     #[test]
     fn taxis_turn_up_in_the_real_city_within_the_number_of_cars() {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
-        let Ok(text) = std::fs::read_to_string(file) else {
-            eprintln!("SKIPPED: no {file}");
+        let file = oc_city::export::folder().join("graph.json");
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            eprintln!("SKIPPED: no {file:?}");
             return;
         };
         let mut s = Street::new(Graph::read(&text).unwrap(), &[], 9);

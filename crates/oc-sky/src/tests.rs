@@ -17,9 +17,9 @@ use oc_city::{
     collide::World,
     export::{BoxRow, City},
 };
-use std::path::Path;
 
 const SIGNS: &str = include_str!("../../../assets/sky/signs.json");
+const ACROSS: &str = include_str!("../../../assets/sky/signs-larkhaven.json");
 const RETRO: &str = include_str!("../../../assets/sky/retro.wesl");
 const SKY: &str = include_str!("../../../assets/sky/sky.wesl");
 const WATER: &str = include_str!("../../../assets/water/water.wesl");
@@ -577,7 +577,7 @@ fn the_smaller_road_gives_way() {
 /// Needs the exported city, which `tools/fetch-assets.mjs` fetches.
 #[test]
 fn no_post_stands_on_a_road_of_the_city() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = oc_city::export::folder();
     if !folder.join("graph.json").exists() {
         eprintln!("SKIPPED: no {}", folder.display());
         return;
@@ -601,7 +601,7 @@ fn no_post_stands_on_a_road_of_the_city() {
 /// The camera behind somebody who walks there came so close to one that its bare back hid a third of the street.
 #[test]
 fn no_sign_hangs_in_the_way_of_the_camera() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = oc_city::export::folder();
     if !folder.join("graph.json").exists() {
         eprintln!("SKIPPED: no {}", folder.display());
         return;
@@ -624,7 +624,7 @@ fn no_sign_hangs_in_the_way_of_the_camera() {
 
 #[test]
 fn every_bus_shelter_has_a_poster_on_both_sides_of_its_panel() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = oc_city::export::folder();
     if !folder.join("graph.json").exists() {
         eprintln!("SKIPPED: no {}", folder.display());
         return;
@@ -656,7 +656,7 @@ fn every_bus_shelter_has_a_poster_on_both_sides_of_its_panel() {
 
 #[test]
 fn one_sees_through_a_bus_shelter_and_reads_when_the_bus_comes() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = oc_city::export::folder();
     if !folder.join("graph.json").exists() {
         eprintln!("SKIPPED: no {}", folder.display());
         return;
@@ -848,7 +848,7 @@ fn every_lit_sign_says_something_that_one_can_read_at_night() {
 fn letters_that_the_night_would_hide_turn_light_while_the_sign_is_lit() {
     let city = signs::city().unwrap();
     let (turning, others): (Vec<_>, Vec<_>) = city.iter().partition(|b| turns(b));
-    assert_eq!(turning.len(), 25);
+    assert_eq!(turning.len(), 40);
     assert!(turning.iter().any(|b| b.text == "MARROW DINER"));
     let usual = median(others.iter().map(|b| glow(b)).collect());
     let shine: Vec<f32> = turning.iter().map(|b| glow(b)).collect();
@@ -880,7 +880,7 @@ fn signs_of_small_places_are_no_brighter_than_those_of_the_city() {
 #[test]
 fn almost_half_of_the_low_signs_that_never_go_out_are_neon() {
     let (city, again) = (signs::city().unwrap(), signs::city().unwrap());
-    assert_eq!(city.len(), signs::read(SIGNS).unwrap().len());
+    assert_eq!(city.len(), [SIGNS, ACROSS].map(|s| signs::read(s).unwrap().len()).iter().sum::<usize>());
     let low: Vec<_> = city.iter().filter(|b| b.group == 0 && signs::is_low(b)).collect();
     let neon = low.iter().filter(|b| b.neon).count();
     assert!((90..=170).contains(&neon), "{neon} of {}", low.len());

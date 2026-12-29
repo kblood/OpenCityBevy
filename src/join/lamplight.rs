@@ -154,7 +154,7 @@ mod tests {
     /// `docs/LOOK.md` says what it costs, and that hangs on these numbers.
     #[test]
     fn the_city_has_few_squares_with_all_its_lamps() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         let Ok(city) = oc_city::export::City::read(&folder) else {
             eprintln!("SKIPPED: no {}", folder.display());
             return;

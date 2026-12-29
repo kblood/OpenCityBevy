@@ -111,6 +111,8 @@ play/stream.txt 90
 play/coast.txt 240
 play/larkhaven.txt 600
 play/larkhaven-chase.txt 260
+play/larkhaven-shops.txt 420
+play/larkhaven-hospital.txt 420
 play/story-11.txt 420
 play/story-14.txt 600
 play/story-20.txt 600

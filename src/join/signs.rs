@@ -8,7 +8,7 @@ use oc_sky::{
     mesh::facing,
     signs::{self, Board},
 };
-use std::{path::Path, sync::LazyLock};
+use std::sync::LazyLock;
 
 /// A box that somebody has built.
 struct Plate {
@@ -21,7 +21,7 @@ struct Plate {
 
 /// What the systems build beside the city's own houses, whether it shines or not.
 static PLATES: LazyLock<Vec<Plate>> = LazyLock::new(|| {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+    let folder = oc_city::export::folder();
     // Without the exported city there is still the beach.
     let there = folder.join("layout.json").exists();
     let mut world = if there { World::from_city(&City::read(&folder).unwrap()) } else { World::from_boxes(Vec::new()) };

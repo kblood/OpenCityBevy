@@ -9,7 +9,7 @@ use crate::{
     roads::Path,
     turn::{Around, Coming},
     wanted::State,
-    wants::{Overturned, STATION, StopLine, StopLines},
+    wants::{Overturned, StopLine, StopLines, station},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -405,7 +405,7 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
             Some(Errand { at, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[1] })
         }
         Duty::Haul(_) => {
-            let at = Some(flat(STATION.0)).filter(|s| s.distance(at) > HOME)?;
+            let at = Some(flat(station(Vec3::new(at.x, 0.0, at.y)).0)).filter(|s| s.distance(at) > HOME)?;
             Some(Errand { at, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[0] + 2.0 })
         }
         Duty::Stop => {

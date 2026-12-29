@@ -62,7 +62,7 @@ struct Map {
     roads: Vec<(Vec2, Vec2)>,
 }
 static MAP: LazyLock<Option<Map>> = LazyLock::new(|| {
-    let folder = std::env::var_os("OC_CITY").map_or(assets().join("imported/city-export"), PathBuf::from);
+    let folder = oc_city::export::folder();
     if !folder.join("graph.json").is_file() {
         eprintln!("skipped: no city at {}", folder.display());
         return None;

@@ -72,6 +72,7 @@ const TUBES: [u32; 6] = [0xff3f8e, 0x35e6ff, 0xffb52e, 0x7dff5a, 0xff5a3c, 0xb77
 /// The city's boards as they hang there: almost half of those low over the pavements that shine all night are neon.
 pub fn city() -> Result<Vec<Board>, String> {
     let mut boards = read(include_str!("../../../assets/sky/signs.json"))?;
+    boards.extend(read(include_str!("../../../assets/sky/signs-larkhaven.json"))?);
     boards.iter_mut().for_each(tube);
     Ok(boards)
 }
@@ -97,16 +98,21 @@ fn tube(b: &mut Board) {
     b.back = [0x26, 0x24, 0x30];
 }
 
-/// The police stations' blue bands and entrance boards are blank in the export. Their front is the side the entrance is on.
-fn police(city: &City) -> Vec<Board> {
-    let blue = |b: &&BoxRow| b.colour == 0x1d3f7a;
-    let boxes: Vec<&BoxRow> = city.tiles.iter().flat_map(|t| &t.boxes).filter(blue).collect();
+const POLICE: u32 = 0x1d3f7a;
+const RESCUE: u32 = 0x9e2931;
+/// The blue bands and entrance boards of the police stations, and the red ones of the rescue stations, are blank in the export. Their
+/// front is the side the entrance is on. The rescue station of Larkhaven is its hospital too.
+fn stations(city: &City, band: u32) -> Vec<Board> {
+    let boxes: Vec<&BoxRow> = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| b.colour == band).collect();
+    let back = rgb(band);
     let mut out = Vec::new();
     for band in boxes.iter().filter(|b| b.size[0] > 40.0) {
         let near = |b: &&&BoxRow| (b.centre[0] - band.centre[0]).abs() < 1.0 && (b.centre[2] - band.centre[2]).abs() < 6.0;
         let Some(door) = boxes.iter().filter(near).find(|b| (b.size[0] - 3.6).abs() < 0.1 && b.size[1] > 1.0) else { continue };
         let front = (door.centre[2] - band.centre[2]).signum();
+        let across = oc_city::outland::larkhaven(Vec2::new(band.centre[0], band.centre[2])).is_some();
         let district = match (band.centre[0] > 0.0, band.centre[2] > 0.0) {
+            _ if across => "LARKHAVEN",
             (true, true) => "WREN",
             (false, true) => "MIDRISE",
             (false, false) => "CORRIDOR",
@@ -119,14 +125,19 @@ fn police(city: &City) -> Vec<Board> {
                 size,
                 yaw: if front > 0.0 { 0.0 } else { PI },
                 ink: rgb(0xf2f4f6),
-                back: rgb(0x1d3f7a),
+                back,
                 neon: false,
                 group: 0,
             })
         };
-        add(format!("{district} POLICE STATION"), band, 0.0, Vec2::new(22.0, 1.1));
+        let (what, over) = match back == rgb(POLICE) {
+            true => ("POLICE STATION", "POLICE"),
+            false if across => ("HOSPITAL", "HOSPITAL"),
+            false => ("FIRE & RESCUE", "RESCUE"),
+        };
+        add(format!("{district} {what}"), band, 0.0, Vec2::new(22.0, 1.1));
         // A white stripe runs over the lower part of the entrance board.
-        add("POLICE".into(), door, 0.28, Vec2::new(3.4, 1.0));
+        add(over.into(), door, 0.28, Vec2::new(3.4, 1.0));
     }
     out
 }
@@ -176,7 +187,7 @@ pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signal
         count: [0; 4],
     };
     signals.build(&mut b.patches);
-    for board in boards.iter().chain(&police(city)) {
+    for board in boards.iter().chain(&stations(city, POLICE)).chain(&stations(city, RESCUE)) {
         b.board(board);
     }
     b.quay_lamps(city);

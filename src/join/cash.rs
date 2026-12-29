@@ -46,7 +46,6 @@ mod tests {
     use super::*;
     use crate::{collide::World, export::City};
     use oc_cash::places::{GROUND, SIZE};
-    use std::path::Path;
 
     /// The street robs people at the machines that are there.
     #[test]
@@ -60,7 +59,7 @@ mod tests {
 
     #[test]
     fn machines_hang_on_walls_and_one_walks_up_to_them() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

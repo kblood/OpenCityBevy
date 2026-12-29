@@ -333,6 +333,13 @@ pub struct SpikeStrip {
 
 /// In front of the police station downtown, where somebody arrested comes out, and the heading there.
 pub const STATION: (Vec3, f32) = (Vec3::new(227.72, 0.16, 137.64), std::f32::consts::PI);
+/// The same in Larkhaven, whose station nobody can enter.
+pub const STATION_ACROSS: (Vec3, f32) = (Vec3::new(2543.25, 0.16, 129.3), std::f32::consts::PI);
+/// The station to which somebody at `from` is brought.
+pub fn station(from: Vec3) -> (Vec3, f32) {
+    let near = |s: &(Vec3, f32)| s.0.distance(from);
+    if near(&STATION_ACROSS) < near(&STATION) { STATION_ACROSS } else { STATION }
+}
 /// The room of that station with its door, for whoever is brought in on foot, and how far in they go. **Core's** test
 /// holds it against the room itself.
 pub const STATION_ROOM: (House, Vec2) = (

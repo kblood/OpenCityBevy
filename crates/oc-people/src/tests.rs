@@ -861,7 +861,7 @@ fn a_full_street_is_cheap() {
 /// The real city, where it has been fetched.
 #[test]
 fn the_real_city() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = oc_city::export::folder();
     if !folder.exists() {
         return note("no city export here: skipped".into());
     }
@@ -943,7 +943,7 @@ fn a_path_joins_the_pavement_where_nothing_is_in_the_way() {
 #[test]
 fn people_walk_through_the_new_parks() {
     use oc_city::fill::{self, Kind};
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    let folder = oc_city::export::folder();
     if !folder.exists() {
         return note("no city export here: skipped".into());
     }

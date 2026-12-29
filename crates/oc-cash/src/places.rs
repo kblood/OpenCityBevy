@@ -14,7 +14,7 @@ const fn machine(id: &'static str, x: f32, z: f32, out: f32) -> Machine {
     Machine { id, front: [x, z], out }
 }
 /// Two in the booths on the quay, one at the bank, two at towers, three at grocers and four at filling stations.
-pub const MACHINES: [Machine; 12] = [
+pub const MACHINES: [Machine; 16] = [
     machine("quay-west", 52.97, 92.65, -1.0),
     machine("quay-east", 104.97, 92.65, -1.0),
     machine("bank", 87.02, 140.37, -1.0),
@@ -27,6 +27,11 @@ pub const MACHINES: [Machine; 12] = [
     machine("heron-petrol", -251.48, -406.11, -1.0),
     machine("sunray-gas", -540.32, -43.13, 1.0),
     machine("ledger-petrol", -368.97, -260.27, -1.0),
+    // Larkhaven.
+    machine("harrow-bank", 2395.3, 16.28, -1.0),
+    machine("saltmarsh-market", 2233.94, -107.21, -1.0),
+    machine("egret-gas", 2088.86, -123.69, -1.0),
+    machine("tidewater-fuel", 2143.39, -43.13, 1.0),
 ];
 
 /// Pavement height at all of them.

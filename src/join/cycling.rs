@@ -49,11 +49,10 @@ mod tests {
         game::BICYCLES,
     };
     use oc_cycling::stands::{HALF, SLOTS, STANDS, blocks, filled};
-    use std::path::Path;
 
     #[test]
     fn the_stands_are_on_free_pavement_with_a_lamp() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

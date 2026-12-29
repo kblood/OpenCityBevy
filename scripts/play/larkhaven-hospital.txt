@@ -1,0 +1,43 @@
+# Whoever goes down or is arrested in Larkhaven wakes up in Larkhaven: before its hospital, where a medic stands, and before its
+# police station.
+#   node scripts/smoke.mjs --play scripts/play/larkhaven-hospital.txt --out test-results/larkhaven-hospital
+title off
+wait 2
+tap backspace 3
+weather clear
+hour 13
+cash 1000
+place 2100 -200 0
+wait 2
+die
+until setback 25
+until alive 20
+wait 2
+walk 2151.7 -170.6 3
+shot 01-before-the-hospital
+turn 180 0.1
+wait 0.5
+shot 02-its-front
+state
+wait 2
+place 2151 -150 180
+wait 5
+shot 03-the-medic
+walk 2154.1 -169.6
+wait 1
+shot 04-beside-the-medic
+place 2465 120 0
+wait 3
+stars 2
+reads 90 give up
+tap e
+reads 40 busted
+until setback 30
+wait 2
+walk 2543.2 128.6 3
+wait 1
+shot 05-before-the-station
+turn 0 0.1
+wait 0.6
+shot 06-its-front
+state

@@ -1115,7 +1115,7 @@ fn out_there(p: Vec2) -> bool {
 
 /// The exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
 fn exported() -> Option<PathBuf> {
-    let folder = std::env::var_os("OC_CITY").map_or(assets().join("../imported/city-export"), PathBuf::from);
+    let folder = oc_city::export::folder();
     let there = folder.join("anchors.json").is_file();
     if !there {
         eprintln!("skipped: no city at {}", folder.display());

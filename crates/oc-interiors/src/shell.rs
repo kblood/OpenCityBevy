@@ -48,6 +48,7 @@ impl Kind {
             Kind::Grocer => s(4.7, COOL, (0xb4b5ac, Tiles), (0xc9cdbf, Plaster), (0x5c8a58, Plaster), 0x3d5f3b, plates),
             Kind::Pharmacy => s(4.2, COOL, (0xbfc4c0, Tiles), (0xd8dfd9, Plaster), (0x4f9a83, Plaster), 0x32685a, plates),
             Kind::Arms => s(4.2, WHITE, (0x8d8f88, Checker), (0x8f9a86, Plaster), (0xc9cdc6, Tiles), 0x2e3a36, plates),
+            Kind::Gunsmith => s(3.54, WHITE, (0x6a5a48, Boards), (0x8f8a72, Plaster), (0x4a3d2e, Boards), 0x2f2a20, plates),
             Kind::Jeweller => s(4.2, WARM, (0x8c7a5e, Boards), (0xd8cfc0, Plaster), (0x3c4a5c, Plaster), 0x2a3342, white),
             Kind::Police => s(3.54, COOL, (0x8f979b, Tiles), (0xc2c8c4, Plaster), (0x43597a, Plaster), 0x2c3b52, plates),
             Kind::Respray => s(3.54, COOL, (0x7e7d78, Concrete), (0xb3ab9a, Block), (0xb8742f, Plaster), 0x2f2f30, plates),

@@ -89,7 +89,7 @@ pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
                 k.aisle(at(x, d, Right), 2.6, 1.3, Skin::Bottles);
             }
             k.crates(at(4.5, 14.3, Out), 0x9a7748);
-            k.neon(at(0.0, back, Out), 2.75, "CASK & CROWN", 0.05, 0xffb45a);
+            k.neon(at(0.0, back, Out), 2.75, neon(room, "CASK & CROWN"), 0.05, 0xffb45a);
             k.sign(at(-w, 7.0, Right), 2.6, "NO SIPPING", 0.03, 0x33221a, CREAM);
         }
         Kind::Pawn => {
@@ -109,7 +109,7 @@ pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
                 k.poster(at(w, d + 3.6, Left), 2.0, [0x8a6a3a, 0x5a6f7a][i % 2], CLOTHES[i]);
                 guitar(k, d - 0.8, [0xb5652e, 0x7a2f2a, 0xd0a04a, 0x2f3f55][i]);
             }
-            k.neon(at(0.0, back, Out), 2.75, "THREE RINGS", 0.05, 0xf2c94a);
+            k.neon(at(0.0, back, Out), 2.75, neon(room, "THREE RINGS"), 0.05, 0xf2c94a);
             k.sign(at(-w, 7.1, Right), 2.2, "WE REMEMBER WHOSE IT WAS", 0.02, CREAM, 0x3e3524);
         }
         Kind::Electronics => {
@@ -125,6 +125,20 @@ pub fn furnish(room: &Room) -> (Vec<Piece>, Vec<Perch>) {
             k.bench(at(-w, 9.9, Right), 3.6, 0x35506e);
             k.neon(at(0.0, back, Out), 2.75, "VOLT & WIRE", 0.055, 0x6ad0ff);
             k.sign(at(w, 7.1, Left), 2.2, "OFF MEANS OFF", 0.03, 0x22344a, CREAM);
+        }
+        Kind::Gunsmith => {
+            for d in [2.4, 4.8] {
+                k.shelf(at(-w, d, Right), 2.2, 2.2, Skin::Gear);
+            }
+            for d in [2.4, 5.0, 9.0, 11.6] {
+                k.case(at(w - 0.35, d, Left), 2.2);
+            }
+            k.guns(at(-w, 9.9, Right), 5.0);
+            k.crates(at(-3.4, 12.6, Out), 0x56603f);
+            k.case(at(1.9, 6.4, Left), 1.8);
+            k.neon(at(0.0, back, Out), 2.75, "BREECH & BOLT", 0.05, 0xff9a4a);
+            k.poster(at(w, 7.0, Left), 2.0, CREAM, DARK_TARGET);
+            k.sign(at(-w, 6.6, Right), 2.2, "UNLOAD IT BEFORE YOU LEAN IT", 0.02, CREAM, 0x2f2a20);
         }
         Kind::Bank => {
             // To the left stands whoever has business; the desks are on the right.
@@ -559,6 +573,14 @@ fn on_the_shelves(k: &mut Kit) {
 }
 
 /// The name of the shop in this room, to be written on a sign.
+/// What shines behind the counter of a shop of the rows: in the first city its own words, across the bay its name.
+fn neon(room: &Room, words: &'static str) -> &'static str {
+    match room.name {
+        "liquor-2" => "DRY DOCK",
+        "pawn-2" => "SECOND TIDE",
+        _ => words,
+    }
+}
 fn named(room: &Room) -> String {
     SHOPS.iter().find(|s| room.holds(s.counter)).map_or(room.name, |s| s.name).to_uppercase()
 }
@@ -604,7 +626,7 @@ fn street_shop(k: &mut Kit) {
     k.counter([0.8, wide], 0.8, [0.2, 0.6]);
     let (goods, front) = match k.room.kind {
         Kind::Liquor => (Skin::Bottles, 0xffffff),
-        Kind::Electronics | Kind::Pawn => (Skin::Gear, 0xffffff),
+        Kind::Electronics | Kind::Pawn | Kind::Gunsmith => (Skin::Gear, 0xffffff),
         Kind::Diner | Kind::Burgers => (Skin::Tiles, 0xb9bec0),
         Kind::Pizza => (Skin::Goods, 0xffffff),
         _ => (k.style.dado.1, k.style.dado.0),

@@ -21,7 +21,7 @@
       ["Paint shop", "respray"], ["Alderbank", "drive-suburb"], ["Corridor", "drive-corridor"], ["Midrise", "drive-midrise"]
     ],
     "across": [
-      ["The ferry", [1972, 0]], ["Saltmarket", [2116, 169]], ["Gannet Road", [2154, -163]], ["Harrow Point", [2465, 185]],
+      ["The ferry", [1972, 0]], ["Saltmarket", [2116, 169]], ["Harrow Row", [2387, 8]], ["Larkhaven Hospital", [2154, -163]], ["Harrow Point", [2465, 185]],
       ["Larkfield", [2439, -193]]
     ] }
 }

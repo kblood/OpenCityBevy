@@ -1,0 +1,78 @@
+# What Larkhaven has behind its doors: Harrow Row, the grocer, a filling station with its pumps, a cash machine, and an office tower
+# with a lift to the roof.
+#   node scripts/smoke.mjs --play scripts/play/larkhaven-shops.txt --out test-results/larkhaven-shops
+# Look at: the names over the seven shops, a keeper behind every counter, nothing in the doorways, and the town from 107 m.
+title off
+wait 2
+tap backspace 3
+weather clear
+hour 13
+guard
+cash 3000
+place 2387.25 -4 0
+wait 3
+shot 01-harrow-row
+walk 2364.5 12
+walk 2364.5 20
+walk 2365.25 29
+reads 6 E  
+wait 0.5
+shot 02-gun-shop
+tap e
+wait 1
+shot 03-for-sale
+tap backspace
+wait 0.5
+walk 2364.5 20
+walk 2364.5 12
+walk 2354.2 12
+walk 2354.2 20
+wait 0.5
+shot 04-pizza
+place 2395.3 14 0
+wait 1
+walk 2395.3 15.4
+reads 5 E  CASH MACHINE
+shot 05-cash
+place 2387.3 12 0
+walk 2387.25 20
+wait 0.5
+shot 06-liquor
+place 2236.6 -112 0
+wait 2
+walk 2236.6 -100
+walk 2260.8 -103.4
+wait 0.5
+shot 07-grocer
+place 2092.2 -128 0
+wait 2
+shot 08-egret-gas
+walk 2092.2 -118
+walk 2088.66 -122.1
+reads 5 E  
+shot 09-inside
+place 2345.56 212.5 180
+wait 2.5
+shot 10-tower
+walk 2345.54 213.5 4
+reads 5 E  CALL THE LIFT
+tap e
+gate open 6
+walk 2345.54 211.5 6
+turn 0 0.1
+reads 5 E  LIFT
+tap e
+wait 0.4
+choose Roof
+wait 3
+storey 107.36 16
+gate open 8
+wait 0.5
+walk 2354.54 205.5 8
+turn 0 0.2
+wait 1
+shot 11-the-view
+turn 270 0.15
+wait 1
+shot 12-over-the-bay
+state

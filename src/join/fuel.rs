@@ -134,11 +134,10 @@ mod tests {
         stations::{HALF, MIDDLE, PUMPS, STATIONS, rack},
         tank,
     };
-    use std::path::Path;
 
     #[test]
     fn pumps_are_where_the_city_has_them_and_cars_pass_the_racks() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

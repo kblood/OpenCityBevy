@@ -23,6 +23,8 @@ pub enum Kind {
     /// A hall with aisles.
     Grocer,
     Pharmacy,
+    /// A shop of a row that sells weapons.
+    Gunsmith,
     /// A laundry that sells weapons now.
     Arms,
     /// A laundry that sells jewels now.
@@ -186,6 +188,9 @@ const FLOOR: f32 = oc_city::export::CURB;
 /// Where the shops off the plazas, the flats and the towers have their paving.
 const PAVED: f32 = 0.172;
 
+/// From Ledger High Street to Harrow Row.
+const ACROSS: [f32; 2] = [2308.28, -124.091];
+
 const FUEL: Plan = Plan { kind: Kind::Fuel, x: [-22.87, -3.12], z: [-19.88, -6.01], floor: PAVED, doors: &[[-9.75, -7.25]] };
 const GROCER: Plan = Plan { kind: Kind::Grocer, x: [-29.84, 29.84], z: [-49.84, 9.99], floor: PAVED, doors: &[[-3.5, -1.0], [1.0, 3.5]] };
 const ANCHOR: Plan =
@@ -202,7 +207,7 @@ const LANDING: Plan = Plan { kind: Kind::Landing, x: [-5.875, 3.0], z: [-14.4, -
 const FLATS_ROOF: Plan = Plan { kind: Kind::Roof, x: [-4.5, -2.7], z: [-5.72, -3.87], floor: 20.46, doors: &[[-4.15, -3.05]] };
 const TOWER_ROOF: Plan = Plan { kind: Kind::Roof, x: [-0.9, 0.9], z: [-0.9, 0.95], floor: 107.36, doors: &[[-0.55, 0.55]] };
 
-const STATIONS: [(&str, Lot); 12] = [
+const STATIONS: [(&str, Lot); 14] = [
     ("corner-1", (-494.13, -562.9, -1.0)),
     ("gas-1", (-97.59, -120.48, -1.0)),
     ("breakwater-fuel", (-549.19, -478.33, 1.0)),
@@ -215,12 +220,16 @@ const STATIONS: [(&str, Lot); 12] = [
     ("key-lime-go", (-452.62, -120.48, -1.0)),
     ("sunray-gas", (-535.12, -37.66, 1.0)),
     ("brindle-petrol", (-87.54, -37.66, 1.0)),
+    // Larkhaven, by `towns/larkhaven/lots.json`, as below.
+    ("egret-gas", (2083.66, -129.16, -1.0)),
+    ("tidewater-fuel", (2148.59, -37.66, 1.0)),
 ];
-const GROCERS: [(&str, Lot); 4] = [
+const GROCERS: [(&str, Lot); 5] = [
     ("grocer-1", (-361.66, -530.4, -1.0)),
     ("breakwater-hall", (-531.4, -233.24, -1.0)),
     ("ibis-grocers", (-361.66, -87.98, -1.0)),
     ("coral-gate", (-239.91, -70.16, 1.0)),
+    ("saltmarsh", (2238.85, -96.66, -1.0)),
 ];
 /// The pharmacy the economy knows is the one of Sandpiper Plaza.
 const PLAZAS: [([&str; 3], Lot); 3] = [
@@ -229,7 +238,7 @@ const PLAZAS: [([&str; 3], Lot); 3] = [
     (["marsh-hen", "rinse-load", "marsh-hen-pharmacy"], (-214.91, -240.24, -1.0)),
 ];
 const MOTELS: [(&str, Lot); 2] = [("Sunray Motel", (-360.77, -187.23, 1.0)), ("Ledger Motor Inn", (-88.79, -187.23, 1.0))];
-const TOWERS: [(&str, Lot); 8] = [
+const TOWERS: [(&str, Lot); 12] = [
     ("Sawgrass Tower", (490.13, 53.15, -1.0)),
     ("Bayline Tower", (195.58, 332.13, 1.0)),
     ("Seagrape Centre", (261.12, 332.13, 1.0)),
@@ -238,6 +247,10 @@ const TOWERS: [(&str, Lot); 8] = [
     ("Mangrove Tower", (555.87, 205.23, 1.0)),
     ("Sunfish Centre", (490.15, 458.25, 1.0)),
     ("Wren Plaza", (556.21, 427.03, -1.0)),
+    ("Tarpon Centre", (2354.54, 200.66, 1.0)),
+    ("Heron Centre", (2351.99, 295.56, -1.0)),
+    ("Coquina Tower", (2506.61, 318.25, 1.0)),
+    ("Key Lime Plaza", (2575.66, 318.25, 1.0)),
 ];
 /// Blocks of flats stand in rows, back to back: z of the row that looks to -z, z of the row that looks to +z, their places along x.
 #[rustfmt::skip]
@@ -247,6 +260,39 @@ const FLAT_ROWS: [(f32, f32, &[f32]); 5] = [
     (241.58, 286.57, &[-558.31, -498.44, -438.57, -166.18, -105.77, -45.36]),
     (345.47, 390.77, &[-558.31, -498.44, -438.57, -360.66, -302.51, -244.36, -166.18, -105.77, -45.36]),
     (449.67, 496.25, &[-558.31, -498.44, -438.57, -360.66, -302.51, -244.36, -166.18, -105.77, -45.36]),
+];
+/// Those of Larkhaven.
+const FLATS_ACROSS: [Lot; 30] = [
+    (2509.76, 35.15, -1.0),
+    (2511.27, 92.78, 1.0),
+    (2582.26, 35.15, -1.0),
+    (2577.95, 92.78, 1.0),
+    (2426.14, 151.68, -1.0),
+    (2426.80, 218.66, 1.0),
+    (1983.76, 35.15, -1.0),
+    (2065.78, 35.15, -1.0),
+    (1983.76, 84.45, 1.0),
+    (2065.78, 84.45, 1.0),
+    (2166.48, 35.15, -1.0),
+    (2248.06, 35.15, -1.0),
+    (2166.48, 84.45, 1.0),
+    (2248.06, 84.45, 1.0),
+    (1983.76, 143.35, -1.0),
+    (2065.78, 143.35, -1.0),
+    (1983.76, 195.35, 1.0),
+    (2065.78, 195.35, 1.0),
+    (2166.48, 143.35, -1.0),
+    (2248.06, 143.35, -1.0),
+    (2166.48, 195.35, 1.0),
+    (2248.06, 195.35, 1.0),
+    (1983.76, 254.25, -1.0),
+    (2065.78, 254.25, -1.0),
+    (1983.76, 306.25, 1.0),
+    (2065.78, 306.25, 1.0),
+    (2166.48, 254.25, -1.0),
+    (2248.06, 254.25, -1.0),
+    (2166.48, 306.25, 1.0),
+    (2248.06, 306.25, 1.0),
 ];
 /// The others, downtown.
 const FLATS_ALONE: [Lot; 8] = [
@@ -278,6 +324,21 @@ pub fn rooms() -> Vec<Room> {
             room(name, kind, x, [140.9, 156.77], -1.0, FLOOR, [door - 0.6, door + 0.6])
         })
         .collect();
+    // Harrow Row in Larkhaven is the same building.
+    let across = [
+        ("pizza-2", Kind::Pizza),
+        ("breech", Kind::Gunsmith),
+        ("pawn-2", Kind::Pawn),
+        ("liquor-2", Kind::Liquor),
+        ("bank-2", Kind::Bank),
+        ("diner-2", Kind::Diner),
+        ("burger-2", Kind::Burgers),
+    ];
+    for (i, (name, kind)) in across.into_iter().enumerate() {
+        let (x, [dx, dz]) = (street[i].2, ACROSS);
+        let door = 45.97 + dx + 11.0 * i as f32;
+        all.push(room(name, kind, [x[0] + dx, x[1] + dx], [140.9 + dz, 156.77 + dz], -1.0, FLOOR, [door - 0.6, door + 0.6]));
+    }
     // Wren Plaza Row, across the square.
     all.extend([
         room("outfitter", Kind::Clothes, [47.1, 62.87], [100.7, 105.99], -1.0, FLOOR, [54.37, 55.57]),
@@ -300,7 +361,7 @@ pub fn rooms() -> Vec<Room> {
     all.extend(MOTELS.map(|(name, lot)| MOTEL.on(name, lot)));
     all.extend(TOWERS.map(|(name, lot)| TOWER.on(name, lot)));
     let rows = FLAT_ROWS.iter().flat_map(|&(z0, z1, row)| row.iter().flat_map(move |&x| [(x, z0, -1.0), (x, z1, 1.0)]));
-    let flats: Vec<Lot> = rows.chain(FLATS_ALONE).collect();
+    let flats: Vec<Lot> = rows.chain(FLATS_ALONE).chain(FLATS_ACROSS).collect();
     all.extend(flats.iter().map(|lot| FLATS.on("Flats", *lot)));
     // The houses that stand on empty ground.
     all.extend(HOUSES.iter().filter(|h| h.built.is_some()).map(|h| {

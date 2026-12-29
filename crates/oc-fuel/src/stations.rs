@@ -18,7 +18,7 @@ const fn station(id: &'static str, name: &'static str, x: f32, z: f32, out: f32,
     Station { id, name, at: [x, z], out, cents }
 }
 /// The dear ones are those on the way out of the town.
-pub const STATIONS: [Station; 12] = [
+pub const STATIONS: [Station; 14] = [
     station("kettle", "Kettle Corner Shop", -494.13, -562.9, -1.0, 62),
     station("brindle-fuel", "Brindle Fuel", -97.59, -120.48, -1.0, 55),
     station("breakwater", "Breakwater Fuel Stop", -549.19, -478.33, 1.0, 64),
@@ -31,6 +31,8 @@ pub const STATIONS: [Station; 12] = [
     station("key-lime-go", "Key Lime Fuel & Go", -452.62, -120.48, -1.0, 59),
     station("sunray", "Sunray Gas", -535.12, -37.66, 1.0, 61),
     station("brindle-petrol", "Brindle Petrol", -87.54, -37.66, 1.0, 54),
+    station("egret", "Egret Gas", 2083.66, -129.16, -1.0, 58),
+    station("tidewater", "Tidewater Fuel Stop", 2148.59, -37.66, 1.0, 60),
 ];
 
 /// The six pumps of a lot, in three islands of two.

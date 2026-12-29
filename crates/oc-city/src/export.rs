@@ -4,7 +4,10 @@
 
 use oc_platform::{fs, thread};
 use serde::Deserialize;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 pub const SCHEMA: &str = "opencity.city-export.v1";
 pub const CURB: f32 = 0.16;
@@ -289,6 +292,15 @@ fn read_tile(dir: &Path, key: &str) -> Result<Tile, String> {
         lamps: tile.lamps,
         signal_poles: tile.signal_poles,
     })
+}
+
+/// Where the tests find the city, which is not in the repository: `OC_CITY`, or else both towns in `assets/city`, or else the first
+/// one in `assets/imported/city-export`.
+pub fn folder() -> PathBuf {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let both = assets.join("city");
+    let here = || if both.join("graph.json").is_file() { both } else { assets.join("imported/city-export") };
+    std::env::var_os("OC_CITY").map_or_else(here, PathBuf::from)
 }
 
 impl City {

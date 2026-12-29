@@ -314,8 +314,7 @@ mod tests {
     /// The real city, where it has been fetched: up from its streets, attacks on somebody there, and home.
     #[test]
     fn it_flies_into_no_tree_of_the_real_city() {
-        let folder = std::env::var_os("OC_CITY")
-            .map_or(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export"), std::path::PathBuf::from);
+        let folder = oc_city::export::folder();
         if !folder.exists() {
             return;
         }

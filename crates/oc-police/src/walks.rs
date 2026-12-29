@@ -479,7 +479,7 @@ pub mod tests {
     #[test]
     fn from_every_corner_of_the_real_city_they_get_to_the_station() {
         use oc_city::collide::World;
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.exists() {
             return;
         }

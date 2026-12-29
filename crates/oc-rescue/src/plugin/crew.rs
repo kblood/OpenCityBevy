@@ -23,8 +23,17 @@ const OTHER_SIDE: f64 = 8.0;
 const CARE: f32 = 2.4;
 /// The medic at the door runs so far from an attacker, and finds the way back from further than that.
 const RUNS: f32 = 30.0;
-/// The two hospitals, each with a door on both sides, at `x` and plus or minus `z`: where one wakes up.
+/// The two hospitals, each with a door on both sides, at `x` and plus or minus `z`: where one wakes up. That of Larkhaven has the one
+/// door, which looks to +z.
 const HOSPITALS: [(f32, f32); 2] = [(25.0, 13.65), (-567.28, 13.65)];
+const ACROSS: (f32, f32) = (2151.72, -171.9);
+
+/// Every hospital's door for somebody at `here`, and which way along z it looks.
+fn hospitals(here: Vec2) -> impl Iterator<Item = (Vec2, f32)> {
+    let side = if here.y < 0.0 { -1.0 } else { 1.0 };
+    HOSPITALS.into_iter().map(move |(x, z)| (Vec2::new(x, z * side), side)).chain([(ACROSS.into(), 1.0)])
+}
+
 const FLOOR: f32 = 0.16;
 /// The medic is at the door while the player is this near, and comes unseen or at least this far away.
 const NEAR: f32 = 120.0;
@@ -152,7 +161,7 @@ pub struct AtTheDoor {
     fled: bool,
 }
 
-/// One medic stands at the hospital door that is nearest to the player, as long as they are about. Both hospitals are on the map.
+/// One medic stands at the hospital door that is nearest to the player, as long as they are about. All hospitals are on the map.
 pub fn duty_medic(
     mut commands: Commands,
     clock: Res<Clock>,
@@ -196,9 +205,7 @@ pub fn duty_medic(
     let r = &mut *rescue;
     let Some(here) = r.player().map(|p| flat(p.at)) else { return };
     let mut best: Option<(f32, Vec2, f32)> = None;
-    for (i, (x, z)) in HOSPITALS.iter().enumerate() {
-        let side = if here.y < 0.0 { -1.0 } else { 1.0 };
-        let door = Vec2::new(*x, z * side);
+    for (i, (door, side)) in hospitals(here).enumerate() {
         let (key, at) = (format!("rescue-hospital-{i}"), Vec3::new(door.x, FLOOR, door.y));
         if blips.0.get(&key).is_none_or(|b| b.at != at) {
             blips.0.insert(key, Blip { at, icon: BlipIcon::Shop, far: false });

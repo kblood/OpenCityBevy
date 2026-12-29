@@ -88,11 +88,10 @@ mod tests {
     use bevy::prelude::*;
     use oc_city::{collide::World, export::City, graph};
     use oc_wildlife::{creature::Luck, jobs::route, places::Places, station};
-    use std::path::Path;
 
     #[test]
     fn the_real_city_has_room_for_the_hut_and_both_errands() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

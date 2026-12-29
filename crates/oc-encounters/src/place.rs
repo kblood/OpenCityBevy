@@ -35,7 +35,7 @@ const SHORES: [(Vec2, Vec2, Vec2); 3] = [
 pub const QUAYS: [Vec2; 2] = [Vec2::new(653.2, 55.0), Vec2::new(653.2, 415.0)];
 /// Where one stands to use each cash machine, and which way along z its wall looks. They are the places of the crate that hangs
 /// them there; the joined game checks that.
-const MACHINES: [(Vec2, f32); 12] = [
+const MACHINES: [(Vec2, f32); 16] = [
     (Vec2::new(52.97, 91.9), -1.0),
     (Vec2::new(104.97, 91.9), -1.0),
     (Vec2::new(87.02, 139.62), -1.0),
@@ -48,6 +48,10 @@ const MACHINES: [(Vec2, f32); 12] = [
     (Vec2::new(-251.48, -406.86), -1.0),
     (Vec2::new(-540.32, -42.38), 1.0),
     (Vec2::new(-368.97, -261.02), -1.0),
+    (Vec2::new(2395.3, 15.53), -1.0),
+    (Vec2::new(2233.94, -107.96), -1.0),
+    (Vec2::new(2088.86, -124.44), -1.0),
+    (Vec2::new(2143.39, -42.38), 1.0),
 ];
 pub fn machines() -> impl Iterator<Item = (Vec2, f32)> {
     MACHINES.into_iter()

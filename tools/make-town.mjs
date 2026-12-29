@@ -2,6 +2,8 @@
 // Builds the town on the far side of the bay with OpenCity's own generator, on a smaller frame and another seed, and
 // writes it to towns/<name>/ in the city's format (opencity.city-export.v1), already standing where it belongs.
 // tools/join-towns.mjs puts it and the first city together. Only needed again when the numbers below change.
+// Beside it go towns/<name>/lots.json, the buildings one can enter and the stations with their places, for whoever writes them
+// into the crates, and assets/sky/signs-<name>.json, the letters on its houses.
 //
 //   node tools/make-town.mjs <folder with the pinned OpenCity, installed>     (tools/fetch-assets.mjs makes one in .cache/)
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,6 +23,14 @@ const SIZES = { downtown: [312, 360], midrise: [365, 330], corridor: [296, 318],
 const NAMES = { downtown: 'Harrow Point', midrise: 'Saltmarket', corridor: 'Gannet Road', suburb: 'Larkfield' };
 // Of the generator's stations; the first city has the others.
 const STATIONS = ['police-central', 'rescue-corridor'];
+// The seven shops of its high street, in the order of those of the first city's, whose signs they take after.
+const STREET = {
+  'SLICE CELLAR': 'TIN OVEN PIZZA', 'VOLT & WIRE': 'BREECH & BOLT', 'THREE RINGS PAWN': 'SECOND TIDE PAWN',
+  'CASK & CROWN LIQUOR': 'DRY DOCK LIQUOR', 'QUAY CREDIT BANK': 'HARROW SAVINGS BANK', 'MARROW DINER': 'GANNET DINER',
+  'GULLET BURGER': 'LOW ROAD BURGER', 'LEDGER HIGH STREET': 'HARROW ROW',
+};
+// Buildings of a kind are alike, so a sign of one hangs at the same place on the others.
+const LETTERED = ['storefront-row', 'gas-station-real', 'supermarket-real', 'apartment-real', 'tower-real', 'parking-garage-real', 'lockup-row-real', 'garage-warehouse'];
 
 // The exporter knows only the one city. Copies of it and of the generator, beside theirs for as long as this runs, ask
 // for our frame, on dry land, with our stations and without the shops that the first city's economy is built around.
@@ -50,11 +60,14 @@ const ours = copy('tools/city-export.mjs', 'tools/town-export.mjs', [
   ["load('src/game/city/real-city.js')", "load('src/game/city/town-city.js')"],
   ['generateRealCity({ seed })', 'generateRealCity({ seed, frame: globalThis.TOWN_FRAME, water: false })'],
 ]);
-let files, lock, SECTIONS;
+let files, lock, SECTIONS, town, first;
 try {
   const exporter = await import(ours);
   SECTIONS = exporter.SECTIONS;
   ({ files, lock } = await exporter.buildExport({ seed: SEED }));
+  const generate = async f => (await import(pathToFileURL(join(from, 'src/game/city', f)).href)).generateRealCity;
+  town = (await generate('town-city.js'))({ seed: SEED, frame: globalThis.TOWN_FRAME, water: false });
+  first = (await generate('real-city.js'))({});
 } finally {
   copies.forEach(f => rmSync(f));
 }
@@ -123,5 +136,33 @@ for (const { key } of l.tiles) {
 const dir = join(ROOT, 'towns', NAME);
 rmSync(dir, { recursive: true, force: true });
 for (const [f, data] of out) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), data); }
+
+const lotOf = s => ({ archetype: s.archetype, name: s.name, x: s.lot.x, z: s.lot.z, yaw: s.lot.yaw });
+const [mine, theirs] = [town.sites, first.sites].map(all => all.map(lotOf));
+const placed = mine.filter(l => l.archetype !== 'house-real').map(l => ({ ...l, x: round(l.x + dx), z: round(l.z + dz) }));
+const stations = town.policeStations.map(s => ({ archetype: `station-${s.kind}`, name: s.name, x: round(s.door[0] + dx), z: round(s.door[1] + dz), yaw: s.side === 'N' ? Math.PI : 0 }));
+writeFileSync(join(dir, 'lots.json'), `[\n${[...placed, ...stations].map(l => `  ${JSON.stringify(l)}`).join(',\n')}\n]\n`);
+
+const near = (all, x, z) => all.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
+const signs = JSON.parse(readFileSync(join(ROOT, 'assets/sky/signs.json'), 'utf8'));
+const hung = new Map(theirs.map(l => [l, []]));
+for (const s of signs.signs) hung.get(near(theirs, s[1], s[3])).push(s);
+const letters = [];
+for (const lot of mine.filter(l => LETTERED.includes(l.archetype))) {
+  const alike = theirs.filter(l => l.archetype === lot.archetype && Math.abs(l.yaw - lot.yaw) < 0.01 && hung.get(l).length);
+  // Some have another name over the door than in the layout.
+  const named = alike.filter(l => hung.get(l).some(s => s[0].toLowerCase() === l.name.toLowerCase()));
+  const like = named.length ? named : alike;
+  if (!like.length) { console.warn(`make-town: no signs to go by for ${lot.name}`); continue; }
+  // What only one of them has is somebody else's, who stands beside it.
+  const at = (l, s) => [s[1] - l.x, s[2], s[3] - l.z];
+  const common = (l, s) => like.length === 1 || like.some(o => o !== l && hung.get(o).some(q => at(o, q).every((v, i) => Math.abs(v - at(l, s)[i]) < 0.05)));
+  const from = like.reduce((a, b) => (hung.get(b).length > hung.get(a).length ? b : a));
+  for (const [text, x, y, z, ...rest] of hung.get(from).filter(s => common(from, s))) {
+    const own = STREET[text] ?? (text.toLowerCase() === from.name.toLowerCase() ? lot.name : text);
+    letters.push([own, round(x - from.x + lot.x + dx), y, round(z - from.z + lot.z + dz), ...rest]);
+  }
+}
+writeFileSync(join(ROOT, `assets/sky/signs-${NAME}.json`), `{"schema":${JSON.stringify(signs.schema)},"signs":[\n${letters.map(l => JSON.stringify(l)).join(',\n')}\n]}\n`);
 const bytes = [...out.values()].reduce((n, d) => n + Buffer.byteLength(d), 0);
 console.log(`make-town: ${NAME}: ${out.size} files, ${(bytes / 1e6).toFixed(1)} MB; ${JSON.stringify(lock.counts)}`);

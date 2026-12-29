@@ -104,11 +104,10 @@ fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<
 mod tests {
     use oc_city::{collide::World, export::City};
     use oc_hunting::lodge::{HIDES, Places};
-    use std::path::Path;
 
     #[test]
     fn the_real_city_has_room_for_the_lodge_and_every_hide() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

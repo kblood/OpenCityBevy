@@ -152,7 +152,7 @@ fn lane() -> Vec2 {
 fn stations_are_on_the_map_as_long_as_cars_need_fuel() {
     let mut g = Game::new(away());
     let marks = |g: &Game| g.app.world().resource::<Blips>().0.values().filter(|b| b.icon == BlipIcon::Fuel).count();
-    assert_eq!((marks(&g), g.heard().built.len()), (12, 12));
+    assert_eq!((marks(&g), g.heard().built.len()), (14, 14));
     let car = g.car("mote_hatch", away());
     g.sit(car);
     assert!(g.gauge().is_some());

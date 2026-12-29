@@ -1009,9 +1009,9 @@ mod tests {
     /// Needs the exported city, which `tools/fetch-assets.mjs` fetches; without it there is nothing to test.
     #[test]
     fn nobody_stands_for_long_in_the_real_city_with_everything_that_is_in_the_streets() {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
-        let Ok(text) = std::fs::read_to_string(file) else {
-            eprintln!("SKIPPED: no {file}");
+        let file = oc_city::export::folder().join("graph.json");
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            eprintln!("SKIPPED: no {file:?}");
             return;
         };
         for (seed, near) in [(1, Vec2::new(300.0, 254.0)), (2, Vec2::new(126.0, 84.0))] {

@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn officers_get_in_at_the_doors_of_the_real_shops() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;
@@ -556,7 +556,7 @@ mod tests {
         for (a, b) in [(told.low, real.low), (told.high, real.high), (told.outside, real.outside), (told.inside, real.inside)] {
             assert!(a.distance(b) < 0.02, "{told:?} instead of {real:?}");
         }
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;
@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn officers_on_foot_do_not_leave_a_fight_through_its_middle() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        let folder = oc_city::export::folder();
         if !folder.join("layout.json").exists() {
             println!("skipped: the city is not there");
             return;

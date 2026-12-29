@@ -48,9 +48,6 @@ pub fn outcome(
     marker.write_batch(marks.read().map(|m| SetMarker(Some(m.0))));
 }
 
-/// In front of the police station downtown.
-const STATION: Vec2 = Vec2::new(227.7, 137.6);
-
 /// What one can ask the way to, and what people have heard.
 pub fn known() -> Known {
     use shops::Kind::*;
@@ -72,7 +69,9 @@ pub fn known() -> Known {
     };
     let shops = shops::SHOPS.iter().filter_map(|s| Some(Place { want: want(s.kind)?, name: s.name.into(), at: s.counter }));
     let garages = GARAGES.iter().filter(|g| !g.with_home).map(|g| Place { want: "A garage", name: g.name.into(), at: g.door });
-    let station = Place { want: "The police", name: "The station downtown".into(), at: STATION };
+    use oc_police::wants::{STATION, STATION_ACROSS};
+    let station = |name: &str, at: Vec3| Place { want: "The police", name: name.into(), at: Vec2::new(at.x, at.z) };
+    let stations = [station("The station downtown", STATION.0), station("The station at Harrow Point", STATION_ACROSS.0)];
     let hideouts = LAYOUTS.iter().map(|h| Tip {
         text: format!("People with bad manners meet at {}. {}. I walk round it.", h.name, h.group.name),
         at: Some(Vec2::new(h.at.x, h.at.z)),
@@ -90,7 +89,7 @@ pub fn known() -> Known {
         },
         plain("Tills are fullest late in the day. I used to work at one."),
     ];
-    Known { places: shops.chain(garages).chain([station]).collect(), tips: hideouts.chain(more).collect() }
+    Known { places: shops.chain(garages).chain(stations).collect(), tips: hideouts.chain(more).collect() }
 }
 
 #[cfg(test)]
