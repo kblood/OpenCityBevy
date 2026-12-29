@@ -6349,6 +6349,7 @@ dependencies = [
  "bevy",
  "lightyear",
  "oc-contract",
+ "oc-figures",
  "serde",
  "serde_json",
 ]

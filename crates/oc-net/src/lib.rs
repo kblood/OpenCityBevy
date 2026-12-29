@@ -7,6 +7,7 @@
 pub mod deeds;
 pub mod mirrors;
 pub mod protocol;
+pub mod puppets;
 pub mod seam;
 #[cfg(feature = "wire")]
 pub mod wire;
