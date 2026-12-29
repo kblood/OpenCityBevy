@@ -717,6 +717,25 @@ pub fn length(line: &[Vec2]) -> f32 {
     line.windows(2).map(|p| p[0].distance(p[1])).sum()
 }
 
+/// The two towns that side work is done in: Port Wren on the west shore, and Larkhaven across the bay. Their roads are one map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settlement {
+    PortWren,
+    Larkhaven,
+}
+impl Settlement {
+    pub const ALL: [Settlement; 2] = [Settlement::PortWren, Settlement::Larkhaven];
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The town where side work begins at `p`: Larkhaven on its land, Port Wren everywhere else. Work that begins in one town stays in it,
+/// and every job asks this one function, so that the rule is in one place.
+pub fn settlement_at(p: Vec2) -> Settlement {
+    if oc_city::outland::larkhaven(p).is_some() { Settlement::Larkhaven } else { Settlement::PortWren }
+}
+
 fn inside(ring: &[Vec2], p: Vec2) -> bool {
     let mut odd = false;
     for i in 0..ring.len() {
@@ -799,6 +818,15 @@ mod tests {
         let foot = map.walk(Vec2::new(-7.0, 90.0), Vec2::new(100.0, 8.0)).unwrap();
         assert_eq!(foot.last(), Some(&Vec2::new(100.0, 8.0)));
         assert!(foot.contains(&Vec2::new(7.0, 7.0)));
+    }
+
+    #[test]
+    fn work_belongs_to_the_town_where_it_begins() {
+        // The hospital and the harbour of Larkhaven, the middle of Port Wren, and the water in the bay between.
+        assert_eq!(settlement_at(Vec2::new(2151.7, -171.3)), Settlement::Larkhaven);
+        assert_eq!(settlement_at(Vec2::new(2463.1, 62.6)), Settlement::Larkhaven);
+        assert_eq!(settlement_at(Vec2::new(0.0, 0.0)), Settlement::PortWren);
+        assert_eq!(settlement_at(Vec2::new(1800.0, 0.0)), Settlement::PortWren);
     }
 
     #[test]
