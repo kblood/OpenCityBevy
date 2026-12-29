@@ -14,8 +14,10 @@ Two to four players in one city: one opens their game, the others join it. Every
    What is there already stays with its keeper and shows on both. So meeting and parting need no change of hands, and nothing blinks.
 4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
    behind while a friend still looks at it.
-5. **The host keeps what there is only one of:** time, weather, the purse, missions, businesses, and the saved game. If the host closes
-   the game, it is over for all.
+5. **The host keeps what there is only one of:** time, weather, the rules, missions, businesses, and the saved game. It also keeps
+   everybody's purse: each player has their own, and the host saves the guests' by their names. A new guest begins with $500, and one
+   who comes back finds theirs again. With the rule `shared_purse` all use the host's. The guest's own saved game is never touched.
+   If the host closes the game, it is over for all.
 6. **Everybody is believed.** Friends play together, so nobody guards against cheating, nothing is predicted and nothing is rolled back.
    Everybody has their own stars, and their own machine runs the police that hunt them.
 7. **The game does not know the network library.** Lightyear is named only in `oc-net/src/wire/`. All else uses `oc_net::protocol` (the
@@ -53,8 +55,10 @@ without `SeenBy`. When it is no longer seen or no longer there, the copy is desp
 
 ## The first version: what is left out on purpose
 
-- One purse, one mission list and one saved game: the host's. A guest brings nothing and keeps nothing. A guest near the host takes part
-  in a mission; the host has to be there for its steps.
+- One mission list and one saved game: the host's. A guest brings nothing, and what they keep (their purse) is in the host's save. A
+  guest near the host takes part in a mission; the host has to be there for its steps.
+- Playing against each other: the rules (`Rules`: purse, friendly fire, mode), money from one player to another and a score line are
+  there; the only mode yet is `Free`.
 - Films are shown to the host only; a guest sees a line about it.
 - Rooms, boats, aircraft and horses come after streets, cars and weapons.
 - Over the internet the host opens one UDP port in the router, or all use a network like Tailscale. No server of ours.

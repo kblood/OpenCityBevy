@@ -484,6 +484,11 @@ pub struct MenuRow {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SaveParts(pub BTreeMap<String, serde_json::Value>);
 
+/// What the mission says on the screen, for friends who are near: written beside its [`Notice`], as text and whether it is big.
+/// Only the net adds it and empties it; without it nothing is collected.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Aloud(pub Vec<(String, bool)>);
+
 /// Which part of the city this machine fills with new people and cars, when friends play together. Alone it is all of it. Written by
 /// the net; whoever makes somebody out of nothing asks [`Turf::mine`] for the place first.
 #[derive(Resource, Clone, Debug, Default)]
@@ -739,6 +744,9 @@ pub struct Seated {
 /// Which system made this entity and may remove it. A system never despawns another system's entity: it sends [`Release`].
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Owner(pub &'static str);
+/// The [`Owner`] of the people and vehicles that another player's machine keeps, when friends play together. This machine only shows
+/// them: it takes nothing off their health, and at the wheel of such a car nobody sits down before it has changed hands.
+pub const AFAR: &str = "net";
 
 // ---- requests: anyone writes, one system answers ------------------------------------------------------------------------
 
