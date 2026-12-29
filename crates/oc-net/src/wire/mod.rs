@@ -17,7 +17,7 @@ use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use lightyear::crossbeam::CrossbeamIo;
 use session::Session;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 47800;
@@ -85,9 +85,22 @@ pub enum WireSystems {
     Send,
 }
 
-#[derive(Default)]
-struct Wire {
-    session: Option<Session>,
+/// The lock is only there to make this an ordinary resource, which may be reached from any thread; nothing waits for it.
+#[derive(Resource, Default)]
+struct Wire(Mutex<Option<Session>>);
+
+impl Wire {
+    fn peek(&self) -> MutexGuard<'_, Option<Session>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn take(world: &mut World) -> Option<Session> {
+    world.resource_mut::<Wire>().peek().take()
+}
+
+fn put_back(world: &mut World, session: Option<Session>) {
+    *world.resource_mut::<Wire>().peek() = session;
 }
 
 /// Where the reading of the requests has come to.
@@ -100,7 +113,7 @@ struct Requests {
 
 /// Bytes on the wire in the game that runs now.
 pub fn stats(world: &World) -> WireStats {
-    world.get_non_send::<Wire>().and_then(|w| w.session.as_ref().map(Session::stats)).unwrap_or_default()
+    world.get_resource::<Wire>().and_then(|w| w.peek().as_ref().map(Session::stats)).unwrap_or_default()
 }
 
 pub struct WirePlugin;
@@ -110,24 +123,24 @@ impl Plugin for WirePlugin {
         seam::add(app);
         app.init_resource::<WireSettings>()
             .init_resource::<Requests>()
-            .insert_non_send(Wire::default())
+            .init_resource::<Wire>()
             .add_systems(PreUpdate, receive.in_set(WireSystems::Receive).run_if(wanted))
             .add_systems(PostUpdate, send.in_set(WireSystems::Send).run_if(playing))
             .add_systems(Last, quit.run_if(playing.and_then(on_message::<AppExit>)));
     }
 }
 
-fn playing(wire: NonSend<Wire>) -> bool {
-    wire.session.is_some()
+fn playing(wire: Res<Wire>) -> bool {
+    wire.peek().is_some()
 }
 
 /// Alone and not asked for anything, nothing runs.
-fn wanted(wire: NonSend<Wire>, open: Res<Messages<Open>>, join: Res<Messages<Join>>, leave: Res<Messages<Leave>>) -> bool {
-    wire.session.is_some() || !open.is_empty() || !join.is_empty() || !leave.is_empty()
+fn wanted(wire: Res<Wire>, open: Res<Messages<Open>>, join: Res<Messages<Join>>, leave: Res<Messages<Leave>>) -> bool {
+    wire.peek().is_some() || !open.is_empty() || !join.is_empty() || !leave.is_empty()
 }
 
 fn receive(world: &mut World) {
-    let mut session = world.non_send_mut::<Wire>().session.take();
+    let mut session = take(world);
     let (leave, open, join) = world.resource_scope(|world, mut requests: Mut<Requests>| {
         (
             requests.leave.read(world.resource::<Messages<Leave>>()).count() > 0,
@@ -148,19 +161,19 @@ fn receive(world: &mut World) {
     if session.as_mut().is_some_and(|s| !s.receive(world)) {
         session = None;
     }
-    world.non_send_mut::<Wire>().session = session;
+    put_back(world, session);
 }
 
 fn send(world: &mut World) {
-    let mut session = world.non_send_mut::<Wire>().session.take();
+    let mut session = take(world);
     if let Some(session) = &mut session {
         session.send(world);
     }
-    world.non_send_mut::<Wire>().session = session;
+    put_back(world, session);
 }
 
 fn quit(world: &mut World) {
-    if let Some(mut session) = world.non_send_mut::<Wire>().session.take() {
+    if let Some(mut session) = take(world) {
         session.end(world);
     }
 }
