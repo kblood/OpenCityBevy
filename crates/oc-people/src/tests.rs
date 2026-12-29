@@ -1692,3 +1692,91 @@ fn a_frightened_visitor_is_asked_the_way_on_once_calm() {
     live(&mut s, &mut population, &eye, 60.0);
     assert!(asked.load(std::sync::atomic::Ordering::SeqCst) > 0, "nobody asked the way on");
 }
+
+/// Hands the street two residents at a time, each on a pavement out of the eye's sight.
+struct Spots {
+    spots: Vec<(u32, Vec2)>,
+    next: u32,
+}
+impl crate::population::Feed for Spots {
+    fn visitors(&mut self, _: &Streets, _: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        (0..2)
+            .map(|_| {
+                let (link, at) = self.spots[self.next as usize % self.spots.len()];
+                self.next += 1;
+                crate::population::Visitor {
+                    number: 100 + self.next,
+                    seed: 9 + self.next,
+                    at,
+                    route: vec![link],
+                    door: None,
+                    leaving: false,
+                }
+            })
+            .collect()
+    }
+}
+
+/// Every pavement point 25 to 100 m from the player that the eye cannot see: (link, point).
+fn hidden_spots(s: &Sim, eye: &Eye) -> Vec<(u32, Vec2)> {
+    s.streets
+        .links
+        .iter()
+        .enumerate()
+        .step_by(2)
+        .filter_map(|(i, l)| {
+            let p = l.point((l.length - 1.5).max(0.0), 0.0);
+            let d = p.distance(s.player.at);
+            (d > 25.0 && d < 100.0 && eye.misses(&s.solids, p, s.solids.ground(p, 1.0, 0.0))).then_some((i as u32, p))
+        })
+        .collect()
+}
+
+#[test]
+fn no_resident_appears_or_vanishes_in_sight() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let spots = hidden_spots(&s, &eye);
+    assert!(spots.len() > 10, "too few hidden pavements: {}", spots.len());
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Spots { spots, next: 0 }));
+
+    let mut prev: std::collections::HashMap<u64, Vec2> = s.crowd.minds.iter().map(|m| (m.id, m.at)).collect();
+    let (mut arrivals, mut gone, mut appeared) = (0usize, 0usize, 0usize);
+    for _ in 0..(900.0 * 30.0) as i32 {
+        s.step(1.0 / 30.0);
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
+        let mut born = std::collections::HashMap::new();
+        for b in &births {
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            let mut mind = Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now);
+            if let Some(v) = &b.visit {
+                mind.route = v.route[1..].iter().copied().collect();
+                population.arrived(id, v);
+                arrivals += 1;
+            }
+            born.insert(id, (b.at, b.y));
+            s.crowd.add(mind);
+        }
+        let now: std::collections::HashMap<u64, Vec2> = s.crowd.minds.iter().map(|m| (m.id, m.at)).collect();
+        for (id, at) in &prev {
+            if !now.contains_key(id) {
+                gone += 1;
+                let y = s.solids.ground(*at, 1.0, 0.0);
+                assert!(eye.misses(&s.solids, *at, y), "resident {id} vanished in sight at {at:?}");
+            }
+        }
+        for id in now.keys().filter(|id| !prev.contains_key(id)) {
+            appeared += 1;
+            let (at, y) = *born.get(id).expect("a resident appeared that nobody was born");
+            assert!(eye.misses(&s.solids, at, y), "resident {id} appeared in sight at {at:?}");
+        }
+        prev = now;
+    }
+    println!("sight test: {arrivals} visitors came in, {appeared} appeared, {gone} vanished, all out of sight");
+    // The street's room is full most of the time, so few visitors are let in; the rule is checked on every appearance and vanishing.
+    assert!(appeared >= 100, "too few appearances to tell: {appeared}");
+    assert!(arrivals >= 10, "too few visitors came in to tell: {arrivals}");
+}

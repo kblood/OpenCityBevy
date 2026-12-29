@@ -250,7 +250,7 @@ impl Population {
                 && crowd.trouble.around(v.at, SHY).is_none()
                 && !in_solid(s.solids, v.at, y);
             // Nobody sees a resident come into being: they appear out of sight, as the rest do.
-            if free && (filling || eye.misses(s.solids, v.at, y)) {
+            if free && eye.misses(s.solids, v.at, y) {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
                 births.push(Birth {
                     seed: v.seed,
@@ -415,7 +415,7 @@ impl Population {
                 && crowd.trouble.around(at, 20.0).is_none()
                 && crowd.minds.iter().all(|m| m.plays != Some(i as u16) && m.at.distance(at) > 1.0)
                 && s.others.iter().all(|o| o.at.distance(at) > 1.0)
-                && (filling || eye.misses(s.solids, at, s.solids.ground(at, 1.0, 0.0)))
+                && eye.misses(s.solids, at, s.solids.ground(at, 1.0, 0.0))
         };
         let (i, stage) = streets.stages.iter().enumerate().find(|(i, stage)| empty(*i, stage.at))?;
         self.music_at = s.now + BREAK;
@@ -471,7 +471,7 @@ impl Population {
                 continue;
             }
             let y = s.solids.ground(at, 1.0, 0.0);
-            if in_solid(s.solids, at, y) || !filling && !eye.misses(s.solids, at, y) {
+            if in_solid(s.solids, at, y) || !eye.misses(s.solids, at, y) {
                 continue;
             }
             let district = streets.district(at);
