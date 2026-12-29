@@ -484,6 +484,10 @@ pub struct MenuRow {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SaveParts(pub BTreeMap<String, serde_json::Value>);
 
+/// On another player's person while friends cannot hurt each other: a blow at them is no crime, as it does nothing. Written by the net.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Shielded;
+
 /// What the mission says on the screen, for friends who are near: written beside its [`Notice`], as text and whether it is big.
 /// Only the net adds it and empties it; without it nothing is collected.
 #[derive(Resource, Clone, Debug, Default)]
