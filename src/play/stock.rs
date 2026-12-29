@@ -40,6 +40,7 @@ pub(super) struct Stock<'w> {
     images: Option<Res<'w, Assets<Image>>>,
     looks: Option<Res<'w, Assets<crate::look::Retro>>>,
     sounds: Option<Res<'w, Assets<AudioSource>>>,
+    city: Option<Res<'w, crate::stream::Stream>>,
 }
 
 impl Stock<'_> {
@@ -57,7 +58,7 @@ impl Stock<'_> {
         format!(
             "MEMORY {name}: {}, {} without files and the card, at most {}; {} entities in {} places, {} meshes, {} images, {} looks, {} sounds; \
              heap {heap}; meshes {} kB; {} archetypes, {} of them empty, {} of people, {} of vehicles, at least {} kB, with {} bundles and {} components; \
-             on the drawing side {} places, {} archetypes; doubled by {}",
+             on the drawing side {} places, {} archetypes; {}; doubled by {}",
             of("VmRSS:"),
             of("RssAnon:"),
             of("VmHWM:"),
@@ -77,6 +78,7 @@ impl Stock<'_> {
             self.components.len(),
             DRAWN[0].load(Ordering::Relaxed),
             DRAWN[1].load(Ordering::Relaxed),
+            self.city.as_ref().map_or(String::new(), |c| c.count.tell()),
             self.doublers()
         )
     }

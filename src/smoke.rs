@@ -6,6 +6,7 @@ use crate::{
     game::{Game, HOURS, Loader},
     long,
     stage::{Output, Stage},
+    stream::Stream,
     warm::Shaders,
 };
 use bevy::{
@@ -366,6 +367,8 @@ pub struct Smoke {
     times: Vec<(&'static str, f32)>,
     /// Frames over 33 ms, and what was going on.
     slow: Vec<Value>,
+    /// What came and went of the city.
+    streamed: Option<String>,
     last: Option<Instant>,
     started: Instant,
     shots: Arc<Mutex<Vec<Value>>>,
@@ -564,7 +567,7 @@ fn wheel(car: &crate::car::Car, lean: Option<f32>, to: Vec2) -> f32 {
 fn hands(
     mut smoke: ResMut<Smoke>,
     game: Option<ResMut<Game>>,
-    (loader, shaders): (Option<Res<Loader>>, Option<Res<Shaders>>),
+    (loader, shaders, streamed): (Option<Res<Loader>>, Option<Res<Shaders>>, Option<Res<Stream>>),
     stage: Option<Res<Stage>>,
     output: Res<Output>,
     adapter: Option<Res<RenderAdapterInfo>>,
@@ -583,6 +586,7 @@ fn hands(
     if smoke.finished {
         return;
     }
+    smoke.streamed = streamed.map(|s| s.count.tell());
     let now = Instant::now();
     let real = smoke.last.replace(now).map(|t| now - t);
     let spent = smoke.started.elapsed().as_secs_f32();
@@ -1072,6 +1076,7 @@ fn finish(
         "frameTimes": slow,
         "frameTimesByPlace": by_place,
         "load": loader.map(|l| json!({ "seconds": l.seconds, "chunks": l.chunks, "triangles": l.triangles })),
+        "streamed": smoke.streamed,
         "shaders": shaders.map(Shaders::report),
         "solids": game.map(|g| g.solids.len()),
         "cars": game.map(|g| g.vehicles.len()),
@@ -1130,6 +1135,7 @@ impl Plugin for SmokePlugin {
                 failed: false,
                 times: Vec::new(),
                 slow: Vec::new(),
+                streamed: None,
                 last: None,
                 started: Instant::now(),
                 shots: default(),

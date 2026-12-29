@@ -102,7 +102,8 @@ pub(crate) enum Loaded {
     },
     /// Sun and street lamps, then signs and shop windows, then how high the roofs are.
     Baked(Box<[Image; 3]>),
-    Chunks(Vec<Chunk>),
+    /// Of which tile.
+    Chunks(usize, Vec<Chunk>),
     Failed(String),
 }
 
@@ -129,7 +130,8 @@ pub struct Loader {
     bare: bool,
     town: Option<Town>,
     places: Places,
-    pub(crate) waiting: Vec<Chunk>,
+    /// With the tile each belongs to.
+    pub(crate) waiting: Vec<(usize, Chunk)>,
     pub(crate) parts: usize,
     pub(crate) baked: bool,
     pub done: bool,
@@ -196,13 +198,29 @@ fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
             if bare {
                 return;
             }
+            let stream = !crate::stream::whole();
             s.spawn(move || {
-                let _ = send.send(Loaded::Baked(Box::new(BAKES.map(|bake| bake(city)))));
+                let mut done = 0;
+                let baked = BAKES.map(|bake| {
+                    let image = bake(city);
+                    if stream {
+                        // The tiles come when somebody is there to see them. Here they only move the bar.
+                        let part = city.tiles.len().div_ceil(BAKES.len());
+                        (done..(done + part).min(city.tiles.len())).for_each(|k| _ = send.send(Loaded::Chunks(k, Vec::new())));
+                        done += part;
+                    }
+                    image
+                });
+                let _ = send.send(Loaded::Baked(Box::new(baked)));
             });
-            for part in city.tiles.chunks(city.tiles.len().div_ceil(6).max(1)) {
+            if stream {
+                return;
+            }
+            let some = city.tiles.len().div_ceil(6).max(1);
+            for (part, tiles) in city.tiles.chunks(some).enumerate() {
                 s.spawn(move || {
-                    for tile in part {
-                        let _ = send.send(Loaded::Chunks(citymesh::tile_chunks(tile)));
+                    for (k, tile) in tiles.iter().enumerate() {
+                        let _ = send.send(Loaded::Chunks(part * some + k, citymesh::tile_chunks(tile)));
                     }
                 });
             }
@@ -232,7 +250,7 @@ fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
         for k in 0..city.tiles.len() {
             let (city, to) = (city.clone(), send.clone());
             later("a tile", move || {
-                let _ = to.send(Loaded::Chunks(citymesh::tile_chunks(&city.tiles[k])));
+                let _ = to.send(Loaded::Chunks(k, citymesh::tile_chunks(&city.tiles[k])));
             });
         }
         let done = Arc::new(Mutex::new(Vec::new()));
@@ -321,9 +339,9 @@ fn load(
                 loader.places = places;
             }
             Loaded::Baked(images) => arrived.baked = Some(*images),
-            Loaded::Chunks(chunks) => {
+            Loaded::Chunks(tile, chunks) => {
                 loader.parts += 1;
-                loader.waiting.extend(chunks);
+                loader.waiting.extend(chunks.into_iter().map(|c| (tile, c)));
             }
         }
     }
@@ -349,7 +367,7 @@ fn load(
     loader.seconds = loader.started.elapsed().as_secs_f32();
     game.places = std::mem::take(&mut loader.places);
     commands.insert_resource(loader.town.take().unwrap());
-    info!("city ready after {:.1} s: {} chunks, {} triangles", loader.seconds, loader.chunks, loader.triangles);
+    info!("city ready after {:.1} s, with {} chunks and {} triangles built already", loader.seconds, loader.chunks, loader.triangles);
 }
 
 // ---- state --------------------------------------------------------------------------------------------------------------
@@ -1100,7 +1118,7 @@ mod tests {
     fn loading_threads_that_die_end_the_game_and_not_only_the_loading() {
         let (mut app, send) = waiting(false);
         send.send(city()).unwrap();
-        send.send(Loaded::Chunks(Vec::new())).unwrap();
+        send.send(Loaded::Chunks(0, Vec::new())).unwrap();
         app.update();
         assert!(app.should_exit().is_none(), "the others are still at work");
         drop(send);
@@ -1126,7 +1144,7 @@ mod tests {
         let shaders = Shaders::default();
         app.insert_resource(shaders.clone());
         send.send(city()).unwrap();
-        (0..2).for_each(|_| send.send(Loaded::Chunks(Vec::new())).unwrap());
+        (0..2).for_each(|_| send.send(Loaded::Chunks(0, Vec::new())).unwrap());
         app.world_mut().resource_mut::<Loader>().baked = true;
         drop(send);
         for left in [5, 3, 0, 0] {
@@ -1146,7 +1164,7 @@ mod tests {
         let (mut app, send) = waiting(false);
         app.init_resource::<Shaders>();
         send.send(city()).unwrap();
-        (0..2).for_each(|_| send.send(Loaded::Chunks(Vec::new())).unwrap());
+        (0..2).for_each(|_| send.send(Loaded::Chunks(0, Vec::new())).unwrap());
         app.world_mut().resource_mut::<Loader>().baked = true;
         app.update();
         assert!(!app.world().resource::<Loader>().done);

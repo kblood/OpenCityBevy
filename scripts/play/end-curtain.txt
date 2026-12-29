@@ -13,7 +13,7 @@ onto 400 two people ask
 state
 onto 200 keep them off
 arm bat
-fight story 3 25 marked
+fight story 2 25 marked
 shot curtain-fight
 state
 reach 50 before the last scene

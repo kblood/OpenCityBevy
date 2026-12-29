@@ -1,0 +1,333 @@
+//! The meshes of the city come and go with the camera, tile by tile. What the rules know of the city stays in memory whole; only what the
+//! graphics card holds is let go of where nobody can see it, and built anew beside the game before anybody can.
+//!
+//! A tile has two layers: what is seen from afar, and the small things that are only drawn close by. Each is asked for a little farther
+//! out than it is seen ([`Band::lead`]), and kept a little farther out than that, so that somebody who walks to and fro costs nothing.
+//! Who gets somewhere at once (a cut in a film, a new life, a journey) sees no hole either: what is missing there is built in that frame.
+//!
+//! While the game loads, no tile is built. The first picture, which the loading screen still hides, has those built that it shows.
+//!
+//! In a browser all of them are loaded and nothing is let go of: there a tile would be built between two frames, and that would show.
+
+use crate::{
+    citymesh::{self, CHUNK, Chunk},
+    game::{Game, Loader},
+    look::TAG_DETAIL,
+    stage::{Patch, Stage},
+};
+use bevy::{camera::visibility::NoAutoAabb, mesh::MeshTag, prelude::*};
+use oc_city::export::City;
+use oc_contract::Town;
+use oc_platform::{thread, time};
+use std::sync::{Mutex, PoisonError, mpsc};
+
+/// Metres past what is seen.
+#[derive(Clone, Copy)]
+struct Band {
+    /// Asked for from here on.
+    lead: f32,
+    /// Let go of from here on.
+    keep: f32,
+}
+/// Whoever climbs in a helicopter sees almost two hundred metres farther each second, so what is seen from afar has the wider band.
+const BANDS: [Band; 2] = [Band { lead: 200.0, keep: 320.0 }, Band { lead: 90.0, keep: 170.0 }];
+/// So many layers go in one frame.
+const GO: usize = 3;
+
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+enum State {
+    /// The tile has nothing of the kind.
+    #[default]
+    Empty,
+    Held,
+    Gone,
+    Asked,
+}
+
+#[derive(Default)]
+struct Layer {
+    /// Of its pieces, once it was built.
+    centres: Vec<Vec2>,
+    /// The tile's, before that.
+    bounds: Option<Rect>,
+    held: Vec<Entity>,
+    state: State,
+}
+
+impl Layer {
+    fn distance(&self, eye: Vec2) -> f32 {
+        match self.bounds {
+            Some(all) => (eye.distance(eye.clamp(all.min, all.max)) - CHUNK).max(0.0),
+            None => self.centres.iter().map(|c| c.distance(eye)).fold(f32::INFINITY, f32::min),
+        }
+    }
+}
+
+/// What is to happen to a layer.
+#[derive(PartialEq, Debug)]
+enum Next {
+    Nothing,
+    /// It is seen and not there.
+    Now,
+    Ask,
+    Go,
+}
+
+fn next(state: State, distance: f32, reach: f32, band: Band) -> Next {
+    match state {
+        State::Gone | State::Asked if distance < reach => Next::Now,
+        State::Gone if distance < reach + band.lead => Next::Ask,
+        State::Held if distance > reach + band.keep => Next::Go,
+        _ => Next::Nothing,
+    }
+}
+
+type Built = (usize, Vec<Chunk>);
+
+/// Which parts of the city are on the graphics card.
+#[derive(Resource)]
+pub struct Stream {
+    /// By tile: what is seen from afar, and the small things.
+    tiles: Vec<[Layer; 2]>,
+    send: mpsc::Sender<Built>,
+    from: Mutex<mpsc::Receiver<Built>>,
+    /// Built beside the game and not yet needed.
+    ready: Vec<Built>,
+    /// Everything was loaded and stays.
+    whole: bool,
+    pub count: Count,
+}
+
+/// For the reports.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Count {
+    pub gone: usize,
+    pub built: usize,
+    /// Built while the picture waited, and the longest that it had to.
+    pub hasty: usize,
+    pub longest_ms: f32,
+    /// Held now, and the fewest once the town was open.
+    pub triangles: usize,
+    pub fewest: usize,
+}
+
+/// Whether all of the city is loaded at the start and stays: in a browser, and with `OPENCITY_STREAM=off`, to compare with.
+pub fn whole() -> bool {
+    !oc_platform::THREADS || oc_platform::env::var("OPENCITY_STREAM").is_ok_and(|v| v == "off")
+}
+
+impl Count {
+    pub fn tell(&self) -> String {
+        let Count { gone, built, hasty, longest_ms, triangles, fewest } = self;
+        format!(
+            "the city: {triangles} triangles on the card, {fewest} at the fewest; {gone} layers let go of, {built} tiles built again, \
+             {hasty} of them in haste, {longest_ms:.0} ms at the longest"
+        )
+    }
+}
+
+impl Default for Stream {
+    fn default() -> Stream {
+        let (send, from) = mpsc::channel();
+        Stream { tiles: Vec::new(), send, from: Mutex::new(from), ready: Vec::new(), whole: whole(), count: Count::default() }
+    }
+}
+
+impl Stream {
+    /// Puts a piece on the graphics card.
+    pub fn take(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, stage: &Stage, tile: usize, chunk: Chunk) {
+        if self.tiles.len() <= tile {
+            self.tiles.resize_with(tile + 1, default);
+        }
+        let layer = &mut self.tiles[tile][chunk.detail as usize];
+        let e = commands.spawn((
+            Mesh3d(meshes.add(chunk.mesh)),
+            MeshMaterial3d(stage.retro.clone()),
+            chunk.bounds,
+            NoAutoAabb,
+            MeshTag::new(if chunk.detail { TAG_DETAIL } else { 0 }),
+            Visibility::Hidden,
+            Patch { centre: chunk.centre, detail: chunk.detail, gone: false },
+            Piece(chunk.triangles),
+        ));
+        layer.held.push(e.id());
+        layer.centres.push(chunk.centre);
+        layer.state = State::Held;
+        self.count.triangles += chunk.triangles;
+    }
+
+    /// Everything of a tile that is not there, and only that.
+    fn put(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>, stage: &Stage, (tile, chunks): Built, wanted: [bool; 2]) {
+        let missing = [0, 1].map(|k| !matches!(self.tiles[tile][k].state, State::Held | State::Empty));
+        for (layer, _) in self.tiles[tile].iter_mut().zip(missing).filter(|(_, missing)| *missing) {
+            (layer.bounds, layer.state) = (None, State::Empty);
+            layer.centres.clear();
+        }
+        for chunk in chunks.into_iter().filter(|c| missing[c.detail as usize]) {
+            if wanted[chunk.detail as usize] {
+                self.take(commands, meshes, stage, tile, chunk);
+            } else {
+                // Built along with the other, or out of reach again before it came.
+                let layer = &mut self.tiles[tile][chunk.detail as usize];
+                layer.centres.push(chunk.centre);
+                layer.state = State::Gone;
+            }
+        }
+        self.count.built += 1;
+    }
+}
+
+/// The triangles of a piece of the city.
+#[derive(Component)]
+pub struct Piece(usize);
+
+/// How far from the camera the middle of a piece may be to be drawn. Buildings lean out of their chunk by up to half their size.
+pub fn reach(detail: bool, small: f32, haze: f32) -> f32 {
+    if detail { small + 46.0 } else { haze + 75.0 }
+}
+
+/// Builds these tiles while the picture waits, on as many threads as there are tiles, up to eight.
+fn at_once(city: &City, tiles: &[usize]) -> Vec<Built> {
+    thread::scope(|s| {
+        let work: Vec<_> = tiles
+            .chunks(tiles.len().div_ceil(8).max(1))
+            .map(|part| s.spawn(move || part.iter().map(|&k| (k, citymesh::tile_chunks(&city.tiles[k]))).collect::<Vec<_>>()))
+            .collect();
+        work.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
+    })
+}
+
+/// Lets go of what is far away and has what comes nearer built.
+#[allow(clippy::too_many_arguments)]
+pub fn stream(
+    mut commands: Commands,
+    mut stream: ResMut<Stream>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    (game, town, loader): (Res<Game>, Option<Res<Town>>, Res<Loader>),
+    (light, picture): (Res<oc_sky::wants::Light>, Res<oc_sky::wants::Picture>),
+    stage: Res<Stage>,
+    pieces: Query<&Piece>,
+) {
+    let Some(town) = town.filter(|_| loader.done && game.ready && !stream.whole) else { return };
+    let eye = game.eye_transform().translation;
+    let at = Vec2::new(eye.x, eye.z);
+    let (_, haze) = picture.haze(&light.look, eye.y);
+    let reaches = [false, true].map(|detail| reach(detail, picture.detail(), haze));
+    let stream = &mut *stream;
+    for tile in town.city.tiles.iter().skip(stream.tiles.len()) {
+        let b = &tile.bounds;
+        let bounds = Some(Rect::new(b.min_x, b.min_z, b.max_x, b.max_z));
+        stream.tiles.push([0, 1].map(|_| Layer { bounds, state: State::Gone, ..default() }));
+    }
+
+    let (mut now, mut ask, mut go) = (Vec::new(), Vec::new(), Vec::new());
+    for (k, layers) in stream.tiles.iter_mut().enumerate() {
+        let next: [Next; 2] = std::array::from_fn(|i| next(layers[i].state, layers[i].distance(at), reaches[i], BANDS[i]));
+        if next.contains(&Next::Now) {
+            now.push(k);
+        } else if next.contains(&Next::Ask) {
+            ask.push(k);
+        }
+        for i in 0..2 {
+            match next[i] {
+                Next::Ask => layers[i].state = State::Asked,
+                Next::Go => go.push((k, i)),
+                _ => (),
+            }
+        }
+    }
+
+    for &(k, i) in go.iter().take(GO) {
+        let layer = &mut stream.tiles[k][i];
+        layer.state = State::Gone;
+        for e in layer.held.drain(..) {
+            stream.count.triangles -= pieces.get(e).map_or(0, |p| p.0);
+            commands.entity(e).despawn();
+        }
+        stream.count.gone += 1;
+    }
+
+    if !ask.is_empty() {
+        let (city, send) = (town.city.clone(), stream.send.clone());
+        thread::spawn(move || ask.into_iter().all(|k| send.send((k, citymesh::tile_chunks(&city.tiles[k]))).is_ok()));
+    }
+    let near = |layers: &[Layer; 2]| std::array::from_fn(|i| layers[i].distance(at) < reaches[i] + BANDS[i].lead);
+    stream.ready.extend(stream.from.get_mut().unwrap_or_else(PoisonError::into_inner).try_iter());
+    // What is seen now comes now, of the rest one tile a frame.
+    let mut spare = true;
+    let (ready, later) = std::mem::take(&mut stream.ready).into_iter().partition(|(k, _)| now.contains(k) || std::mem::take(&mut spare));
+    stream.ready = later;
+    let ready: Vec<Built> = ready;
+    now.retain(|k| !ready.iter().any(|(r, _)| r == k));
+    for built in ready {
+        let wanted = near(&stream.tiles[built.0]);
+        stream.put(&mut commands, &mut meshes, &stage, built, wanted);
+    }
+
+    if !now.is_empty() {
+        let begun = time::Instant::now();
+        for built in at_once(&town.city, &now) {
+            let wanted = near(&stream.tiles[built.0]);
+            stream.put(&mut commands, &mut meshes, &stage, built, wanted);
+        }
+        stream.count.hasty += now.len();
+        stream.count.longest_ms = stream.count.longest_ms.max(begun.elapsed().as_secs_f32() * 1000.0);
+    }
+    if go.is_empty() {
+        let fewest = &mut stream.count.fewest;
+        *fewest = if *fewest == 0 { stream.count.triangles } else { stream.count.triangles.min(*fewest) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_is_there_before_it_is_seen_and_does_not_come_and_go() {
+        let band = Band { lead: 200.0, keep: 320.0 };
+        let at = |state, distance| next(state, distance, 500.0, band);
+        assert_eq!([at(State::Held, 100.0), at(State::Held, 800.0)], [Next::Nothing, Next::Nothing]);
+        assert_eq!(at(State::Held, 821.0), Next::Go);
+        // Whoever let go of it has to come a good deal nearer before it is asked for again.
+        assert_eq!([at(State::Gone, 821.0), at(State::Gone, 701.0)], [Next::Nothing, Next::Nothing]);
+        assert_eq!([at(State::Gone, 699.0), at(State::Asked, 699.0)], [Next::Ask, Next::Nothing]);
+        // Seen, and not there: at once, whether it was asked for or not.
+        assert_eq!([at(State::Gone, 499.0), at(State::Asked, 499.0)], [Next::Now, Next::Now]);
+        assert_eq!([at(State::Empty, 0.0), at(State::Empty, 9999.0)], [Next::Nothing, Next::Nothing]);
+    }
+
+    #[test]
+    fn a_layer_without_pieces_is_nowhere_near() {
+        assert_eq!(Layer::default().distance(Vec2::ZERO), f32::INFINITY);
+    }
+
+    #[test]
+    fn whoever_flies_up_as_fast_as_can_be_finds_the_town_there() {
+        // A tile takes less than a quarter of a second. In that time the haze moves away from who climbs by 30 m a second.
+        let look = oc_sky::look::look(14.0, &default());
+        let farther = (0..60).map(|k| k as f32 * 5.0).map(|h| look.haze(h + 7.5).1 - look.haze(h).1).fold(0.0, f32::max);
+        assert!(farther + 110.0 * 0.25 < BANDS[0].lead, "{farther}");
+    }
+
+    /// `OPENCITY_CITY=<folder of the city> cargo test --release -- --ignored --nocapture probe_tiles`: what the tiles of the real city weigh, and how long each takes.
+    #[test]
+    #[ignore = "a measurement"]
+    fn probe_tiles() {
+        let folder = oc_platform::env::var("OPENCITY_CITY").unwrap_or("assets/imported/city-export".into());
+        let city = City::read(std::path::Path::new(&folder)).unwrap();
+        let (mut sums, mut times) = ([(0, 0); 2], Vec::new());
+        for tile in &city.tiles {
+            let begun = time::Instant::now();
+            let chunks = citymesh::tile_chunks(tile);
+            times.push(begun.elapsed().as_secs_f32() * 1000.0);
+            for c in chunks {
+                let bytes = c.mesh.get_vertex_buffer_size() + c.mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len);
+                let sum = &mut sums[c.detail as usize];
+                *sum = (sum.0 + c.triangles, sum.1 + bytes);
+            }
+        }
+        times.sort_by(f32::total_cmp);
+        println!("{} tiles; far, near (triangles, bytes): {sums:?}; ms: {:?} to {:?}", times.len(), times.first(), times.last());
+    }
+}

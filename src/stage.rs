@@ -17,6 +17,7 @@ use crate::{
         tuned,
     },
     look::*,
+    stream::{Stream, reach, stream},
     warm::{Shaders, Warm, WarmPlugin},
     window_check::FreeMouse,
 };
@@ -366,6 +367,7 @@ fn take_city(
     mut commands: Commands,
     mut loader: ResMut<Loader>,
     mut arrived: ResMut<Arrived>,
+    mut stream: ResMut<Stream>,
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
@@ -384,19 +386,11 @@ fn take_city(
         loader.baked = true;
     }
     let now = loader.waiting.len().min(40);
-    let batch: Vec<citymesh::Chunk> = loader.waiting.drain(..now).collect();
-    for chunk in batch {
+    let batch: Vec<_> = loader.waiting.drain(..now).collect();
+    for (tile, chunk) in batch {
         loader.triangles += chunk.triangles;
         loader.chunks += 1;
-        commands.spawn((
-            Mesh3d(meshes.add(chunk.mesh)),
-            MeshMaterial3d(stage.retro.clone()),
-            chunk.bounds,
-            NoAutoAabb,
-            MeshTag::new(if chunk.detail { TAG_DETAIL } else { 0 }),
-            Visibility::Hidden,
-            Patch { centre: chunk.centre, detail: chunk.detail, gone: false },
-        ));
+        stream.take(&mut commands, &mut meshes, &stage, tile, chunk);
     }
 }
 
@@ -532,8 +526,7 @@ fn show_world(
     live.dark = broken.nearest(at);
     live.bulbs = nearest(&lamps.0, &lamps.1, eye.translation, dark);
     for (patch, mut visible) in &mut patches {
-        // Buildings lean out of their chunk by up to half their size.
-        let reach = if patch.detail { picture.detail() + 46.0 } else { to + 75.0 };
+        let reach = reach(patch.detail, picture.detail(), to);
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
     }
@@ -853,6 +846,7 @@ impl Plugin for StagePlugin {
             .insert_resource(Output { size: self.output, image })
             .init_resource::<cab::helm::Grasp>()
             .init_resource::<Blur>()
+            .init_resource::<Stream>()
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
             .add_systems(Update, cab::helm::hold.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Stage>))
             .add_systems(
@@ -863,6 +857,7 @@ impl Plugin for StagePlugin {
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
                     // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
                     (
+                        stream.after(show_plates),
                         show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
                         (thin, choose_program),
                         dress_cars,

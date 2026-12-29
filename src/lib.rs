@@ -31,6 +31,7 @@ pub mod sim;
 pub mod smoke;
 pub mod stage;
 pub mod start;
+pub mod stream;
 pub mod systems;
 pub mod threads;
 pub mod timetable;

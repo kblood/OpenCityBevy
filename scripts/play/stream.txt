@@ -1,0 +1,38 @@
+# The city comes and goes with the camera (src/stream.rs): jumps from one end to the other, where all that is seen must be there in the
+# first picture, then a flight over the roofs from the edge to the middle and up, where nothing may have to be built in haste. The lines
+# `MEMORY` tell how much of the city is on the card. To compare: the same with OPENCITY_STREAM=off.
+tap backspace 3
+guard
+lines off
+hour 12
+weather clear
+quality 2
+place 0 0 0
+wait 2
+memory middle
+shot 01-middle
+place 500 -560 -45
+shot 02-corner-first
+wait 3
+shot 03-corner
+memory corner
+place -560 560 135
+shot 04-other-first
+wait 3
+memory other
+shot 05-other
+place 500 560 -135
+shot 06-third-first
+wait 2
+air plover_plane -760 45 -400 90 40
+wait 1
+memory start
+fly 500 40 -500 60
+memory low
+fly 0 120 0 60
+shot 07-high
+memory high
+fly -400 40 400 60
+shot 08-low
+memory end
+air off
