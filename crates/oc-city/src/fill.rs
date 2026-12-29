@@ -1398,4 +1398,31 @@ mod tests {
         println!("{} lots, {city} bytes in the city, {world} in the solids", all.len());
         assert!(city + world < 3_000_000, "{city} and {world}");
     }
+
+    #[test]
+    fn a_bought_lot_left_bare_gets_nothing_and_nothing_else_changes() {
+        let dir = crate::export::folder();
+        if !dir.join("layout.json").exists() {
+            println!("no city export at {}; skipping", dir.display());
+            return;
+        }
+        let read = || crate::export::City::read_bare(&dir).expect("the city reads");
+        let boxes = |city: &crate::export::City| city.tiles.iter().map(|t| t.boxes.len()).sum::<usize>();
+        let is_plot = |l: &Lot| matches!(l.kind, Site) && l.x == 36.0 && l.z == 221.0;
+        assert!(lots().iter().any(is_plot), "the cellar street plot is a lot");
+
+        let mut all = read();
+        fill(&mut all);
+        let mut same = read();
+        fill_except(&mut same, |_| false);
+        assert_eq!(boxes(&same), boxes(&all), "with no lot empty, fill_except is fill");
+
+        let mut bare = read();
+        fill_except(&mut bare, is_plot);
+        assert!(boxes(&bare) < boxes(&all), "the bare plot has fewer boxes than a built one");
+
+        let mut none = read();
+        fill_except(&mut none, |_| true);
+        assert!(boxes(&none) <= boxes(&bare), "more bare lots, no more boxes");
+    }
 }
