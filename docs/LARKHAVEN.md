@@ -14,7 +14,7 @@ the list of what Larkhaven still lacks.
 | Encounter quays | `crates/oc-encounters/src/place.rs` `QUAYS` | 2 | 0 | Ferry stages, joined game checks them. |
 | Encounter shores | `crates/oc-encounters/src/place.rs` `SHORES` | 3 | 0 | Boat encounters at the Port Wren harbour; need Larkhaven water. |
 | Collectable trials | `crates/oc-finds/src/trials.rs` `COURSES` | 9 | 0 | Course layouts; no Larkhaven course. |
-| Tin crickets | `crates/oc-finds/src/crickets.rs` `CRICKETS` | 40 (not split by town yet) | not split | Save keeps them by number; add at end only. |
+| Tin crickets | `crates/oc-finds/src/crickets.rs` `CRICKETS` | 40 | 15 | Save keeps them by number; Larkhaven ones are 41 to 55, on foot. Rewards: 40 pays the Port Wren ones, 55 the whole table. |
 | Leisure piers | `crates/oc-leisure/src/places.rs` `PIERS` | 5 | 0 | Each pier is built as geometry in `build.rs`; needs a new deck and water. |
 | Leisure arcade, pool, darts, tables, courts, golf | `crates/oc-leisure/src/places.rs` | all | 0 | Fixed desks in Port Wren. |
 | Food stands | `crates/oc-citylife/src/places.rs` `STALLS` | 8 | 0 | Each stall needs a matching economy shop and shapes (`shapes.rs`). Not cheap. |
@@ -25,7 +25,13 @@ the list of what Larkhaven still lacks.
 
 ## Larkhaven additions
 
-None added in this pass. Each candidate table needs new geometry, not just a point:
-a Larkhaven shore needs water and a boat stand, a pier needs a deck build, a food stand needs
-an economy shop, and a trial course needs a layout. A point guessed without the geometry would
-put a play spot inside a building or in the sea, so they are left for a later pass.
+- **Tin crickets 41 to 55** (15, on foot): in back yards and beside the shops, flats, garages and the hospital. Each was found by a
+  grid search over Larkhaven land in the real city, then checked as the tests check them (no building inside, on the ground, a walk
+  from the street). No cricket is on a roof with a lift or in the harbour: those need a stairs entry (`oc_air::places::STAIRS`) or
+  dive spots that do not exist yet.
+- **Pavement encounters** already start in the town the player is in: they use the live street graph and its districts. A real-city
+  test (`a_pavement_scene_starts_in_the_town_the_player_is_in`, oc-encounters) holds that to account. Encounters at the ferry
+  quays, the harbour shores and the cash machines still use Port Wren tables and are unchanged.
+
+Not done: errands. Each errand person has a fixed day of spots in Port Wren (`crates/oc-errands/src/people/*.rs`), and a Larkhaven
+errand needs its own people and quest text.

@@ -1,0 +1,62 @@
+# Larkhaven's own work: an ambulance run from the Larkhaven depot to the Larkhaven Hospital door, then the grid of Gannet Mile until the
+# race has begun. Everything stays in this town: the fare, the patient and the race are all here.
+#   node scripts/smoke.mjs --play scripts/play/larkhaven-work.txt --out test-results/larkhaven-work
+# Look at: 1 the ambulance depot beside the hospital; 3 the patient on the pavement; 6 the patient in the van; 7 the hospital door;
+# 9 the Gannet Mile grid, the car on the grid and the rival cars behind it; 10 the countdown.
+title off
+tap backspace 3
+guard
+lines off
+hour 13
+weather clear
+quality 2
+cash 500
+# ---- the ambulance, from the Larkhaven depot
+place 2151.72 -165 270
+wait 3
+shot 01-hospital-depot
+set car 2151.72 -160 270 ambulance_van
+board ambulance_van 20
+stars 0
+tap t
+until menu 3
+choose jobs
+wait 0.4
+choose Ambulance run
+wait 1
+until nomenu 3
+reads 20 Call
+shot 02-job-taken
+# The call comes to a pavement in this town. The patient is on the pavement; the van drives there and the crew gets out and loads.
+until goal 90
+shot 03-patient-found
+state
+until goal 60
+shot 04-patient-loaded
+# The hospital door in Larkhaven: the patient is brought in there and not across the water.
+until goal 120
+shot 05-at-the-hospital
+reads 30 patient
+shot 06-delivered
+state
+# ---- the Gannet Mile grid, two hundred metres of collector road under the tower blocks
+place 2016.995 -322.58 90
+wait 2
+set car 2016.995 -322.58 90 skarv_gt
+board skarv_gt 20
+stars 0
+tap t
+until menu 3
+choose jobs
+wait 0.4
+choose Gannet Mile
+wait 1
+until nomenu 3
+shot 07-on-the-grid
+reads 20 RACE FOR
+shot 08-line-up
+reads 12 Three!
+shot 09-countdown
+wait 3
+shot 10-race-begun
+state

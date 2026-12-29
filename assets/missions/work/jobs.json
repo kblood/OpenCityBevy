@@ -1,9 +1,9 @@
 {
   "depots": [
-    { "service": "medic", "name": "Ambulance run", "model": "ambulance_van", "paint": "#f1ebda", "at": "hospital-1", "larkhaven": [2151.7, -171.3] },
+    { "service": "medic", "name": "Ambulance run", "model": "ambulance_van", "paint": "#f1ebda", "at": "hospital-1", "larkhaven": [2151.72, -171.9] },
     { "service": "fire", "name": "Fire run", "model": "fire_engine", "paint": "#9e2931", "at": "bus-stop-2", "larkhaven": [2463.1, 62.6] }
   ],
-  "larkhaven_hospital": [2151.7, -171.3],
+  "larkhaven_hospital": [2151.72, -171.9],
   "races": [
     { "id": "gannet-mile", "name": "Gannet Mile", "lane": "lh.lane:corridor.u0.0#0:f0", "fee": 40, "prize": 200,
       "rivals": [
