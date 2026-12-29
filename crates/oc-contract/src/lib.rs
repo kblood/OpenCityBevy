@@ -1235,6 +1235,14 @@ pub struct Trod {
     pub age: f32,
 }
 
+/// Dirty money that a crime pays: it goes into the dirty purse (`Wallet.dirty`), where no shop takes it. **Answered by oc-laundry.** The
+/// play script sends it as `dirty <amount>`.
+#[derive(Message, Clone, Debug)]
+pub struct Dirty {
+    pub amount: i64,
+    pub why: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

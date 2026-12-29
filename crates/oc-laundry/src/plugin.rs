@@ -9,7 +9,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, Clock, Focus, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town, Wallet, Wanted,
+    Action, Clock, Dirty, Focus, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town, Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
@@ -85,7 +85,8 @@ pub struct LaundryPlugin;
 impl Plugin for LaundryPlugin {
     fn build(&self, app: &mut App) {
         let town = resource_exists::<Town>;
-        app.init_resource::<Laundering>()
+        app.add_message::<Dirty>()
+            .init_resource::<Laundering>()
             .init_resource::<Clockwork>()
             .init_resource::<Presence>()
             .init_resource::<Screen>()
@@ -199,11 +200,17 @@ fn clock_steps(
     mut wanted: ResMut<Wanted>,
     mut wallet: ResMut<Wallet>,
     mut notice: MessageWriter<Notice>,
+    mut paid_dirty: MessageReader<Dirty>,
 ) {
     let now = i64::from(clock.day) * 24 + clock.hour.clamp(0.0, 23.0).floor() as i64;
     let last = clockwork.last.unwrap_or(now);
     clockwork.last = Some(now);
     let l = &mut laundering.0;
+    // Dirty money that a crime paid goes into the purse first, and into the books as made.
+    for paid in paid_dirty.read() {
+        wallet.dirty += paid.amount;
+        l.books.made += paid.amount;
+    }
     l.dirty = wallet.dirty;
     // The fronts follow the businesses: a bought one comes in, a sold one goes with its routes.
     let fronts = fronts_of(&tills);
