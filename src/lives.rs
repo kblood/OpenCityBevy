@@ -29,7 +29,7 @@ struct Folder(PathBuf);
 
 /// The residents, shared with the debug key.
 #[derive(Resource, Clone)]
-struct Shared(Arc<Mutex<Residents>>);
+pub(crate) struct Shared(pub(crate) Arc<Mutex<Residents>>);
 
 /// The street's feed: asks the shared residents.
 struct Feed(Arc<Mutex<Residents>>);
@@ -115,5 +115,43 @@ fn ask(keys: Res<ButtonInput<KeyCode>>, shared: Option<Res<Shared>>) {
     match visit::nearest(&mut residents, centre, 60.0, day, hour) {
         Some(n) => info!("lives: nearest {}", visit::describe(&residents.lives, n, day, hour)),
         None => info!("lives: nobody out of doors within 60 m"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_lives::world::{Kind, streets_of};
+    use oc_people::population::Feed as _;
+
+    /// The real city, read as the game reads it: Port Wren's streets once, Larkhaven's for its own town, and the residents' feed
+    /// asked for both. Without the city in the worktree the test says so and passes.
+    #[test]
+    fn residents_come_in_to_both_towns_from_the_real_city() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let pw = std::env::var_os("OC_CITY").map_or_else(|| root.join("assets/city"), PathBuf::from);
+        let lh = root.join("towns/larkhaven");
+        if !pw.join("layout.json").is_file() || !lh.join("graph.json").is_file() {
+            eprintln!("lives: skipped: the city is not there");
+            return;
+        }
+        let port_wren = streets_of(&pw).expect("Port Wren's streets read");
+        let larkhaven = streets_of(&lh).expect("Larkhaven's streets read");
+        let lives = Lives::load_with(&pw, &port_wren, &lh).expect("the city reads");
+        let mut feed = Residents::new(lives);
+        feed.doors = door_map(&feed.lives);
+        let mut came = [0usize; 2];
+        for (town, streets) in [(GAME_TOWN, &port_wren), (1, &larkhaven)] {
+            // The feed serves one town's streets at a time: the game's is Port Wren's.
+            feed.town = town;
+            let centre = feed.lives.places.iter().find(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).expect("a home");
+            for day in 1..=5u32 {
+                for hour in [7.5f32, 8.25, 12.0, 17.5, 18.5] {
+                    came[town] += feed.visitors(streets, centre, day, hour).len();
+                }
+            }
+        }
+        eprintln!("lives: visitors came in over five days: Port Wren {}, Larkhaven {}", came[GAME_TOWN], came[1]);
+        assert!(came[GAME_TOWN] > 0 && came[1] > 0, "{came:?}");
     }
 }

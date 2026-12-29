@@ -234,6 +234,7 @@ use oc_air::{
 };
 use oc_contract::*;
 use oc_hud::wants::{AtTitle, NewGame, PointAt};
+use oc_lives::{Residents, Where, visit, where_is};
 use oc_missions::{
     drive::{Driver, Feet as Pedals, Held as HeldBy, Pose},
     map::Map,
@@ -519,6 +520,8 @@ struct Play {
     feet: Feet,
     line: Vec<Vec2>,
     line_to: Vec2,
+    /// The resident `resident follow` or `resident find` is with, until they go in.
+    resident: Option<u32>,
     driver: Driver,
     road_to: Vec2,
     road_at: f64,
@@ -790,6 +793,60 @@ impl Play {
             }
         }
         false
+    }
+
+    /// One step of `resident follow` or `resident find`. True when it is over.
+    fn resident_step(&mut self, w: &World, hands: &mut Hands, shared: &Mutex<Residents>, verb: &str, arg: f32, t: f32) -> Option<bool> {
+        let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((centre, day, hour)) = r.last else {
+            println!("play: the street has not asked yet");
+            return Some(true);
+        };
+        let number = match (self.resident, verb) {
+            (Some(n), _) => n,
+            (None, "find") => arg as u32,
+            (None, _) => match visit::nearest(&mut r, centre, 60.0, day, hour) {
+                Some(n) => n,
+                None => {
+                    println!("play: nobody out of doors within 60 m");
+                    return Some(true);
+                }
+            },
+        };
+        if self.resident.is_none() {
+            println!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour));
+        }
+        self.resident = Some(number);
+        let lives = &r.lives;
+        let here = where_is(lives, &lives.resident(number), day, hour);
+        let at = here.at();
+        if let Where::Inside { place, .. } = here {
+            let door = lives.place(place).door;
+            println!("play: #{number} went in at {} x {:.1} z {:.1}", lives.place(place).name, door.x, door.y);
+            self.resident = None;
+            return Some(true);
+        }
+        if t >= arg && verb != "find" {
+            println!("play: time is up with #{number} at x {:.1} z {:.1}", at.x, at.y);
+            self.resident = None;
+            return Some(true);
+        }
+        let heading = match here {
+            Where::Walking { to, .. } => (lives.place(to).door - at).normalize_or_zero(),
+            _ => Vec2::ZERO,
+        };
+        drop(r);
+        if verb == "find" {
+            let arrived = self.walk(w, hands, at, false, 6.0);
+            if arrived {
+                println!("play: #{number} is at x {:.1} z {:.1}", at.x, at.y);
+                self.resident = None;
+                return Some(true);
+            }
+            return None;
+        }
+        self.walk(w, hands, at - heading * 6.0, true, 2.0);
+        None
     }
 
     /// Along the lanes with the traffic; true when it stands there.
@@ -1706,6 +1763,7 @@ struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
     loader: Option<Res<'w, Loader>>,
     doors: Option<Res<'w, crate::join::doors::Doors>>,
+    residents: Option<Res<'w, crate::lives::Shared>>,
     sitting: Option<Res<'w, crate::join::sitting::Sitting>>,
     partner: Option<Res<'w, crate::join::partner::Partner>>,
     shaders: Option<Res<'w, crate::warm::Shaders>>,
@@ -2058,6 +2116,15 @@ fn act(
                 }
             }
             done = (play.t >= 0.4 * times).then_some(true);
+        }
+        // `resident follow <seconds>`: about six metres behind the nearest resident out of doors, until they go in or the time is up.
+        // `resident find <number>`: walks to where that resident is now.
+        "resident" => {
+            let arg = number(2, if word(1) == "find" { 0.0 } else { 30.0 });
+            done = match look.residents.as_deref() {
+                None => Some(true),
+                Some(shared) => play.resident_step(&w, &mut hands, &shared.0, word(1), arg, t),
+            };
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
@@ -3963,6 +4030,7 @@ impl Plugin for PlayPlugin {
                 feet: Feet::default(),
                 line: Vec::new(),
                 line_to: Vec2::ZERO,
+                resident: None,
                 driver: Driver::default(),
                 road_to: Vec2::splat(f32::MAX),
                 road_at: 0.0,
