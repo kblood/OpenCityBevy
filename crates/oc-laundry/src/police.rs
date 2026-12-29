@@ -273,14 +273,7 @@ impl Laundry {
 
     /// Pays an officer at a front. Money goes from the dirty purse first, and the rest from `clean_available`, which the caller
     /// pays from the pocket or the account. Nothing is paid for a refusal.
-    pub fn bribe(
-        &mut self,
-        officer: Officer,
-        front: &str,
-        officer_id: u32,
-        stars: u32,
-        clean_available: i64,
-    ) -> Result<Bribe, Refusal> {
+    pub fn bribe(&mut self, officer: Officer, front: &str, officer_id: u32, stars: u32, clean_available: i64) -> Result<Bribe, Refusal> {
         let i = self.front_index(front).ok_or_else(|| Refusal::NoFront(front.into()))?;
         let day = self.day;
         match officer {
@@ -293,8 +286,7 @@ impl Laundry {
         if have < price {
             return Err(Refusal::Short { need: price, have });
         }
-        let reported = officer == Officer::Patrol
-            && self.police.bribed.iter().any(|(who, when)| *who == officer_id && *when == day);
+        let reported = officer == Officer::Patrol && self.police.bribed.iter().any(|(who, when)| *who == officer_id && *when == day);
         let outcome = if reported {
             Outcome::Reported
         } else if self.dice.percent(officer.refuse_pct(stars)) {

@@ -10,10 +10,10 @@ pub mod couriers;
 pub mod dice;
 pub mod fronts;
 pub mod places;
-pub mod police;
-pub mod purse;
 #[cfg(feature = "game")]
 pub mod plugin;
+pub mod police;
+pub mod purse;
 #[cfg(test)]
 mod tests;
 

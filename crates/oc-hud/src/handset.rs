@@ -28,7 +28,7 @@ const BUBBLE: Ink = [44, 60, 90, 255];
 
 /// Whose menus are pages of the phone.
 pub fn is_phone(owner: &str) -> bool {
-    matches!(owner, "phone" | "chat" | "camera" | "birds" | "people" | "leisure/app")
+    matches!(owner, "phone" | "chat" | "camera" | "birds" | "people" | "leisure/app" | "laundry")
 }
 
 fn row_high(s: &Sheet) -> i32 {

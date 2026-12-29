@@ -4395,6 +4395,8 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "oc-contract",
+ "oc-economy",
+ "oc-missions",
  "serde",
  "serde_json",
 ]

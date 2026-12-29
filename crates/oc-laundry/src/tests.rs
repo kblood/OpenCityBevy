@@ -203,10 +203,7 @@ fn the_worked_example_of_section_3_10_to_the_dollar() {
     let evening = l.hour(18, &quiet());
 
     // Net Shed → Volt & Wire: washes $600 (the room), loses $180, $420 clean. Lock-ups → Cask & Crown: $450, loses $135, $315 clean.
-    assert_eq!(
-        washed(&evening),
-        vec![("volt".into(), 600, 420, 180), ("cask".into(), 450, 315, 135)],
-    );
+    assert_eq!(washed(&evening), vec![("volt".into(), 600, 420, 180), ("cask".into(), 450, 315, 135)],);
     assert_eq!(l.place("net-shed").unwrap().pool, 300, "$300 is left in the Net Shed pool, not lost");
     assert_eq!(l.place("lock-ups").unwrap().pool, 0);
     assert_eq!(l.dirty, 0);
@@ -329,10 +326,7 @@ fn a_raid_is_acted_out_one_stage_an_hour() {
             }
         }
     }
-    assert_eq!(
-        stages,
-        vec![(1, Stage::Arrive), (2, Stage::GoIn), (3, Stage::Search), (4, Stage::CarryOut), (5, Stage::Leave)],
-    );
+    assert_eq!(stages, vec![(1, Stage::Arrive), (2, Stage::GoIn), (3, Stage::Search), (4, Stage::CarryOut), (5, Stage::Leave)],);
     assert_eq!(lost, Some((4, 900, 1200)), "away: the pool into the front and one day's takings are lost");
     let f = l.front("volt").unwrap();
     assert_eq!((f.heat, f.closed_until), (30, 0 + 1 + 2), "heat 30, closed for two days");

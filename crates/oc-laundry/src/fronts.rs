@@ -75,8 +75,7 @@ impl Laundry {
     /// that is gone is removed with its routes.
     pub fn set_fronts(&mut self, owned: &[Business]) -> Vec<Event> {
         let mut events = Vec::new();
-        let gone: Vec<String> =
-            self.fronts.iter().filter(|f| !owned.iter().any(|b| b.id == f.id)).map(|f| f.id.clone()).collect();
+        let gone: Vec<String> = self.fronts.iter().filter(|f| !owned.iter().any(|b| b.id == f.id)).map(|f| f.id.clone()).collect();
         self.fronts.retain(|f| !gone.contains(&f.id));
         let (lost, kept): (Vec<_>, Vec<_>) = self.routes.drain(..).partition(|r| gone.contains(&r.to));
         self.routes = kept;
