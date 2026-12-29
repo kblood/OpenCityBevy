@@ -201,7 +201,11 @@ pub(super) fn tell(
     // Everybody is told their own purse.
     for friend in friends.0.iter().filter(|f| (1..4).contains(&f.number)) {
         let n = usize::from(friend.number);
-        let purse = if rules.shared_purse { wallet.as_deref().copied().unwrap_or_default() } else { purse::of(&parts, &purse::key(&installs, friend.number, &friend.name)) };
+        let purse = if rules.shared_purse {
+            wallet.as_deref().copied().unwrap_or_default()
+        } else {
+            purse::of(&parts, &purse::key(&installs, friend.number, &friend.name))
+        };
         let state = SharedState { cash: purse.cash, account: purse.account, ..state.clone() };
         shared.since[n] += time.delta_secs();
         let since = shared.since[n];
