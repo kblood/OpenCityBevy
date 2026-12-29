@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{bus::FRONT_DOOR, from_frame, in_picture, right, roads::DWELL, yaw_of};
-use oc_contract::{AlarmKind, Role, Walk};
+use oc_contract::{AlarmKind, Role, Turf, Walk};
 
 /// Pavement.
 pub(super) const KERB: f32 = 0.16;
@@ -11,7 +11,7 @@ const SEATS: [u8; 2] = [3, 2];
 
 /// Who waits at the stop near the player, and how they get aboard.
 pub(super) fn queue(
-    (clock, view): (Res<Clock>, Eye),
+    (clock, view, turf): (Res<Clock>, Eye, Option<Res<Turf>>),
     mut office: ResMut<Office>,
     mut commands: Commands,
     mut out: Out,
@@ -34,7 +34,12 @@ pub(super) fn queue(
     let Some(place) = q.place else {
         let (near, far) = Place::nearest(here);
         // At work in a bus the player has a queue of their own at every stop.
-        if now >= q.next && p.duty.shift.is_none() && (30.0..120.0).contains(&far) && unseen(near.stop().shelter, 90.0) {
+        if now >= q.next
+            && p.duty.shift.is_none()
+            && (30.0..120.0).contains(&far)
+            && unseen(near.stop().shelter, 90.0)
+            && Turf::fills_flat(turf.as_deref(), near.stop().shelter)
+        {
             p.count += 1;
             let seed = 0x5709 + p.count;
             let awake = (6.0..23.0).contains(&clock.hour);

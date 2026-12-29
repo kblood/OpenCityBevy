@@ -73,5 +73,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_fuel::plugin::FuelPlugin);
         add!(oc_cash::plugin::CashPlugin);
         add!(oc_rewatch::plugin::RewatchPlugin);
+        // Playing together comes last, so that it changes nothing in the order of the others.
+        add!(crate::net::NetPlugin);
     }
 }

@@ -14,7 +14,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Keeper, Motion, Owner, Pedals, Release, Role, Seated, Town, Vehicle, View};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Keeper, Motion, Owner, Pedals, Release, Role, Seated, Town, Turf, Vehicle, View};
 
 /// Never more than this about, also counting stolen and broken ones.
 const MOST: usize = 4;
@@ -83,7 +83,7 @@ pub fn dispatch(
     mut commands: Commands,
     clock: Res<Clock>,
     town: Res<Town>,
-    view: Option<Res<View>>,
+    (view, turf): (Option<Res<View>>, Option<Res<Turf>>),
     mut rescue: ResMut<Rescue>,
     mut out: Out,
     mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner, Has<Overturned>)>,
@@ -212,7 +212,7 @@ pub fn dispatch(
         if !r.service.may(need, count(false), count(true), now) {
             continue;
         }
-        let Some((what, at)) = r.calls.next(need).map(|i| (i.what, i.at)) else { continue };
+        let Some((what, at)) = r.calls.next_where(need, |at| Turf::fills(turf.as_deref(), at)).map(|i| (i.what, i.at)) else { continue };
         let Some(who) = Entity::try_from_bits(what) else { continue };
         let kind = service::kind(need);
         let mut dice = r.dice;

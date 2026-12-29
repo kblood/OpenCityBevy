@@ -106,6 +106,7 @@ names = ["bevy/debug"]
 bevy.workspace = true
 oc-city.workspace = true
 oc-contract.workspace = true
+oc-net.workspace = true
 oc-platform.workspace = true
 oc-traffic.workspace = true
 oc-people.workspace = true

@@ -6,6 +6,7 @@
 use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
+    party::{PartyOrder, PartyState},
     bindings::{
         AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, NONE, RIDE, SIDES, SWIM, Side, WAYS, works_in,
     },
@@ -166,6 +167,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
         wheel: None,
         veil: 0,
+        party: Default::default(),
     }
 }
 
@@ -2170,6 +2172,7 @@ fn every_screen_is_drawn_quickly_enough() {
                 status: "Downtown  -  Marker, 640 m".into(),
                 hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {mark-after}: next  {cancel}: back", Side::Keys),
                 contrast: false,
+                friends: Vec::new(),
             };
             let t = Instant::now();
             map.draw(&mut c, &city);
@@ -2353,4 +2356,35 @@ fn a_line_that_is_walked_in_part_has_the_same_dots() {
         });
         assert!(a == b, "{from:?} to {to:?}, {thick} thick");
     }
+}
+
+#[test]
+fn play_together_is_offered_only_when_the_game_can_and_the_host_alone_chooses() {
+    let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    let rows = |pages: &Pages, desk: &Desk| pages.sheet(desk).unwrap().rows.iter().map(|r| r.text.clone()).collect::<Vec<_>>();
+    assert!(!rows(&pages, &desk).contains(&"Play together".to_string()));
+    pages.party.available = true;
+    assert!(rows(&pages, &desk).contains(&"Play together".to_string()));
+
+    pages.show(Page::Together);
+    let sheet = pages.sheet(&desk).unwrap();
+    let row = |text: &str| sheet.rows.iter().position(|r| r.text == text).unwrap_or_else(|| panic!("no row {text}"));
+    assert_eq!((sheet.rows[row("Money")].right.as_str(), sheet.rows[row("Game")].right.as_str()), ("Each their own", "Free"));
+    // A pad alone writes an address.
+    pages.point(row("Friend's address"), None);
+    pages.press(Nav::Accept, &mut desk);
+    for nav in [Nav::More, Nav::Up, Nav::More, Nav::Down, Nav::More, Nav::Less] {
+        pages.press(nav, &mut desk);
+    }
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Changed));
+    assert_eq!(desk.settings.join_address, "b-");
+    pages.point(row("Join"), None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Party(PartyOrder::Join)));
+
+    pages.party.state = PartyState::Joined;
+    let sheet = pages.sheet(&desk).unwrap();
+    assert!(sheet.rows.iter().filter(|r| ["Money", "Friends can hurt each other", "Game"].contains(&r.text.as_str())).all(|r| r.greyed));
 }

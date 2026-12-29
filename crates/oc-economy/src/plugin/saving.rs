@@ -32,6 +32,10 @@ pub struct Disk {
     writing: VecDeque<(u8, bool, Writing)>,
     /// See [`wants::LayAside`]. Nothing is saved while it is here, and it is gone with every other load.
     aside: Option<Box<SaveFile>>,
+    /// The city is a friend's: nothing of it goes into the player's own files.
+    foreign: bool,
+    /// Friends are here, so a pause page does not stop the game, see [`Disk::share`].
+    shared: bool,
 }
 impl Disk {
     pub(super) fn new(store: Store) -> Disk {
@@ -46,12 +50,24 @@ impl Disk {
             gathering: None,
             writing: VecDeque::new(),
             aside: None,
+            foreign: false,
+            shared: false,
         }
     }
     /// A new game: nothing played, no mission done, and no save asked for. A file on its way is still written.
     pub fn reset(&mut self) {
         let writing = std::mem::take(&mut self.writing);
-        *self = Disk { writing, ..Disk::new(self.store.clone()) };
+        *self = Disk { writing, shared: self.shared, ..Disk::new(self.store.clone()) };
+    }
+    /// The player is a guest in a friend's city from now until a game is loaded or begun. Nothing is saved, not even what was
+    /// about to be.
+    pub fn visit(&mut self) {
+        (self.foreign, self.auto, self.asked, self.gathering) = (true, false, false, None);
+        self.choice = self.choice.filter(|c| c.1);
+    }
+    /// Says whether friends are playing.
+    pub fn share(&mut self, friends: bool) {
+        self.shared = friends;
     }
     /// Says what became of the files that are written by now. With `all` it waits for the others too, where one can: a browser stores
     /// them while the game goes on, and what is read meanwhile is the new file.
@@ -75,7 +91,7 @@ impl Disk {
     }
     /// Nothing may be saved.
     fn held(&self) -> bool {
-        self.on_mission.is_some() || self.laid_aside()
+        self.on_mission.is_some() || self.laid_aside() || self.foreign
     }
     /// Never in the way of a slot that somebody has chosen; it is asked for again.
     fn set_aside(&mut self, order: wants::LayAside) {
@@ -92,7 +108,7 @@ impl Disk {
         }
     }
     pub(super) fn autosave(&mut self) {
-        self.auto = true;
+        self.auto = !self.foreign;
     }
     /// The slots to choose from, with the reason why it cannot be now.
     pub(super) fn rows(&self, load: bool, stars: u8) -> Vec<Row> {
@@ -144,7 +160,7 @@ pub(super) fn requests(
         disk.set_aside(order);
     }
     for r in asked.read() {
-        if pressed.focus == Focus::Paused {
+        if pressed.focus == Focus::Paused || disk.shared && pressed.focus == Focus::Menu {
             let rows = disk.rows(r.load, wanted.stars);
             let name = if r.load { "Load game" } else { "Save game" };
             desk.show(Counter::Slots { load: r.load }, Dialog::new(name, rows), &mut menu, &mut pressed);
@@ -239,6 +255,9 @@ pub(super) fn run(
         return;
     };
     if !load {
+        if disk.foreign {
+            return out.answer("The host keeps the saved game", false);
+        }
         match save_refusal(busy, wanted.stars, disk.held()) {
             // Whoever asked sees that it does not come.
             Some(_) if slot == ASIDE => {}
@@ -274,6 +293,7 @@ pub(super) fn run(
             return out.answer(format!("{} cannot be loaded", title(slot)), false);
         }
     };
+    disk.foreign = false;
     if desk.open.is_some() {
         desk.shut(&mut menu, &mut pressed);
     }

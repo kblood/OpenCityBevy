@@ -115,6 +115,9 @@ pub struct Settings {
     /// The places of the camera that were chosen last, of so many as [`VIEWS`] has.
     pub foot_view: usize,
     pub car_view: usize,
+    /// Playing together: what friends see, and the game joined last.
+    pub player_name: String,
+    pub join_address: String,
 }
 
 impl Default for Settings {
@@ -164,6 +167,8 @@ impl Default for Settings {
             hidden: Vec::new(),
             foot_view: 1,
             car_view: 1,
+            player_name: "Player".into(),
+            join_address: String::new(),
         }
     }
 }
