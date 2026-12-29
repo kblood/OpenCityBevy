@@ -96,9 +96,13 @@ pub struct HeardWord {
     pub what: Word,
 }
 
+/// The host: each player's [`Word::Install`](crate::protocol::Word::Install), by number.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Installs(pub std::collections::BTreeMap<u8, u64>);
+
 /// The messages and resources of the seam. Every part of the game that uses them adds this; adding it twice does no harm.
 pub fn add(app: &mut App) {
-    app.init_resource::<Side>().init_resource::<Friends>().init_resource::<Scoreboard>();
+    app.init_resource::<Side>().init_resource::<Friends>().init_resource::<Scoreboard>().init_resource::<Installs>();
     app.init_resource::<crate::protocol::Rules>().add_message::<GiveMoney>();
     app.add_message::<Open>().add_message::<Join>().add_message::<Leave>();
     app.add_message::<SendWord>().add_message::<HeardWord>();

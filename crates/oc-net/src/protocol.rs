@@ -160,6 +160,9 @@ pub enum Word {
     /// The sender is wanted, with so many stars; the others show it beside the name.
     Stars(u8),
     Chat(String),
+    /// To the host, once on coming: the number this installation of the game made for itself, so that two of the same name do not
+    /// share a purse.
+    Install(u64),
     /// To the host: money from the sender's purse into that player's.
     Give {
         to: u8,
