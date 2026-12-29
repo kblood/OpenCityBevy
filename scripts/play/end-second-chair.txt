@@ -1,0 +1,31 @@
+# Second Chair: Gus across Midrise before he runs out of corners, and Dot, who reports whoever is late.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+cash 1000
+mission second-chair
+wait 2
+shot chair-start
+tap e
+reach 25 drive gus
+board mote_hatch 30
+until aboard 20
+onto 110 talk to the lady
+state
+out
+walk -202.6 195.6 20
+walk -199.4 195.4 20
+wait 1
+tap e
+reach 25 dot has reported you
+reach 30 listen to dot
+shot chair-dot
+until menu 40
+choose dot marlin
+reach 10 call crane
+won 60
+wait 3
+shot chair-paid
+state

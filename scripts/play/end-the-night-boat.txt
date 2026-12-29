@@ -1,0 +1,49 @@
+# The Night Boat: three lamps on the water, beside a trawler until she is in, and who is to know of it.
+wait 2
+tap backspace 3
+weather clear
+hour 22
+guard
+mission the-night-boat
+wait 2
+shot night-start
+tap e
+reach 25 orange boat
+run 608.5 68 40
+run 608.5 55.2 20
+run 648 55 25
+swim 655 0 67 4 40
+board harbour_rib 60
+reach 6 three lamps
+sail 690 82 9
+sail 720 80 7
+sail 790 60 7
+shot night-lamps
+sail 870 90 7
+reach 8 stay beside
+alongside 240 bring the boat back
+shot night-in
+sail 676 74 12
+sail 660 66 6 stop
+reach 10 go to halvard
+out
+swim 647.5 0 57.4 1.2 40
+wait 1
+hold space 0.3
+wait 3
+state
+walk 645 55 15
+run 612 55 20
+run 608.5 57 15
+run 608.5 68 20
+run 607.8 120 30
+wait 1
+tap e
+until menu 40
+choose tell them nothing
+reach 8 tell halvard
+tap e
+won 60
+wait 3
+shot night-paid
+state

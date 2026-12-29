@@ -1,0 +1,29 @@
+# The Way Home: across the city against the clock in a sports car, a look at a boat off the beach, and which way it is to be.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission the-way-home
+wait 2
+shot home-start
+tap e
+reach 25 get into the skarv
+board skarv_gt 30
+reach 6 before anybody
+onto 100 boat out there
+state
+shot home-garage
+drive 528 -221 16 260
+steer 545 -221 6
+steer 590 -222 8
+shot home-beach
+face 672 0.6 -222 8
+reach 8 decide how
+until menu 20
+choose by road
+reach 8 call crane
+won 60
+wait 3
+shot home-paid
+state

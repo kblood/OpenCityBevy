@@ -1,0 +1,36 @@
+# Bread and Water: to the quay in a borrowed van, past two at the net shed for the flour, and home to Midrise with it.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 60
+mission bread-and-water
+wait 2
+shot bread-start
+tap e
+reach 25 net shed
+board dray_box 30
+drive 535 507.4 20 330
+state
+out
+run 572 507 30
+run 585.5 514 40
+arm pistol
+prowl net-shed/heart armed
+shot bread-flour
+tap e
+reach 20 bring the flour
+state
+prowl net-shed/gate hush
+run 572 507 40
+board dray_box 60
+onto 300 carry the flour
+out
+run -216 219.5 40
+wait 1
+tap e
+won 60
+wait 3
+shot bread-paid
+state

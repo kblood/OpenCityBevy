@@ -1,0 +1,23 @@
+# Contents Insured: a look at both gates of the show home, and which way it is to be.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission contents-insured
+wait 2
+shot survey-start
+tap e
+reach 25 front gate
+run 92 -409 40
+shot survey-front
+onto 60 garden gate
+onto 150 decide how
+shot survey-garden
+until menu 20
+choose the garden
+reach 8 call crane
+won 60
+wait 3
+shot survey-paid
+state

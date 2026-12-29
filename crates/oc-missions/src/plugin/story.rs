@@ -545,8 +545,8 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
         ..default()
     };
     let aloft = |car: Entity| st.vehicles.get(car).is_ok_and(|v| sea::is_aircraft(&v.model));
-    let below = st.town.solids.ground(hero.at(), s.height + 0.5, 0.0).max(st.ground(hero.at()).y);
-    s.flying = hero.car.is_some_and(aloft) && s.height > below + 3.0;
+    let below = st.town.solids.ground(hero.at(), s.height + 0.5, 0.0).max(st.ground(hero.at()).y).max(sea::SEA);
+    s.flying = hero.car.is_some_and(aloft) && s.height > below + 1.5;
     let watchers: Vec<&String> = story.run.watchers().collect();
     for e in desk.troupe.of(Job::Story).filter(|e| e.there) {
         let Some(pose) = st.pose(e.entity) else { continue };
@@ -598,7 +598,9 @@ fn gives_a_hand(run: &Run, s: &Sight, st: &mut Stage) -> bool {
 /// The player has what a `look` goal is about in the middle of the picture, and nothing is in between.
 fn looks(story: &Story, st: &Stage) -> bool {
     let What::Look { height, .. } = &story.run.now().what else { return false };
-    let to = st.ground(story.run.spots()[0]) + Vec3::Y * *height - st.view.eye;
+    let ground = st.ground(story.run.spots()[0]);
+    // A boat lies on the water, not on the ground below it.
+    let to = ground.with_y(ground.y.max(sea::SEA) + *height) - st.view.eye;
     let off = to.length().max(0.1);
     let way = to / off;
     // A hand's width at arm's length, and what is looked at may be solid itself.

@@ -1331,6 +1331,8 @@ impl Street {
             let by = a.at(c.odo);
             if by.abs() < BESIDE_LANE {
                 (c.aside, c.passing, c.lean) = (None, false, c.lean + by);
+            } else {
+                self.comes_in_again(i);
             }
         } else if let Some(a) = c.aside {
             // Stuck beside what it passes: back to where it turned out, or as far as its lane goes, and try again later.

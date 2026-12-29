@@ -35,6 +35,8 @@ const CLOSE: f32 = 14.0;
 const ANGRY_SECONDS: f64 = 4.5;
 /// How long a car in a lane waits for a driver who does not get in.
 const ALONE: f32 = 8.0;
+/// How long a car stands off its lane after a hit with its driver at the wheel. Then they leave it.
+const STANDS_FOR: f32 = 60.0;
 const MAX_LEFT: usize = 6;
 /// An empty car stands in a lane when it is this near to the middle of one.
 const IN_LANE: f32 = 1.6;
@@ -159,6 +161,8 @@ struct Auto {
     alone: f32,
     /// How long somebody else has had the car with the driver still in it.
     robbed: f32,
+    /// How long it has stood off its lane with the driver at the wheel.
+    stands: f32,
     /// When the driver may get out for a look again.
     look_at: f64,
     /// Something frightened the driver beside the car, or while the car was stuck.
@@ -583,6 +587,9 @@ fn think(
         let thing = thing.and_then(Entity::try_from_bits);
         if let Some((_, v, motion, _, owner)) = thing.and_then(|e| cars.get(e).ok()) {
             line += &format!("; that is a {} of {}, {:?}, {motion:?}", v.model, owner.map_or("nobody", |o| o.0), v.keeper);
+            if owner.is_some_and(|o| o.0 == TRAFFIC) {
+                line += &format!(", and it {}", thing.map_or_else(String::new, |e| t.does(e)));
+            }
         } else if let Some((who, owner)) = thing.and_then(|e| names.get(e).ok()) {
             line += &format!("; that is a {:?} of {}", who.role, owner.map_or("nobody", |o| o.0));
         }
@@ -657,6 +664,16 @@ fn think(
                 runs_at = Some(body.at);
             }
         }
+        // Whatever the reason: nobody shuts a street for ever.
+        let stuck = seated && a.robbed <= 0.0 && speed.abs() < 0.3 && matches!(a.state, State::Loose(_) | State::Back(_));
+        a.stands = if stuck { a.stands + dt } else { 0.0 };
+        let long = a.stands > STANDS_FOR;
+        if long {
+            let act = a.driver.and_then(|d| people.get(d).ok()).and_then(|p| p.1.copied());
+            let (was, model, tries) = (a.state, &vehicle.model, a.lost);
+            info!("{now:.1} a {model} has stood off its lane at {:.0} for too long: {was:?}, {act:?}, tried {tries} times", flat(body.at));
+            a.stands = 0.0;
+        }
         let mut blinker = 0;
         let mut controls = crate::pilot::Controls { handbrake: true, ..Default::default() };
 
@@ -679,6 +696,8 @@ fn think(
             leave = Some("is not at the wheel any more");
         } else if gives_up && speed.abs() < 0.5 {
             leave = Some("gives up");
+        } else if long {
+            leave = Some("stood there for too long");
         }
         let waits = matches!(a.state, State::Lane(_) | State::Lot) && a.driver.is_some() && !seated && a.thief.is_none();
         a.alone = if waits { a.alone + dt } else { 0.0 };
@@ -1389,6 +1408,7 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
         runs: false,
         fled: 0,
         lost: 0,
+        stands: 0.0,
         horn_until: 0.0,
         y: 0.0,
         thief: None,
@@ -1775,6 +1795,28 @@ mod tests {
             top = top.max(speed(&app));
         }
         assert!(top > 2.0, "{top}");
+    }
+
+    /// After a crash two of them stood side by side on the main road for twenty minutes.
+    #[test]
+    fn nobody_stands_off_the_lane_for_ever() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let (car, _, _, vehicle) = ours(&mut app).remove(0);
+        let driver = vehicle.seats[0].expect("somebody at the wheel");
+        *app.world_mut().get_mut::<Act>(driver).unwrap() = Act::Limp;
+        let mut t = app.world_mut().resource_mut::<Traffic>();
+        let a = t.autos.iter_mut().find(|a| a.car == car).unwrap();
+        let State::Lane(id) = std::mem::replace(&mut a.state, State::Loose(Rest::default())) else { panic!("not in a lane") };
+        t.street.take(id);
+        *app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Free;
+        app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::ZERO;
+        run(&mut app, STANDS_FOR - 10.0);
+        let has = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).map(|a| a.driver);
+        assert_eq!(has(&app), Some(Some(driver)), "stunned, and not for long yet");
+        run(&mut app, 20.0);
+        let a = app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).map(|a| (a.state, a.stands, a.robbed));
+        assert!(has(&app).flatten().is_none(), "still at the wheel: {a:?}");
     }
 
     #[test]

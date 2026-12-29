@@ -1,0 +1,38 @@
+# A Pinch of Salt: three clouds salted from Birdie's plane, down on the runway again, and a notebook from beside its owner.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission a-pinch-of-salt
+wait 2
+shot salt-start
+tap e
+reach 25 yellow plane
+board plover_plane 40
+reach 6 three clouds
+fly -420 150 40 60
+fly -180 180 330 60
+shot salt-clouds
+fly 120 180 -60 60
+reach 8 land on the runway
+fly -900 90 -700 60
+land -900 -120 0
+reach 20 walk back to wendeline
+state
+out
+run -826 31 120
+wait 1
+tap e
+reach 30 take the notebook
+behind -818 -15.2 90
+grip c
+hold e 5
+grip off
+reach 8 round the corner
+run -826 30 30
+tap e
+won 60
+wait 3
+shot salt-paid
+state

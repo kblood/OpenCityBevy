@@ -1,0 +1,33 @@
+# A Light and Somebody: a biscuit van to the steps on the quay, and three with bats who want it dark.
+wait 2
+tap backspace 3
+weather clear
+hour 22
+guard
+mission a-light-and-somebody
+wait 2
+shot light-start
+tap e
+reach 20 biscuit van
+run 605.3 116 40
+board dray_box 40
+reach 6 park the van
+onto 120 light the lamp
+out
+run 605.3 168.5 30
+wait 1
+tap e
+reach 25 keep the tide
+shot light-visitors
+arm bat
+fight story 3 60 marked
+state
+reach 40 see how halvard
+run 605.3 168.5 30
+wait 1
+shot light-after
+tap e
+won 60
+wait 3
+shot light-paid
+state

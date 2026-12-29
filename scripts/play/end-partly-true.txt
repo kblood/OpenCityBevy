@@ -1,0 +1,27 @@
+# Partly True: beside Wendeline on a bookmaker's heels until he stops, and to her studio before she is on the air.
+wait 2
+tap backspace 3
+weather clear
+hour 20
+guard
+mission partly-true
+wait 2
+shot partly-start
+tap e
+onto 40 stay on the bookmaker
+trail 280 14 look at the slips
+shot partly-stopped
+state
+wait 1
+tap e
+reach 30 bring wendeline
+onto 200 decide what
+shot partly-studio
+until menu 20
+choose say what you know
+reach 8 listen to
+tap e
+won 60
+wait 3
+shot partly-paid
+state

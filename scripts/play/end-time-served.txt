@@ -1,0 +1,31 @@
+# Time Served: the judge in the car, two stars without a shot, and home to her street with nine pages.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission time-served
+wait 2
+shot served-start
+tap e
+reach 25 drive the judge
+board halden_suv 40
+until aboard 30
+onto 150 stop by the patrol car
+hold space 2
+wait 2
+tap e
+reach 30 lose the police
+shot served-stars
+state
+laps 240 20 303.2 140 520 131.5 599 300 527.7 507.4 300 507.4 | decide where
+until menu 20
+choose back to her own street
+reach 5 back to her street
+onto 240 say goodbye
+wait 1
+tap e
+won 60
+wait 3
+shot served-paid
+state

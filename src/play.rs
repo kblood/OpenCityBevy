@@ -18,7 +18,7 @@
 //! - `steer x z [speed]`: straight at a point over open ground, `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
-//! - `fight role n seconds [marked|kneeling|seated]` (only those whom the map marks as enemies, or medics at a patient, or people in
+//! - `fight role n seconds [marked|kneeling|seated] [here]` (`here`: without a step; only those whom the map marks as enemies, or medics at a patient, or people in
 //!   cars; else those on foot), `fire seconds [left|right|ahead]`
 //! - `near model metres [parked|driven]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
@@ -278,6 +278,8 @@ struct Wagon {
     motion: Motion,
     /// Nobody minds when the player takes it.
     ours: bool,
+    /// One that a mission put there.
+    told: bool,
     /// One of the medics', the fire crews' or the tow drivers'.
     sent: bool,
     /// On its side or roof.
@@ -371,6 +373,8 @@ fn leaves_it(speed: f32, line: &[Vec2], at: Vec2, car: Vec2) -> bool {
 const GOES_BACK: f32 = 20.0;
 /// So far to the left of the lane's middle a car passes a bicycle.
 const OVERTAKES: f32 = 2.4;
+/// And past a slow car or a queue, which only somebody in a hurry does: at this pace, metres a second, or more.
+const HURRIES: f32 = 30.0;
 
 /// How a car gets past what stands there for good: where it stood, which way it faced, 1 for past it on the left, and whether it
 /// still backs out.
@@ -550,8 +554,8 @@ struct Play {
     past: Option<Past>,
     /// Where it last went past something, and on which side.
     went_past: Option<(Vec2, f32)>,
-    /// The bicycle it is overtaking, and for how many seconds.
-    passing: Option<(Entity, f32)>,
+    /// The bicycle or slow car it is overtaking, for how many seconds, and how far to the left.
+    passing: Option<(Entity, f32, f32)>,
     /// The bike of the present step, its speed, and how often one came off it; and whether one is off it now.
     ride: Option<(Entity, f32, u8)>,
     off: bool,
@@ -951,38 +955,48 @@ impl Play {
         // Nobody stays behind a bicycle for a whole street: past it where the way is straight and there is room beside it.
         let right = Vec2::new(-ahead.y, ahead.x);
         let (asked, mut pace) = (pace, pace);
-        if let Some((id, since)) = self.passing.take() {
+        if let Some((id, since, aside)) = self.passing.take() {
             let bike = w.cars.iter().find(|c| c.id == id).map(|c| (flat(c.at) - pose.at, flat(c.velocity).dot(ahead), c.half.x));
             if let Some((d, speed, half)) = bike
                 && d.dot(ahead) > -car.half.z - 3.0
                 && since < 8.0
                 && (gap > 12.0 || d.dot(ahead) < 0.0)
             {
-                self.passing = Some((id, since + w.dt));
+                self.passing = Some((id, since + w.dt, aside));
                 // Not into its back wheel before the car is out beside it.
                 if d.dot(right) < car.half.x + half + 0.3 && (0.0..car.half.z + 4.0).contains(&d.dot(ahead)) {
                     pace = pace.min(speed.max(1.0));
                 }
+            } else if bike.is_some_and(|b| b.2 >= 0.55 && b.0.dot(ahead) < 0.0) && gap > 12.0 && asked >= HURRIES {
+                // There is no room to come in before the next one of the queue: past that one too.
+                let next = |c: &&Wagon| {
+                    let d = flat(c.at) - pose.at;
+                    c.id != id && (0.0..16.0).contains(&d.dot(ahead)) && (d.dot(right) - aside).abs() < 1.5 && c.velocity.length() < 10.0
+                };
+                self.passing = w.cars.iter().find(next).map(|c| (c.id, 0.0, aside));
             }
         } else if let Some((id, false, true)) = block
             && (3.0..18.0).contains(&gap)
             && soul > 25.0
             && pose.at.distance(to) > 60.0
-            && let Some(bike) = w.cars.iter().find(|c| c.id == id && c.half.x < 0.55)
-            && (0.8..pace - 3.0).contains(&flat(bike.velocity).dot(ahead))
+            && let Some(slow) = w.cars.iter().find(|c| c.id == id)
+            && let bike = slow.half.x < 0.55
+            && (bike || (pace >= HURRIES && !w.red_ahead(pose.at, ahead)))
+            && (if bike { 0.8..pace - 3.0 } else { -0.2..10.0 }).contains(&flat(slow.velocity).dot(ahead))
             && straight(&self.driver.line, pose.at, ahead, 50.0)
         {
+            let aside = if bike { OVERTAKES } else { car.half.x + slow.half.x + 0.9 };
             let taken = |at: Vec3, half: f32, far: f32| {
                 let d = flat(at) - pose.at;
-                let beside = (d.dot(right) + OVERTAKES).abs() < car.half.x + half + 0.5;
+                let beside = (d.dot(right) + aside).abs() < car.half.x + half + 0.5;
                 beside && (-6.0..far).contains(&d.dot(ahead)) && (at.y - car.at.y).abs() < 2.0
             };
             let cars = w.cars.iter().any(|c| c.id != id && c.id != car.id && taken(c.at, c.half.x.max(0.9), 70.0));
             let people = w.people.iter().any(|m| m.seated.is_none() && !m.dead && taken(m.at, 0.3, 40.0));
-            let from = pose.at - right * OVERTAKES;
+            let from = pose.at - right * aside;
             let from = Vec3::new(from.x, car.at.y + car.half.x + 0.3, from.y);
             if !cars && !people && w.game.solids.sweep(from, Vec3::new(ahead.x, 0.0, ahead.y), 40.0, car.half.x) > 39.0 {
-                self.passing = Some((id, 0.0));
+                self.passing = Some((id, 0.0, aside));
                 self.say(w.clock.seconds, format!("overtakes {}", w.car_there(id)));
             }
         }
@@ -1162,7 +1176,7 @@ impl Play {
             }
         }
         // Who takes themselves to be too far to one side steers to the other.
-        let keep = if self.passing.is_some() { -OVERTAKES } else { to_left + to_right };
+        let keep = self.passing.map_or(to_left + to_right, |p| -p.2);
         self.keep = keep;
         let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
         let pace = if keep.abs() > 0.4 && self.passing.is_none() { pace.min(9.0) } else { pace };
@@ -1313,7 +1327,8 @@ impl Play {
         if w.held.weapon == "bat" {
             // Up to them, and a blow whenever they are within reach.
             self.walk(w, hands, flat(foe.at), true, 0.9);
-            if far < 1.9 && self.look(w, hands, chest) < 0.5 && self.t % 0.3 < 0.1 {
+            // Whoever stands closer than an arm's length is hit without a look at their chest: the camera looks past them.
+            if far < 1.9 && (self.look(w, hands, chest) < 0.5 || far < 0.8) && self.t % 0.3 < 0.1 {
                 hands.buttons.push(MouseButton::Left);
             }
             return false;
@@ -1382,6 +1397,13 @@ impl Play {
     /// Does what the goal line and the map ask for.
     fn follow(&mut self, w: &World, hands: &mut Hands) {
         let text = w.goal.text.as_str();
+        // Whoever is left behind catches up.
+        if text.starts_with("Too far from") {
+            if w.me.seated.is_some() {
+                hands.keys.push(KeyCode::Space);
+            }
+            return;
+        }
         let of = |icon: BlipIcon| -> Option<Vec2> {
             let ours = w.blips.0.iter().filter(|(k, b)| k.starts_with("missions/goal") && b.icon == icon).map(|(_, b)| flat(b.at));
             ours.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())))
@@ -1830,6 +1852,7 @@ fn act(
             // Aircraft have none.
             motion: m.copied().unwrap_or_default(),
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
+            told: o.0 == oc_missions::plugin::MISSIONS,
             sent: o.0 == oc_rescue::plugin::RESCUE,
             lies,
             leans: bike.map(|b| lean::Leans { asked: b.asked(), has: b.lean }),
@@ -2381,18 +2404,25 @@ fn act(
                 play.part = 0.0;
             }
             let gone = play.target.is_none_or(|t| w.people.iter().find(|p| p.id == t).is_none_or(|p| p.dead));
+            // Each mark is that of whoever is nearest to it, and not of a friend beside them: not even once its own one lies there.
+            let off = |b: &Blip, p: &Man| flat(b.at).distance(flat(p.at));
+            let whose = |b: &Blip| {
+                let near = w.people.iter().filter(|p| p.role == wanted);
+                near.min_by(|p, q| off(b, p).total_cmp(&off(b, q))).filter(|p| off(b, p) < 1.5 && !p.dead).map(|p| p.id)
+            };
+            let foes: Vec<Entity> = w.blips.0.values().filter(|b| b.icon == BlipIcon::Enemy).filter_map(whose).collect();
+            if gone && let Some(who) = play.target.take() {
+                play.range.fell(who);
+                play.part += 1.0;
+            }
             if gone {
-                if let Some(who) = play.target.take() {
-                    play.range.fell(who);
-                    play.part += 1.0;
-                }
-                let foes = || w.blips.0.values().filter(|b| b.icon == BlipIcon::Enemy);
-                let marked = |p: &&Man| word(4) != "marked" || foes().any(|b| flat(b.at).distance(flat(p.at)) < 1.5);
+                let marked = |p: &&Man| word(4) != "marked" || foes.contains(&p.id);
                 let sits = word(4) == "seated";
                 let busy = |p: &&Man| word(4) != "kneeling" || p.act == Act::Talk;
                 let right = |p: &&Man| p.role == wanted && !p.dead && p.seated.is_some() == sits;
                 let near = w.people.iter().filter(right).filter(marked).filter(busy);
-                play.target = near.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))).map(|p| p.id);
+                let far = |p: &Man| p.at.distance(w.me.at);
+                play.target = near.min_by(|a, b| far(a).total_cmp(&far(b))).map(|p| p.id);
             }
             if t % 5.0 < dt
                 && let Some(them) = w.people.iter().find(|p| Some(p.id) == play.target)
@@ -2402,6 +2432,11 @@ fn act(
             }
             if let Some(who) = play.target {
                 play.attack(&w, &mut hands, who);
+                // Not a step from the spot, such as out of a door before a car.
+                if word(5) == "here" {
+                    let steps = [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD, KeyCode::ShiftLeft, KeyCode::Space];
+                    hands.keys.retain(|k| !steps.contains(k));
+                }
             }
             done = if play.part >= many || w.me.dead { Some(true) } else { (t > number(3, 60.0)).then_some(false) };
         }

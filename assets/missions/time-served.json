@@ -39,7 +39,7 @@
         "Honoria: So did he.",
         "Honoria: Stop. There. That is a patrol car, and it is standing in a loading bay."
       ] },
-    { "goal": "talk", "with": ["constable"], "radius": 16.0, "needs": ["honoria"], "text": "Stop by the patrol car, and let the judge work.",
+    { "goal": "talk", "with": ["constable"], "radius": 22.0, "needs": ["honoria"], "text": "Stop by the patrol car, and let the judge work.",
       "lines": [
         "Honoria: Constable. Forty dollars.",
         "Constable: Madam, that's a police car.",

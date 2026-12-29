@@ -1,0 +1,31 @@
+# Soft Landing: a helicopter to the edge of the city and back onto the apron, and which way it is to be.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission soft-landing
+wait 2
+shot landing-start
+tap e
+reach 25 grey helicopter
+board kestrel_heli 60
+reach 6 edge of the city
+fly -600 110 0 60
+fly -420 110 0 60
+reach 8 on the apron again
+shot landing-city
+fly -700 90 0 60
+land -820 0 -90
+until menu 40
+choose in the white van
+reach 8 talk to crane
+shot landing-apron
+out
+run -812 21 40
+wait 1
+tap e
+won 60
+wait 3
+shot landing-paid
+state

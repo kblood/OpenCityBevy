@@ -47,7 +47,7 @@ walk 610 55
 onto 40 open a crate
 wait 4
 shot crate
-won 60
+won 100
 wait 3
 shot paid
 state

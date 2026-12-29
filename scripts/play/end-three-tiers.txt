@@ -1,0 +1,27 @@
+# Three Tiers: a wedding cake across the city without a dent, and after a groom who runs.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission three-tiers
+wait 2
+shot tiers-start
+board bobbin_city 40
+reach 8 bring the cake
+onto 260 hand over the cake
+state
+shot tiers-bride
+out
+run 106 -406.5 30
+wait 1
+tap e
+reach 30 catch the groom
+onto 90 talk to the groom
+shot tiers-groom
+wait 1
+tap e
+won 60
+wait 3
+shot tiers-paid
+state

@@ -6,8 +6,8 @@ The second point of 0.7 in [ROADMAP.md](ROADMAP.md). The main missions are in [S
 (no `place`, `put`, `hop` or `bring`). "With places" is an older one that also gets paid, but is set down before some goals: it shows
 that the goals work, not that the ways between them can be done in time.
 
-**Now:** all 30 errands and 1 of 25 side stories have a script by the keys. The table says that a script exists. Whether it
-has won is in the results of the last smoke; those of the first three batches below have not run yet.
+**Now:** all 30 errands and all 25 side stories have a script by the keys. The table says that a script exists. Whether it
+has won is in the results of the last smoke; every side story has been won by its script at least once (0.5.80).
 
 ## Errands
 
@@ -48,31 +48,31 @@ has won is in the results of the last smoke; those of the first three batches be
 
 | Who | Mission | By the keys | With places |
 |---|---|---|---|
-| Halvard | Nothing to Keep | - | `side-nothing-to-keep` |
-| Halvard | Second-Hand Brass | - | - |
-| Halvard | A Light and Somebody | - | - |
-| Halvard | The Night Boat | - | - |
-| Honoria | Contempt of Kerb | - | `side-contempt-of-kerb` |
+| Halvard | Nothing to Keep | `end-nothing-to-keep` | `side-nothing-to-keep` |
+| Halvard | Second-Hand Brass | `end-second-hand-brass` | - |
+| Halvard | A Light and Somebody | `end-a-light-and-somebody` | - |
+| Halvard | The Night Boat | `end-the-night-boat` | - |
+| Honoria | Contempt of Kerb | `end-contempt-of-kerb` | `side-contempt-of-kerb` |
 | Honoria | Exhibit B | `end-exhibit-b` | - |
-| Honoria | Time Served | - | `side-time-served` |
-| Ottoline | Dead Centre | - | `side-dead-centre` |
-| Ottoline | A Speaking Part | - | - |
-| Ottoline | Curtain | - | - |
-| Wendeline | Light Winds | - | `side-light-winds` |
-| Wendeline | A Pinch of Salt | - | - |
-| Wendeline | Partly True | - | - |
-| Tove | Proof | - | `side-proof` |
-| Tove | Bread and Water | - | - |
-| Tove | Three Tiers | - | - |
-| Tove | Opening Day | - | - |
-| Philippa | Contents Insured | - | - |
-| Philippa | Hired Hands | - | - |
-| Philippa | The Way Home | - | - |
-| Philippa | House Contents | - | `side-house-front` |
-| Philippa | Flight Plan | - | `side-flight-plan` |
-| Philippa | Second Chair | - | `side-second-chair` |
-| Philippa | Soft Landing | - | - |
-| Philippa | Dead Weight | - | `side-wages` |
+| Honoria | Time Served | `end-time-served` | `side-time-served` |
+| Ottoline | Dead Centre | `end-dead-centre` | `side-dead-centre` |
+| Ottoline | A Speaking Part | `end-a-speaking-part` | - |
+| Ottoline | Curtain | `end-curtain` | - |
+| Wendeline | Light Winds | `end-light-winds` | `side-light-winds` |
+| Wendeline | A Pinch of Salt | `end-a-pinch-of-salt` | - |
+| Wendeline | Partly True | `end-partly-true` | - |
+| Tove | Proof | `end-proof` | `side-proof` |
+| Tove | Bread and Water | `end-bread-and-water` | - |
+| Tove | Three Tiers | `end-three-tiers` | - |
+| Tove | Opening Day | `end-opening-day` | - |
+| Philippa | Contents Insured | `end-contents-insured` | - |
+| Philippa | Hired Hands | `end-hired-hands` | - |
+| Philippa | The Way Home | `end-the-way-home` | - |
+| Philippa | House Contents | `end-house-contents` | `side-house-front` |
+| Philippa | Flight Plan | `end-flight-plan` | `side-flight-plan` |
+| Philippa | Second Chair | `end-second-chair` | `side-second-chair` |
+| Philippa | Soft Landing | `end-soft-landing` | - |
+| Philippa | Dead Weight | `end-dead-weight` | `side-wages` |
 
 ## Jobs
 
@@ -101,32 +101,7 @@ They have no end like a mission: one round, one fare or one sale is the whole of
 3. The other errands: Buoy, Oh Buoy, Whose Bay, The Man Who Loses Things, Boots in the Reeds, The Ninth, The Bell, What the Nephew
    Owes, Check-out and Both Feet.
 
-The next ones wait for the first plays of these three: 4. Quill, Vesper and Moor. 5. Thwaite, Brannock and Crane. 6. The jobs.
-
-## The side stories, read and not played
-
-All 24 without a script by the keys were read against the rules, the roads and the walls. None is plainly unwinnable. What still looks
-doubtful, worst first; the times are reckoned, not measured:
-
-| Mission | Doubt | What would settle or mend it |
-|---|---|---|
-| Three Tiers, Hired Hands | Runners on foot make 3.9 m/s, the player 4.55. A start of 10 to 14 m takes 60 to 100 m to make up, of a way of about 150. Who waits a few seconds has lost. The last leg of the groom and one of Ines's brush walls | A play. If lost: a longer way round for the runner |
-| The Way Home | 95 s for 582 m, and 88 by the rule. It is meant as a race, in a sports car | A play |
-| Second-Hand Brass | The dealer's round brushes walls at two places, and what one takes lies 7 m from a van. Whoever crouches is seen from 8 m only, so it can be done | A play, to see that the dealer does not stick |
-| Curtain | The straight way of the two walkers runs through two walls; they have to find a way round | A play |
-| Proof | 100 s, and 80 by the rule: enough, but not generous, with a van that must keep 60 % of its shape | A play |
-
-No longer in doubt, by two rules that `port/story-1-to-8` brings (train 20), read but not played:
-
-- **Opening Day, Curtain, A Light and Somebody:** three attackers come for somebody whom two or three blows of the bat bring down. Now
-  they threaten for five seconds once the first is there, and then share one blow every five seconds. In Opening Day, where they start
-  only 20 to 28 m away, the first blow falls after about 10 s and the second after 15. By then the player has to have hit each of them
-  once: whoever is hurt turns on the player.
-- **Dead Weight:** the wages car starts 45 m ahead while one still has to get into the Linden, and is lost at 150 m. Now it drives at
-  half its pace beyond 90 m.
-
-Read without a doubt: Nothing to Keep, The Night Boat, Contempt of Kerb, Time Served, Dead Centre, A Speaking Part, Light Winds, A Pinch
-of Salt, Partly True, Bread and Water, Contents Insured, House Contents, Flight Plan and Soft Landing.
+4. Quill, Vesper and Moor. 5. Thwaite, Brannock and Crane. These two are done. The next one is 6, the jobs.
 
 ## What was found and mended
 
@@ -154,6 +129,11 @@ of Salt, Partly True, Bread and Water, Contents Insured, House Contents, Flight 
 | Nothing to Keep, The Night Boat | "There's no lighthouse", "Port Wren has a lighthouse keeper again": Gannet Light stands in the bay, and Sunniva keeps it | The lighthouse has a keeper, Halvard has no lighthouse, and it is the harbour that has a keeper again, as in his father's time |
 | The Last Loaf, One Look at the Sea, Left Luggage, Night Manifest, Return to Sender | Enough time for the way alone, and none for red lights and queues. Now the way at 14 m/s and 40 s more take at most three quarters of it | 210 s for 1144 m, 180 s for 794 m, 210 s for 1160 m, 240 s and 180 s for 1218 m and 975 m, 165 s for 1152 m. The last is a race and set for a person: the test driver may run out of time, and `end-return-to-sender` may then be red |
 | Exhibit B, and all others who are only followed | Once the grey car had stopped at the end, whoever was more than its 45 m behind had lost it after eight seconds, though it stood there | It is lost at 150 m, as on the way (70 m on foot). On the way it stops and waits at 130 m |
+| Soft Landing, and every flight that delivers something | A helicopter that hung just above the ground counted as landed | It has to stand on the ground, and the hint says "Set it down." |
+| The Way Home, and all chases | A car that came to the end of its way got away though the player was right behind it | It gets away only when nobody is within 60 m |
+| The Way Home, Time Served | The sight had to be looked at from too near, and the constable heard only who stood close by him | 150 m, and 16 m became 22 |
+| Curtain, and everybody the player protects | Three men with bats turned on the player and struck Ottoline, who stood beside, dead | A blow meets whom it is meant for, and one request is one blow: it used to be two, and two of a bat are the end |
+| Fights among several people | A blow could land on a bystander who stood nearer than the one it was meant for | Whoever is in the fight comes first |
 | The Ninth Species | The frog sat on the water, just under the edge of the hide's wall for whoever looks over it: the picture never counted | On a stump, a metre up |
 
 That nobody stands indoors is a test for all of them now: `errands_and_side_stories_are_out_of_doors` in `src/join/rooms.rs` holds every

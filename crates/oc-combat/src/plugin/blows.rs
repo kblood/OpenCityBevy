@@ -9,6 +9,8 @@ use crate::{
 /// How much of a blow by somebody else the player feels.
 const PLAYER_SHARE: f32 = 0.53;
 const ASLEEP: f64 = 12.0;
+/// So near the place that a blow is meant for stands whom it is meant for.
+const AIMED: f32 = 0.35;
 
 pub fn strike(
     clock: Res<Clock>,
@@ -49,13 +51,20 @@ pub fn strike(
         let hand = at + Vec3::Y * what.height;
         let on_the_ground = swing.blow == Blow::Finish;
         let gap = |s: &Someone<Entity>| flat(s.at - at).length();
+        // In a crowd the player's blow meets those who fight, and not the one they came for. Anybody else's meets whom they go for.
+        let aim = folk.get(id).ok().and_then(|p| p.fight.order).map(|o| o.target);
+        let aside = |s: &Someone<Entity>| match aim {
+            _ if player => !folk.get(s.id).is_ok_and(|v| v.fight.menaces(now)),
+            Some(aim) => flat(s.at - aim).length() > AIMED,
+            None => false,
+        };
         let met = people
             .iter()
             .filter(|s| s.id != id && s.car.is_none() && (s.pose == Pose::Lying) == on_the_ground)
             .filter(|s| reaches(what, at, yaw, s.at, if on_the_ground { 0.6 } else { 0.34 }))
             .filter(|s| folk.get(s.id).is_ok_and(|v| v.dead.is_none()))
             .filter(|s| scene.clear(&[], hand, s.at.with_y(s.at.y + what.height), None))
-            .min_by(|a, b| gap(a).total_cmp(&gap(b)));
+            .min_by(|a, b| aside(a).cmp(&aside(b)).then(gap(a).total_cmp(&gap(b))));
         let how = match weapon.and_then(|w| w.club()) {
             Some(club) if club.blade => Harm::Blade,
             Some(_) => Harm::Blunt,

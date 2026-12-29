@@ -1,0 +1,22 @@
+# Flight Plan on foot: behind the pay clerk to the apron, a look at the wages car, and where it is to be.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission flight-plan
+wait 2
+shot plan-start
+tap e
+reach 20 follow the pay clerk
+run -746 -4 30
+tail 24 take a good look
+shot plan-apron
+face -842 1 12 5
+until menu 20
+choose on the apron
+reach 10 call crane
+won 60
+wait 3
+shot plan-paid
+state

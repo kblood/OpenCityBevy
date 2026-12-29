@@ -1,0 +1,26 @@
+# A Speaking Part: beside Ottoline in at the front of the Sunray Motel, a lease off its wall, and out before they know.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission a-speaking-part
+wait 2
+shot speaking-start
+tap e
+reach 25 front door
+onto 120 let ottoline speak
+shot speaking-door
+wait 1
+tap e
+onto 140 take the lease
+onto 60 go back to ottoline
+shot speaking-lease
+onto 40 get ottoline out
+onto 90 get away from the motel
+state
+until nostars 120
+won 60
+wait 3
+shot speaking-paid
+state

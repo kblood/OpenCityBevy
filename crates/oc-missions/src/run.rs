@@ -234,6 +234,8 @@ const FLOORS: f32 = 6.0;
 /// A rival's boat has one of the things when it is this near.
 const RIVAL_REACH: f32 = 6.0;
 const VICTIM_AWAY: f32 = 95.0;
+/// This near behind a car that has come to the end of its flight, nobody has lost it yet.
+const BEHIND: f32 = 60.0;
 const VICTIM_SECONDS: f32 = 3.0;
 /// Without a star after this long, there is nobody to shake off.
 const QUIET_SECONDS: f32 = 6.0;
@@ -644,6 +646,8 @@ impl Run {
                 () => "Fly lower.",
             };
             self.warning = Some(hint.into());
+        } else if near && s.flying && matches!(self.now().what, What::Deliver { .. }) {
+            self.warning = Some("Set it down.".into());
         }
     }
 
@@ -763,7 +767,9 @@ impl Run {
             What::Go { radius, car, .. } => drives(car) && s.at.distance(spot) <= *radius && self.high_enough(s),
             What::Enter { car } => s.driving.as_ref() == Some(car),
             What::Deliver { radius, car, .. } => {
-                drives(car) && s.at.distance(spot) <= *radius && s.speed.abs() < STOPPED && self.high_enough(s)
+                // A helicopter that hangs still just above the ground has not been put down.
+                let stands = s.speed.abs() < STOPPED && !s.flying;
+                drives(car) && s.at.distance(spot) <= *radius && stands && self.high_enough(s)
             }
             What::Lead { who, radius, .. } => {
                 let there = |id: &String| at(id).is_some_and(|p| p.distance(spot) <= *radius + 4.0);
@@ -946,7 +952,10 @@ impl Run {
             What::Chase { who, stay, .. } => {
                 let runner = at(who)?.at;
                 let drives = self.mission.people[who].wheel(self.goal).is_some();
-                if !stay && self.spots().last().is_some_and(|p| p.distance(runner) < if drives { 9.0 } else { 3.0 }) && self.held == 0.0 {
+                let ends = self.spots().last().is_some_and(|p| p.distance(runner) < if drives { 9.0 } else { 3.0 });
+                // In a car they stop there, and whoever is right behind them has them.
+                let behind = drives && runner.distance(s.at) < BEHIND;
+                if !stay && ends && self.held == 0.0 && !behind {
                     return Some(got_away(&self.mission.people[who].name));
                 }
                 // The same when they have stopped at the end: whoever stands there gets away from nobody who is still coming.

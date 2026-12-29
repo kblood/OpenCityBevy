@@ -1,0 +1,42 @@
+# Light Winds: four instruments out of the sea with a jet ski, against the current, and back to the quay.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission light-winds
+wait 2
+shot winds-start
+tap e
+reach 25 jet ski
+run 605.3 415 30
+run 620 415 15
+run 637 415 15
+board gannet_jetski 80
+reach 8 four instruments
+sail 705 380 5
+sail 775 330 5
+sail 850 390 5
+shot winds-third
+sail 930 330 5
+reach 5 back to the pontoon
+sail 700 402 10
+sail 661 402 7 stop
+reach 5 give wendeline
+state
+out
+swim 640 0 412.4 1.2 40
+wait 1
+hold space 0.3
+wait 3
+state
+walk 637 415 15
+run 620 415 15
+run 605.3 415 15
+run 605.3 405.5 15
+wait 1
+tap e
+won 60
+wait 3
+shot winds-paid
+state

@@ -1,7 +1,7 @@
 //! Nobody stands for ever: cars that block each other, cars that need room to get back, and a word in the log about whoever stands
 //! for long without a reason that one can see.
 
-use super::{Ahead, Car, Hold, Kind, STANDING, Street, What};
+use super::{Ahead, Aside, Car, Hold, Kind, STANDING, Street, What};
 use crate::graph::{Turn, right_of};
 use glam::Vec2;
 use oc_city::collide::rects;
@@ -159,6 +159,32 @@ impl Street {
         let meets = matches!(t.kind, Kind::Car | Kind::PlayerCar) && !t.empty && t.forward.dot(c.forward) < 0.5;
         meets && self.now >= c.yields_at && self.lets_go(i)
     }
+    /// On its way into its lane, after it turned round or passed something, it came to stand nose to nose with somebody in the lane
+    /// against it. It goes back as it stands and comes in sooner. Those behind the other one rarely leave that one any room.
+    pub(super) fn comes_in_again(&mut self, i: usize) {
+        let c = &self.cars[i];
+        let Some(aside) = c.aside.filter(|_| c.still > KNOT && c.back <= 0.0 && self.now >= c.yields_at) else { return };
+        let meets = self.next_ahead(i).is_some_and(|a| match a.what {
+            What::Car(j) => self.cars[j].forward.dot(c.forward) < 0.5,
+            What::Thing(t) => matches!(self.things[t].kind, Kind::Car | Kind::PlayerCar) && self.things[t].forward.dot(c.forward) < 0.5,
+        });
+        if !meets {
+            return;
+        }
+        let (by, nose, way_back) = (aside.at(c.odo), c.odo + c.model().wheelbase / 2.0, self.way_back(c));
+        let straight = Aside { start: f32::NEG_INFINITY, full: f32::NEG_INFINITY, back: nose, end: nose + BACKS + 2.0, by };
+        self.cars[i].aside = Some(straight);
+        let room = self.room_on_the_way_back(i).min(way_back);
+        if room < LEAST {
+            self.cars[i].aside = Some(aside);
+            self.make_room(i, BACKS);
+            return;
+        }
+        let far = BACKS.min(room - 0.5);
+        let c = &mut self.cars[i];
+        c.aside = Some(Aside { back: nose - far, end: nose - far + BACKS + 2.0, ..straight });
+        (c.back, c.yields_at) = (far, self.now + LETS.1);
+    }
     fn lets_go(&mut self, i: usize) -> bool {
         let room = self.could_back(i);
         if room < LEAST {
@@ -314,7 +340,7 @@ impl Street {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        Aside, Held, Thing,
+        Held, Thing,
         tests::{lane, overlap, plan, street, thing},
     };
     use super::*;
@@ -428,6 +454,35 @@ mod tests {
             assert!(!touch(&s));
         }
         assert_eq!(most, 1, "{:?}", s.cars.iter().map(|c| (c.s, c.still, c.front_car)).collect::<Vec<_>>());
+    }
+
+    /// It had turned round before a queue and stood askew between the lanes, nose to nose with the next one in that queue, which had
+    /// no room behind it. Nobody ever moved again, and the street filled up both ways.
+    #[test]
+    fn a_car_on_its_way_into_its_lane_makes_room_for_a_queue_it_meets() {
+        let mut s = street(5);
+        let (l, against) = (lane(&s, "lane:0,1>0,2:0"), lane(&s, "lane:0,2>0,1:0"));
+        let length = s.graph.edges[l].length();
+        let a = s.add(0, l, 40.0, 0.0).unwrap();
+        s.add(0, against, length - 46.6, 0.0).unwrap();
+        let (at, way) = s.graph.edges[l].path.sample(43.0);
+        let between = at.distance(s.graph.edges[against].path.sample(length - 43.0).0);
+        // Its left side is in the way of the right side of the others.
+        let by = 0.9 - between;
+        let c = &mut s.cars[0];
+        c.aside = Some(Aside { start: f32::NEG_INFINITY, full: f32::NEG_INFINITY, back: c.odo + 1.0, end: c.odo + 10.0, by });
+        beside(c, way, by);
+        // The queue, which does not go back.
+        let next = &s.cars[1];
+        let shut = Thing { ..thing(Kind::Car, next.at - next.forward * 5.2, next.forward) };
+        let mut seconds = 0.0;
+        while s.car(a).is_some_and(|c| c.edge == l && c.s < 60.0) {
+            s.step(DT, &[shut], &[]);
+            seconds += DT;
+            assert!(!touch(&s), "after {seconds:.1} s");
+            let tell = |c: &Car| (c.s, c.still, c.back, c.aside, c.front_car);
+            assert!(seconds < 60.0, "{:?}", s.cars.iter().map(tell).collect::<Vec<_>>());
+        }
     }
 
     /// One comes out of a junction, the other stands at its line, too far to the left. The first one went back, into the middle of the

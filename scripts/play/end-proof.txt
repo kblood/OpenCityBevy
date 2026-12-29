@@ -1,0 +1,25 @@
+# Proof: the clearing van from behind the mover's back, and with a jar that does not like corners to Midrise in a hundred seconds.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission proof
+wait 2
+shot proof-start
+tap e
+reach 25 clearing van
+behind -401.6 329 60
+board tolvan_box 40
+reach 10 cold cellar in midrise
+onto 110 give tove the jar
+state
+shot proof-cellar
+out
+run -216 219.5 30
+wait 1
+tap e
+won 60
+wait 3
+shot proof-paid
+state

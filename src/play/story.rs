@@ -49,6 +49,8 @@ pub(super) struct Told {
     /// The mission that began last, and how the last one ended.
     began: String,
     end: Option<bool>,
+    /// Those won since the last chapter: some go on into the next by themselves.
+    wins: Vec<String>,
     /// The small event of the street that began last.
     met: &'static str,
     /// Where that was; its mark on the map comes only when one is near.
@@ -90,12 +92,16 @@ impl Told {
 
     /// How this mission ended, if it is the one that began last.
     pub fn over(&self, id: &str) -> Option<bool> {
+        if self.wins.iter().any(|w| w == id) {
+            return Some(true);
+        }
         self.end.filter(|_| !id.is_empty() && self.began == id)
     }
 
     pub fn forget(&mut self) {
         self.end = None;
         self.began.clear();
+        self.wins.clear();
     }
 
     /// Tells of every step: how long it took, and what was left of its time.
@@ -132,6 +138,9 @@ impl Told {
         }
         for e in tale.ended.read() {
             self.end = Some(e.won);
+            if e.won {
+                self.wins.push(e.id.clone());
+            }
             println!("{now:7.1}  the lines were at most {:.0} s behind", std::mem::take(&mut self.behind));
         }
     }
@@ -535,6 +544,8 @@ impl Told {
                 }
                 steer((keys, there), 90.0)
             }),
+            // What there is to choose after the landing is not chosen with the keys that fly.
+            "land" if !w.menu.owner.is_empty() => Some(true),
             "fly" | "land" => match (&now, craft) {
                 (Some(n), Some(c)) => {
                     let spec = Spec::built_in(&c.vehicle.model);
@@ -825,7 +836,9 @@ impl Told {
     /// Up to a car, a boat or an aircraft, over land or through the water, and in by the key the prompt names.
     fn board(&self, play: &mut Play, w: &World, hands: &mut Hands, model: &str, most: f32) -> Option<bool> {
         let near = |c: &&Wagon| c.vehicle.model == model && c.vehicle.shape > 0.05;
-        let car = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+        // That of the mission before a stranger's of the same model.
+        let far = |c: &&Wagon| c.at.distance(w.me.at) + if c.told { 0.0 } else { 100.0 };
+        let car = w.cars.iter().filter(near).min_by(|a, b| far(a).total_cmp(&far(b)));
         let Some(car) = car else { return (play.t > most).then_some(false) };
         if let Some(seat) = w.me.seated {
             if seat.car != car.id {

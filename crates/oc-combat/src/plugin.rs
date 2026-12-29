@@ -209,6 +209,8 @@ struct Order {
     target: Vec3,
     skill: f32,
     until: f64,
+    /// A blow has answered it: the next one takes another request.
+    struck: bool,
 }
 
 impl Combatant {
@@ -222,9 +224,22 @@ impl Combatant {
     fn staggered(&self, now: f64) -> bool {
         now < self.stagger_until
     }
+    /// Goes for somebody, or did a moment ago.
+    fn fights(&self, now: f64) -> bool {
+        self.order.is_some_and(|o| now < o.until + 1.5)
+    }
+    /// Fights, or stands there with something to strike with and only threatens yet.
+    fn menaces(&self, now: f64) -> bool {
+        self.fights(now) || self.arms.club().is_some()
+    }
+    /// Got up a moment ago: nobody strikes them down again before they can lift a hand.
+    fn rises(&self, now: f64) -> bool {
+        const FINDS_THEIR_FEET: f64 = 0.8;
+        self.down_until > 0.0 && now < self.down_until + FINDS_THEIR_FEET
+    }
     /// Fighting or hurt a moment ago, so not to be surprised.
     fn wary(&self, now: f64) -> bool {
-        self.order.is_some_and(|o| now < o.until + 1.5) || (self.hurt_at > 0.0 && now - self.hurt_at < 10.0)
+        self.fights(now) || (self.hurt_at > 0.0 && now - self.hurt_at < 10.0)
     }
     /// True the first time in `every` seconds.
     fn once(list: &mut Vec<(Entity, f64)>, who: Entity, now: f64, every: f64) -> bool {

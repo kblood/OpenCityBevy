@@ -1,10 +1,22 @@
 # All 32 main missions in one game
 
-A plan for the first point of 0.7 in [ROADMAP.md](ROADMAP.md), not built yet. Read from the code and the mission files, not played.
+The first point of 0.7 in [ROADMAP.md](ROADMAP.md). The side stories are in [SIDE-RUN.md](SIDE-RUN.md).
 
-**Now:** 32 missions make one game (Cleaning Rota or Heavy Goods, not both), and every one has a play script; 18 has one for each
-form. Those of 1–10, 12, 13, 15–19, 21, 24, 25 and 28 have not run yet. Every script begins with `mission <id>`: the player is put at
-the start, the stars are cleared, and only the missions needed before count as won. None goes on into the next mission.
+**Now:** one script plays all 32 missions in one game that is never reset, about four hours of it. The fourth long run got through to the
+end, but three chapters did not count as won:
+
+- 25 chapters were won at the first try. Standing Guard and Office Supplies took two, Quiet Exit three; at a third try the
+  script lets the player's wounds close, which the game does not. Penmanship was lost once after
+  half an hour of waiting and won the second time.
+- Getaway Arithmetic was lost three times, by a fault of the script and by its clock. It is won when it is played alone.
+- High Water and The Ledger were not counted as won. Both were faults of the script: The Ledger, for one, runs straight on into The Fine
+  Print, and that was taken for a loss. It counts right now.
+
+Quiet Exit is won alone too, at the first try. **The next long run has to show all of it at once, on one version, without a chapter
+given up.**
+
+The chain still helps itself: after each mission the player is set down in the ring of the next one. The way between the missions, the
+phone call, buying weapons and losing stars by the rules are not proven by it. The table says what that takes.
 
 | Carried over | What stands in the way | What to do |
 |---|---|---|
@@ -19,13 +31,11 @@ the start, the stars are cleared, and only the missions needed before count as w
 
 **In this order**
 
-1. Play the scripts that have not run yet and repair what fails. They go by the keys and are not put anywhere; what comes before their
-   `mission` line stands for a save. Then the older ones that still use `place`, `hop` or `bring`.
-2. The verbs `next`, `lose-stars` and `load`, and the retry; one job plays missions 1 to 3 from `new-game`.
-3. The farm keeps a save from one part to the next. Today it empties the result folder for each version.
-4. Act by act, each from the save of the one before.
-5. Everything on one version, with a table: mission, tries, minutes, cash, weapons, stars. That is the proof for 0.7. The run takes one
-   end, sign or burn; the other is played from the last save.
+1. The long run again, on one version, with every chapter won.
+2. The way from one mission to the next by car, the call by phone, and losing stars by hiding or driving, without being set down.
+3. A new game with nothing in the hands: buy weapons as a player would, and log the cash after every mission.
+4. The proof for 0.7, with a table: mission, tries, minutes, cash, weapons, stars. The run takes one end, sign or burn; the other is
+   played from the last save.
 
 ## What each mission needs from the one before
 

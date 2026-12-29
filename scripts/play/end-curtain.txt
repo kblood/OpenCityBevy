@@ -1,0 +1,31 @@
+# Curtain: four bills, two for the seats, three who want a lease back, and the last scene.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission curtain
+wait 2
+shot curtain-start
+tap e
+reach 25 four bills
+onto 400 two people ask
+state
+onto 200 keep them off
+arm bat
+fight story 3 25 marked
+shot curtain-fight
+state
+reach 50 before the last scene
+run 60 86 30
+wait 1
+tap e
+until menu 40
+choose sit up
+reach 8 watch the last scene
+wait 1
+tap e
+won 60
+wait 3
+shot curtain-paid
+state

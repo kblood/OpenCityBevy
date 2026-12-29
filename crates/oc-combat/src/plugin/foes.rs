@@ -213,7 +213,7 @@ pub fn plan(
                 f.raised = (f.raised + dt / 0.3).min(1.0);
                 (f.aim_at, f.foe) = (Some(chest), Some(player));
                 if !*fired && safe && now >= f.arms.ready_at {
-                    f.order = Some(Order { target: chest, skill: 1.0, until: now });
+                    f.order = Some(Order { target: chest, skill: 1.0, until: now, struck: false });
                     f.trigger = Some(true);
                     (*fired, w.at) = (true, now + 0.4);
                 }

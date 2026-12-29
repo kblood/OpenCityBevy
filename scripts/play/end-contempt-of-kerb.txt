@@ -1,0 +1,27 @@
+# Contempt of Kerb: a coupe off the pavement, its owner behind in a second car, and to the police station with it.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission contempt-of-kerb
+wait 2
+shot kerb-start
+tap e
+reach 25 coupe off the pavement
+board vireo_coupe 40
+reach 10 shake off the owner
+taxi 440 332 2 5
+taxi 440 346 3 6
+taxi 440 360 3 6
+taxi 447 372 3 6
+laps 230 30 447 380 380 377.9 303.2 316 | hand in the coupe
+reach 5 hand in the coupe
+shot kerb-shaken
+state
+onto 150 call the judge
+shot kerb-station
+won 60
+wait 3
+shot kerb-paid
+state

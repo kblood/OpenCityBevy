@@ -32,6 +32,8 @@ fn yaw_of(way: Vec2) -> f32 {
     way.x.atan2(way.y)
 }
 
+/// So many metres nearer somebody who only stands by would have to be than who fights, for the player's blow to go to them.
+const BYSTANDER: f32 = 1.5;
 /// Seconds a request to attack stands.
 const ORDER: f64 = 0.5;
 
@@ -42,7 +44,7 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
         if let Ok(mut p) = folk.get_mut(a.who)
             && !p.player
         {
-            p.fight.order = Some(Order { target: a.target, skill: a.skill.clamp(0.0, 1.0), until: now + ORDER });
+            p.fight.order = Some(Order { target: a.target, skill: a.skill.clamp(0.0, 1.0), until: now + ORDER, struck: false });
         }
     }
     for mut p in folk.iter_mut().filter(|p| p.busy && !p.player && p.fight.order.is_some()) {
@@ -56,6 +58,7 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
         return;
     }
     let people = everybody(&folk, &all_cars(&cars), now);
+    let rising: Vec<Entity> = folk.iter().filter(|p| p.fight.rises(now)).map(|p| p.id).collect();
     for id in fighters {
         let Ok(mut p) = folk.get_mut(id) else { continue };
         let (at, seated) = (p.body.at, p.seated.is_some());
@@ -102,11 +105,12 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
             if f.raised >= 0.9 && now >= f.arms.ready_at && now - f.last_shot >= f64::from(pace) {
                 f.trigger = Some(true);
             }
-        } else if let Some(t) = target.filter(|t| matches!(t.pose, Pose::Standing | Pose::Kneeling) && !seated) {
+        } else if let Some(t) = target.filter(|t| matches!(t.pose, Pose::Standing | Pose::Kneeling) && !seated && !order.struck) {
             let blow = f.fighter.light(now);
             let near = melee::reaches(&blow.with(club), at, yaw_to(at, t.at), t.at, 0.3);
-            if near && f.fighter.swing().is_none() && now >= f.arms.ready_at && manners.0.ask(t.id, id, now) {
+            if near && !rising.contains(&t.id) && f.fighter.swing().is_none() && now >= f.arms.ready_at && manners.0.ask(t.id, id, now) {
                 f.fighter.strike(blow, club, now);
+                f.order = Some(Order { struck: true, ..order });
             }
         }
     }
@@ -143,7 +147,9 @@ pub fn player(
     let look = flat(view.forward).normalize_or(flat(forward(me.body.yaw)));
     let at = me.body.at;
     let striking = keys.focus == Focus::Game && (keys.now(Action::Melee) || keys.now(Action::Fire));
-    let cost = |s: &Someone<Entity>| melee::target_cost(at, look, s.at).filter(|_| s.id != id && s.car.is_none()).map(|c| (c, *s));
+    // Whoever fights comes before whoever only stands by, such as the one that the player defends.
+    let by = |s: &Someone<Entity>| if folk.get(s.id).is_ok_and(|v| v.fight.menaces(now)) { 0.0 } else { BYSTANDER };
+    let cost = |s: &Someone<Entity>| melee::target_cost(at, look, s.at).filter(|_| s.id != id && s.car.is_none()).map(|c| (c + by(s), *s));
     let alive = |s: &(f32, Someone<Entity>)| folk.get(s.1.id).is_ok_and(|v| v.dead.is_none());
     let nearest = people.iter().filter_map(cost).filter(alive).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, s)| s);
     let target = nearest.filter(|_| striking);

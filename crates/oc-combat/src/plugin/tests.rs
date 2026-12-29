@@ -324,6 +324,84 @@ fn a_blow_hits_once_and_a_car_hits_once() {
     assert!(crimes.is_empty(), "{crimes:?}");
 }
 
+/// Whoever defended an old man with a bat against three who stood round him hit him as well, and he died of it.
+#[test]
+fn in_a_crowd_the_blow_meets_whoever_fights_and_not_a_bystander() {
+    // One who stands there with a bat and only threatens yet counts too.
+    for (fights, bat) in [(true, false), (false, true), (false, false)] {
+        let mut s = Street::new(vec![]);
+        let bystander = s.person(Role::Story, 0.8, std::f32::consts::PI);
+        let foe = s.person(Role::Story, 1.2, std::f32::consts::PI);
+        if bat {
+            let mut arms = s.app.world_mut().get_mut::<Combatant>(foe).unwrap();
+            arms.arms.give(crate::weapons::find("bat").unwrap(), 0);
+            arms.arms.draw(Some("bat"), 0.0);
+        }
+        for step in 0..40 {
+            if fights {
+                s.send(Attack { who: foe, target: Vec3::Z * 30.0, skill: 0.0 });
+            }
+            s.hold(if step > 2 { &[Action::Melee] } else { &[] });
+            s.run(0.02);
+        }
+        let hurt = [bystander, foe].map(|who| s.health(who) < 100.0);
+        assert_eq!(hurt, [!fights && !bat, fights || bat], "fights: {fights}, bat: {bat}");
+    }
+}
+
+/// Somebody with a bat struck the player down again each time they stood up, and there was nothing to do about it.
+#[test]
+fn whoever_gets_up_has_a_moment_before_the_next_blow() {
+    let mut s = Street::new(vec![]);
+    let foe = s.person(Role::Story, 1.0, std::f32::consts::PI);
+    let up = s.app.world().resource::<Clock>().seconds + 1.0;
+    let id = s.player;
+    s.app.world_mut().get_mut::<Combatant>(id).unwrap().sleep_until(up);
+    let before = s.health(id);
+    while s.health(id) >= before {
+        s.send(Attack { who: foe, target: Vec3::Y * 1.2, skill: 1.0 });
+        s.run(0.02);
+        assert!(s.app.world().resource::<Clock>().seconds < up + 4.0, "no blow at all");
+    }
+    assert!(s.app.world().resource::<Clock>().seconds > up + 0.8);
+}
+
+/// Three with bats who had turned on the player struck the friend beside them dead.
+#[test]
+fn in_a_crowd_a_blow_meets_whom_it_is_meant_for() {
+    for (for_player, z) in [(true, 0.0), (false, 0.6)] {
+        let mut s = Street::new(vec![]);
+        let friend = s.person(Role::Story, 0.6, 0.0);
+        let foe = s.person(Role::Story, 1.2, std::f32::consts::PI);
+        let before = s.health(s.player);
+        for _ in 0..100 {
+            s.send(Attack { who: foe, target: Vec3::new(0.0, 1.2, z), skill: 1.0 });
+            s.run(0.02);
+        }
+        let hurt = [s.health(s.player) < before, s.health(friend) < 100.0];
+        assert_eq!(hurt, [for_player, !for_player], "for the player: {for_player}");
+    }
+}
+
+/// A request stood long enough for two blows, and two of a bat are the end of whoever the player defends.
+#[test]
+fn one_request_is_one_blow() {
+    let mut s = Street::new(vec![]);
+    let (friend, foe) = (s.person(Role::Story, 1.0, 0.0), s.person(Role::Story, 2.0, std::f32::consts::PI));
+    let mut healths = vec![];
+    for _ in 0..2 {
+        s.send(Attack { who: foe, target: Vec3::new(0.0, 1.2, 1.0), skill: 1.0 });
+        for _ in 0..100 {
+            s.run(0.02);
+            let health = s.health(friend);
+            if healths.last() != Some(&health) {
+                healths.push(health);
+            }
+        }
+    }
+    assert_eq!(healths.len(), 3, "{healths:?}");
+}
+
 /// The hint goes by `would`: from every side the key does what that says, and nothing else.
 #[test]
 fn the_hold_is_offered_exactly_where_the_key_does_it() {

@@ -1,0 +1,32 @@
+# Dead Centre: on foot to the Car Barn, past two pairs of eyes to a costume trunk, and back to the Corridor.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+give pistol 60
+mission dead-centre
+wait 2
+shot trunk-start
+tap e
+reach 25 fetch the trunk
+run -578 -384 200
+arm pistol
+prowl car-barn/heart armed
+defend 40
+tap e
+reach 20 bring the trunk to ottoline
+shot trunk-taken
+state
+prowl car-barn/gap armed
+run -582 -412 30
+run -602 -412 25
+run -602 -352 30
+until nostars 120
+onto 200 open the trunk
+wait 1
+tap e
+won 60
+wait 3
+shot trunk-paid
+state

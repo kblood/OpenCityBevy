@@ -729,6 +729,23 @@ fn too_far_away_is_a_warning_before_it_is_the_end() {
     assert!(world.failed(9.0).is_some_and(|why| why.starts_with("You lost ")));
 }
 
+/// Low, slow and in the right place is not yet down: the choice that comes next would be made with the keys that fly.
+#[test]
+fn a_helicopter_that_hangs_over_the_spot_has_not_landed() {
+    let mission = &missions()["soft-landing"];
+    let n = mission.goals.iter().position(|g| matches!(g.what, What::Deliver { .. })).unwrap();
+    let mut world = World::new(mission, WAYS[0]);
+    world.play_to(n);
+    world.play();
+    world.s.flying = true;
+    (0..20).for_each(|_| drop(world.step()));
+    assert_eq!(world.run.goal, n);
+    assert_eq!(world.run.warning.as_deref(), Some("Set it down."));
+    world.s.flying = false;
+    (0..20).for_each(|_| drop(world.step()));
+    assert!(world.run.goal > n);
+}
+
 /// Mr Pim swims to the buoy: undisturbed he gets there by himself; waves make him ask, and then he waits for a hand; one that he did not
 /// ask for is remembered.
 #[test]
