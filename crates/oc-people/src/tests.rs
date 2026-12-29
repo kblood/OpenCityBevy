@@ -1516,68 +1516,179 @@ fn open_doors_make_a_car_larger_on_their_side() {
     assert!(open.gap(car.at + r * 1.5) < 0.0 && (open.gap(car.at - r * 1.5) - 0.6).abs() < 1e-4);
 }
 
-/// Hands the street the same visitors each time it asks.
-struct Fake(Vec<crate::population::Visitor>);
+/// Hands the street the same visitors each time it asks; counts the times it is asked for a way on.
+#[derive(Default)]
+struct Fake {
+    visitors: Vec<crate::population::Visitor>,
+    way: Option<crate::population::Visitor>,
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
 impl crate::population::Feed for Fake {
+    /// Each visitor is handed out once: a resident who has gone in is not asked for again.
     fn visitors(&mut self, _: &Streets, _: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
-        self.0.clone()
+        std::mem::take(&mut self.visitors)
+    }
+    fn way_on(&mut self, _: &Streets, _: u32, _: Vec2, _: u32, _: f32) -> Option<crate::population::Visitor> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.way.clone()
     }
 }
 
-/// A link whose end is out of the eye's sight and a few tens of metres from the player: (link, end, ground).
+fn visitor(number: u32, at: Vec2, route: Vec<u32>) -> crate::population::Visitor {
+    crate::population::Visitor { number, seed: 9, at, route, door: None, leaving: false }
+}
+
+/// A pavement point near the end of a link, out of sight of the eye, a few tens of metres from the player: (link, point, ground).
 fn hidden_end(s: &Sim, eye: &Eye) -> Option<(u32, Vec2, f32)> {
     s.streets.links.iter().enumerate().step_by(2).find_map(|(i, l)| {
-        let y = s.solids.ground(l.b, 1.0, 0.0);
-        let d = l.b.distance(s.player.at);
-        (d > 35.0 && d < 90.0 && eye.misses(&s.solids, l.b, y)).then_some((i as u32, l.b, y))
+        let p = l.point((l.length - 1.5).max(0.0), 0.0);
+        let y = s.solids.ground(p, 1.0, 0.0);
+        let d = p.distance(s.player.at);
+        (d > 35.0 && d < 90.0 && eye.misses(&s.solids, p, y)).then_some((i as u32, p, y))
     })
+}
+
+/// A link that starts where another ends, and is not its way back: two links of one walk.
+fn two_links(s: &Sim) -> Option<(u32, u32)> {
+    s.streets.links.iter().enumerate().find_map(|(i, l)| {
+        let next =
+            s.streets.links.iter().enumerate().find(|(j, m)| *j as u32 != (i as u32 ^ 1) && m.from == l.to && m.crossing.is_none())?;
+        (l.crossing.is_none()).then_some((i as u32, next.0 as u32))
+    })
+}
+
+fn town_sim() -> Sim {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    s
+}
+
+/// Steps the crowd and the population together for `seconds`.
+fn live(s: &mut Sim, population: &mut Population, eye: &Eye, seconds: f32) -> Vec<Birth> {
+    live_with(s, population, eye, seconds, |_| {}).0
+}
+
+/// As [`live`], and `watch` sees the street after the crowd has moved and before the population has its say.
+/// Also gives the ids of the visitors who came in.
+fn live_with(s: &mut Sim, population: &mut Population, eye: &Eye, seconds: f32, mut watch: impl FnMut(&Sim)) -> (Vec<Birth>, Vec<u64>) {
+    let mut born = Vec::new();
+    let mut ids = Vec::new();
+    for _ in 0..(seconds * 30.0) as i32 {
+        s.step(1.0 / 30.0);
+        watch(s);
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        let births = population.step(&mut s.crowd, &scene, &s.streets, eye);
+        for b in &births {
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            let mut mind = Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now);
+            if let Some(v) = &b.visit {
+                mind.route = v.route[1..].iter().copied().collect();
+                population.arrived(id, v);
+                ids.push(id);
+            }
+            s.crowd.add(mind);
+        }
+        born.extend(births);
+    }
+    (born, ids)
 }
 
 #[test]
 fn visitors_come_in_unseen_on_their_way() {
-    let mut s = Sim::new();
-    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let mut s = town_sim();
     let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
     let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
     let mut population = Population::new(5);
     population.day = 3;
-    population.set_feed(Box::new(Fake(vec![crate::population::Visitor { number: 7, seed: 9, at, route: vec![link] }])));
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link])], ..Default::default() }));
     let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
     let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
-    let b = births.iter().find(|b| b.visitor == Some(7)).expect("the visitor comes in");
-    assert_eq!((b.route.as_slice(), b.at), (&[link][..], at));
+    let b = births.iter().find(|b| b.visit.as_ref().is_some_and(|v| v.number == 7)).expect("the visitor comes in");
+    assert_eq!((b.link, b.at), (link, at));
 }
 
 #[test]
 fn the_dead_do_not_come_back_and_are_kept_for_the_save() {
-    let mut s = Sim::new();
-    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let mut s = town_sim();
     let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
     let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
     let mut population = Population::new(5);
     population.day = 3;
     population.restore_dead([7]);
     assert_eq!(population.dead(), vec![7]);
-    let visitor = |number| crate::population::Visitor { number, seed: 9, at, route: vec![link] };
-    population.set_feed(Box::new(Fake(vec![visitor(7), visitor(8)])));
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link]), visitor(8, at, vec![link])], ..Default::default() }));
     let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
     let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
-    assert!(births.iter().all(|b| b.visitor != Some(7)), "{births:?}");
-    assert!(births.iter().any(|b| b.visitor == Some(8)), "{births:?}");
+    assert!(births.iter().all(|b| b.visit.as_ref().is_none_or(|v| v.number != 7)), "{births:?}");
+    assert!(births.iter().any(|b| b.visit.as_ref().is_some_and(|v| v.number == 8)), "{births:?}");
 }
 
 #[test]
-fn a_visitor_at_the_door_goes_in_when_nobody_sees() {
-    let mut s = Sim::new();
-    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+fn visitors_follow_every_link_of_their_route() {
+    let mut s = town_sim();
     let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
-    let (link, at, y) = hidden_end(&s, &eye).expect("a pavement out of sight");
-    let id: crate::mind::Id = 42;
-    s.crowd.add(crate::mind::Mind::new(id, 9, false, at, y, link, s.now));
+    let Some((first, second)) = two_links(&s) else { return };
+    let (a, end) = (s.streets.link(first).a, s.streets.link(second).b);
     let mut population = Population::new(5);
     population.day = 3;
-    population.arrived(id, 7, link);
-    let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
-    population.step(&mut s.crowd, &scene, &s.streets, &eye);
-    assert!(s.crowd.get(id).is_none(), "the visitor is still in the street");
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, a, vec![first, second])], ..Default::default() }));
+    let mut seen = false;
+    for _ in 0..(20.0 * 30.0) as i32 {
+        live(&mut s, &mut population, &eye, 1.0 / 30.0);
+        seen |= s.crowd.minds.iter().any(|m| m.link == second && m.at.distance(end) < 2.5);
+    }
+    assert!(seen, "nobody walked to the end of the route");
+}
+
+#[test]
+fn a_visitor_walks_to_the_door_and_is_gone_unseen() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let end = s.streets.link(link).b;
+    let mut population = Population::new(5);
+    population.day = 3;
+    // The door is at the end of the last link: outside and inside.
+    let door = crate::population::Visitor { door: Some((end, end)), ..visitor(7, at, vec![link]) };
+    population.set_feed(Box::new(Fake { visitors: vec![door], ..Default::default() }));
+    let (_, ids) = live_with(&mut s, &mut population, &eye, 6.0, |_| {});
+    assert_eq!(ids.len(), 1, "the visitor never came in");
+    let still: Vec<_> = ids.iter().filter_map(|&id| s.crowd.get(id)).map(|m| m.at).collect();
+    assert!(still.is_empty(), "the visitor is still in the street: {still:?}");
+}
+
+#[test]
+fn a_visitor_at_a_house_without_a_door_stands_a_moment_then_goes() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link])], ..Default::default() }));
+    let mut arrived_at = None;
+    let (_, ids) = live_with(&mut s, &mut population, &eye, 10.0, |s| {
+        if arrived_at.is_none() && s.crowd.minds.iter().any(|m| m.entry.as_ref().is_some_and(|e| e.done.is_some())) {
+            arrived_at = Some(s.now);
+        }
+    });
+    assert!(arrived_at.is_some(), "the visitor never got to the house");
+    let still: Vec<_> = ids.iter().filter_map(|&id| s.crowd.get(id)).map(|m| m.entry.clone()).collect();
+    assert!(still.is_empty(), "the visitor is still in the street: {still:?}");
+}
+
+#[test]
+fn a_frightened_visitor_is_asked_the_way_on_once_calm() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let way = Some(visitor(7, at, vec![link]));
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link])], way, asked: asked.clone() }));
+    let (_, ids) = live_with(&mut s, &mut population, &eye, 0.5, |_| {});
+    let id = *ids.first().expect("the visitor came in");
+    s.crowd.get_mut(id).expect("in the street").doing = Doing::Flee(at);
+    live(&mut s, &mut population, &eye, 60.0);
+    assert!(asked.load(std::sync::atomic::Ordering::SeqCst) > 0, "nobody asked the way on");
 }

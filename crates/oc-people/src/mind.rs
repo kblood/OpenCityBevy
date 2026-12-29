@@ -170,6 +170,25 @@ pub struct Orders {
     /// Sitting: the seat, and where to stand up again.
     pub seat: Option<Seat>,
 }
+/// Seconds a walk to a door may take before the mind gives it up and walks away instead.
+pub const ENTRY_GIVE_UP: f64 = 12.0;
+
+/// A walk off the pavement: each point is walked to in turn; standing at the last one for `hold` seconds ends it (`done`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub points: Vec<Vec2>,
+    pub at: usize,
+    /// When the current point began to be walked to.
+    pub since: f64,
+    pub hold: f64,
+    pub done: Option<f64>,
+}
+impl Entry {
+    pub fn new(points: Vec<Vec2>, hold: f64, now: f64) -> Entry {
+        Entry { points, at: 0, since: now, hold, done: None }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seat {
     pub at: Vec2,
@@ -404,6 +423,8 @@ pub struct Mind {
     pub until: f64,
     /// A spot off the line to stand in.
     spot: Option<Vec2>,
+    /// A walk off the pavement: through a door, or to the front of a house. See [`Entry`].
+    pub entry: Option<Entry>,
     /// On the way to a car they go by here first, and why they last left one alone.
     via: Option<Vec2>,
     pub(crate) gave_up: &'static str,
@@ -493,6 +514,7 @@ impl Mind {
             since: now,
             until: 0.0,
             spot: None,
+            entry: None,
             via: None,
             gave_up: "",
             pass: 1.0,
@@ -711,6 +733,12 @@ impl Mind {
                 self.hurry_until = now + 10.0;
             }
             return;
+        }
+        // The walk to the door is taken up only when calm; somebody frightened or held up keeps it for later.
+        if matches!(self.doing, Doing::Walk | Doing::Idle) {
+            if let Some(e) = self.entry.take() {
+                return self.through(c, e);
+            }
         }
         if let Doing::GetsIn(car) = self.doing {
             if now >= self.until {
@@ -1011,6 +1039,36 @@ impl Mind {
             side * if on.x < 0.0 { -1.0 } else { 1.0 }
         };
         along * wish.length()
+    }
+
+    /// Walks the entry's points in turn, then stands at the last one for its hold. Gives up after a while, and then walks away.
+    fn through(&mut self, c: &mut Ctx, mut e: Entry) {
+        let now = c.scene.now;
+        if e.done.is_some() {
+            self.orders.pose = Pose::Move;
+            self.entry = Some(e);
+            return;
+        }
+        let to = e.points[e.at];
+        let d = to - self.at;
+        if d.length() < 0.3 {
+            if e.at + 1 < e.points.len() {
+                (e.at, e.since) = (e.at + 1, now);
+            } else if now - e.since >= e.hold {
+                e.done = Some(now);
+            }
+            self.entry = Some(e);
+            return;
+        }
+        if now - e.since > ENTRY_GIVE_UP {
+            // Nothing came of it: on along the pavement, out of the way.
+            let start = c.streets.link(self.link).to;
+            self.route = c.streets.escape(start, self.at, c.trouble).into();
+            return self.start(Doing::Walk, now, 0.0);
+        }
+        self.orders.pose = Pose::Move;
+        self.orders.velocity = self.steer(c, d.normalize_or_zero() * self.pace.min(d.length() * 3.0));
+        self.entry = Some(e);
     }
 
     /// Walks along the route, `haste` times as fast as usual.

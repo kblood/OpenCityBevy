@@ -3,7 +3,7 @@
 use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
-    mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
+    mind::{Deed, Doing, Entry, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
     population::{Eye, LEVELS, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
@@ -367,10 +367,13 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
         let mut mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
         (mind.jogs, mind.plays) = (b.jogs, b.plays);
-        if let Some(number) = b.visitor {
-            // A resident on their way walks the route to their door.
-            mind.route = b.route.iter().copied().collect();
-            people.population.arrived(mind.id, number, b.route.last().copied().unwrap_or(b.link));
+        if let Some(v) = &b.visit {
+            // A resident on their way walks the rest of the route; one who comes out of their house walks out of the door first.
+            mind.route = v.route[1..].iter().copied().collect();
+            if let (true, Some((out, inside))) = (v.leaving, v.door) {
+                mind.entry = Some(Entry::new(vec![inside, out], 0.0, now));
+            }
+            people.population.arrived(mind.id, v);
         }
         people.crowd.add(mind);
     }

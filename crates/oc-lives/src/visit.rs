@@ -1,7 +1,8 @@
 //! Residents on their way: the ones out walking near the player, handed to the street as visitors.
 //!
-//! A visitor appears where their walk is at that hour, walks the town's pavement to the door of where they go, and is let in there.
-//! Nothing is stored: the same number at the same day and hour is the same walk every time.
+//! A visitor appears where their walk is at that hour, walks the town's pavement to the door of where they go, and goes in there.
+//! A resident who has just come out of their door appears in the doorway and walks out of it. Nothing is stored: the same number at
+//! the same day and hour is the same walk every time.
 
 use crate::{
     day::{Where, where_is},
@@ -11,53 +12,87 @@ use crate::{
 };
 use glam::Vec2;
 use oc_people::{population::Visitor, streets::Streets};
+use std::collections::HashMap;
 
 /// The town the game's streets are: Port Wren, the first in the city data.
 const GAME_TOWN: usize = 0;
 /// How far from the player residents are looked for.
 pub const RING: f32 = 95.0;
+/// Within this many metres of their door, a walker has only just come out of it.
+const OUT: f32 = 2.5;
+/// How many minutes ahead a frightened visitor is looked for on their way.
+const AHEAD: u32 = 120;
 
 /// The residents' feed for the street: who is walking near the player at the city's day and hour.
 pub struct Residents {
     pub lives: Lives,
     near: Near,
+    /// Each place's door in the city: the point outside it and the point inside. Places without one are not in it.
+    pub doors: HashMap<u32, (Vec2, Vec2)>,
     /// The last question asked: where the player was, the day and the hour.
     pub last: Option<(Vec2, u32, f32)>,
 }
 
 impl Residents {
     pub fn new(lives: Lives) -> Residents {
-        Residents { lives, near: Near::new(), last: None }
+        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None }
     }
 
-    /// The residents who are out of doors near `centre` and not standing at a door: on their way.
-    fn walking(&mut self, centre: Vec2, day: u32, hour: f32) -> Vec<(u32, Vec2, u32)> {
+    /// The residents out of doors near `centre`, not standing at a door: (number, where, walking from, walking to, metres along).
+    fn walking(&mut self, centre: Vec2, day: u32, hour: f32) -> Vec<(u32, Vec2, u32, u32, f32)> {
         let numbers = self.near.near_point(&self.lives, centre, RING, day, hour);
         numbers
             .into_iter()
             .filter_map(|n| match where_is(&self.lives, &self.lives.resident(n), day, hour) {
-                Where::Walking { to, at, .. } => Some((n, at, to)),
+                Where::Walking { from, to, at, along, .. } => Some((n, at, from, to, along)),
                 _ => None,
             })
             .collect()
+    }
+
+    /// The visitor for a walker, if their walk is on the game's streets.
+    fn visitor(&self, streets: &Streets, n: u32, at: Vec2, from: u32, to: u32, along: f32) -> Option<Visitor> {
+        let dest = self.lives.place(to);
+        if dest.town != GAME_TOWN {
+            return None;
+        }
+        let seed = roll(self.lives.seed, n, salt::LOOK);
+        // Just out of their door: they start inside it, come out, and walk on from the pavement of the house.
+        if let Some(&(_, inside)) = self.doors.get(&from) {
+            let origin = self.lives.place(from);
+            if along <= OUT && origin.town == GAME_TOWN {
+                let route = self.lives.town(from).links(origin.node, dest.node).filter(|r| !r.is_empty())?;
+                return Some(Visitor { number: n, seed, at: inside, route, door: Some(self.doors[&from]), leaving: true });
+            }
+        }
+        let route = route(&self.lives, streets, at, dest)?;
+        Some(Visitor { number: n, seed, at, route, door: self.doors.get(&to).copied(), leaving: false })
     }
 }
 
 impl oc_people::population::Feed for Residents {
     fn visitors(&mut self, streets: &Streets, centre: Vec2, day: u32, hour: f32) -> Vec<Visitor> {
         self.last = Some((centre, day, hour));
-        let mut out = Vec::new();
-        for (number, at, to) in self.walking(centre, day, hour) {
-            let dest = self.lives.place(to);
-            if dest.town != GAME_TOWN {
-                continue;
+        let walking = self.walking(centre, day, hour);
+        walking.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, n, at, from, to, along)).collect()
+    }
+
+    fn way_on(&mut self, streets: &Streets, number: u32, at: Vec2, day: u32, hour: f32) -> Option<Visitor> {
+        // Where their day takes them next: the walk they are on, or the first one that starts within the hour and a bit.
+        let next = (0..=AHEAD).find_map(|k| {
+            let h = hour + k as f32 / 60.0;
+            match where_is(&self.lives, &self.lives.resident(number), day, h) {
+                Where::Walking { to, .. } => Some(to),
+                _ => None,
             }
-            if let Some(route) = route(&self.lives, streets, at, dest) {
-                let seed = roll(self.lives.town(to).seed, number, salt::LOOK);
-                out.push(Visitor { number, seed, at, route });
-            }
+        })?;
+        let dest = self.lives.place(next);
+        if dest.town != GAME_TOWN {
+            return None;
         }
-        out
+        let route = route(&self.lives, streets, at, dest)?;
+        let seed = roll(self.lives.seed, number, salt::LOOK);
+        Some(Visitor { number, seed, at, route, door: self.doors.get(&next).copied(), leaving: false })
     }
 }
 

@@ -264,7 +264,7 @@ fn newcomer(crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, all: &[Prize
             if open {
                 let seed = (luck.unit() * 16_777_216.0) as u32;
                 let (link, yaw) = if step > 0.0 { (id ^ 1, yaw_of(-link.way)) } else { (id, yaw_of(link.way)) };
-                return Some(Birth { seed, criminal: true, at, y, yaw, link, jogs: false, plays: None, visitor: None, route: Vec::new() });
+                return Some(Birth { seed, criminal: true, at, y, yaw, link, jogs: false, plays: None, visit: None });
             }
         }
     }
