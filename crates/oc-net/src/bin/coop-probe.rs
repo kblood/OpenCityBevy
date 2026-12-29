@@ -99,7 +99,7 @@ fn start(options: Res<Options>, mut open: MessageWriter<Open>, mut join: Message
 
 /// Where mirror `i` of player `maker` is at time `t`: walkers at 1.4 m/s and, every fourth, a car at 12 m/s.
 fn walk(maker: u8, i: u32, t: f64) -> Place {
-    let car = i % 4 == 0;
+    let car = i.is_multiple_of(4);
     let speed = if car { 12.0 } else { 1.4 };
     let round = 3.0 + (i % 20) as f32;
     let angle = (t as f32 * speed / round) + i as f32;
