@@ -1,10 +1,13 @@
 //! Goes through the pad's effects, two seconds each, with the name of each in the console, then leaves the pad at rest.
 //! Run it with a DualSense plugged in: `cargo run -p oc-dualsense --example feel --features hid`.
-//! It stops by itself after about twenty seconds whatever happens, and it writes to nothing but a DualSense.
+//! It stops by itself after about forty seconds whatever happens, and it writes to nothing but a DualSense.
+//! The engine, the passing lorry and the gun go through the fine-haptics mixer, as plain motors: the voice coils need the sound device,
+//! which the game opens and this example does not.
 
 use oc_dualsense::{
     device::Pad,
     feel::{Hand, Level, Pulse, Scene, Weapon, output},
+    haptic::{self, Engine, Passing, World, limit, raw, scaled},
     report::Output,
     trigger::Trigger,
 };
@@ -14,8 +17,14 @@ use std::{
 };
 
 /// The whole run may not take longer than this.
-const LIMIT: Duration = Duration::from_secs(20);
+const LIMIT: Duration = Duration::from_secs(40);
 const STEP: Duration = Duration::from_secs(2);
+
+/// The world as the mixer hears it, as plain motors (the Bluetooth way), at the full controller feel.
+fn mixed(w: &World) -> Output {
+    let (weak, strong) = haptic::motors(&scaled(limit(raw(w)), 1.0));
+    Output { weak, strong, ..Output::REST }
+}
 
 fn main() {
     let mut pad = Pad::open();
@@ -45,6 +54,27 @@ fn main() {
         ("weak motor: a shot from a pistol", Output { weak: 51, strong: 115, ..Output::REST }),
         ("strong motor: a crash", Output { weak: 120, strong: 200, ..Output::REST }),
         ("both motors: a heartbeat at low health", Output { weak: 20, strong: 80, ..Output::REST }),
+        (
+            "engine idling (the mixer, as motors)",
+            mixed(&World { engine: Some(Engine { revs: 0.05, load: 0.1, ..Engine::default() }), ..World::default() }),
+        ),
+        (
+            "engine at the top, under load",
+            mixed(&World { engine: Some(Engine { revs: 1.0, load: 1.0, ..Engine::default() }), ..World::default() }),
+        ),
+        (
+            "engine hurt and stumbling on the last of the fuel",
+            mixed(&World { engine: Some(Engine { revs: 0.5, load: 0.6, damage: 0.8, low_fuel: true, shift: 0.0 }), ..World::default() }),
+        ),
+        (
+            "a lorry passing on the right, 3 metres off at 15 metres a second",
+            mixed(&World { passing: Some(Passing { distance: 3.0, speed: 15.0, heavy: true, lateral: 6.0 }), ..World::default() }),
+        ),
+        (
+            "a car passing on the left, 5 metres off",
+            mixed(&World { passing: Some(Passing { distance: 5.0, speed: 12.0, heavy: false, lateral: -5.0 }), ..World::default() }),
+        ),
+        ("a shotgun's shot, at the same moment as its click", mixed(&World { shot: 1.0, ..World::default() })),
     ];
     for (name, o) in steps {
         if started.elapsed() > LIMIT {
@@ -58,7 +88,7 @@ fn main() {
     // One step through the game's own feel function, the way the game sends it.
     let scene = Scene { hand: Some(Hand { weapon: Some(Weapon::Pistol), loaded: 6 }), health: 1.0, ..Scene::default() };
     println!("a pistol in the hand, loaded: the feel as the game would send it");
-    pad.set(output(&scene, Level::Full, true, true, &[(Pulse { weak: 0.2, strong: 0.45, seconds: 0.07 }, 0.0)], 0.01));
+    pad.set(output(&scene, Level::Full, true, true, &[(Pulse { weak: 0.2, strong: 0.45, seconds: 0.07 }, 0.0)], 0.01, 1.0));
     thread::sleep(STEP);
     println!("Done: the pad goes back to rest, with its own lights.");
     pad.set(Output::REST);

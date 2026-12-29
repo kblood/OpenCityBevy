@@ -95,7 +95,10 @@ which hands the light bar and the player lights back to the pad's own state. We 
 - **What it would take:** an audio output to the pad's own USB audio device (the one Windows lists for the controller), at 48 kHz,
   with the rear channels carrying the haptic signal; a filter that takes the bass and the impacts out of the game's own sound
   effects (bevy_audio/cpal can open a named device); a mapping from game events to those samples; and a way to switch it off when
-  the motors are in use (`0x02` above). That is a sound project of its own. **Not started.**
+  the motors are in use (`0x02` above).
+- **Status:** the mixer is built as pure functions in `crates/oc-dualsense/src/haptic.rs` (see "The mixer" below). The sound
+  device is **not** built: nothing opens a 4-channel output yet, and the channel numbers for the coils are not verified. Until it is,
+  the mixer runs as plain motors (the Bluetooth way), which is what `examples/feel` plays.
 
 ### HID crate and licences
 
@@ -158,8 +161,8 @@ tested; "wired" means the game sends it now.
 |---|---|---|---|
 | Gun on foot, trigger | Click at zones 3 to 7; strength 4 pistol, 5 rifle, 7 shotgun (light: at most 3) | A gun has a point where it fires; the click marks it. | Built and wired |
 | Gun, empty magazine | Trigger loose | Nothing pushes back on an empty gun. | Built and wired |
-| Shot | Short motor kick: pistol 0.45 strong for 0.07 s; shotgun 0.9 for 0.16 s | The kick is the shot, heavier for heavier guns. | Built and wired |
-| Automatic fire pulses | A vibration at the fire rate | The rate of each weapon is not in the game's data yet. | Not done |
+| Shot | Short motor kick at the moment of the shot: pistol 0.45 strong for 0.07 s; shotgun 0.9 for 0.16 s | The kick is the shot, heavier for heavier guns. | Built and wired |
+| Automatic fire | A buzz (zone 3, amplitude 4, 20 hertz) instead of a click; a light kick each shot (0.3 strong, 0.05 s) | A machine gun does not click; it buzzes while the trigger is held. | Built; not wired to the game's rate of fire |
 | Bare hands, smoke, flare | Nothing | They are not weapons. | Built and wired |
 | Accelerator | Light spring from zone 6, strength 2 | A springy pedal says "this is the throttle". | Built and wired |
 | Accelerator at the limiter | Heavier | The speed is not on the car component yet. | Not done |
@@ -170,13 +173,41 @@ tested; "wired" means the game sends it now.
 | Kerb, grass, gravel | Rumble | Ground under the wheels. | Not done: no surface data reaches the pad yet |
 | Crash | Motor, as before (same thresholds) | The existing hit feel, now through the pad's own motors. | Built and wired |
 | Boat, plane, horse, bicycle | Something simple | Each has its own feel. | Not done |
+| Engine, passing lorry or car, road, train, helicopter, thunder, blast, footsteps (fine haptics) | A low tone in the voice coils, levels from the game (see "The mixer") | Hands and ears agree: the engine uses the same revs and load as oc-sound. | Mixer built; the sound device and the game wiring are not done |
+| Controller feel (setting, 0 to 100 per cent) | Scales every motor, trigger and haptic level; never the light | Some pads are too much; the slider is the way to turn it down. | Built and wired |
 | Heartbeat when badly hurt | Two thumps per beat, faster and stronger the lower the health; silent above 30 per cent | A pulse tells the player they are losing. | Built and wired |
 | Police light | Red and blue, one flash each per second at most; normal when "Less flashing" is on | Wanted and seen by police. | Built and wired |
 | Normal light | Blue (player 1), with the middle light | The colour a pad has by default. | Built and wired |
 
+### The mixer (`haptic.rs`)
+
+The fine haptics are a small mixer, written as pure functions so that each rule has a test:
+
+- **Levels from the game, not from the finished mix.** A `World` holds plain numbers: the player's engine (revs 0 to 1, load,
+  damage, low fuel, a gear change), the road speed, the nearest passing vehicle (distance, speed, heavy or not, sideways distance),
+  a train, a helicopter, thunder, a blast (distance and size), the player's shot and crash, and a footstep.
+- **Engine.** The tone runs from 24 Hz at idle to 64 Hz at the top, the same revs as oc-sound's engine (idle to top, load
+  smoothed). The two sides are tuned 4 per cent apart. Damage adds a rough buzz at 2.3 times the tone; a low tank makes it
+  stumble 2.5 times a second.
+- **Passing vehicles.** A soft swell that moves to the side it passes on, by equal-power pan (sideways distance over 10 metres,
+  clamped). Louder when near and fast; a lorry gives about twice a car.
+- **Road.** Faint smoothed noise that grows with speed up to 20 metres a second, then stops.
+- **Far things.** A train (60 metres scale), a helicopter (120 metres) and thunder: a low beat under everything.
+- **Impacts.** Shots, crashes and blasts; a blast falls off with distance over 6 metres. Footsteps are capped at 0.08.
+- **Limit.** Impacts are never ducked; they push the engine down by up to 40 per cent and the traffic and far things by 60.
+  Ceilings: impact 1.0, engine 0.8, traffic 0.5, steps 0.08. So a shot is above the engine and the engine above the traffic.
+- **Controller feel** (0 to 100 per cent) multiplies every gain after the limit, so the order is kept at every setting.
+- **Bluetooth.** The same mix as two motors: the weak (light) motor takes the engine (0.6), the road, the traffic and the steps;
+  the strong (heavy) motor takes the impacts, the far things and half the engine. That is the honest limit: over Bluetooth the
+  voice coils are not reachable from Windows, so the feel is the plain rumble with the same levels.
+- **Voice coils.** The mixer renders stereo samples at 48 kHz for the left and right coil. Which channels of the pad's audio device
+  are the coils is **not verified**; the mapping is not in the code yet.
+
 ## 4. Tests
 
-- `cargo test -p oc-dualsense --all-features`: the CRC against its standard check value, the USB and Bluetooth reports byte by byte
+- `cargo test -p oc-dualsense --features hid`: 31 tests. The mixer: silence with nothing going on, the engine following revs and load,
+  the two sides differing, damage roughness, the low-tank stumble, lorry over car, nearer over farther, the swell on the right side
+  for a pass on the right, blast near over far, the limit order, the feel slider scaling and zero, the Bluetooth motors. The CRC against its standard check value, the USB and Bluetooth reports byte by byte
   (including the sequence wrap and the CRC), each trigger effect byte by byte, the feel rules (gun, empty magazine, car states,
   Light, heartbeat rate, police flash limit, pulse timing), and the device filter.
 - These prove the bytes match what we wrote down. They do not prove the pad reads them the same way. That needs a DualSense.
@@ -188,7 +219,7 @@ cargo run -p oc-dualsense --example feel --features hid
 ```
 
 It finds a pad (or says there is none), then goes through the light bar, the triggers and the motors, two seconds each, with
-each step's name in the console, and ends at rest. It runs for at most about twenty seconds. It writes to nothing but a DualSense.
+each step's name in the console, and ends at rest. It runs for at most about forty seconds; the engine, a passing lorry or car, and the shotgun's shot go through the mixer as plain motors. It writes to nothing but a DualSense.
 
 ## Not felt yet
 

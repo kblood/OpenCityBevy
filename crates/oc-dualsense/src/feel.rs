@@ -22,6 +22,8 @@ pub enum Weapon {
     Pistol,
     Rifle,
     Shotgun,
+    /// Fires for as long as the trigger is held: no click, a buzz at the rate of fire instead.
+    Automatic,
 }
 
 impl Weapon {
@@ -30,26 +32,29 @@ impl Weapon {
         match id {
             "" | "smoke" | "flare" => None,
             id if id.contains("shot") => Some(Weapon::Shotgun),
+            id if id.contains("auto") || id.contains("machine") || id.contains("lmg") => Some(Weapon::Automatic),
             id if id.contains("rifle") || id.contains("carbine") || id.contains("smg") => Some(Weapon::Rifle),
             _ => Some(Weapon::Pistol),
         }
     }
 
-    /// The click's strength, 1 to 8.
+    /// The click's strength, 1 to 8. The automatic has no click: it buzzes (see `triggers`).
     fn click(self) -> u8 {
         match self {
-            Weapon::Pistol => 4,
+            Weapon::Pistol | Weapon::Automatic => 4,
             Weapon::Rifle => 5,
             Weapon::Shotgun => 7,
         }
     }
 
-    /// The kick of one shot in the hand: weak and strong motor (0 to 1), and seconds.
+    /// The kick of one shot in the hand: weak and strong motor (0 to 1), and seconds. Each shot is a thump in the grip, at the
+    /// moment of the shot.
     pub fn kick(self) -> Pulse {
         match self {
             Weapon::Pistol => Pulse { weak: 0.2, strong: 0.45, seconds: 0.07 },
             Weapon::Rifle => Pulse { weak: 0.25, strong: 0.55, seconds: 0.08 },
             Weapon::Shotgun => Pulse { weak: 0.4, strong: 0.9, seconds: 0.16 },
+            Weapon::Automatic => Pulse { weak: 0.15, strong: 0.3, seconds: 0.05 },
         }
     }
 }
@@ -118,7 +123,11 @@ pub fn triggers(scene: &Scene, level: Level) -> (Trigger, Trigger) {
         ),
         (Some(Hand { weapon: Some(w), loaded }), None) => {
             // An empty magazine is slack: the trigger goes loose, as a gun does when it clicks on nothing.
-            let right = if loaded == 0 { Trigger::Off } else { Trigger::Weapon { start: 3, end: 7, strength: w.click() } };
+            let right = match (loaded, w) {
+                (0, _) => Trigger::Off,
+                (_, Weapon::Automatic) => Trigger::Vibration { zone: 3, amplitude: 4, frequency: 20 },
+                _ => Trigger::Weapon { start: 3, end: 7, strength: w.click() },
+            };
             (right, Trigger::Off)
         }
         _ => (Trigger::Off, Trigger::Off),
@@ -134,6 +143,7 @@ fn soften(t: Trigger) -> Trigger {
     match t {
         Trigger::Feedback { zone, strength } => Trigger::Feedback { zone, strength: strength.min(2) },
         Trigger::Weapon { start, end, strength } => Trigger::Weapon { start, end, strength: strength.min(3) },
+        Trigger::Vibration { zone, amplitude, frequency } => Trigger::Vibration { zone, amplitude: amplitude.min(2), frequency },
         other => other,
     }
 }
@@ -170,20 +180,36 @@ pub fn light(scene: &Scene, flashing_allowed: bool, now: f32) -> [u8; 3] {
     }
 }
 
-/// The whole output for this moment. `light_on` is the setting "Controller light"; off keeps the light normal.
-pub fn output(scene: &Scene, level: Level, light_on: bool, flashing_allowed: bool, pulses: &[(Pulse, f32)], now: f32) -> Output {
+/// The whole output for this moment. `light_on` is the setting "Controller light"; off keeps the light normal. `feel` is the
+/// setting "Controller feel", 0 to 1: it scales the motors and the trigger effects, and not the light.
+pub fn output(scene: &Scene, level: Level, light_on: bool, flashing_allowed: bool, pulses: &[(Pulse, f32)], now: f32, feel: f32) -> Output {
+    let k = feel.clamp(0.0, 1.0);
     let (right, left) = triggers(scene, level);
     let (mut weak, mut strong) = motors(pulses, now);
     let (w, s) = heartbeat(scene.health, now);
     weak = weak.max(w);
     strong = strong.max(s);
     Output {
-        weak,
-        strong,
-        right,
-        left,
+        weak: (weak as f32 * k).round() as u8,
+        strong: (strong as f32 * k).round() as u8,
+        right: scale_trigger(right, k),
+        left: scale_trigger(left, k),
         light: light_on.then(|| light(scene, flashing_allowed, now)),
         players: light_on.then_some(NORMAL_PLAYERS),
+    }
+}
+
+/// A trigger effect at `k` of its strength: at 0 it is off, and any other effect keeps at least strength 1 so that it is felt.
+fn scale_trigger(t: Trigger, k: f32) -> Trigger {
+    if k <= 0.0 {
+        return Trigger::Off;
+    }
+    let s = |v: u8| ((v as f32 * k).round() as u8).max(1);
+    match t {
+        Trigger::Feedback { zone, strength } => Trigger::Feedback { zone, strength: s(strength) },
+        Trigger::Weapon { start, end, strength } => Trigger::Weapon { start, end, strength: s(strength) },
+        Trigger::Vibration { zone, amplitude, frequency } => Trigger::Vibration { zone, amplitude: s(amplitude), frequency },
+        Trigger::Off => Trigger::Off,
     }
 }
 
@@ -214,6 +240,17 @@ mod tests {
         let (accelerator, brake) = triggers(&car(0.0, 0.0, false, false), Level::Full);
         assert!(matches!(accelerator, Trigger::Feedback { strength: 2, .. }));
         assert!(matches!(brake, Trigger::Feedback { strength: 4, .. }));
+    }
+
+    #[test]
+    fn an_automatic_buzzes_instead_of_clicking_and_each_kind_kicks_differently() {
+        assert_eq!(Weapon::of("machine_gun"), Some(Weapon::Automatic));
+        assert_eq!(Weapon::of("autorifle"), Some(Weapon::Automatic));
+        assert_eq!(Weapon::of("rifle"), Some(Weapon::Rifle));
+        assert!(matches!(triggers(&foot(Some(Weapon::Automatic), 30), Level::Full).0, Trigger::Vibration { .. }));
+        assert!(matches!(triggers(&foot(Some(Weapon::Automatic), 30), Level::Light).0, Trigger::Vibration { amplitude: 2, .. }));
+        let kicks = [Weapon::Pistol, Weapon::Rifle, Weapon::Shotgun, Weapon::Automatic].map(|w| w.kick().strong);
+        assert!(kicks[2] > kicks[1] && kicks[1] > kicks[0] && kicks[0] > kicks[3], "shotgun > rifle > pistol > automatic");
     }
 
     #[test]
@@ -269,12 +306,25 @@ mod tests {
 
     #[test]
     fn output_is_rest_when_nothing_is_going_on_and_the_light_is_handed_back_when_its_setting_is_off() {
-        let o = output(&Scene { health: 1.0, ..Scene::default() }, Level::Full, true, true, &[], 3.0);
+        let o = output(&Scene { health: 1.0, ..Scene::default() }, Level::Full, true, true, &[], 3.0, 1.0);
         assert_eq!((o.weak, o.strong, o.right, o.left), (0, 0, Trigger::Off, Trigger::Off));
         assert_eq!(o.light, Some(NORMAL_LIGHT));
         let wanted = Scene { wanted: true, health: 1.0, ..Scene::default() };
-        let off = output(&wanted, Level::Full, false, true, &[], 0.1);
+        let off = output(&wanted, Level::Full, false, true, &[], 0.1, 1.0);
         assert_eq!((off.light, off.players), (None, None));
-        assert_eq!(Output::REST, output(&Scene { health: 1.0, ..Scene::default() }, Level::Off, false, true, &[], 3.0));
+        assert_eq!(Output::REST, output(&Scene { health: 1.0, ..Scene::default() }, Level::Off, false, true, &[], 3.0, 1.0));
+    }
+
+    #[test]
+    fn controller_feel_scales_the_motors_and_the_triggers_and_zero_is_rest() {
+        let wanted = Scene { hand: Some(Hand { weapon: Some(Weapon::Shotgun), loaded: 4 }), wanted: true, health: 1.0, drive: None };
+        let shot = [(Weapon::Shotgun.kick(), 0.0)];
+        let full = output(&wanted, Level::Full, true, true, &shot, 0.05, 1.0);
+        let half = output(&wanted, Level::Full, true, true, &shot, 0.05, 0.5);
+        assert!(half.strong < full.strong && half.strong > 0, "half the thump");
+        assert!(matches!(half.right, Trigger::Weapon { strength: 4, .. }), "half the click, at least 1");
+        assert_eq!(half.light, full.light, "the light is not feel");
+        let none = output(&wanted, Level::Full, true, true, &shot, 0.05, 0.0);
+        assert_eq!((none.weak, none.strong, none.right, none.left), (0, 0, Trigger::Off, Trigger::Off));
     }
 }

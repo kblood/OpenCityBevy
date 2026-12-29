@@ -9,6 +9,7 @@
 //! The layouts and the sources are in `docs/DUALSENSE.md`.
 
 pub mod feel;
+pub mod haptic;
 pub mod report;
 pub mod trigger;
 

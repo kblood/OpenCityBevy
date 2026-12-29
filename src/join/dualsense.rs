@@ -107,7 +107,7 @@ pub fn drive(
         });
         let health = healths.get(game.me).map(|h| if h.full > 0.0 { (h.now / h.full).clamp(0.0, 1.0) } else { 1.0 }).unwrap_or(1.0);
         let scene = Scene { hand, drive, health, wanted: wanted.is_some_and(|w| w.stars > 0 && w.seen) };
-        feel::output(&scene, level, settings.controller_light, !settings.no_flash, &shakes.0, now)
+        feel::output(&scene, level, settings.controller_light, !settings.no_flash, &shakes.0, now, settings.feel as f32 / 10.0)
     };
     pad.0.set(output);
 }

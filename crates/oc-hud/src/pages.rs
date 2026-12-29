@@ -155,6 +155,7 @@ enum Set {
     Rumble,
     Adaptive,
     ControllerLight,
+    Feel,
     ToggleRun,
     ToggleAim,
     ToggleCrouch,
@@ -176,7 +177,7 @@ enum Set {
     Snow,
     Replays,
 }
-const SETS: [Set; 40] = [
+const SETS: [Set; 41] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -197,6 +198,7 @@ const SETS: [Set; 40] = [
     Set::Rumble,
     Set::Adaptive,
     Set::ControllerLight,
+    Set::Feel,
     Set::ToggleRun,
     Set::ToggleAim,
     Set::ToggleCrouch,
@@ -843,6 +845,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Rumble => ("Gamepad shakes", on(s.rumble), None),
         Set::Adaptive => ("Adaptive triggers", ADAPTIVE[s.adaptive].into(), None),
         Set::ControllerLight => ("Controller light", on(s.controller_light), None),
+        Set::Feel => ("Controller feel", String::new(), Some(s.feel as f32 / 10.0)),
         Set::ToggleRun => ("Run", toggle(s.toggle_run), None),
         Set::ToggleAim => ("Aim", toggle(s.toggle_aim), None),
         Set::ToggleCrouch => ("Crouch", toggle(s.toggle_crouch), None),
@@ -912,6 +915,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Rumble => flip(&mut s.rumble, step),
         Set::Adaptive => pick(&mut s.adaptive, step, ADAPTIVE.len()),
         Set::ControllerLight => flip(&mut s.controller_light, step),
+        Set::Feel => slide(&mut s.feel, step, 0, 10),
         Set::ToggleRun => flip(&mut s.toggle_run, step),
         Set::ToggleAim => flip(&mut s.toggle_aim, step),
         Set::ToggleCrouch => flip(&mut s.toggle_crouch, step),

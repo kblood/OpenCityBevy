@@ -81,6 +81,8 @@ pub struct Settings {
     pub adaptive: usize,
     /// The DualSense's light bar and player lights show the police and the normal colour. Off hands them back to the pad.
     pub controller_light: bool,
+    /// "Controller feel", 0 to 10 (0 to 100 per cent): scales the pad's motors and trigger effects, all of them.
+    pub feel: u8,
     /// One press starts running, aiming or crouching, and the next ends it; otherwise the key is held.
     pub toggle_run: bool,
     pub toggle_aim: bool,
@@ -149,6 +151,7 @@ impl Default for Settings {
             rumble: true,
             adaptive: 1,
             controller_light: true,
+            feel: 10,
             locks: 0,
             toggle_run: false,
             toggle_aim: false,
