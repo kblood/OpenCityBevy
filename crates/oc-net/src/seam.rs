@@ -1,7 +1,7 @@
 //! Between the wire and the game. The wire (feature `wire`) carries these; the rest of the game never names the network library, and
 //! every other part can be tested with nothing but these messages.
 
-use crate::protocol::{Friend, Word};
+use crate::protocol::{Friend, NetId, Word};
 use bevy::prelude::*;
 
 /// What this program is just now. Written by the wire; everybody may ask it, also in run conditions: [`alone`], [`host`], [`guest`].
@@ -26,6 +26,11 @@ pub fn guest(side: Option<Res<Side>>) -> bool {
 /// Everybody who plays, the host first. Written by the wire on every machine.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Friends(pub Vec<Friend>);
+
+/// On a game entity (a person or a vehicle, not its mirror) that has a number. The mirrors write it on what is kept here, the puppets
+/// on the others'; words that name a thing are turned into entities by it. Who keeps it is [`crate::protocol::Kept`] on the mirror.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Numbered(pub NetId);
 
 // ---- requests to the wire ------------------------------------------------------------------------------------------------
 
