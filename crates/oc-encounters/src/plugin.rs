@@ -281,6 +281,10 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
             g.why.nowhere += 1;
             return;
         };
+        // What comes by itself comes on the machine of whoever stands nearest.
+        if forced.is_none() && !Turf::fills_flat(st.turf.as_deref(), spot.at) {
+            continue;
+        }
         // The one they came for may live in another part of the town.
         if forced.is_none() && !rule.in_district(ways.district(spot.at)) {
             continue;

@@ -24,7 +24,7 @@ pub fn wakes(grade: u8) -> f64 {
 }
 pub const REPORTS: f64 = 10.0;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Tracker {
     #[default]
     None,
@@ -56,7 +56,7 @@ impl Tracker {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Guard {
     pub grade: u8,
     pub locked: bool,

@@ -85,5 +85,7 @@ impl Plugin for SystemsPlugin {
             app.add_message::<oc_contract::Dirty>().add_message::<oc_contract::Heat>().add_message::<oc_contract::BagAction>();
         }
         add!(oc_rewatch::plugin::RewatchPlugin);
+        // Playing together comes last, so that it changes nothing in the order of the others.
+        add!(crate::net::NetPlugin);
     }
 }

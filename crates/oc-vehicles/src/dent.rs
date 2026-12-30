@@ -35,7 +35,7 @@ pub fn face(facts: &Facts, p: Vec3) -> (Vec3, Vec3) {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Dent {
     /// Where, in the vehicle's frame.
     pub at: Vec3,

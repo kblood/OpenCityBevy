@@ -70,7 +70,7 @@ pub(super) fn park(
     mut commands: Commands,
     mut kerbs: ResMut<Kerbs>,
     (on, clock, town, garaged): (Res<ParkCars>, Res<Clock>, Res<Town>, Res<Garaged>),
-    (view, plenty): (Option<Res<View>>, Option<Res<Plenty>>),
+    (view, plenty, turf): (Option<Res<View>>, Option<Res<Plenty>>, Option<Res<Turf>>),
     player: Query<&Body, With<Player>>,
     parked: Query<Standing, Without<Blare>>,
     cars: Query<&Body, With<Vehicle>>,
@@ -99,10 +99,22 @@ pub(super) fn park(
             && p.slot % TURNS == kerbs.turn
             && !parking::used(p.slot, share)
             && away.is_some_and(|at| at.distance(me) > GO_FROM && unseen(view.as_deref(), &town, at));
-        if far || spare {
+        // Two machines may each have made the car of one place. A nearer friend's machine keeps its own, and the copy here goes where
+        // nobody sees it go: unseen, or behind their like copy in the very same spot.
+        let theirs = away.is_some_and(|at| {
+            let slot = SLOTS[p.slot].at;
+            turf.is_some()
+                && !Turf::fills_flat(turf.as_deref(), slot)
+                && at.distance(slot) < 0.5
+                && (unseen(view.as_deref(), &town, at) || cars.iter().filter(|b| flat(b.at).distance(at) < 0.5).count() > 1)
+        });
+        if far || spare || theirs {
             commands.entity(entity).despawn();
         }
-        if spare {
+        if theirs {
+            kerbs.decided.remove(&p.slot);
+            kerbs.waiting.insert(p.slot);
+        } else if spare {
             kerbs.decided.remove(&p.slot);
             gone += 1;
         } else if !far {
@@ -112,10 +124,17 @@ pub(super) fn park(
     kerbs.decided.retain(|&i| SLOTS[i].at.distance(me) < NEAR + HYSTERESIS);
     kerbs.waiting.retain(|&i| SLOTS[i].at.distance(me) < NEAR + HYSTERESIS);
 
+    let ours = |i: usize| Turf::fills_flat(turf.as_deref(), SLOTS[i].at);
+    // What a nearer friend's machine fills comes here later, unseen, if it is ours after all.
+    if turf.as_ref().is_some_and(|t| !t.others.is_empty()) {
+        let near = SLOTS.iter().enumerate().filter(|(i, s)| s.at.distance(me) < NEAR && !kerbs.decided.contains(i) && !ours(*i));
+        kerbs.waiting.extend(near.map(|(i, _)| i));
+    }
     let open = |d: f32, i: usize| {
         let waits = i % TURNS != kerbs.turn && kerbs.waiting.contains(&i);
         d < NEAR && !kerbs.decided.contains(&i) && parking::used(i, share) && !waits
     };
+    let open = |d: f32, i: usize| open(d, i) && ours(i);
     let mut new: Vec<(f32, usize)> = SLOTS.iter().enumerate().map(|(i, s)| (s.at.distance(me), i)).filter(|(d, i)| open(*d, *i)).collect();
     if new.is_empty() {
         return;

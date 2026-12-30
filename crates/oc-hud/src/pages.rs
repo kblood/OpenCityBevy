@@ -5,10 +5,11 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
     canvas::{AMBER, Area, Canvas, DARK, DIM, DIRTY, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
+    party::{self, Field, GIFTS, Party, PartyOrder, PartyState},
     settings::{
         ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES,
     },
-    view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
+    view::{EDGED, Icon, Mark, Search, draw_arrow, draw_friend, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
 };
 use glam::Vec2;
 use std::{fmt, sync::Arc};
@@ -25,6 +26,10 @@ pub enum Page {
     /// The hints seen so far, to be read again.
     Help,
     Map,
+    /// Playing together.
+    Together,
+    /// One of the others, by number.
+    Friend(u8),
 }
 
 /// The settings by what they are about.
@@ -79,6 +84,10 @@ pub enum Do {
     Relearn,
     /// The free camera, while the game stands still.
     Photo,
+    /// Something about playing together.
+    Party(PartyOrder),
+    /// The maps shall mark this friend and follow.
+    GoTo(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +140,28 @@ enum Item {
     Set(Set),
     Bind(usize),
     Defaults,
+    Together,
+    Field(Field),
+    OpenGame,
+    JoinGame,
+    Looking,
+    /// Where friends find this game.
+    Address(usize),
+    /// How friends from elsewhere get in, line by line.
+    Outside(u8),
+    Player(u8),
+    Rule(Rule),
+    Give(u8, i64),
+    GoTo(u8),
+    Leave,
+    Trouble,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rule {
+    Purse,
+    Fire,
+    Mode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -343,6 +374,10 @@ pub struct Pages {
     pub version: String,
     /// What the player uses, for the names of keys and buttons.
     pub side: Side,
+    /// Who plays and on what terms, copied from the game every frame.
+    pub party: Party,
+    /// The text field being written, and what stands in it so far.
+    pub editing: Option<(Field, String)>,
     /// The row picked in the map's list of marks, while the player is in it.
     pub legend: Option<usize>,
     /// The game was asked to save and has not answered.
@@ -357,8 +392,17 @@ pub struct Pages {
 const PHOTO: usize = 2;
 
 impl Pages {
+    /// Somebody else is in the player's own city.
+    fn guests(&self) -> bool {
+        self.party.state == PartyState::Open && self.party.players.iter().any(|p| !p.me)
+    }
+
     pub fn open(&self) -> Option<Page> {
         self.stack.last().map(|s| s.0)
+    }
+    /// Whether the title page lies under whatever is open.
+    pub fn titled(&self) -> bool {
+        self.stack.first().is_some_and(|s| s.0 == Page::Title)
     }
     pub fn show(&mut self, page: Page) {
         self.note.clear();
@@ -376,6 +420,7 @@ impl Pages {
     pub fn close_all(&mut self) {
         self.stack.clear();
         self.capture = None;
+        self.editing = None;
         (self.legend, self.asked) = (None, None);
         self.saving = false;
         self.note.clear();
@@ -411,21 +456,37 @@ impl Pages {
     fn all_items(&self, page: Page, desk: &Desk) -> Vec<Item> {
         match page {
             Page::Title => {
-                vec![Item::Continue, Item::NewGame, Item::Load, Item::Intro, Item::Settings, Item::Controls, Item::Quit]
+                let mut items = vec![Item::Continue, Item::NewGame, Item::Load, Item::Intro, Item::Settings, Item::Controls, Item::Quit];
+                if self.party.available {
+                    items.insert(3, Item::Together);
+                }
+                items
             }
-            Page::Pause => vec![
-                Item::Resume,
-                Item::Map,
-                Item::Photo,
-                Item::Save,
-                Item::Load,
-                Item::Settings,
-                Item::Controls,
-                Item::Record,
-                Item::Help,
-                Item::ToTitle,
-                Item::Quit,
-            ],
+            Page::Pause => {
+                let mut items = vec![
+                    Item::Resume,
+                    Item::Map,
+                    Item::Photo,
+                    Item::Save,
+                    Item::Load,
+                    Item::Settings,
+                    Item::Controls,
+                    Item::Record,
+                    Item::Help,
+                    Item::ToTitle,
+                    Item::Quit,
+                ];
+                if self.party.available {
+                    items.insert(PHOTO + 1, Item::Together);
+                }
+                items
+            }
+            Page::Together => self.together(),
+            Page::Friend(number) => {
+                let gifts = GIFTS.iter().map(|amount| Item::Give(number, *amount));
+                let gifts: Vec<Item> = if self.party.shared_purse { Vec::new() } else { gifts.collect() };
+                gifts.into_iter().chain([Item::GoTo(number), Item::Back]).collect()
+            }
             Page::Load => (0..desk.saves.len()).map(Item::Slot).chain([Item::Back]).collect(),
             Page::Settings => SECTIONS.iter().map(|s| Item::Section(*s)).chain([Item::Defaults, Item::Back]).collect(),
             Page::Section(s) => {
@@ -444,6 +505,84 @@ impl Pages {
         }
     }
 
+    fn together(&self) -> Vec<Item> {
+        let party = &self.party;
+        let rules = [Item::Rule(Rule::Purse), Item::Rule(Rule::Fire), Item::Rule(Rule::Mode)];
+        let others = party.players.iter().filter(|p| !p.me).map(|p| Item::Player(p.number));
+        let trouble = (!party.trouble.is_empty()).then_some(Item::Trouble);
+        let mut items = Vec::new();
+        match party.state {
+            PartyState::Alone => {
+                items.extend([Item::Field(Field::Name), Item::OpenGame, Item::Field(Field::Address), Item::JoinGame]);
+                items.extend(rules);
+                items.extend(trouble);
+            }
+            PartyState::Looking => items.extend([Item::Looking, Item::Leave]),
+            PartyState::Open => {
+                items.extend((0..party.addresses.len()).map(Item::Address));
+                items.extend([Item::Outside(0), Item::Outside(1)]);
+                items.extend(others);
+                items.push(Item::Field(Field::Say));
+                items.extend(rules);
+                items.push(Item::Leave);
+            }
+            PartyState::Joined => {
+                items.extend(others);
+                items.push(Item::Field(Field::Say));
+                items.extend(rules);
+                items.push(Item::Leave);
+            }
+        }
+        items.push(Item::Back);
+        items
+    }
+
+    /// The text being written takes letters; true while it does.
+    pub fn writing(&self) -> Option<Field> {
+        self.editing.as_ref().map(|e| e.0)
+    }
+
+    /// A letter typed, `\u{8}` for the key that takes one back.
+    pub fn type_letter(&mut self, letter: char) {
+        let Some((field, text)) = &mut self.editing else { return };
+        if letter == '\u{8}' {
+            text.pop();
+        } else if field.takes(letter) && text.chars().count() < field.long() {
+            text.push(letter);
+        }
+    }
+
+    /// Up and down turn the last letter, right begins another and left takes one back.
+    fn write_field(&mut self, nav: Nav, desk: &mut Desk) -> Option<Do> {
+        let (field, text) = self.editing.as_mut()?;
+        match nav {
+            Nav::Up | Nav::Down => {
+                let step = if nav == Nav::Up { 1 } else { -1 };
+                let last = text.pop().map_or_else(|| field.turn(' ', step), |c| field.turn(c, step));
+                text.push(last);
+            }
+            Nav::More if text.chars().count() < field.long() => text.push('a'),
+            Nav::Less | Nav::Clear => {
+                text.pop();
+            }
+            Nav::Cancel => self.editing = None,
+            Nav::Accept => {
+                let (field, text) = self.editing.take()?;
+                let text = text.trim().to_owned();
+                match field {
+                    Field::Name if !text.is_empty() => desk.settings.player_name = text,
+                    Field::Name => return None,
+                    Field::Address => desk.settings.join_address = text,
+                    Field::Say if text.is_empty() => return None,
+                    Field::Say => return Some(Do::Party(PartyOrder::Say(text))),
+                }
+                return Some(Do::Changed);
+            }
+            _ => {}
+        }
+        None
+    }
+
     fn row(&self, page: Page, item: Item, desk: &Desk) -> Row {
         let plain = |text: &str| Row { text: text.into(), ..Default::default() };
         let any = desk.saves.iter().any(|s| s.good);
@@ -454,7 +593,7 @@ impl Pages {
                 ..plain("Continue")
             },
             Item::NewGame => plain("New game"),
-            Item::Load => Row { greyed: !any, ..plain("Load game") },
+            Item::Load => Row { greyed: !any || self.party.state == PartyState::Joined || self.guests(), ..plain("Load game") },
             Item::Intro => plain("Watch the intro"),
             Item::Quit => plain("Quit"),
             Item::Slot(i) => {
@@ -464,8 +603,68 @@ impl Pages {
             Item::Back => plain("Back"),
             Item::Resume => plain("Resume"),
             Item::Map => plain("Map"),
-            Item::Photo => plain("Photo mode"),
-            Item::Save => Row { greyed: !desk.no_save.is_empty(), ..plain("Save game") },
+            // The camera stops the city, and friends are walking about in it.
+            Item::Photo => Row { greyed: self.party.live(), ..plain("Photo mode") },
+            Item::Save => Row { greyed: !desk.no_save.is_empty() || self.party.state == PartyState::Joined, ..plain("Save game") },
+            Item::Together => {
+                let right = match self.party.state {
+                    PartyState::Alone => String::new(),
+                    PartyState::Looking => "joining".into(),
+                    _ => format!("{} players", self.party.players.len()),
+                };
+                Row { right, ..plain("Play together") }
+            }
+            Item::Field(field) => {
+                let (text, saved) = match field {
+                    Field::Name => ("Your name", &desk.settings.player_name),
+                    Field::Address => ("Friend's address", &desk.settings.join_address),
+                    Field::Say => ("Say something", &String::new()),
+                };
+                let right = match &self.editing {
+                    Some((f, draft)) if *f == field => format!("{draft}_"),
+                    _ if saved.is_empty() => "-".into(),
+                    _ => saved.clone(),
+                };
+                Row { right, ..plain(text) }
+            }
+            Item::OpenGame => plain("Open my game"),
+            Item::JoinGame => Row { greyed: desk.settings.join_address.is_empty(), ..plain("Join") },
+            Item::Looking => Row { right: desk.settings.join_address.clone(), greyed: true, ..plain("Looking for the game...") },
+            Item::Address(i) => {
+                let text = if i == 0 { "Friends join at" } else { "or" };
+                Row { right: format!("{}:{}", self.party.addresses[i], self.party.port), greyed: true, ..plain(text) }
+            }
+            Item::Outside(line) => {
+                let text = if line == 0 {
+                    format!("Over the internet, open UDP port {}", self.party.port)
+                } else {
+                    "or use a VPN. IPv4 only for now.".into()
+                };
+                Row { greyed: true, ..plain(&text) }
+            }
+            Item::Player(n) => match self.party.player(n) {
+                Some(p) => {
+                    let wanted = if p.stars == 0 { String::new() } else { format!("wanted {} · ", p.stars) };
+                    Row { right: format!("{wanted}{} ms", p.ping), ..plain(&p.name) }
+                }
+                None => Row { greyed: true, ..plain("-") },
+            },
+            Item::Rule(rule) => {
+                let (text, right) = match rule {
+                    Rule::Purse => ("Money", if self.party.shared_purse { "One shared purse" } else { "Each their own" }),
+                    Rule::Fire => ("Friends can hurt each other", if self.party.friendly_fire { "On" } else { "Off" }),
+                    Rule::Mode => ("Game", if self.party.mode.is_empty() { "Free" } else { &self.party.mode }),
+                };
+                Row { right: right.into(), greyed: !self.party.may_choose(), ..plain(text) }
+            }
+            Item::Give(_, amount) => plain(&format!("Give ${amount}")),
+            Item::GoTo(_) => plain("Mark on the map"),
+            Item::Leave => match self.party.state {
+                PartyState::Looking => plain("Stop"),
+                PartyState::Open => plain("Close to friends"),
+                _ => plain("Leave the game"),
+            },
+            Item::Trouble => Row { greyed: true, ..plain(&self.party.trouble) },
             Item::Settings => plain("Settings"),
             Item::Section(s) => plain(s.name()),
             Item::Controls => plain("Controls"),
@@ -520,8 +719,16 @@ impl Pages {
         if !self.note.is_empty() {
             return self.note.clone();
         }
+        if self.open() == Some(Page::Title) && !self.party.trouble.is_empty() {
+            return self.party.trouble.clone();
+        }
         match item {
+            Some(Item::Photo) if self.party.live() => "Not while friends are playing.".into(),
             Some(Item::Photo) => "The city stands still for your picture.".into(),
+            Some(Item::Field(_)) if self.editing.is_some() => "Type, or turn letters with up and down. Right adds one.".into(),
+            Some(Item::Save | Item::Load) if self.party.state == PartyState::Joined => "The host keeps the saved game.".into(),
+            Some(Item::Load) if self.guests() => "No loading while friends are in. Close to friends first.".into(),
+            Some(Item::Rule(_)) if !self.party.may_choose() => "The host chooses.".into(),
             Some(Item::Save) => desk.no_save.into(),
             Some(Item::Set(set)) => set_note(*set).into(),
             Some(Item::Hint(i)) => self.help[*i].1.clone(),
@@ -558,6 +765,8 @@ impl Pages {
             Page::Record => "Statistics",
             Page::Help => "Help",
             Page::Map => "Map",
+            Page::Together => "Play together",
+            Page::Friend(n) => self.party.player(n).map_or("Gone", |p| p.name.as_str()),
         };
         let pad = self.side == Side::Pad;
         let hint = match page {
@@ -621,6 +830,9 @@ impl Pages {
         if page == Page::Map || self.capture.is_some() {
             return None;
         }
+        if self.editing.is_some() {
+            return self.write_field(nav, desk);
+        }
         let items = self.items(page, desk);
         let item = items[chosen.min(items.len() - 1)];
         self.note.clear();
@@ -656,6 +868,7 @@ impl Pages {
             Nav::Less | Nav::More => {
                 let step = if nav == Nav::More { 1 } else { -1 };
                 match item {
+                    Item::Rule(rule) if self.party.may_choose() => self.choose(rule, step > 0),
                     Item::Set(set) => change(set, desk.settings, step).then_some(Do::Changed),
                     Item::Bind(i) => {
                         let column = (step == 1) as usize;
@@ -721,6 +934,43 @@ impl Pages {
                         Some(Do::Changed)
                     }
                     Item::Fact(_) | Item::Hint(_) => None,
+                    Item::Looking | Item::Address(_) | Item::Outside(_) | Item::Trouble => None,
+                    Item::Together => {
+                        self.show(Page::Together);
+                        None
+                    }
+                    Item::Field(field) => {
+                        let saved = match field {
+                            Field::Name => &desk.settings.player_name,
+                            Field::Address => &desk.settings.join_address,
+                            Field::Say => &String::new(),
+                        };
+                        self.editing = Some((field, saved.clone()));
+                        None
+                    }
+                    Item::OpenGame => Some(Do::Party(PartyOrder::Open)),
+                    Item::JoinGame => Some(Do::Party(PartyOrder::Join)),
+                    Item::Leave => Some(Do::Party(PartyOrder::Leave)),
+                    Item::Player(n) => {
+                        self.show(Page::Friend(n));
+                        None
+                    }
+                    Item::Rule(rule) => {
+                        let on = match rule {
+                            Rule::Purse => !self.party.shared_purse,
+                            Rule::Fire => !self.party.friendly_fire,
+                            Rule::Mode => true,
+                        };
+                        self.choose(rule, on)
+                    }
+                    Item::Give(to, amount) => {
+                        self.note = "Sent.".into();
+                        Some(Do::Party(PartyOrder::Give { to, amount }))
+                    }
+                    Item::GoTo(n) => {
+                        self.note = "Marked on the map.".into();
+                        Some(Do::GoTo(n))
+                    }
                     Item::Again => {
                         self.note = "Every hint comes once more.".into();
                         self.help.clear();
@@ -745,6 +995,16 @@ impl Pages {
                     }
                 }
             }
+        }
+    }
+
+    /// A rule of the game, set on (the shared purse, hurting each other) or off; the next game mode either way.
+    fn choose(&self, rule: Rule, on: bool) -> Option<Do> {
+        match rule {
+            Rule::Purse if on != self.party.shared_purse => Some(Do::Party(PartyOrder::SharedPurse(on))),
+            Rule::Fire if on != self.party.friendly_fire => Some(Do::Party(PartyOrder::FriendlyFire(on))),
+            Rule::Mode => Some(Do::Party(PartyOrder::NextMode)),
+            _ => None,
         }
     }
 
@@ -1318,6 +1578,8 @@ pub struct MapShown {
     pub search: Option<Search>,
     /// Ground that belongs to somebody.
     pub grounds: Vec<Search>,
+    /// The others: where, their number and name.
+    pub friends: Vec<(Vec2, u8, String)>,
     /// `Marker, 640 m`.
     pub status: String,
     pub hint: String,
@@ -1512,6 +1774,14 @@ impl MapShown {
         }
         for (x, y, icon) in self.drawn(city, w, h) {
             draw_icon(c, x, y, icon);
+        }
+        for (at, number, name) in &self.friends {
+            let p = flat.dot(*at);
+            let (x, y) = (p.0.round() as i32, p.1.round() as i32);
+            if inside(x - 4, y - 4) && inside(x + 4, y + 4) {
+                draw_friend(c, x, y, *number);
+                c.edged_mid(x, y - 11, name, 1, party::ink(*number));
+            }
         }
         let p = flat.dot(self.player);
         if inside(p.0 as i32 - 6, p.1 as i32 - 6) && inside(p.0 as i32 + 6, p.1 as i32 + 6) {
