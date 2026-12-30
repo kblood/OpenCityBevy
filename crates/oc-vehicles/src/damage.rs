@@ -26,7 +26,7 @@ const FREE_SPEED: f32 = 4.0;
 /// What a shot takes per point it would take from a person: about thirty pistol rounds stop a car.
 const SHOT_SCALE: f32 = 0.0011;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default, serde::Serialize, serde::Deserialize)]
 pub enum Stage {
     #[default]
     Clean,
@@ -45,7 +45,7 @@ pub enum Side {
     Top,
 }
 /// Permanent damage to individual parts. All masks are in model space, independent of how a car is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Breaks {
     /// Seat doors, bonnet, boot and the second rear door, in that order.
     pub loose: u8,
@@ -102,7 +102,7 @@ pub enum News {
     Exploded,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
 pub struct Damage {
     /// 1 new, 0 falls apart. The engine has its own, 0 good to 1 dead.

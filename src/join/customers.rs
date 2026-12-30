@@ -250,7 +250,7 @@ fn unseen(view: &View, at: Vec2) -> bool {
 fn comes(
     mut commands: Commands,
     (mut s, town, clock, rooms, view, goals): (ResMut<Customers>, Res<Town>, Res<Clock>, Res<Rooms>, Res<View>, Goals),
-    player: Query<&Body, With<Player>>,
+    (player, turf): (Query<&Body, With<Player>>, Option<Res<Turf>>),
     people: Query<(&Owner, &Body)>,
     mut make: MessageWriter<MakePerson>,
     mut restored: MessageReader<Restored>,
@@ -297,7 +297,11 @@ fn comes(
         let room = &rooms.0[i];
         let hidden = sudden || d > DRAWN || d > 2.0 && unseen(&view, room.at(0.0, 0.0)) && unseen(&view, room.at(0.0, room.depth() / 2.0));
         // Where the story leads it has its own people.
-        if !hidden || s.parties.iter().any(|p| p.room == i) || marks.iter().any(|m| room.holds(*m)) {
+        if !hidden
+            || !Turf::fills_flat(turf.as_deref(), room.at(0.0, 0.0))
+            || s.parties.iter().any(|p| p.room == i)
+            || marks.iter().any(|m| room.holds(*m))
+        {
             continue;
         }
         let floor = s.floors.entry(i).or_insert_with(|| Floor::of(room, &town.solids));

@@ -46,6 +46,8 @@ pub struct Stage<'w, 's> {
     pub apps: Res<'w, PhoneApps>,
     pub occupied: Res<'w, Occupied>,
     pub lines: Res<'w, StopLines>,
+    /// Only with friends in the city.
+    pub aloud: Option<ResMut<'w, Aloud>>,
     pub caught: Res<'w, Caught>,
     pub filming: Option<Res<'w, Filming>>,
     pub kept: Res<'w, Kept>,
@@ -340,7 +342,11 @@ impl Stage<'_, '_> {
     }
 
     pub fn tell(&mut self, text: impl Into<String>, big: bool) {
-        self.notice.write(Notice { text: text.into(), big, answer: false });
+        let text = text.into();
+        if let Some(aloud) = &mut self.aloud {
+            aloud.0.push((text.clone(), big));
+        }
+        self.notice.write(Notice { text, big, answer: false });
     }
     /// What came of something the player just did.
     pub fn answer(&mut self, text: impl Into<String>, big: bool) {

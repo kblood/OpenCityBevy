@@ -1,0 +1,31 @@
+# Playing together, the guest's half: see coop-host.txt, which is started first.
+title off
+guard
+told a0 90
+friend beside 2
+wait 2
+say b-beside
+friend face 1.5
+shot coop-guest-01-in-the-hosts-city
+
+tap escape
+page 3 paused
+choose play together
+page 3 play together
+reads 30 ann
+shot coop-guest-02-the-terms-are-the-hosts
+tap escape 2
+wait 2
+friend face 1.5
+shot coop-guest-03-friend-in-the-street
+
+tap m
+page 3 map
+wait 0.5
+shot coop-guest-04-friend-on-the-map
+tap escape
+
+# ---- the host closes the game by ending: back to the title page, which says so
+reads 180 closed
+wait 1
+shot coop-guest-05-the-host-has-closed

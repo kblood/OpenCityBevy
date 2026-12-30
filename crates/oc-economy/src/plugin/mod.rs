@@ -106,7 +106,8 @@ impl Plugin for EconomyPlugin {
                 Update,
                 (
                     // A save is written before anything else happens in its frame, and a loaded one is in place for the rest.
-                    (saving::run, estate::restore, pockets::restore, build, estate::marks, estate::days).chain(),
+                    (saving::run, estate::restore, pockets::restore, build, estate::marks, estate::days.run_if(not(oc_net::seam::guest)))
+                        .chain(),
                     counter::keys,
                     counter::open,
                     (pockets::shelves, pockets::eats, pockets::walks_out).chain(),

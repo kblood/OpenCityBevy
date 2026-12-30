@@ -1,0 +1,51 @@
+# Playing together, the host's half. It needs coop-guest.txt running beside it on the same machine, so neither is in list.txt.
+# Start this one first, and the other within half a minute:
+#   opencity-bevy --play scripts/play/coop-host.txt --draw --host --name Ann --limit 300 --out test-results/coop-host
+#   opencity-bevy --play scripts/play/coop-guest.txt --draw --join 127.0.0.1 --name Ben --limit 300 --out test-results/coop-guest
+title off
+guard
+weather clear
+hour 13
+cash 1500
+place 88.97 93 0
+wait 5
+say a0
+told b-beside 60
+
+# ---- the page as it stands once the game is open: where friends join, and the terms
+tap escape
+page 3 paused
+choose play together
+page 3 play together
+reads 10 friends join at
+shot coop-host-01-open
+
+# ---- the friend comes: their row with the ping, and the city goes on behind the page
+reads 120 ben
+shot coop-host-02-friend-in-the-list
+choose ben
+reads 3 give $50
+shot coop-host-03-give-money
+choose mark on the map
+reads 3 marked on the map
+tap escape 3
+wait 2
+friend face 1.5
+shot coop-host-04-friend-in-the-street
+
+tap m
+page 3 map
+wait 0.5
+shot coop-host-05-friend-on-the-map
+tap escape
+
+# ---- the terms changed while playing: both are told
+tap escape
+page 3 paused
+choose play together
+choose friends can hurt each other
+wait 1
+shot coop-host-06-terms-changed
+tap escape 2
+wait 30
+shot coop-host-07-at-the-end

@@ -136,6 +136,7 @@
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
+//! - in a script that is one of two playing together: `say words`, `told word [s]` (waits until the other has said it) and `friend ..` (`play/coop.rs`)
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`,
 //!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `heat n` (so much heat on the hottest criminal place; the rules bring the rest), `hideout clear <id>` (the player has cleared that hideout; its place can be taken over), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
@@ -187,6 +188,7 @@ macro_rules! println {
 mod blocks;
 mod card;
 mod clock;
+mod coop;
 mod custody;
 mod hops;
 mod keys;
@@ -282,6 +284,8 @@ struct Wagon {
     told: bool,
     /// One of the medics', the fire crews' or the tow drivers'.
     sent: bool,
+    /// Another player's machine keeps it.
+    afar: bool,
     /// On its side or roof.
     lies: bool,
     /// Of a two-wheeler.
@@ -1384,7 +1388,8 @@ impl Play {
                     "parked" => {
                         free && !oc_air::spec::IDS.contains(&c.vehicle.model.as_str())
                             && c.velocity.length() < 0.2
-                            && c.motion != Motion::Guided
+                            // What another player's machine keeps is moved from there, standing or not.
+                            && (c.motion != Motion::Guided || c.afar)
                             && c.vehicle.keeper != Keeper::Police
                     }
                     "driven" => (!free || c.motion == Motion::Guided) && c.vehicle.keeper == Keeper::Civilian,
@@ -1756,6 +1761,11 @@ struct Look<'w, 's> {
     tale: story::Tale<'w, 's>,
     desk: custody::Desk<'w, 's>,
     showing: Res<'w, Showing>,
+    /// The other players' figures, and every vehicle with whose it is.
+    friends: Query<'w, 's, (&'static Body, Option<&'static Seated>), (With<oc_net::puppets::FriendName>, Without<Player>)>,
+    owned: Query<'w, 's, (&'static Body, &'static Owner), With<Vehicle>>,
+    side: Res<'w, oc_net::seam::Side>,
+    party: Res<'w, oc_net::seam::Friends>,
     rewatch: Res<'w, oc_rewatch::wants::Showing>,
     tape: Res<'w, oc_rewatch::wants::Taken>,
     films_off: ResMut<'w, FilmsOff>,
@@ -1792,6 +1802,7 @@ struct Send<'w> {
     stills: MessageWriter<'w, Stills>,
     live_film: MessageWriter<'w, LiveFilmOrder>,
     new_game: MessageWriter<'w, NewGame>,
+    party: MessageWriter<'w, oc_hud::party::PartyOrder>,
     plug: pad::Plug<'w>,
 }
 
@@ -1805,6 +1816,7 @@ fn act(
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     (mut meter, mut point): (ResMut<Meter>, ResMut<PointAt>),
+    mut mate: Local<coop::Mate>,
 ) {
     let play = &mut *play;
     if play.done {
@@ -1862,6 +1874,7 @@ fn act(
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
             told: o.0 == oc_missions::plugin::MISSIONS,
             sent: o.0 == oc_rescue::plugin::RESCUE,
+            afar: o.0 == AFAR,
             lies,
             leans: bike.map(|b| lean::Leans { asked: b.asked(), has: b.lean }),
         })
@@ -2334,7 +2347,9 @@ fn act(
                     format!("at {:.1}, car {:?}", w.at(), car.map(|c| (c.vehicle.model.clone(), flat(c.at).round()))),
                 );
             }
-            if play.target.is_none() || (word(1) == "driven" && play.part > 6.0) {
+            // One that is gone, as where another player's machine makes the car of that place, is given up.
+            let gone = play.target.is_some_and(|c| !w.cars.iter().any(|x| x.id == c));
+            if play.target.is_none() || gone || (word(1) == "driven" && play.part > 6.0) {
                 (play.target, play.part) = (play.nearest(&w, word(1)), 0.0);
             }
             play.part += dt;
@@ -2344,6 +2359,14 @@ fn act(
                 done = Some(true);
             }
             if done.is_none() && t > 60.0 {
+                let mut near: Vec<&Wagon> = w.cars.iter().filter(|c| c.at.distance(w.me.at) < 80.0).collect();
+                near.sort_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+                for c in near.into_iter().take(8) {
+                    let crew = c.vehicle.seats.iter().flatten().count();
+                    let (model, far) = (&c.vehicle.model, c.at.distance(w.me.at));
+                    let text = format!("{model} {far:.0} m, {:?}, {:.1} m/s, crew {crew}", c.motion, c.velocity.length());
+                    play.say(w.clock.seconds, text);
+                }
                 done = Some(false);
             }
         }
@@ -3388,6 +3411,53 @@ fn act(
         "sits" => {
             let is = look.sitting.as_ref().is_some_and(|s| s.sits()) != (word(1) == "no");
             done = if is { Some(true) } else { (t > number(2, 4.0)).then_some(false) };
+        }
+        "told" => {
+            // Heard at any time since the script began, so that neither of two has to be there first.
+            let word = word(1).to_lowercase();
+            let is = play.heard.iter().any(|h| h.1.ends_with(&word));
+            done = if is { Some(true) } else { (t > number(2, 60.0)).then_some(false) };
+        }
+        "say" => {
+            let text = line.split_once(' ').map_or("", |(_, text)| text).trim().to_owned();
+            send.party.write(oc_hud::party::PartyOrder::Say(text));
+            done = Some(true);
+        }
+        "friend" => {
+            // Their figure where it is here; far off there is none, and only the place is known.
+            let figure =
+                look.friends.iter().next().map(|(b, s)| coop::Figure { at: b.at, yaw: b.yaw, velocity: b.velocity, car: s.map(|s| s.car) });
+            let mine = match *look.side {
+                oc_net::seam::Side::Guest(n) => n,
+                _ => 0,
+            };
+            let friend = figure.or_else(|| {
+                let other = look.party.0.iter().find(|f| f.number != mine)?;
+                Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None })
+            });
+            let car = friend.and_then(|f| f.car).and_then(|c| w.cars.iter().find(|w| w.id == c));
+            let near = |at: Vec3| at.distance(w.me.at) < 200.0;
+            let seen = coop::Seen {
+                friend,
+                me: w.me.at,
+                my_car: w.me.seated.map(|s| s.car),
+                health: w.me.health,
+                car: car.map(|c| (c.at, c.yaw, c.half.x)),
+                life: (
+                    look.owned.iter().filter(|(b, o)| o.0 == oc_traffic::wants::TRAFFIC && near(b.at)).count(),
+                    w.people.iter().filter(|p| !p.dead && near(p.at)).count(),
+                ),
+            };
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let does = coop::step(&mut mate, &words, &seen, t, w.dt, first);
+            place = does.place.or(place);
+            if let Some(at) = does.look {
+                play.look(&w, &mut hands, at);
+            }
+            if let Some(text) = does.say {
+                play.say(w.clock.seconds, text);
+            }
+            done = does.done;
         }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));

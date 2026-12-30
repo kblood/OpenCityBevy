@@ -384,6 +384,48 @@ pub struct SmallMap {
     wide: i32,
     grounds: Vec<(i32, i32, i32, Ink)>,
     north: (i32, i32),
+    /// Where the others are, and who they are. At the rim when they are far.
+    friends: Vec<(i32, i32, u8)>,
+}
+
+/// What playing together puts on the screen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PartyShown {
+    /// Names over the others: the dot under the middle of the word, the player's number, and the name.
+    pub names: Vec<(i32, i32, u8, String)>,
+    /// The game being played: a player and their line.
+    pub scores: Vec<(u8, String)>,
+    pub seconds_left: Option<u32>,
+}
+
+/// A friend on either map.
+pub fn draw_friend(c: &mut Canvas, x: i32, y: i32, number: u8) {
+    c.stamp(x - 3, y - 3, &[".ooooo.", "oo###oo", "o#####o", "o#####o", "o#####o", "oo###oo", ".ooooo."], crate::party::ink(number));
+}
+
+fn draw_party(c: &mut Canvas, a: Area, p: &PartyShown) {
+    for (x, y, number, name) in &p.names {
+        c.edged_mid(*x, *y - 5, name, 1, crate::party::ink(*number));
+    }
+    if p.scores.is_empty() {
+        return;
+    }
+    let wide = p.scores.iter().map(|s| width(&s.1)).max().unwrap_or(0).max(width("00:00"));
+    let (x, mut y) = (c.width as i32 - wide - 8, c.height as i32 * 2 / 5);
+    let lines = p.scores.len() as i32 + p.seconds_left.is_some() as i32;
+    let board = Area::new(x - 4, y - 3, wide + 8, lines * LINE + 5);
+    if !board.meets(&a) {
+        return;
+    }
+    c.rect(board, [10, 12, 24, 160]);
+    if let Some(s) = p.seconds_left {
+        c.text(x, y, &clock(s as f32), 1, WHITE);
+        y += LINE;
+    }
+    for (number, line) in &p.scores {
+        c.text(x, y, line, 1, crate::party::ink(*number));
+        y += LINE;
+    }
 }
 
 pub struct SmallMapInput<'a> {
@@ -499,7 +541,25 @@ impl SmallMap {
             wide: i.search.map_or(0, |s| (s.wide * scale) as i32),
             grounds: i.grounds.iter().filter(|s| s.at.distance(i.at) < s.radius + radius * 1.5).map(|s| ring(*s)).collect(),
             north: round(north),
+            friends: Vec::new(),
         }
+    }
+
+    /// Puts the others on the map, at its rim when they are off it.
+    pub fn with_friends(mut self, place: Area, friends: &[(Vec2, u8)]) -> SmallMap {
+        let half = place.w as f32 / 2.0;
+        let (mid, rim) = ((place.x as f32 + half, place.y as f32 + half), half - 4.0);
+        self.friends = friends
+            .iter()
+            .map(|(at, number)| {
+                let p = self.view.dot(*at);
+                let (x, y) = (p.0 - mid.0, p.1 - mid.1);
+                let far = if self.round { x.hypot(y) } else { x.abs().max(y.abs()) };
+                let k = if far > rim { rim / far } else { 1.0 };
+                ((mid.0 + x * k).round() as i32, (mid.1 + y * k).round() as i32, *number)
+            })
+            .collect();
+        self
     }
 
     /// The marks and their middles, the most important last.
@@ -554,6 +614,10 @@ impl SmallMap {
         for (x, y, icon) in &self.marks {
             let (x, y) = shown(*x, *y);
             draw_icon(c, x, y, *icon);
+        }
+        for (x, y, number) in &self.friends {
+            let (x, y) = shown(*x, *y);
+            draw_friend(c, x, y, *number);
         }
         draw_arrow(c, cx as i32, cy as i32, self.arrow);
     }
@@ -792,6 +856,8 @@ pub struct Shown {
     pub wheel: Option<WheelShown>,
     /// Gas in the eyes, 0 to 5. It lies under everything.
     pub veil: u8,
+    /// Names over friends and the score. They lie under everything else too.
+    pub party: PartyShown,
 }
 impl Shown {
     /// The wheel lies over the places at the sides, and over the dials too.
@@ -982,6 +1048,7 @@ const SIGHT: f32 = 0.45;
 /// What lies under all parts, in one of their places: the round sight picture of the glass, black round it, with a cross that is
 /// thick outside and open in the middle; and the gas in the eyes, thinner where the player looks.
 fn draw_under(c: &mut Canvas, a: Area, s: &Shown) {
+    draw_party(c, a, &s.party);
     if !s.aim.scope && s.veil == 0 {
         return;
     }
@@ -1341,7 +1408,7 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     // the player sits down at some dials or gets up. There the words take the place of the tip.
     let under =
         |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), (s.flight.is_some(), s.tip.tall, p.sought_at(s)));
-    let last = last.filter(|l| under(l) == under(now));
+    let last = last.filter(|l| under(l) == under(now) && l.party == now.party);
     if last.is_none() {
         c.wipe(c.whole());
         draw_under(c, c.whole(), now);
