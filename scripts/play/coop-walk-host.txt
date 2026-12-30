@@ -48,6 +48,10 @@ friend car 10
 friend face 1
 say a-look
 friend smooth 8
+# The car has gone on up the road: go and stand near it.
+friend beside 6
+wait 1
+friend face 1
 shot coop-walk-host-06-the-guest-drives
 say a4
 told b-parked 60
@@ -74,6 +78,7 @@ wait 1
 say a7
 told b-punched 40
 friend whole 2
+friend face 1
 shot coop-walk-host-09-unhurt
 tap escape
 page 3 paused
@@ -84,6 +89,7 @@ tap escape 2
 say a-ff
 told b-punching 40
 friend hurt 15
+friend face 1
 shot coop-walk-host-10-hurt
 say a-hurt
 told b-done 40

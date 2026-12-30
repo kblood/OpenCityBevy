@@ -21,6 +21,14 @@ use opencity_bevy::{
 };
 use std::{path::Path, time::Duration};
 
+/// What the game has told its player, for the message of a step that never came.
+#[derive(Resource, Default)]
+struct Told(Vec<String>);
+
+fn note(mut told: ResMut<Told>, mut notices: MessageReader<Notice>) {
+    told.0.extend(notices.read().map(|n| n.text.clone()));
+}
+
 struct City {
     app: App,
     me: Entity,
@@ -33,7 +41,9 @@ impl City {
         start::add_game(&mut app, assets, true, true);
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)))
             .insert_resource(WireSettings { memory: Some(hub.clone()), ..default() })
-            .add_systems(Startup, |mut loader: ResMut<Loader>| loader.wait());
+            .add_systems(Startup, |mut loader: ResMut<Loader>| loader.wait())
+            .init_resource::<Told>()
+            .add_systems(Last, note);
         app.finish();
         app.cleanup();
         let ready = (0..60).any(|_| {
@@ -119,12 +129,32 @@ fn until(g: &mut [City; 2], what: &str, done: impl Fn(&[City; 2]) -> bool) {
         }
         run(g, 1.0 / 30.0);
     }
-    panic!("never: {what}; host at {}, guest at {}", g[0].here(), g[1].here());
+    let told = |c: &City| c.app.world().resource::<Told>().0.clone();
+    let line = g[1].app.world().resource::<Prompt>().line();
+    panic!(
+        "never: {what}; host at {}, told {:?}; guest at {}, told {:?}, offered '{line}'",
+        g[0].here(),
+        told(&g[0]),
+        g[1].here(),
+        told(&g[1])
+    );
 }
 
 fn see_each_other(g: &[City; 2]) -> bool {
     let sees = |a: &City, b: &City| a.of(b, b.me).is_some_and(|e| a.at(e).distance(b.here()) < 1.5);
     sees(&g[0], &g[1]) && sees(&g[1], &g[0])
+}
+
+/// A parked car may stand bumper to bumper with the next one: back off, then out into the road on the left.
+fn pull_out(g: &mut [City; 2], who: usize) {
+    g[who].key(KeyCode::KeyS, ButtonState::Pressed);
+    run(g, 1.5);
+    g[who].key(KeyCode::KeyS, ButtonState::Released);
+    g[who].key(KeyCode::KeyW, ButtonState::Pressed);
+    g[who].key(KeyCode::KeyA, ButtonState::Pressed);
+    run(g, 2.0);
+    g[who].key(KeyCode::KeyA, ButtonState::Released);
+    g[who].key(KeyCode::KeyW, ButtonState::Released);
 }
 
 #[test]
@@ -136,6 +166,10 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     }
     let hub = MemoryHub::default();
     let mut g = [City::new(&assets, &hub), City::new(&assets, &hub)];
+    // A parked car may be locked, and breaking into it is the theft tests' business.
+    for city in &mut g {
+        city.app.world_mut().insert_resource(oc_theft::wants::NoGuards(true));
+    }
     // As from the command line: the host's game still shows its title page.
     g[0].app.world_mut().resource_mut::<AtTitle>().0 = true;
     run(&mut g, 0.5);
@@ -190,9 +224,7 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     until(&mut g, "Ben sits in the car", |g| g[1].seat().is_some());
     let car = g[1].seat().unwrap();
     let from = g[1].at(car);
-    g[1].key(KeyCode::KeyW, ButtonState::Pressed);
-    run(&mut g, 2.0);
-    g[1].key(KeyCode::KeyW, ButtonState::Released);
+    pull_out(&mut g, 1);
     g[1].key(KeyCode::Space, ButtonState::Pressed);
     run(&mut g, 4.0);
     g[1].key(KeyCode::Space, ButtonState::Released);
@@ -219,9 +251,7 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     tap(&mut g, 1, KeyCode::KeyE);
     until(&mut g, "Ben sits beside her", |g| g[1].seat() == Some(car));
     let from = g[1].here();
-    g[0].key(KeyCode::KeyW, ButtonState::Pressed);
-    run(&mut g, 2.0);
-    g[0].key(KeyCode::KeyW, ButtonState::Released);
+    pull_out(&mut g, 0);
     g[0].key(KeyCode::Space, ButtonState::Pressed);
     run(&mut g, 4.0);
     g[0].key(KeyCode::Space, ButtonState::Released);
