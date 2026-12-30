@@ -388,8 +388,8 @@ pub struct SmallMap {
     wide: i32,
     grounds: Vec<(i32, i32, i32, Ink)>,
     north: (i32, i32),
-    /// Where the others are, and who they are. At the rim when they are far.
-    friends: Vec<(i32, i32, u8)>,
+    /// Where the others are, and who they are. At the rim when they are far, and then with their name.
+    friends: Vec<(i32, i32, u8, Option<String>)>,
 }
 
 /// What playing together puts on the screen.
@@ -405,6 +405,23 @@ pub struct PartyShown {
 /// A friend on either map.
 pub fn draw_friend(c: &mut Canvas, x: i32, y: i32, number: u8) {
     c.stamp(x - 3, y - 3, &[".ooooo.", "oo###oo", "o#####o", "o#####o", "o#####o", "oo###oo", ".ooooo."], crate::party::ink(number));
+}
+
+/// The name of a friend who is off the map, beside their dot at its edge: on the side towards the middle, and wholly on the map.
+pub fn draw_friend_name(c: &mut Canvas, map: Area, round: bool, x: i32, y: i32, number: u8, name: &str) {
+    let (mid_x, mid_y, half) = (map.x + map.w / 2, map.y + map.h / 2, map.w / 2);
+    let top = if y < mid_y { y + 6 } else { y - 12 };
+    let wide = width(name);
+    let room = if round {
+        // As far to each side as the round rim lets the row of letters that is farther from the middle go.
+        let off = (top - mid_y).abs().max((top + 7 - mid_y).abs());
+        ((half - 2).pow(2) - off.pow(2)).max(0).isqrt()
+    } else {
+        half - 2
+    };
+    let (least, most) = (mid_x - room + wide / 2 + 1, mid_x + room - (wide + 1) / 2 - 1);
+    let at = if least <= most { x.clamp(least, most) } else { mid_x };
+    c.edged_mid(at, top, name, 1, crate::party::ink(number));
 }
 
 fn draw_party(c: &mut Canvas, a: Area, p: &PartyShown) {
@@ -549,18 +566,18 @@ impl SmallMap {
         }
     }
 
-    /// Puts the others on the map, at its rim when they are off it.
-    pub fn with_friends(mut self, place: Area, friends: &[(Vec2, u8)]) -> SmallMap {
+    /// Puts the others on the map, at its rim and with their name when they are off it.
+    pub fn with_friends(mut self, place: Area, friends: &[(Vec2, u8, &str)]) -> SmallMap {
         let half = place.w as f32 / 2.0;
         let (mid, rim) = ((place.x as f32 + half, place.y as f32 + half), half - 4.0);
         self.friends = friends
             .iter()
-            .map(|(at, number)| {
+            .map(|(at, number, name)| {
                 let p = self.view.dot(*at);
                 let (x, y) = (p.0 - mid.0, p.1 - mid.1);
                 let far = if self.round { x.hypot(y) } else { x.abs().max(y.abs()) };
                 let k = if far > rim { rim / far } else { 1.0 };
-                ((mid.0 + x * k).round() as i32, (mid.1 + y * k).round() as i32, *number)
+                ((mid.0 + x * k).round() as i32, (mid.1 + y * k).round() as i32, *number, (far > rim).then(|| name.to_string()))
             })
             .collect();
         self
@@ -619,9 +636,12 @@ impl SmallMap {
             let (x, y) = shown(*x, *y);
             draw_icon(c, x, y, *icon);
         }
-        for (x, y, number) in &self.friends {
+        for (x, y, number, name) in &self.friends {
             let (x, y) = shown(*x, *y);
             draw_friend(c, x, y, *number);
+            if let Some(name) = name {
+                draw_friend_name(c, a, round, x, y, *number, name);
+            }
         }
         draw_arrow(c, cx as i32, cy as i32, self.arrow);
     }

@@ -1,0 +1,50 @@
+# Two machines, no picture: the guest's half, see coop-lan-host.txt.
+title off
+guard
+tap backspace
+friend seen 240
+friend beside 2
+wait 1
+say b0
+
+# ---- the guest walks
+told a-walk 60
+say b-walk
+hold w 3
+turn 180
+hold w 3
+turn 0
+hold w 3
+wait 2
+say b-stood
+
+# ---- the host walks
+told a-go 30
+friend smooth 8
+told a-stood 30
+
+# ---- both stand
+friend wire 20
+say b-quiet
+
+# ---- the host drives
+told a-drive 60
+friend car 10
+friend smooth 4
+told a-halt 30
+say b-saw
+
+# ---- the guest drives
+told a-watch 60
+wait 2
+steal parked
+wait 1
+say b-drive
+hold s 2.5
+hold space 3
+say b-halt
+told a-saw 40
+out
+wait 1
+say b-done
+wait 3

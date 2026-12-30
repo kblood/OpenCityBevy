@@ -571,6 +571,71 @@ fn ground_that_belongs_to_somebody_is_tinted_on_the_small_map() {
 }
 
 #[test]
+fn a_friend_off_the_map_is_at_its_edge_with_their_name() {
+    let city = small_city();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-results/smoke/hud");
+    std::fs::create_dir_all(&folder).unwrap();
+    let friends = [(Vec2::new(900.0, -30.0), 1, "Ben"), (Vec2::new(-40.0, 900.0), 2, "Bartholomew"), (Vec2::new(-900.0, -900.0), 3, "Cy")];
+    let inked = |c: &Canvas, number: u8, a: Area| {
+        let mine =
+            |(i, d): (usize, &[u8])| d == oc_hud::party::ink(number).as_slice() && a.holds((i % c.width) as i32, (i / c.width) as i32);
+        c.dots.chunks(4).enumerate().filter(|&d| mine(d)).count()
+    };
+    for (w, h) in SIZES {
+        for round in [true, false] {
+            let place = Places::of(w, h).map;
+            let input = SmallMapInput {
+                at: Vec2::ZERO,
+                look: Vec2::NEG_Y,
+                face: Vec2::NEG_Y,
+                radius: 60.0,
+                round,
+                turning: false,
+                contrast: false,
+                marks: &[],
+                route: &mut std::iter::empty(),
+                route_ink: ROUTE_GOAL,
+                search: None,
+                grounds: &[],
+            };
+            let mut c = Canvas::new(w as usize, h as usize);
+            let map = Some(SmallMap::new(place, input).with_friends(place, &friends));
+            draw(&mut c, &city, &Shown { map, ..Default::default() }, None);
+            for (_, number, name) in friends {
+                // More than the dot alone: the name is there too, and nothing of either outside the map.
+                assert!(inked(&c, number, place) > 45, "{name} {w}x{h} round {round}: {}", inked(&c, number, place));
+                assert_eq!(inked(&c, number, place), inked(&c, number, Area::new(0, 0, w, h)), "{name} {w}x{h} round {round}");
+            }
+            let shape = if round { "round" } else { "square" };
+            std::fs::write(folder.join(format!("friends-{shape}-{h}.png")), png(&c)).unwrap();
+        }
+        let big = MapShown {
+            view: MapView { centre: Vec2::ZERO, scale: 2.0 },
+            player: Vec2::ZERO,
+            face: Vec2::X,
+            marks: Vec::new(),
+            lines: Vec::new(),
+            kinds: Vec::new(),
+            focus: None,
+            route: Vec::new(),
+            route_ink: ROUTE_GOAL,
+            search: None,
+            grounds: Vec::new(),
+            status: String::new(),
+            hint: String::new(),
+            contrast: false,
+            friends: friends.iter().map(|f| (f.0, f.1, f.2.to_owned())).collect(),
+        };
+        let mut c = Canvas::new(w as usize, h as usize);
+        big.draw(&mut c, &city);
+        for (_, number, name) in friends {
+            assert!(inked(&c, number, Area::new(0, 0, w, h)) > 45, "{name} on the big map {w}x{h}");
+        }
+        std::fs::write(folder.join(format!("friends-big-{h}.png")), png(&c)).unwrap();
+    }
+}
+
+#[test]
 fn what_no_longer_fits_is_struck_out_and_gives_way_to_the_wheel() {
     let city = small_city();
     let p = Places::of(640, 360);

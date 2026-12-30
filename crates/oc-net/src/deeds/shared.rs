@@ -28,7 +28,7 @@ pub(super) struct Shared {
     /// The hour of all days as this left it in the last frame, to see how far the sky has moved it since.
     left: f64,
     /// The guest: the purse as the host and this machine's own payments left it.
-    purse: Option<(i64, i64)>,
+    purse: Option<(i64, i64, i64)>,
     /// Why this machine last paid or was paid.
     why: String,
     fresh: bool,
@@ -57,6 +57,7 @@ fn changed(a: &SharedState, b: &SharedState) -> bool {
         || a.rules != b.rules
         || a.cash != b.cash
         || a.account != b.account
+        || a.dirty != b.dirty
         || a.goal != b.goal
         || a.count != b.count
         || a.blips != b.blips
@@ -74,10 +75,13 @@ pub(super) fn settle(
     if let Some(last) = paid.read().last() {
         shared.why.clone_from(&last.why);
     }
-    let (Side::Guest(_), Some(wallet), Some((cash, account))) = (*side, wallet, shared.purse) else { return };
+    let (Side::Guest(_), Some(wallet), Some((cash, account, dirty))) = (*side, wallet, shared.purse) else { return };
     let (less, saved) = (cash - wallet.cash, wallet.account - account);
     let amount = less + account - wallet.account;
-    shared.purse = Some((wallet.cash, wallet.account));
+    shared.purse = Some((wallet.cash, wallet.account, wallet.dirty));
+    if wallet.dirty != dirty {
+        word(&mut send, Some(0), Word::Dirty { amount: wallet.dirty - dirty });
+    }
     // Out of one and into the other: a cash machine.
     let moved = if less.signum() == saved.signum() { less.signum() * less.abs().min(saved.abs()) } else { 0 };
     if moved != 0 {
@@ -104,8 +108,8 @@ pub(super) fn hear(
             Word::Shared(state) => {
                 (shared.clock, shared.hours) = (state.clock, hours(state.day, state.hour));
                 if let Some(wallet) = &mut wallet {
-                    (wallet.cash, wallet.account) = (state.cash, state.account);
-                    shared.purse = Some((state.cash, state.account));
+                    (wallet.cash, wallet.account, wallet.dirty) = (state.cash, state.account, state.dirty);
+                    shared.purse = Some((state.cash, state.account, state.dirty));
                 }
                 rules.set_if_neq(state.rules);
                 shared.state = Some((**state).clone());
@@ -193,6 +197,7 @@ pub(super) fn tell(
         rules: *rules,
         cash: 0,
         account: 0,
+        dirty: 0,
         goal: goal.text,
         seconds_left: goal.seconds_left,
         count: goal.count,
@@ -206,7 +211,7 @@ pub(super) fn tell(
         } else {
             purse::of(&parts, &purse::key(&installs, friend.number, &friend.name))
         };
-        let state = SharedState { cash: purse.cash, account: purse.account, ..state.clone() };
+        let state = SharedState { cash: purse.cash, account: purse.account, dirty: purse.dirty, ..state.clone() };
         shared.since[n] += time.delta_secs();
         let since = shared.since[n];
         let news = since >= SOON && shared.sent[n].as_ref().is_none_or(|s| changed(s, &state));

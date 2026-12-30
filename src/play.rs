@@ -200,6 +200,7 @@ mod range;
 mod stock;
 mod story;
 mod wheel;
+mod wire;
 
 use crate::{
     core::Between,
@@ -3655,6 +3656,17 @@ fn act(
             let text = line.split_once(' ').map_or("", |(_, text)| text).trim().to_owned();
             send.party.write(oc_hud::party::PartyOrder::Say(text));
             done = Some(true);
+        }
+        // `friend wire 30`: what went over the wire while it waited, and the ping.
+        "friend" if word(1) == "wire" => {
+            let over = number(2, 10.0);
+            if first {
+                commands.queue(|world: &mut bevy::prelude::World| wire::mark(world));
+            }
+            done = (t > over).then(|| {
+                commands.queue(move |world: &mut bevy::prelude::World| wire::report(world, over));
+                true
+            });
         }
         "friend" => {
             // Their figure where it is here; far off there is none, and only the place is known.

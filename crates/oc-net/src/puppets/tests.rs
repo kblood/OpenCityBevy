@@ -429,6 +429,24 @@ fn whoever_sits_in_a_car_that_is_not_here_yet_waits_unseen() {
 }
 
 #[test]
+fn one_who_was_made_with_their_car_is_not_seen_on_foot_while_it_rolls_on() {
+    let mut app = app();
+    let car = car_mirror(&mut app, 2, Vec3::ZERO);
+    person_mirror(&mut app, 1, Vec3::ZERO, ShownPerson { seat: Some((id(2), 0)), act: Act::Sit, ..shown() });
+    run(&mut app, 0.1);
+    let who = puppet(&app, 1);
+    // Core has not sat them yet, and the car is away.
+    change::<Place>(&mut app, car, |p| *p = place(Vec3::new(0.0, 0.0, 12.0), p.when + 0.5));
+    run(&mut app, 0.7);
+    assert_eq!(get::<Visibility>(&app, who), Visibility::Hidden);
+    assert!(get::<Walk>(&app, who).speed == 0.0, "nor do they run after it");
+    app.world_mut().resource_mut::<Heard>().seats = true;
+    run(&mut app, 0.7);
+    assert!(has::<Seated>(&app, who));
+    assert_eq!(get::<Visibility>(&app, who), Visibility::Inherited);
+}
+
+#[test]
 fn what_is_pushed_here_slides_back_and_who_is_knocked_down_here_is_left_to_get_up() {
     let mut app = app();
     car_mirror(&mut app, 1, Vec3::ZERO);
