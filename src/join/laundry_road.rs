@@ -2,7 +2,9 @@
 //! that road, and how a person walks to a mark. The courier runs and the raid use these; nothing here knows about money.
 
 use bevy::prelude::*;
+use oc_city::{collide::World, graph::read_anchors};
 use oc_contract::{Pedals, Walk};
+use oc_people::streets::Streets;
 use oc_traffic::graph::Graph;
 use std::{
     cmp::Reverse,
@@ -15,6 +17,12 @@ const STEP: f32 = 4.0;
 const REACH: f32 = 60.0;
 /// Walking pace, m/s.
 pub const WALK: f32 = 1.6;
+/// A walker has reached a point of the way within this.
+const REACHED: f32 = 0.8;
+/// Without getting nearer for this long, a walker is stuck: a new way is planned.
+const STUCK: f64 = 5.0;
+/// Tries at a way on foot before the courier goes back to the car.
+pub const TRIES: u8 = 3;
 /// How far ahead of the car it looks, and how far to see a bend coming.
 const LOOKS: (f32, f32) = (4.0, 10.0);
 /// Within this of the parking spot, and nearly still, a car has parked.
@@ -146,6 +154,134 @@ pub fn drive_pedals(line: &[Vec2], leg: &mut usize, at: Vec2, yaw: f32, speed: f
     Pedals { drive: ((may - speed) * 0.45).clamp(-1.0, 1.0), steer: (turn * 1.6).clamp(-1.0, 1.0), handbrake: false }
 }
 
+/// The nearest point on a carriageway to `at`, which is where a car stops for a front: the kerb.
+pub fn kerb(streets: &Streets, at: Vec2) -> Option<Vec2> {
+    (0..=160).map(|k| k as f32 * 0.25).find_map(|r| {
+        (0..48).map(|a| at + Vec2::new(0.0, r).rotate(Vec2::from_angle(a as f32 * std::f32::consts::TAU / 48.0))).find(|p| streets.on_road(*p, 0.0))
+    })
+}
+
+/// Where people go in at a front: its door on the pavement side, from the city's anchors (`shop-<id>-door`). Its counter is inside, so
+/// the walk on foot ends here, and the counter is reached from the door. `fallback` when the city has no such anchor.
+pub fn door_of(folder: &std::path::Path, shop: &str, fallback: Vec2) -> Vec2 {
+    read_anchors(folder)
+        .ok()
+        .and_then(|a| a.into_iter().find(|a| a.name == format!("shop-{shop}-door")))
+        .map_or(fallback, |a| Vec2::new(a.position[0], a.position[2]))
+}
+
+/// Whether the straight way from `a` to `b` is free of solid things on the ground.
+pub fn clear(solids: &World, a: Vec2, b: Vec2) -> bool {
+    let steps = (a.distance(b) / 0.25).ceil().max(1.0) as i32;
+    (0..=steps).all(|i| !oc_people::streets::in_solid(solids, a.lerp(b, i as f32 / steps as f32), 0.0))
+}
+
+/// On foot from `from` to `to` over the pavements: from `from` to the pavement node nearest `from`, along the pavement network to a
+/// pavement node near `to` that has free ground straight to `to`, then straight to `to`. The nearest such node is taken. None when no
+/// pavement way links them.
+pub fn foot_route(streets: &Streets, solids: &World, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
+    let (start, _) = streets.nearest_node(from)?;
+    let mut ends: Vec<(u32, f32)> = streets
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| !streets.out[*n].is_empty())
+        .map(|(n, p)| (n as u32, p.distance(to)))
+        .collect();
+    ends.sort_by(|a, b| a.1.total_cmp(&b.1));
+    for (end, _) in ends {
+        let node = streets.nodes[end as usize];
+        if !clear(solids, node, to) {
+            continue;
+        }
+        let Some(links) = streets.route(start, end) else { continue };
+        let mut path = vec![from, streets.nodes[start as usize]];
+        path.extend(links.iter().map(|&l| streets.nodes[streets.link(l).to as usize]));
+        path.push(to);
+        path.dedup_by(|a, b| a.distance(*b) < 0.01);
+        return (path.len() >= 2).then_some(path);
+    }
+    None
+}
+
+/// What a walker on foot is doing this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Walked {
+    Walking,
+    Arrived,
+    /// No progress for [`STUCK`] seconds, or no way at all: a new way is planned, or after [`TRIES`] the walker gives up.
+    Stuck,
+}
+
+/// A way on foot, walked point by point.
+#[derive(Clone, Debug)]
+pub struct Foot {
+    path: Vec<Vec2>,
+    leg: usize,
+    best: f32,
+    since: f64,
+    /// How many ways have been planned to this goal, the first included.
+    pub tries: u8,
+}
+
+impl Foot {
+    pub fn new(path: Vec<Vec2>, now: f64, tries: u8) -> Foot {
+        Foot { path, leg: 0, best: f32::INFINITY, since: now, tries }
+    }
+
+    /// Walks on from `at` along the way, and says how it goes. `reach` is how near the goal counts as arrived.
+    pub fn walk(&mut self, at: Vec2, now: f64, reach: f32, walk: &mut Walk) -> Walked {
+        let last = self.path.len() - 1;
+        if self.leg < last && self.path[self.leg].distance(at) < REACHED {
+            self.leg += 1;
+            self.best = f32::INFINITY;
+            self.since = now;
+        }
+        if self.leg == last && self.path[last].distance(at) < reach {
+            *walk = Walk::default();
+            return Walked::Arrived;
+        }
+        let dist = walk_to(at, self.path[self.leg], walk);
+        if dist < self.best - 0.5 {
+            self.best = dist;
+            self.since = now;
+        }
+        if now - self.since > STUCK { Walked::Stuck } else { Walked::Walking }
+    }
+}
+
+/// A walk to one goal on foot: its way, and the goal it is for.
+#[derive(Clone, Debug)]
+pub struct Way {
+    goal: Vec2,
+    foot: Foot,
+}
+
+/// Walks a person on foot to `goal` (over the pavements, see [`foot_route`]). A way is planned when there is none to this goal yet. When
+/// the walker is stuck a new way is planned, up to [`TRIES`]; after that the walk is stuck for good and the caller goes back.
+pub fn walk_on_foot(way: &mut Option<Way>, streets: &Streets, solids: &World, at: Vec2, goal: Vec2, reach: f32, now: f64, walk: &mut Walk) -> Walked {
+    if way.as_ref().is_none_or(|w| w.goal.distance(goal) > 0.01) {
+        let Some(path) = foot_route(streets, solids, at, goal) else {
+            *walk = Walk::default();
+            return Walked::Stuck;
+        };
+        *way = Some(Way { goal, foot: Foot::new(path, now, 1) });
+    }
+    let w = way.as_mut().expect("a way is planned above");
+    match w.foot.walk(at, now, reach, walk) {
+        Walked::Stuck if w.foot.tries < TRIES => match foot_route(streets, solids, at, goal) {
+            Some(path) => {
+                let tries = w.foot.tries + 1;
+                w.foot = Foot::new(path, now, tries);
+                Walked::Walking
+            }
+            None => Walked::Stuck,
+        },
+        Walked::Stuck => Walked::Stuck,
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,3 +347,59 @@ mod tests {
         assert!(unseen(None, Vec2::ZERO), "without a view nothing is in sight");
     }
 }
+
+
+#[cfg(test)]
+mod city_tests {
+    use super::*;
+    use oc_city::{collide::World, export::City};
+    use oc_economy::shops::SHOPS;
+    use oc_hideouts::layout::LAYOUTS;
+    use oc_people::streets::Streets;
+
+    /// The fronts that no pavement reaches from any hideout: they stand on a pavement island of their own, about 1.5 km from the
+    /// rest of the walks. Until the city has a walk to them, a run to one of them comes back undelivered.
+    const ISLANDS: [&str; 10] =
+        ["pizza-2", "breech", "pawn-2", "liquor-2", "bank-2", "diner-2", "burger-2", "saltmarsh", "egret-gas", "tidewater-fuel"];
+
+    #[test]
+    fn every_hideout_has_a_way_on_foot_to_every_front_but_the_islands() {
+        let folder = oc_city::export::folder();
+        if !folder.join("graph.json").is_file() {
+            return;
+        }
+        let city = City::read(&folder).unwrap();
+        let solids = World::from_city(&city);
+        let streets = Streets::read(&folder, &city, &solids).unwrap();
+        let mut cut_off = vec![];
+        for shop in SHOPS.iter() {
+            let island = ISLANDS.contains(&shop.id);
+            // From the kerb, where a car stops for the front, to its door.
+            let door = door_of(&folder, shop.id, shop.counter);
+            let stop = kerb(&streets, door);
+            let from_kerb = stop.and_then(|k| foot_route(&streets, &solids, k, door));
+            match from_kerb {
+                Some(path) => {
+                    let last = path[path.len() - 2];
+                    if !clear(&solids, last, door) {
+                        cut_off.push(format!("{}: the yard from the pavement to the door is blocked", shop.id));
+                    }
+                    if island {
+                        cut_off.push(format!("{} is listed as an island but has a way from its kerb", shop.id));
+                    }
+                }
+                None if !island => cut_off.push(format!("{}: no way on foot from its kerb to the door", shop.id)),
+                None => {}
+            }
+            for hideout in LAYOUTS.iter() {
+                let out = flat(hideout.open.first().map_or(hideout.at, |b| (b.0 + b.1) / 2.0));
+                let reached = foot_route(&streets, &solids, out, door).is_some();
+                if reached == island {
+                    cut_off.push(format!("{} -> {} (reached: {reached})", hideout.id, shop.id));
+                }
+            }
+        }
+        assert!(cut_off.is_empty(), "walks that do not match the known islands: {cut_off:?}");
+    }
+}
+

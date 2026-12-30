@@ -137,7 +137,8 @@ fn bribe_here(
         return;
     };
     let price = crate::police::Officer::Patrol.price();
-    let line = format!("E  PAY THE OFFICER ${price}");
+    let odds = crate::police::Officer::Patrol.odds(u32::from(wanted.stars));
+    let line = format!("E  PAY THE OFFICER ${price}  ({odds})");
     if !*told {
         *told = true;
         info!("bribe: a patrol officer {officer:?} is within 3 m, {} star(s), the price is ${price}", wanted.stars);
@@ -201,6 +202,7 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
             format!("A patrol stopped a courier for {}. The bag, {}, is gone.", name_of(l, front), dollars(*dirty))
         }
         Event::Rival { front, dirty } => format!("A rival took a courier's bag for {}: {}.", name_of(l, front), dollars(*dirty)),
+        Event::Returned { from, dirty } => format!("A courier never reached the front. {} went back to {}.", dollars(*dirty), name_of(l, from)),
         Event::Seen { front } => format!("A patrol saw a courier at {}.", name_of(l, front)),
         Event::Letter { front, .. } => format!("A letter from the tax office about {}.", name_of(l, front)),
         Event::Watched { front } => format!("A plain car is parked outside {}. A detective is at the door.", name_of(l, front)),
@@ -296,6 +298,7 @@ fn clock_steps(
     for action in bag_in.read() {
         match action.what {
             BagWhat::Delivered => events.extend(l.deliver(action.bag)),
+            BagWhat::Returned => events.extend(l.return_bag(action.bag)),
             BagWhat::Ground => l.drop_bag(action.bag),
             BagWhat::PickedUp => {
                 l.pick_up(action.bag);
@@ -409,10 +412,11 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
                 Act::Plan { from: from.clone(), to: to.clone(), hours: Vec::new(), courier: None },
             )];
             for c in &l.couriers {
+                let soon = if c.ready(l.day) { "" } else { "starts tomorrow" };
                 for hour in [10u8, 18] {
                     rows.push(text(
                         format!("Courier {} at {hour}:00", c.id),
-                        "",
+                        soon,
                         "A courier drives it by itself at that hour, once a day.",
                         Act::Plan { from: from.clone(), to: to.clone(), hours: vec![hour], courier: Some(c.id) },
                     ));
@@ -670,7 +674,9 @@ fn the_books(
     let list = rows(l, &screen, &presence);
     book.acts = list.iter().map(|r| r.3.clone()).collect();
     menu.note = list.get(chosen).map(|r| r.2.clone()).unwrap_or_default();
-    menu.rows = list.into_iter().map(|(text, right, _, _)| MenuRow { text, right, greyed: false }).collect();
+    // A courier who is not ready yet starts tomorrow: that row is greyed.
+    let greyed = |act: &Act| matches!(act, Act::Plan { courier: Some(id), .. } if l.courier(*id).is_some_and(|c| !c.ready(l.day)));
+    menu.rows = list.into_iter().map(|(text, right, _, act)| MenuRow { text, right, greyed: greyed(&act) }).collect();
     menu.chosen = chosen.min(menu.rows.len().saturating_sub(1));
 }
 

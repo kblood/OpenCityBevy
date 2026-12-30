@@ -2246,6 +2246,20 @@ fn act(
                 println!("expect {} {rel} {by}: was {was}, now {}", word(1), now[index]);
             }
         }
+        "expect" if word(1) == "courier" => {
+            // `expect courier gone [seconds]`: a courier with a bag was seen, and then none is left: the bag went in at the front.
+            if first {
+                play.part = 0.0;
+            }
+            let carrying = look.carriers.iter().count();
+            if carrying > 0 {
+                play.part = 1.0;
+            }
+            done = if play.part > 0.0 && carrying == 0 { Some(true) } else { (t > number(2, 120.0)).then_some(false) };
+            if done == Some(false) {
+                println!("expect courier gone: {carrying} still carrying a bag");
+            }
+        }
         "expect" => {
             if first {
                 play.part = 0.0;

@@ -1555,6 +1555,8 @@ pub enum BagWhat {
     Ground,
     PickedUp,
     Lost,
+    /// The courier gave up before the front: the bag goes back to its place, undelivered, and nothing is washed.
+    Returned,
 }
 
 /// After a raid, the officers inside have found dirty money on the player: they are to arrest them. **Laundry writes it** (once per

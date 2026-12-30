@@ -43,6 +43,15 @@ impl Officer {
         }
     }
 
+    /// The odds in words, for the offer: the chance that the officer says no, as the player is shown it before paying.
+    pub fn odds(self, stars: u32) -> &'static str {
+        match self.refuse_pct(stars) {
+            0..=15 => "Has taken it before",
+            16..=25 => "Might take it",
+            _ => "Looks honest",
+        }
+    }
+
     /// The chance in 100 that the officer says no. It grows with the stars for the first two.
     pub fn refuse_pct(self, stars: u32) -> u32 {
         match self {

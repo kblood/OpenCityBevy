@@ -841,3 +841,20 @@ fn after_loading_a_game_a_bag_on_the_road_is_delivered_and_one_on_the_ground_goe
     assert!(l.bags.is_empty());
     invariant(&l);
 }
+
+#[test]
+fn a_courier_who_never_arrives_returns_the_bag_to_its_place_and_nothing_is_washed() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    courier_route(&mut l);
+    let (id, amount) = bag_of(&l.hour(18, &quiet()));
+    let pool = l.place("net-shed").unwrap().pool;
+    let account = l.books.made;
+    let events = l.return_bag(id);
+    assert!(washed(&events).is_empty(), "a bag that times out is not washed as delivered");
+    assert!(matches!(events.as_slice(), [Event::Returned { dirty, .. }] if *dirty == amount), "{events:?}");
+    assert_eq!(l.place("net-shed").unwrap().pool - pool, amount, "the money goes back to its place");
+    assert_eq!(l.books.made, account);
+    assert!(l.bags.is_empty());
+    invariant(&l);
+}

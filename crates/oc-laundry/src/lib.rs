@@ -166,6 +166,8 @@ pub enum Event {
     Stopped { front: String, dirty: i64 },
     /// A rival took the bag.
     Rival { front: String, dirty: i64 },
+    /// A courier gave up before the front: the bag went back to its place, undelivered. Nothing was washed.
+    Returned { from: String, dirty: i64 },
     /// A patrol saw a courier. Heat +10.
     Seen { front: String },
     /// A route did not run, and why.

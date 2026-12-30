@@ -1,11 +1,12 @@
 //! Acts out the laundry's courier runs and raids where the player can see them. A courier comes out of the criminal place with the bag,
-//! gets into a car parked on the road, drives the route over the road net, parks at the front and walks in. A raid brings two police
-//! cars with sirens to the front; the officers get out, go in, come out and leave. Nothing is made in sight of the player, and a run or
-//! a raid the player is too far from is only counted, as the rules count it. The rules say what happens to the money; this only shows
-//! the way.
+//! gets into a car parked on the road, drives the route over the road net, stops at the kerb nearest the front, and walks in over the
+//! pavements. A raid brings two police cars with sirens to the front; the officers get out, walk in over the pavements, come out and
+//! leave. Nothing is made in sight of the player, and a run or a raid the player is too far from is only counted, as the rules count it.
+//! A courier who makes no progress for a while plans a new way on foot, and after three tries goes back to the car; a bag that does not
+//! reach its front goes back to its place, undelivered. The rules say what happens to the money; this only shows the way.
 
 use crate::join::laundry_bag;
-use crate::join::laundry_road::{STOP, ahead, drive_pedals, flat, heading, lane_point, line, unseen, walk_to};
+use crate::join::laundry_road::{STOP, Walked, Way, ahead, door_of, drive_pedals, flat, heading, kerb, lane_point, line, unseen, walk_on_foot, walk_to};
 use bevy::prelude::*;
 use oc_contract::{
     Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
@@ -20,6 +21,7 @@ use oc_laundry::{
     Event, Stage,
     plugin::{Laundering, Outbound},
 };
+use oc_people::plugin::Pavement;
 use oc_traffic::{graph::Graph, plugin::Traffic};
 
 /// A run or a raid is acted out only while the player is nearer than this to its place.
@@ -27,11 +29,11 @@ const NEAR: f32 = 250.0;
 /// Within this of the car, a person gets in; within this of the door, goes in.
 const GET_IN: f32 = 2.5;
 const DOOR: f32 = 1.5;
-/// A courier who has not been made by now is forgotten, and one who has not got there. The rules have already counted the run.
+/// A courier who has not been made by now is forgotten, and one who has not got there. The bag goes back to its place, undelivered.
 const GIVE_UP: f64 = 240.0;
 /// A raid that has not been made by now, or has not finished, is forgotten.
 const RAID_GIVE_UP: f64 = 600.0;
-/// The parked car of a courier is taken away this long after the courier has walked in.
+/// The parked car of a courier is taken away this long after the courier has walked in, and out of sight.
 const PARKED_FOR: f64 = 20.0;
 /// How often a request to get in or out is repeated.
 const ASK: f64 = 0.6;
@@ -50,7 +52,10 @@ const POLICE_PAINT: u32 = 0x1f2a44;
 pub struct LaundryRuns;
 impl Plugin for LaundryRuns {
     fn build(&self, app: &mut App) {
-        let ready = resource_exists::<Laundering>.and_then(resource_exists::<Town>).and_then(resource_exists::<Traffic>);
+        let ready = resource_exists::<Laundering>
+            .and_then(resource_exists::<Town>)
+            .and_then(resource_exists::<Traffic>)
+            .and_then(resource_exists::<Pavement>);
         app.init_resource::<Runs>();
         app.add_systems(Update, (start, courier, raid).chain().in_set(Phase::Think).run_if(ready));
     }
@@ -69,10 +74,14 @@ enum Part {
     ToCar,
     /// In the car, on the route.
     Driving,
-    /// Out of the car, walks in at the front.
+    /// Out of the car, walks in at the front over the pavements.
     ToDoor,
-    /// Gone inside; the car stands at the front until it is taken away.
+    /// Gone inside; the car stands at the kerb until it is taken away.
     Parked,
+    /// No way in: walks back to the car, and gets in.
+    Back,
+    /// Away from the front, back along the route, with the courier in it.
+    Leaving,
 }
 
 /// One courier run. It is made once nobody can see where it starts, so that nothing appears in sight.
@@ -82,8 +91,9 @@ struct Courier {
     out: Vec2,
     spot: Vec2,
     yaw: f32,
-    /// The front's door, and the road to it.
+    /// The front's door, and the kerb where the car stops for it.
     door: Vec2,
+    stop: Vec2,
     /// The bag the courier carries, until it is delivered (the rules wash it then).
     bag: Option<u32>,
     line: Vec<Vec2>,
@@ -94,6 +104,8 @@ struct Courier {
     since: f64,
     asked: f64,
     parked_at: f64,
+    /// The way on foot to the door, once the courier is out of the car.
+    foot: Option<Way>,
 }
 
 // ---- raids -------------------------------------------------------------------------------------------------------------
@@ -124,6 +136,10 @@ struct Patrol {
     part: CarPart,
     asked: f64,
     done: bool,
+    /// Each officer's way on foot to the front.
+    ways: [Option<Way>; 2],
+    /// An officer found no way in: the car goes back with them.
+    stuck: bool,
 }
 
 /// A raid on a front. Its stage is the one the rules have reached.
@@ -167,10 +183,17 @@ fn approaches(graph: &Graph, door: Vec2) -> Vec<(Vec2, Vec<Vec2>)> {
     out
 }
 
-/// The courier's bag reaches the front (or the run ends): the rules deliver it there.
+/// The courier's bag reaches the front: the rules deliver it there, and wash what they can.
 fn hand_over(bag: &mut Option<u32>, bags: &mut MessageWriter<BagAction>) {
     if let Some(bag) = bag.take() {
         bags.write(BagAction { bag, what: BagWhat::Delivered });
+    }
+}
+
+/// The courier gave up before the front: the bag goes back to its place, and nothing is washed.
+fn return_bag(bag: &mut Option<u32>, bags: &mut MessageWriter<BagAction>) {
+    if let Some(bag) = bag.take() {
+        bags.write(BagAction { bag, what: BagWhat::Returned });
     }
 }
 
@@ -178,6 +201,8 @@ fn hand_over(bag: &mut Option<u32>, bags: &mut MessageWriter<BagAction>) {
 fn start(
     mut outbound: ResMut<Outbound>,
     traffic: Res<Traffic>,
+    pavement: Res<Pavement>,
+    town: Res<Town>,
     mut runs: ResMut<Runs>,
     me: Query<&Body, With<Player>>,
     clock: Res<Clock>,
@@ -198,12 +223,17 @@ fn start(
                     continue;
                 };
                 let out = flat(place.open.first().map_or(place.at, |b| (b.0 + b.1) / 2.0));
-                let door = shop.counter;
+                let door = door_of(&town.folder, shop.id, shop.counter);
                 if !near(me, out) && !near(me, door) {
                     settle(&mut bags);
                     continue;
                 }
-                let Some(road) = line(&traffic.street.graph, out, door) else {
+                // The car stops at the kerb nearest the front, as far as the road goes there.
+                let Some(stop) = kerb(&pavement.0, door) else {
+                    settle(&mut bags);
+                    continue;
+                };
+                let Some(road) = line(&traffic.street.graph, out, stop) else {
                     settle(&mut bags);
                     continue;
                 };
@@ -214,6 +244,7 @@ fn start(
                     spot,
                     yaw,
                     door,
+                    stop,
                     bag,
                     line: road,
                     leg: 1,
@@ -222,6 +253,7 @@ fn start(
                     since: clock.seconds,
                     asked: 0.0,
                     parked_at: 0.0,
+                    foot: None,
                 });
             }
             Event::Raid { front, stage: Stage::Arrive } => {
@@ -229,7 +261,8 @@ fn start(
                 if !near(me, shop.counter) || runs.raids.iter().any(|r| r.front == front) {
                     continue;
                 }
-                let cars: Vec<Patrol> = approaches(&traffic.street.graph, shop.counter)
+                let door = door_of(&town.folder, shop.id, shop.counter);
+                let cars: Vec<Patrol> = approaches(&traffic.street.graph, door)
                     .into_iter()
                     .map(|(spot, road)| Patrol {
                         spot,
@@ -240,12 +273,14 @@ fn start(
                         part: CarPart::Coming,
                         asked: 0.0,
                         done: false,
+                        ways: [None, None],
+                        stuck: false,
                     })
                     .collect();
                 if !cars.is_empty() {
                     runs.raids.push(Raid {
                         front,
-                        door: shop.counter,
+                        door,
                         counter: shop.counter,
                         stage: Stage::Arrive,
                         cars,
@@ -266,13 +301,13 @@ fn start(
 
 // ---- couriers acted out ------------------------------------------------------------------------------------------------
 
-/// Makes a courier and a car once nobody sees the place, walks the courier, gets them into the car, drives it along the route, and walks
-/// them in at the front.
+/// Makes a courier and a car once nobody sees the place, walks the courier, gets them into the car, drives it along the route to the
+/// kerb, and walks the courier in over the pavements. A courier who cannot get in goes back to the car, and the car drives away.
 fn courier(
     mut commands: Commands,
     clock: Res<Clock>,
     view: Option<Res<View>>,
-    town: Res<Town>,
+    (town, pavement): (Res<Town>, Res<Pavement>),
     mut runs: ResMut<Runs>,
     me: Query<&Body, With<Player>>,
     mut walkers: Query<(&Body, &mut Walk, Has<Seated>), With<Person>>,
@@ -294,7 +329,7 @@ fn courier(
         let Some((person, car)) = c.made else {
             // Not made yet: made when nobody sees the place, and dropped when the player walks off or it takes too long.
             if now - c.since > GIVE_UP || (!near(me, c.out) && !near(me, c.door)) {
-                hand_over(&mut c.bag, &mut bags);
+                return_bag(&mut c.bag, &mut bags);
                 gone.push(k);
             } else if unseen(eye, c.out) && unseen(eye, c.spot) {
                 *made_count += 1;
@@ -326,14 +361,15 @@ fn courier(
             continue;
         };
         if now - c.since > GIVE_UP {
-            hand_over(&mut c.bag, &mut bags);
+            return_bag(&mut c.bag, &mut bags);
             commands.entity(person).try_despawn();
             commands.entity(car).try_despawn();
             gone.push(k);
             continue;
         }
         if c.part == Part::Parked {
-            if now - c.parked_at > PARKED_FOR {
+            // The car stands at the kerb until the player cannot see it, and then it is taken away.
+            if now - c.parked_at > PARKED_FOR && unseen(eye, c.stop) {
                 info!("courier: parked car at the front goes away (person {person:?} is in)");
                 commands.entity(car).try_despawn();
                 gone.push(k);
@@ -388,14 +424,53 @@ fn courier(
                 }
             }
             Part::ToDoor => {
-                let dist = walk_to(flat(body.at), c.door, &mut walk);
                 *pedals = Pedals { handbrake: true, ..default() };
-                if dist < DOOR {
-                    commands.entity(person).try_despawn();
-                    c.part = Part::Parked;
-                    c.parked_at = now;
-                    hand_over(&mut c.bag, &mut bags);
+                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, flat(body.at), c.door, DOOR, now, &mut walk) {
+                    Walked::Arrived => {
+                        commands.entity(person).try_despawn();
+                        c.part = Part::Parked;
+                        c.parked_at = now;
+                        hand_over(&mut c.bag, &mut bags);
+                        *walk = Walk::default();
+                    }
+                    Walked::Stuck => {
+                        // No way in, or three tries made: the bag goes back, and the courier goes back to the car.
+                        info!("courier: no way on foot from {:?} to the door at {:?}; back to the car", flat(body.at), c.door);
+                        return_bag(&mut c.bag, &mut bags);
+                        c.part = Part::Back;
+                        c.asked = 0.0;
+                    }
+                    Walked::Walking => {}
+                }
+            }
+            Part::Back => {
+                if !seated {
+                    let dist = walk_to(flat(body.at), car_at, &mut walk);
+                    if dist < GET_IN && now >= c.asked {
+                        c.asked = now + ASK;
+                        get_in.write(GetIn { who: person, car, seat: 0, force: false });
+                    }
+                    *pedals = Pedals { handbrake: true, ..default() };
+                } else {
+                    // In again: the car drives back along the route, and is taken away once nobody sees it.
+                    c.line.reverse();
+                    c.leg = 1;
+                    c.part = Part::Leaving;
                     *walk = Walk::default();
+                }
+            }
+            Part::Leaving => {
+                *pedals = drive_pedals(&c.line, &mut c.leg, car_at, car_yaw, speed);
+                let last = c.line.len() - 1;
+                if c.leg == last && car_at.distance(c.line[last]) < STOP && speed.abs() < 1.0 {
+                    if unseen(eye, car_at) {
+                        info!("courier: back at the start, the car and the courier are taken away");
+                        commands.entity(car).try_despawn();
+                        commands.entity(person).try_despawn();
+                        gone.push(k);
+                    } else {
+                        *pedals = Pedals { handbrake: true, ..default() };
+                    }
                 }
             }
             Part::Parked => {}
@@ -412,12 +487,13 @@ fn courier(
 
 // ---- raids acted out ---------------------------------------------------------------------------------------------------
 
-/// Brings the police cars to the front, the officers out and in, and the cars away. Each step waits for the stage the rules have reached.
+/// Brings the police cars to the front, the officers out and in over the pavements, and the cars away. Each step waits for the stage the
+/// rules have reached. An officer who finds no way in goes back to the car, and the car drives away with the crew.
 fn raid(
     mut commands: Commands,
     clock: Res<Clock>,
     view: Option<Res<View>>,
-    town: Res<Town>,
+    (town, pavement): (Res<Town>, Res<Pavement>),
     mut runs: ResMut<Runs>,
     me: Query<&Body, With<Player>>,
     mut walkers: Query<(&Body, &mut Walk, Has<Seated>), With<Person>>,
@@ -529,7 +605,7 @@ fn raid(
                     *pedals = Pedals { handbrake: true, ..default() };
                     vehicle.siren = false;
                     vehicle.lights = false;
-                    if matches!(stage, Stage::Leave) && crew_at.iter().all(|c| c.1) {
+                    if (matches!(stage, Stage::Leave) && crew_at.iter().all(|c| c.1)) || p.stuck {
                         p.part = CarPart::Leaving;
                         p.line.reverse();
                         p.leg = 1;
@@ -538,15 +614,23 @@ fn raid(
                 CarPart::Leaving => {
                     vehicle.siren = true;
                     vehicle.lights = true;
-                    *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
-                    if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
-                        commands.entity(car).try_despawn();
-                        for who in crew {
-                            commands.entity(who).try_despawn();
+                    // The car waits until the crew is in it.
+                    if crew_at.iter().all(|c| c.1) {
+                        *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
+                        if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
+                            if unseen(eye, car_at) {
+                                commands.entity(car).try_despawn();
+                                for who in crew {
+                                    commands.entity(who).try_despawn();
+                                }
+                                info!("raid {}: car and its officers are away", raid.front);
+                                p.done = true;
+                                continue;
+                            }
+                            *pedals = Pedals { handbrake: true, ..default() };
                         }
-                        info!("raid {}: car and its officers are away", raid.front);
-                        p.done = true;
-                        continue;
+                    } else {
+                        *pedals = Pedals { handbrake: true, ..default() };
                     }
                 }
             }
@@ -574,19 +658,36 @@ fn raid(
                                 get_out.write(GetOut { who, dive: false });
                             }
                         } else {
-                            let to = match stage {
-                                Stage::Arrive => raid.door,
-                                Stage::CarryOut | Stage::Leave => car_at,
-                                Stage::GoIn | Stage::Search => raid.counter,
-                            };
-                            let dist = walk_to(at, to, &mut walk);
-                            if matches!(stage, Stage::CarryOut | Stage::Leave) && dist < GET_IN && ask {
+                            match stage {
+                                Stage::Arrive => {
+                                    // To the door over the pavements; inside, straight to the counter.
+                                    if walk_on_foot(&mut p.ways[k], &pavement.0, &town.solids, at, raid.door, DOOR, now, &mut walk) == Walked::Stuck {
+                                        p.stuck = true;
+                                    }
+                                }
+                                Stage::GoIn | Stage::Search => {
+                                    walk_to(at, raid.counter, &mut walk);
+                                }
+                                Stage::CarryOut | Stage::Leave => {
+                                    let dist = walk_to(at, car_at, &mut walk);
+                                    if dist < GET_IN && ask {
+                                        asked = true;
+                                        get_in.write(GetIn { who, car, seat, force: false });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    CarPart::Leaving => {
+                        // The crew that is not in yet goes back to the car, and gets in.
+                        if !seated {
+                            let dist = walk_to(at, car_at, &mut walk);
+                            if dist < GET_IN && ask {
                                 asked = true;
                                 get_in.write(GetIn { who, car, seat, force: false });
                             }
                         }
                     }
-                    CarPart::Leaving => {}
                 }
             }
             if p.part != before {

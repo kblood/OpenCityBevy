@@ -175,6 +175,8 @@ shot c39
 wait 0.5
 shot c40
 wait 0.5
-# the bag is washed at the front: the account rises, and the dirty purse does not
-expect account up 1 90
+# the delivery itself: he has walked in at the front and nothing is in his hands; then the bag is washed there, and the account rises.
+# A bag that times out goes back to its place and is not washed, so the account rise is the delivery.
+expect courier gone 240
+expect account up 1 60
 expect dirty same 0 1
