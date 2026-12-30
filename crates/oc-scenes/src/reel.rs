@@ -13,6 +13,8 @@ const COVER: f32 = 1.2;
 const PATIENCE: f32 = 5.0;
 /// The hint stands this long after a tap, and at the start.
 const HINT: f32 = 2.6;
+/// A picture from `Stills` stays this long on the screen, in seconds of the film's own time.
+pub const STILL: f32 = 0.6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stage {
@@ -73,13 +75,27 @@ pub struct Reel {
     pub hold: Hold,
     pub skipped: bool,
     pub black: f32,
+    /// One picture of `Stills`: it ends after [`STILL`] seconds of the film, and has no sound.
+    pub still: bool,
 }
 
 impl Reel {
     pub fn new(seconds: f32, cover: bool, stays: bool) -> Reel {
         let stage = if cover { Stage::Cover } else { Stage::Opening };
         let black = if cover { 1.0 } else { 0.0 };
-        Reel { stage, since: 0.0, t: 0.0, seconds, stays, hold: Hold::default(), skipped: false, black }
+        Reel { stage, since: 0.0, t: 0.0, seconds, stays, hold: Hold::default(), skipped: false, black, still: false }
+    }
+
+    /// Begins at the film's second `at` instead of the first. It still opens from the black like any other.
+    pub fn seek(mut self, at: f32) -> Reel {
+        self.t = at.clamp(0.0, self.seconds);
+        self
+    }
+
+    /// Only one picture: it ends a moment after it has begun.
+    pub fn still(mut self) -> Reel {
+        self.still = true;
+        self
     }
 
     /// The game stands still.
@@ -128,6 +144,8 @@ impl Reel {
                 if self.t >= self.seconds {
                     self.t = self.seconds;
                     self.go(if self.stays { Stage::Over } else { Stage::Closing });
+                } else if self.still && self.since >= STILL {
+                    self.go(Stage::Closing);
                 }
             }
             Stage::Closing => {

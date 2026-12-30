@@ -1,0 +1,13 @@
+# Act one, looked at as pictures and then played from its twelfth second: the Pax and Loom talk is framed by intent.
+#   node scripts/smoke.mjs --play scripts/play/films-seek.txt --out test-results/films-seek
+films on
+hour 11
+weather clear
+place 101 138.4 0
+wait 2
+film-stills act-one
+film act-one 12
+until film 10
+wait 3
+shot 01-act-one-from-twelve
+until nofilm 20

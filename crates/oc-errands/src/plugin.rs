@@ -43,15 +43,24 @@ impl Plugin for ErrandsPlugin {
             .init_resource::<Marks>()
             .init_resource::<Gifts>()
             .init_resource::<PhoneRow>()
-            .init_resource::<Errands>();
+            .init_resource::<Errands>()
+            .init_resource::<Talking>();
         let town = resource_exists::<Town>;
         app.add_systems(
             Update,
-            (cast::come_and_go, cast::keep, menus::talking, menus::phone, loan::stands_ready).chain().in_set(Phase::Think).run_if(town),
+            (cast::come_and_go, cast::keep, menus::talking, publish_talk, menus::phone, loan::stands_ready)
+                .chain()
+                .in_set(Phase::Think)
+                .run_if(town),
         );
         app.add_systems(Update, (missions, cast::harm, saves).chain().in_set(Phase::React).run_if(town));
         app.add_systems(Update, look_back.in_set(Phase::Show));
     }
+}
+
+/// Who the player talks with now, for the figures to look at.
+fn publish_talk(errands: Res<Errands>, mut talking: ResMut<Talking>) {
+    talking.set_if_neq(Talking(errands.talk.as_ref().map(|o| o.who)));
 }
 
 /// Everything that this crate keeps.

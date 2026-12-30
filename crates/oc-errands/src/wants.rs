@@ -80,3 +80,8 @@ pub struct OpenPhone;
 /// Our page is shut: back to the phone's first one. **Core** passes it on.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct ToPhone;
+
+/// Who the player is talking with now, if anybody: the figure of that person looks at the player while the talk goes on.
+/// **Errands write it** from their talk; the game's figures read it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Talking(pub Option<Entity>);

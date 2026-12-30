@@ -311,6 +311,10 @@ pub struct Figure {
     sights: f32,
     room: f32,
     leans_out: bool,
+    /// The place they look at, and how long it waits before the head turns to it (counts down to 0).
+    glance: Option<(Vec3, f32)>,
+    /// How far the head has turned towards it so far, in radians from straight ahead.
+    glance_yaw: f32,
 }
 
 /// The names of the blows, in the order the fists and the tools know them.
@@ -319,6 +323,17 @@ const RISE_SECONDS: f32 = 0.95;
 /// How fast somebody turns round to a body they pull, and back again, in radians a second.
 const TURNS_ROUND: f32 = 5.0;
 const REACH_SECONDS: f32 = 0.3;
+/// How far a head turns to somebody, either way, in radians: a neck does not turn further than this.
+const NECK_TURN: f32 = 1.25;
+/// How fast the head follows the place it looks at, as a rate.
+const GLANCE_RATE: f32 = 3.0;
+
+/// The turn about the up axis that takes straight ahead (+z, as [`heading`] has it) to the direction from `from` to `at`,
+/// as far as a neck can go. Seen from above, the turn is counter-clockwise for a positive angle.
+fn glance_turn(at: Vec3, from: Vec3, yaw: f32) -> f32 {
+    let d = at - from;
+    wrap(d.x.atan2(d.z) - yaw).clamp(-NECK_TURN, NECK_TURN)
+}
 
 /// A turn whose z is `ahead` and whose y is as near to `up` as it can be.
 fn pointing(ahead: Vec3, up: Vec3) -> Quat {
@@ -402,6 +417,8 @@ impl Figure {
             sights: 0.0,
             room: f32::INFINITY,
             leans_out: false,
+            glance: None,
+            glance_yaw: 0.0,
         }
     }
 
@@ -443,6 +460,29 @@ impl Figure {
     /// The gun in the hand went off.
     pub fn fired(&mut self) {
         self.recoil.v = if self.tool.as_ref().is_some_and(|t| t.1.hold == Hold::Long) { 5.0 } else { 7.0 };
+    }
+
+    /// Look at this place in the world after `lag` seconds, so that listeners do not all turn at once. `None` looks ahead again.
+    pub fn look_at(&mut self, at: Option<Vec3>, lag: f32) {
+        // Somebody who keeps looking at the same place keeps the wait they have had; it is not begun again each frame.
+        self.glance = match (at, self.glance) {
+            (Some(p), Some((old, wait))) if old.distance_squared(p) < 1e-4 => Some((p, wait)),
+            (Some(p), _) => Some((p, lag.max(0.0))),
+            (None, _) => None,
+        };
+    }
+
+    /// The head turns to the place it looks at, eased and only as far as a neck can turn. The body and the rest of the head stay as they are.
+    fn turn_head(&mut self, pose: &mut Pose, n: &Now) {
+        if let Some((_, wait)) = &mut self.glance {
+            *wait = (*wait - n.dt).max(0.0);
+        }
+        let want = match self.glance {
+            Some((at, wait)) if wait <= 0.0 => glance_turn(at, n.at, n.yaw),
+            _ => 0.0,
+        };
+        self.glance_yaw += (want - self.glance_yaw) * (1.0 - (-n.dt * GLANCE_RATE).exp());
+        pose.turn[HEAD] *= Quat::from_rotation_y(self.glance_yaw);
     }
 
     pub fn update(&mut self, n: &Now) {
@@ -613,6 +653,7 @@ impl Figure {
             fade.treads(&mut pose);
         }
         self.fade = self.fade.filter(|f| f.t < f.seconds);
+        self.turn_head(&mut pose, n);
         self.pose = pose;
         self.bones = pose.place(&self.frame, &root);
         self.close_hands(n.seat.as_ref());
@@ -1503,4 +1544,29 @@ enum Striker {
     Fist(usize),
     Foot,
     Tool(f32),
+}
+
+#[cfg(test)]
+mod glance_tests {
+    use super::*;
+
+    #[test]
+    fn the_head_turns_towards_the_place_it_looks_at_and_no_further_than_a_neck() {
+        let from = Vec3::new(2.0, 1.6, -3.0);
+        // Facing south (yaw 0 looks along +z): a place to the east (+x) is a turn of +90 degrees.
+        let east = Vec3::new(5.0, 1.6, -3.0);
+        // Ninety degrees is more than a neck turns: the head stops at the limit, on the right side.
+        let turn = glance_turn(east, from, 0.0);
+        assert!((turn - NECK_TURN).abs() < 1e-6, "{turn}");
+        let ahead = Quat::from_rotation_y(turn) * Vec3::Z;
+        assert!(ahead.x > 0.9 && ahead.z > 0.0, "{ahead:?}");
+        // A place a little way round is reached in full.
+        let near = glance_turn(from + Vec3::new(0.5, 0.0, 0.5), from, 0.0);
+        assert!(near > 0.0 && near < NECK_TURN, "{near}");
+        // Straight behind is more than a neck turns: it stops at the limit.
+        let behind = glance_turn(Vec3::new(2.0, 1.6, -9.0), from, 0.0);
+        assert!(behind.abs() <= NECK_TURN + 1e-6, "{behind}");
+        // Facing east already (yaw = 90 degrees), the same place is straight ahead.
+        assert!(glance_turn(east, from, FRAC_PI_2).abs() < 1e-3);
+    }
 }
