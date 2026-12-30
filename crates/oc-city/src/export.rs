@@ -143,7 +143,57 @@ struct SiteJson {
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
-    lot: Option<serde::de::IgnoredAny>,
+    lot: Option<LotJson>,
+    #[serde(default)]
+    plan: Option<PlanJson>,
+}
+
+/// A site's lot: its centre on the ground and its yaw (0 or pi for every home).
+#[derive(Deserialize)]
+struct LotJson {
+    x: f32,
+    z: f32,
+    yaw: f32,
+}
+
+/// A site's plan: the entrance of the building, in the lot's frame (x across, z along the yaw).
+#[derive(Deserialize)]
+struct PlanJson {
+    #[serde(default)]
+    entrance: Option<[f32; 2]>,
+}
+
+/// A home whose site gives its entrance: where the drawn front door is, on the ground, and the way out of it (unit, on the axis of the
+/// building's front). The city's own data, not a guess from the boxes.
+#[derive(Clone, Debug)]
+pub struct Known {
+    pub archetype: String,
+    /// The lot's centre, to match the home's place by.
+    pub lot: [f32; 2],
+    pub at: [f32; 2],
+    pub out: [f32; 2],
+}
+
+/// The homes of the tile whose site gives an entrance.
+fn known_entrances(sites: &[SiteJson]) -> Vec<Known> {
+    let mut out = Vec::new();
+    for s in sites {
+        let (Some(lot), Some(e)) = (&s.lot, s.plan.as_ref().and_then(|p| p.entrance)) else { continue };
+        if !matches!(s.archetype.as_str(), "house-real" | "apartment-real") {
+            continue;
+        }
+        // Yaw is 0 or pi for every home: the lot's frame is the world's, with x and z flipped at pi.
+        let c = lot.yaw.cos();
+        let (lx, lz) = (e[0], e[1]);
+        let local_out = if lz.abs() >= lx.abs() { [0.0, lz.signum()] } else { [lx.signum(), 0.0] };
+        out.push(Known {
+            archetype: s.archetype.clone(),
+            lot: [lot.x, lot.z],
+            at: [lot.x + lx * c, lot.z + lz * c],
+            out: [local_out[0] * c, local_out[1] * c],
+        });
+    }
+    out
 }
 
 /// Boxes per building in the tile's binary, by archetype: the walls and roof of a house are 48 boxes, of an apartment block 610.
@@ -210,6 +260,8 @@ pub struct Tile {
     pub sites: usize,
     /// The buildings the tile names with no lot, where the game draws them.
     pub houses: Vec<House>,
+    /// The homes whose site gives a drawn entrance (see [`Known`]).
+    pub known: Vec<Known>,
     pub props: Vec<Prop>,
     pub lamps: Vec<Lamp>,
     pub signal_poles: Vec<SignalPole>,
@@ -341,6 +393,7 @@ fn read_tile(dir: &Path, key: &str) -> Result<Tile, String> {
         })?,
         boxes,
         houses,
+        known: known_entrances(&tile.sites),
         trees: rows(key, b, &data, "trees", &["x", "z", "s", "yaw", "species", "crown"], |r| Tree {
             x: r[0] as f32,
             z: r[1] as f32,
@@ -408,6 +461,25 @@ impl City {
             props: sum(|t| t.props.len()),
             lamps: sum(|t| t.lamps.len()),
             signal_poles: sum(|t| t.signal_poles.len()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod known_tests {
+    use super::*;
+
+    /// Every home site of the export gives its drawn entrance: 232 houses and 92 flats, 324 in all, each with a unit way out. Fails when
+    /// the city is not there (it is not in the repository's tests without assets), instead of passing with nothing to check.
+    #[test]
+    fn every_home_site_gives_its_drawn_entrance() {
+        let dir = folder();
+        assert!(dir.join("graph.json").is_file(), "the city is missing at {dir:?}: the entrance test has nothing to read");
+        let city = City::read_bare(&dir).expect("the city reads");
+        let known: Vec<&Known> = city.tiles.iter().flat_map(|t| &t.known).collect();
+        assert_eq!(known.len(), 324, "homes with a known entrance");
+        for k in &known {
+            assert!((k.out[0].hypot(k.out[1]) - 1.0).abs() < 1e-4, "not a unit way out: {k:?}");
         }
     }
 }

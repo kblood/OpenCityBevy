@@ -938,6 +938,7 @@ mod tests {
             facades: vec![],
             sites: 0,
             houses: vec![],
+            known: vec![],
             props: vec![],
             lamps: vec![],
             signal_poles: vec![],

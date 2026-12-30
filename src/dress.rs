@@ -1087,6 +1087,7 @@ mod tests {
             facades: vec![Facade { layer: "stucco".into(), roof: None }],
             sites: 0,
             houses: Vec::new(),
+            known: Vec::new(),
             props: Vec::new(),
             lamps: vec![Lamp { x: 2.0, z: 38.0, bulb: [2.0, 5.34, 39.0] }],
             signal_poles: Vec::new(),
