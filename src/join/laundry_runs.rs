@@ -33,6 +33,10 @@ const GET_IN: f32 = 2.5;
 const DOOR: f32 = 1.5;
 /// A courier who has not been made by now is forgotten, and one who has not got there. The bag goes back to its place, undelivered.
 const GIVE_UP: f64 = 240.0;
+/// A courier who has not got nearer their place for this long gives up, whatever the time of the trip.
+const PROGRESS_FOR: f64 = 60.0;
+/// How often the play log says where a courier is.
+const SAY_EVERY: f64 = 5.0;
 /// A raid that has not been made by now, or has not finished, is forgotten.
 const RAID_GIVE_UP: f64 = 600.0;
 /// The parked car of a courier is taken away this long after the courier has walked in, and out of sight.
@@ -108,6 +112,11 @@ struct Courier {
     parked_at: f64,
     /// The way on foot to the door, once the courier is out of the car.
     foot: Option<Way>,
+    /// The least distance to the place they are going now, and when it was last got under. A trip goes on while it gets closer.
+    best: f32,
+    best_at: f64,
+    /// When the play log last said where the courier is.
+    said: f64,
 }
 
 // ---- raids -------------------------------------------------------------------------------------------------------------
@@ -206,7 +215,6 @@ fn return_bag(bag: &mut Option<u32>, bags: &mut MessageWriter<BagAction>) {
 fn start(
     mut outbound: ResMut<Outbound>,
     traffic: Res<Traffic>,
-    pavement: Res<Pavement>,
     town: Res<Town>,
     mut runs: ResMut<Runs>,
     me: Query<&Body, With<Player>>,
@@ -272,6 +280,9 @@ fn start(
                     asked: 0.0,
                     parked_at: 0.0,
                     foot: Some(Way::new(door, way.path.iter().map(|p| Vec2::from_array(*p)).collect(), clock.seconds, 1)),
+                    best: f32::MAX,
+                    best_at: clock.seconds,
+                    said: clock.seconds,
                 });
             }
             Event::Raid { front, stage: Stage::Arrive } => {
@@ -379,12 +390,33 @@ fn courier(
             }
             continue;
         };
-        if now - c.since > GIVE_UP {
-            return_bag(&mut c.bag, &mut bags);
-            commands.entity(person).try_despawn();
-            commands.entity(car).try_despawn();
-            gone.push(k);
-            continue;
+        // The trip goes on while the courier gets closer to where they are going: a car in traffic may take long. Without getting closer
+        // for PROGRESS_FOR, the bag goes back. Every few seconds the play log says where the courier is.
+        let here = match c.part {
+            Part::ToCar => (walkers.get(person).ok().map(|w| flat(w.0.at)), cars.get(car).ok().map(|v| flat(v.0.at))),
+            Part::Driving => (cars.get(car).ok().map(|v| flat(v.0.at)), Some(c.stop)),
+            _ => (walkers.get(person).ok().map(|w| flat(w.0.at)), Some(c.door)),
+        };
+        if let (Some(at), Some(goal)) = here {
+            let d = at.distance(goal);
+            if d < c.best - 1.0 {
+                (c.best, c.best_at) = (d, now);
+            }
+            if now - c.said >= SAY_EVERY {
+                c.said = now;
+                println!(
+                    "courier {person:?}: {:?} at [{:.1}, {:.1}], {d:.0} m to [{:.1}, {:.1}], no nearer for {:.0} s",
+                    c.part, at.x, at.y, goal.x, goal.y, now - c.best_at
+                );
+            }
+            if now - c.best_at > PROGRESS_FOR {
+                println!("courier {person:?}: no nearer for {PROGRESS_FOR} s, the bag goes back");
+                return_bag(&mut c.bag, &mut bags);
+                commands.entity(person).try_despawn();
+                commands.entity(car).try_despawn();
+                gone.push(k);
+                continue;
+            }
         }
         if c.part == Part::Parked {
             // The car stands at the kerb until the player cannot see it, and then it is taken away.
