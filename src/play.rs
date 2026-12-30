@@ -137,7 +137,7 @@
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`,
-//!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `heat n` (so much heat on the hottest criminal place; the rules bring the rest), `hideout clear <id>` (the player has cleared that hideout; its place can be taken over), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
+//!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `heat n` (so much heat on the hottest criminal place; the rules bring the rest), `hideout clear <id>` (its group is taken out of sight, so the hideout is cleared; its place can be taken over), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
 //!   `air-visitor model air|ground|parked` (sets up an aircraft for a side picture), `air-visitor off` (clears it),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
@@ -3564,15 +3564,11 @@ fn act(
             done = Some(true);
         }
         "hideout" => {
-            // `hideout clear <id>`: the player has cleared this hideout. The books hear of it, and its place can be taken over.
+            // `hideout clear <id>`: its people are taken out of sight (the group is gone), and the hideout reports it cleared by its own
+            // state; the books hear of that news. Through the world: `act` already reads the news from this crate (prowl).
             let hideout = words.get(2).map(|w| w.to_string()).unwrap_or_default();
-            // Through the world: `act` already reads these news (prowl), so a second writer here would conflict with it.
             commands.queue(move |world: &mut bevy::prelude::World| {
-                world.write_message(oc_hideouts::wants::HideoutNews {
-                    hideout,
-                    by: String::new(),
-                    what: oc_hideouts::wants::What::Cleared,
-                });
+                world.write_message(oc_hideouts::wants::ClearHideout { hideout });
             });
             done = Some(true);
         }
