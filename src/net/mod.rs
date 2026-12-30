@@ -3,8 +3,9 @@
 
 mod baggage;
 
+use crate::game::Game;
 use bevy::prelude::*;
-use oc_contract::{Body, Fixture, Notice, Owner, Person, Player, SaveRequest, Seated, Teleport, Town, Turf};
+use oc_contract::{Body, Fixture, Notice, Owner, Person, Player, SaveRequest, Seated, Teleport, Town, Turf, Vehicle};
 use oc_economy::plugin::Disk;
 use oc_hud::{
     party::{Party, PartyOrder, PartyPlayer, PartyState},
@@ -18,6 +19,7 @@ use oc_net::{
     puppets::PuppetsPlugin,
     seam::{self, Came, Cut, Friends, GiveMoney, HeardWord, Join, Leave, Open, Scoreboard, SendWord, Side, Went},
 };
+use oc_people::plugin::Pavement;
 use oc_sky::wants::Told;
 
 /// The port of an open game, unless another is asked for.
@@ -87,17 +89,21 @@ fn number(side: Side) -> u8 {
     }
 }
 
-/// Carries out the command line, once the city is there.
+/// So many frames of the city go by before the command line is carried out: the first ones build much and take long.
+const SETTLED: u32 = 30;
+
+/// Carries out the command line, once the city is there and its frames run.
 fn asked(
     mut ask: ResMut<NetAsk>,
-    (town, me): (Option<Res<Town>>, Query<(), With<Player>>),
+    (town, me, game, mut frames): (Option<Res<Town>>, Query<(), With<Player>>, Option<Res<Game>>, Local<u32>),
     settings: Option<ResMut<Settings>>,
     mut title: ResMut<AtTitle>,
     book: Option<Res<SaveBook>>,
     (mut orders, mut save, mut new_game): (MessageWriter<PartyOrder>, MessageWriter<SaveRequest>, MessageWriter<NewGame>),
 ) {
     let (Some(mut settings), false) = (settings, ask.host.is_none() && ask.join.is_none() && ask.name.is_none()) else { return };
-    if town.is_none() || me.is_empty() {
+    if town.is_none() || me.is_empty() || game.is_some_and(|g| !g.ready) || *frames < SETTLED {
+        *frames += u32::from(town.is_some() && !me.is_empty());
         return;
     }
     if let Some(name) = ask.name.take() {
@@ -314,7 +320,14 @@ fn rules(side: Res<Side>, rules: Res<Rules>, mut last: Local<Option<Rules>>, mut
 }
 
 /// Keeps a guest's own saved games out of harm, and starts the city for one who joins from the title page.
-fn guest(side: Res<Side>, disk: Option<ResMut<Disk>>, mut title: ResMut<AtTitle>, mut was: Local<bool>, sky: Option<ResMut<Told>>) {
+fn guest(
+    side: Res<Side>,
+    friends: Res<Friends>,
+    disk: Option<ResMut<Disk>>,
+    mut title: ResMut<AtTitle>,
+    mut was: Local<bool>,
+    sky: Option<ResMut<Told>>,
+) {
     let guest = matches!(*side, Side::Guest(_));
     // The hour and the weather are the host's.
     if let Some(mut sky) = sky
@@ -327,6 +340,7 @@ fn guest(side: Res<Side>, disk: Option<ResMut<Disk>>, mut title: ResMut<AtTitle>
             disk.visit();
         }
         disk.share(*side != Side::Alone);
+        disk.guests(*side == Side::Host && friends.0.len() > 1);
     }
     if guest && !*was {
         title.0 = false;
@@ -340,6 +354,7 @@ fn welcome(
     mut came: MessageReader<Came>,
     mut heard: MessageReader<HeardWord>,
     me: Query<(Entity, &Body), With<Player>>,
+    (town, streets, cars, people): (Option<Res<Town>>, Option<Res<Pavement>>, Query<&Body, With<Vehicle>>, Query<&Body, With<Person>>),
     settings: Option<ResMut<Settings>>,
     mut told: Local<bool>,
     (mut send, mut teleport): (MessageWriter<SendWord>, MessageWriter<Teleport>),
@@ -351,7 +366,13 @@ fn welcome(
             *told = false;
             heard.clear();
             for you in came.into_iter().filter(|&n| n != 0) {
-                let at = body.at + Quat::from_rotation_y(body.yaw) * Vec3::X * BESIDE * f32::from(you);
+                let beside = Quat::from_rotation_y(body.yaw) * Vec3::X;
+                let taken: Vec<(Vec3, f32)> = (cars.iter().map(|c| (c.at, Vec2::new(c.half.x, c.half.z).length() + 0.5)))
+                    .chain(people.iter().map(|p| (p.at, 0.8)))
+                    .collect();
+                let at = town.as_deref().map_or(body.at + beside * BESIDE * f32::from(you), |town| {
+                    free_spot(town, streets.as_deref(), body.at, beside, you, &taken)
+                });
                 send.write(SendWord { to: Some(you), what: Word::Welcome { you, at, yaw: body.yaw } });
             }
         }
@@ -373,22 +394,51 @@ fn welcome(
     }
 }
 
+/// A place on its feet near the host: nothing solid there, no car or person, at much the same height, and off the road if
+/// there is such a place. Where none is found, beside the host.
+fn free_spot(town: &Town, streets: Option<&Pavement>, host: Vec3, beside: Vec3, you: u8, taken: &[(Vec3, f32)]) -> Vec3 {
+    let height = |p: Vec2| town.solids.ground(p, host.y + 0.6, 0.0);
+    let level = height(Vec2::new(host.x, host.z));
+    let free = |p: Vec2, floor: f32| {
+        (floor - level).abs() < 1.0
+            && town.solids.has_room(p, 0.5, floor + 0.3, floor + 1.8)
+            && !taken.iter().any(|(at, room)| Vec2::new(at.x, at.z).distance(p) < *room && (at.y - floor).abs() < 3.0)
+    };
+    for road_too in [false, true] {
+        for far in [BESIDE, 3.0, 4.5, 6.0, 9.0, 14.0, 20.0] {
+            for turn in 0..16 {
+                // Each guest begins the round at a place of their own.
+                let angle = (turn + usize::from(you) * 3) as f32 * std::f32::consts::TAU / 16.0;
+                let way = Quat::from_rotation_y(angle) * beside * far;
+                let p = Vec2::new(host.x + way.x, host.z + way.z);
+                let floor = height(p);
+                if free(p, floor) && (road_too || streets.is_none_or(|s| !s.0.on_road(p, 0.3))) {
+                    return Vec3::new(p.x, floor, p.y);
+                }
+            }
+        }
+    }
+    host + beside * BESIDE * f32::from(you)
+}
+
 /// A number that no other installation is likely to have; the standard library seeds every such state anew.
 fn random() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     std::collections::hash_map::RandomState::new().build_hasher().finish().max(1)
 }
 
-/// Says so when nothing has come from the others for some seconds: somebody is loading, or the line is bad.
+/// Says so, once, when nothing has come from somebody in the game for some seconds: they are loading, or the line is bad.
 #[cfg(not(target_arch = "wasm32"))]
-fn slow(world: &mut World, mut last: Local<(u64, f64)>) {
-    let came = oc_net::wire::stats(world).received_packets;
-    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
-    if came != last.0 || came == 0 {
-        *last = (came, now);
-    } else if now - last.1 > SLOW {
-        last.1 = now;
+fn slow(world: &mut World, mut told: Local<bool>) {
+    let Some(silence) = oc_net::wire::silence(world) else {
+        *told = false;
+        return;
+    };
+    if silence > SLOW && !*told {
+        *told = true;
         world.write_message(Notice { text: "The connection is slow.".into(), big: false, answer: false });
+    } else if silence < 1.0 {
+        *told = false;
     }
 }
 

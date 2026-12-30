@@ -38,6 +38,8 @@ pub struct Disk {
     away: bool,
     /// Friends are here, so a pause page does not stop the game, see [`Disk::share`].
     shared: bool,
+    /// Somebody else is in this city now, see [`Disk::guests`].
+    company: bool,
 }
 impl Disk {
     pub(super) fn new(store: Store) -> Disk {
@@ -55,12 +57,13 @@ impl Disk {
             foreign: false,
             away: false,
             shared: false,
+            company: false,
         }
     }
     /// A new game: nothing played, no mission done, and no save asked for. A file on its way is still written.
     pub fn reset(&mut self) {
         let writing = std::mem::take(&mut self.writing);
-        *self = Disk { writing, shared: self.shared, ..Disk::new(self.store.clone()) };
+        *self = Disk { writing, shared: self.shared, company: self.company, ..Disk::new(self.store.clone()) };
     }
     /// The player is a guest in a friend's city from now until a game is loaded or begun. Nothing is saved, not even what was
     /// about to be.
@@ -72,6 +75,10 @@ impl Disk {
     pub fn share(&mut self, friends: bool) {
         self.shared = friends;
         self.away &= friends;
+    }
+    /// Says whether friends are in this city. While they are, no saved game is loaded: it would change the city under their feet.
+    pub fn guests(&mut self, in_the_city: bool) {
+        self.company = in_the_city;
     }
     /// Says what became of the files that are written by now. With `all` it waits for the others too, where one can: a browser stores
     /// them while the game goes on, and what is read meanwhile is the new file.
@@ -277,6 +284,9 @@ pub(super) fn run(
         return;
     }
     let back = slot == ASIDE;
+    if disk.company && !back {
+        return out.answer("No loading while friends are in. Close to friends first.", false);
+    }
     if busy {
         if back {
             disk.choice = Some((slot, load));

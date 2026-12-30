@@ -8,6 +8,7 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
+use oc_hud::wants::{AtTitle, PageNow};
 use oc_net::{
     mirrors::Known,
     seam::{Friends, Numbered, Side},
@@ -91,6 +92,14 @@ impl City {
     }
 }
 
+/// Presses a key in one game and lets it go, with both games going on.
+fn tap(g: &mut [City; 2], who: usize, key: KeyCode) {
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        g[who].key(key, state);
+        run(g, 0.2);
+    }
+}
+
 /// One frame, and whatever it gave another thread to work out.
 fn frame(app: &mut App) {
     app.update();
@@ -127,6 +136,9 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     }
     let hub = MemoryHub::default();
     let mut g = [City::new(&assets, &hub), City::new(&assets, &hub)];
+    // As from the command line: the host's game still shows its title page.
+    g[0].app.world_mut().resource_mut::<AtTitle>().0 = true;
+    run(&mut g, 0.5);
     g[0].app.insert_resource(NetAsk { host: Some(47800), name: Some("Ann".into()), join: None });
     run(&mut g, 0.2);
     g[1].app.insert_resource(NetAsk { join: Some("memory".into()), name: Some("Ben".into()), host: None });
@@ -134,6 +146,18 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     until(&mut g, "Ben is put beside Ann", |g| g[1].here().distance(g[0].here()) < 8.0);
     run(&mut g, 3.0);
     until(&mut g, "they see each other", see_each_other);
+
+    // With a friend in, the pause page opens on both, and the city goes on behind it.
+    for who in 0..2 {
+        let seconds = g[who].app.world().resource::<Clock>().seconds;
+        tap(&mut g, who, KeyCode::Escape);
+        let world = g[who].app.world();
+        let (page, focus, menu) = (world.resource::<PageNow>(), world.resource::<Pressed>().focus, world.resource::<Menu>());
+        assert_eq!(page.title.to_lowercase(), "paused", "player {who}: focus {focus:?}, somebody's page '{}'", menu.owner);
+        assert!(world.resource::<Clock>().seconds > seconds, "the city stands still");
+        tap(&mut g, who, KeyCode::Escape);
+        assert_eq!(g[who].app.world().resource::<PageNow>().title, "", "player {who}: the page stays open");
+    }
 
     // Ben walks, and Ann sees it.
     let start = g[1].here();

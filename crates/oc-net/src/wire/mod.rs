@@ -111,6 +111,11 @@ struct Requests {
     leave: MessageCursor<Leave>,
 }
 
+/// Seconds since anything came from the one in the game who has been silent the longest. `None` while nobody else is in.
+pub fn silence(world: &World) -> Option<f64> {
+    world.get_resource::<Wire>().and_then(|w| w.peek().as_ref().and_then(Session::silence))
+}
+
 /// Bytes on the wire in the game that runs now.
 pub fn stats(world: &World) -> WireStats {
     world.get_resource::<Wire>().and_then(|w| w.peek().as_ref().map(Session::stats)).unwrap_or_default()

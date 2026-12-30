@@ -380,6 +380,11 @@ pub struct Pages {
 const PHOTO: usize = 2;
 
 impl Pages {
+    /// Somebody else is in the player's own city.
+    fn guests(&self) -> bool {
+        self.party.state == PartyState::Open && self.party.players.iter().any(|p| !p.me)
+    }
+
     pub fn open(&self) -> Option<Page> {
         self.stack.last().map(|s| s.0)
     }
@@ -576,7 +581,7 @@ impl Pages {
                 ..plain("Continue")
             },
             Item::NewGame => plain("New game"),
-            Item::Load => Row { greyed: !any || self.party.state == PartyState::Joined, ..plain("Load game") },
+            Item::Load => Row { greyed: !any || self.party.state == PartyState::Joined || self.guests(), ..plain("Load game") },
             Item::Intro => plain("Watch the intro"),
             Item::Quit => plain("Quit"),
             Item::Slot(i) => {
@@ -710,6 +715,7 @@ impl Pages {
             Some(Item::Photo) => "The city stands still for your picture.".into(),
             Some(Item::Field(_)) if self.editing.is_some() => "Type, or turn letters with up and down. Right adds one.".into(),
             Some(Item::Save | Item::Load) if self.party.state == PartyState::Joined => "The host keeps the saved game.".into(),
+            Some(Item::Load) if self.guests() => "No loading while friends are in. Close to friends first.".into(),
             Some(Item::Rule(_)) if !self.party.may_choose() => "The host chooses.".into(),
             Some(Item::Save) => desk.no_save.into(),
             Some(Item::Set(set)) => set_note(*set).into(),

@@ -16,7 +16,7 @@ pub use motion::{Play, Pose, Shift, Skew, Track};
 use crate::{
     mirrors::Known,
     protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
-    seam::{self, Numbered, Side},
+    seam::{self, Friends, Numbered, Side},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -186,6 +186,7 @@ fn retire(
     mirrors: Query<Mirror>,
     mut puppets: Query<(Entity, &Puppet, &mut Follow, Option<&Owner>, Option<&Vehicle>, Option<&Person>)>,
     players: Query<(), With<Player>>,
+    (friends, view, bodies): (Res<Friends>, Option<Res<View>>, Query<&Body>),
     mut release: MessageWriter<Release>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -210,6 +211,12 @@ fn retire(
                 known.forget(entity);
             }
         } else if !playing || now - *follow.gone.get_or_insert(now) >= GONE {
+            // What a friend who has left kept stays as long as it is looked at.
+            let left = playing && !friends.0.iter().any(|f| f.number == follow.keeper);
+            if left && bodies.get(entity).is_ok_and(|b| !unseen(b.at, view.as_deref())) {
+                commands.entity(entity).try_remove::<FriendName>();
+                continue;
+            }
             commands.entity(entity).try_despawn();
             known.forget(entity);
         }

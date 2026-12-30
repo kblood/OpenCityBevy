@@ -17,6 +17,8 @@ use std::time::Duration;
 /// Without an answer for so long, the other side is gone. Long, because a game may stand still while it loads a new district or its
 /// window is dragged.
 const TIMEOUT_SECONDS: i32 = 20;
+/// So long a token to get in is good: a host that stands still for a while must still take it.
+const TOKEN_SECONDS: i32 = 90;
 /// Netcode only tells our game apart from others on the same port. Versions are told apart by our own greeting, in plain words.
 const GAME: u64 = 0x4f43_434f_4f50_0001;
 /// Not a secret: friends play together.
@@ -153,7 +155,7 @@ impl Net {
             ^ (&app as *const SubApp as u64);
         let netcode = NetcodeClient::new(
             Authentication::Manual { server_addr: server, client_id: id.max(1), private_key: KEY, protocol_id: GAME },
-            ClientNetcode { client_timeout_secs: TIMEOUT_SECONDS, ..default() },
+            ClientNetcode { client_timeout_secs: TIMEOUT_SECONDS, token_expire_secs: TOKEN_SECONDS, ..default() },
         )
         .map_err(|e| format!("Cannot connect: {e}"))?;
         let link = Link::default().with_conditioner(conditioner.map(conditioned));

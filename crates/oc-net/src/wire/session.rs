@@ -8,15 +8,21 @@ use crate::protocol::{Friend, MOST_GUESTS, Word};
 use crate::seam::{Came, Cut, Friends, HeardWord, SendWord, Side, Went};
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use oc_contract::Turf;
+use oc_contract::{Notice, Turf};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Instant;
 
 const EVERY: f64 = 0.5;
-/// From asking to join until the host has let us in.
-const PATIENCE: f64 = 8.0;
+/// So long one attempt at reaching the host may take. Then a new one is made, with a new token: the host may have stood still.
+const ATTEMPT: f64 = 10.0;
+/// And so long for the answer to our greeting, on a connection that is up.
+const ANSWER: f64 = 30.0;
+/// So long we try, all attempts together, before we say that there is no answer.
+const TRYING: f64 = 180.0;
+/// No more than this of a frame counts towards those times: a machine that stands still has not been kept waiting by the host.
+const COUNTED: f64 = 1.0;
 const NAME: usize = 24;
 
 struct Peer {
@@ -26,6 +32,26 @@ struct Peer {
     ping: u32,
     at: Vec3,
     yaw: f32,
+    /// When something last came from them.
+    heard: f64,
+}
+
+/// How long we have been at reaching the host.
+#[derive(Default)]
+struct Patience {
+    server: Option<SocketAddr>,
+    /// Of this attempt, of all of them, and the clock when last counted.
+    attempt: f64,
+    all: f64,
+    counted: f64,
+}
+impl Patience {
+    fn count(&mut self, now: f64) {
+        let more = (now - self.counted).clamp(0.0, COUNTED);
+        self.counted = now;
+        self.attempt += more;
+        self.all += more;
+    }
 }
 
 enum Stage {
@@ -47,6 +73,9 @@ enum Part {
         address: String,
         /// The host's clock reading in the last roster, and when it came.
         stamp: Option<(f64, f64)>,
+        patience: Patience,
+        /// When something last came from the host.
+        heard: f64,
     },
 }
 
@@ -81,6 +110,13 @@ fn resolve(address: &str) -> Result<SocketAddr, String> {
         .collect();
     // The host listens on IPv4.
     found.iter().find(|a| a.is_ipv4()).or(found.first()).copied().ok_or_else(cannot)
+}
+
+/// Where there is somebody to tell.
+fn say(world: &mut World, text: String) {
+    if let Some(mut notices) = world.get_resource_mut::<Messages<Notice>>() {
+        notices.write(Notice { text, big: false, answer: false });
+    }
 }
 
 fn write_word(world: &mut World, from: u8, what: Word) {
@@ -129,7 +165,8 @@ impl Session {
             let address = address.to_string();
             std::thread::spawn(move || tell.send(resolve(&address)));
         }
-        let part = Part::Guest { stage: Stage::Resolving(Mutex::new(hear)), address: address.trim().to_string(), stamp: None };
+        let stage = Stage::Resolving(Mutex::new(hear));
+        let part = Part::Guest { stage, address: address.trim().to_string(), stamp: None, patience: Patience::default(), heard: 0.0 };
         Session::new(world, None, part, name)
     }
 
@@ -143,6 +180,16 @@ impl Session {
             Part::Guest { stage: Stage::In(me), .. } => Some(*me),
             Part::Guest { .. } => None,
         }
+    }
+
+    /// Seconds since something last came from the one in the game who has been silent the longest, if anybody is in it with us.
+    pub fn silence(&self) -> Option<f64> {
+        let heard = match &self.part {
+            Part::Host { peers } => peers.iter().map(|p| p.heard).reduce(f64::min),
+            Part::Guest { stage: Stage::In(_), heard, .. } => Some(*heard),
+            Part::Guest { .. } => None,
+        };
+        heard.map(|heard| (self.now() - heard).max(0.0))
     }
 
     pub fn stats(&self) -> WireStats {
@@ -179,7 +226,10 @@ impl Session {
         };
         let mut left = Vec::new();
         for (link, parcel) in net.received() {
-            let from = peers.iter().find(|p| p.link == link).map(|p| p.number);
+            let from = peers.iter_mut().find(|p| p.link == link).map(|p| {
+                p.heard = now;
+                p.number
+            });
             match (parcel, from) {
                 (Parcel::Hello { protocol: theirs, name }, None) => {
                     let free = (1..=MOST_GUESTS).find(|n| peers.iter().all(|p| p.number != *n));
@@ -203,7 +253,7 @@ impl Session {
                         net.send(p.link, Parcel::Came { number, name: name.clone() });
                     }
                     world.write_message(Came { number, name: name.clone() });
-                    peers.push(Peer { link, number, name, ping: 0, at: Vec3::ZERO, yaw: 0.0 });
+                    peers.push(Peer { link, number, name, ping: 0, at: Vec3::ZERO, yaw: 0.0, heard: now });
                 }
                 (Parcel::Bye, Some(from)) => left.push(from),
                 (Parcel::Here { at, yaw, echo, held }, Some(from)) => {
@@ -264,7 +314,7 @@ impl Session {
     fn receive_guest(&mut self, world: &mut World) -> Result<(), Over> {
         let now = self.now();
         let settings = world.resource::<WireSettings>().clone();
-        let Part::Guest { stage, address, stamp } = &mut self.part else {
+        let Part::Guest { stage, address, stamp, patience, heard } = &mut self.part else {
             return Ok(());
         };
         let no_answer = || Over(Some(format!("No answer from {address}. Is the game open there, and does its UDP port get through?")));
@@ -272,10 +322,10 @@ impl Session {
             let found = hear.get_mut().ok().and_then(|hear| hear.try_recv().ok());
             match found {
                 Some(Ok(server)) => {
-                    let net = Net::join(server, settings.conditioner, settings.memory).map_err(|why| Over(Some(why)))?;
+                    let net = Net::join(server, settings.conditioner, settings.memory.clone()).map_err(|why| Over(Some(why)))?;
                     self.net = Some(net);
                     *stage = Stage::Connecting;
-                    self.told_last = now;
+                    *patience = Patience { server: Some(server), counted: now, ..default() };
                 }
                 Some(Err(why)) => return Err(Over(Some(why))),
                 None => return Ok(()),
@@ -286,6 +336,7 @@ impl Session {
         };
         net.pump();
         for (_, parcel) in net.received() {
+            *heard = now;
             match parcel {
                 Parcel::Admit { you, others } => {
                     *stage = Stage::In(you);
@@ -324,12 +375,15 @@ impl Session {
                 parcel => apply(&mut self.mirrors, world, parcel, now),
             }
         }
+        patience.count(now);
+        let mut again = false;
         match (net.state(), &*stage) {
             (State::Up, Stage::Connecting) => {
                 let protocol = settings.protocol;
                 let name = self.name.clone();
                 net.send(net.up(), Parcel::Hello { protocol, name });
                 *stage = Stage::Greeting;
+                patience.attempt = 0.0;
             }
             (State::Up | State::Trying, _) => {}
             (_, Stage::In(_)) => {
@@ -338,10 +392,23 @@ impl Session {
             (State::Denied, _) => {
                 return Err(Over(Some("The host would not let you in. The game may be full.".into())));
             }
-            (State::Down, _) => return Err(no_answer()),
+            (State::Down, _) => again = patience.attempt > 1.0,
         }
-        if !matches!(stage, Stage::In(_)) && now - self.told_last > PATIENCE {
-            return Err(no_answer());
+        if !matches!(stage, Stage::In(_)) {
+            if patience.all > TRYING {
+                return Err(no_answer());
+            }
+            let most = if matches!(stage, Stage::Greeting) { ANSWER } else { ATTEMPT };
+            if (again || patience.attempt > most)
+                && let Some(server) = patience.server
+            {
+                // The old one is dropped without a word; the host forgets it when it has been silent long enough.
+                let net = Net::join(server, settings.conditioner, settings.memory).map_err(|why| Over(Some(why)))?;
+                self.net = Some(net);
+                *stage = Stage::Connecting;
+                patience.attempt = 0.0;
+                say(world, format!("Still trying to reach {address}."));
+            }
         }
         Ok(())
     }
