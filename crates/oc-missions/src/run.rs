@@ -182,6 +182,8 @@ pub struct Run {
     apart: f32,
     /// How long a runner has been within reach.
     held: f32,
+    /// The hack this goal waits for has gone in. It is an event that lasts one frame, so it is kept until the goal is done.
+    hacked: bool,
     /// How long somebody who should be there has been missing.
     missing: f32,
     heat_seen: bool,
@@ -288,6 +290,7 @@ impl Run {
             clear_for: 0.0,
             apart: 0.0,
             held: 0.0,
+            hacked: false,
             missing: 0.0,
             heat_seen: false,
             due: None,
@@ -508,6 +511,11 @@ impl Run {
         self.swim(s, &mut out);
         self.roll(s);
         self.level_hint(s);
+        let hit = match &self.now().what {
+            What::Hack { target, act, .. } => s.hacked.iter().any(|&(t, a)| t == *target && a == act.as_str()),
+            _ => false,
+        };
+        self.hacked |= hit;
         self.clear_for = if self.reached(s, &mut out) { self.clear_for + s.dt } else { 0.0 };
         if self.clear_for >= CLEAR_SECONDS {
             self.goal = self.next();
@@ -546,6 +554,7 @@ impl Run {
 
     fn begin(&mut self, s: &Sight, again: bool, out: &mut Vec<Event>) {
         (self.began, self.spent, self.clear_for, self.apart, self.held, self.missing) = (true, 0.0, 0.0, 0.0, 0.0, 0.0);
+        self.hacked = false;
         (self.line, self.line_left, self.scene_at, self.notice) = (0, 0.0, None, 0.0);
         self.swimming = Swimming::default();
         self.warning = None;
@@ -789,7 +798,7 @@ impl Run {
                 }
                 self.held >= *seconds
             }
-            What::Hack { target, act, .. } => s.hacked.iter().any(|&(t, a)| t == *target && a == act.as_str()),
+            What::Hack { .. } => self.hacked,
             What::Follow { who, radius, .. } => at(who).is_some_and(|p| p.distance(spot) <= FOLLOW_RADIUS && p.distance(s.at) <= *radius),
             What::Chase { who, radius, stay: true, .. } => {
                 let runner = at(who);

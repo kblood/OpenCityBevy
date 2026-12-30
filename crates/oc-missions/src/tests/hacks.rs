@@ -44,6 +44,23 @@ fn a_hack_goal_waits_for_its_act_and_then_goes_on() {
     assert!(world.run.goal > goal, "the loop on the bank's camera is the goal");
 }
 
+/// The app writes a hack as a message for one frame only, at frames of a few hundredths of a second: the goal still goes on.
+#[test]
+fn a_hack_that_goes_in_for_one_frame_still_counts() {
+    let mission = missions().remove("quayles-first-job").unwrap();
+    let goal = mission.goals.iter().position(|g| matches!(g.what, What::Hack { .. })).unwrap();
+    let mut world = World::new(&mission, (0, false, 0));
+    world.play_to(goal);
+    world.s.dt = 0.02;
+    world.s.hacked.push((20, "loop"));
+    world.step();
+    world.s.hacked.clear();
+    for _ in 0..20 {
+        world.step();
+    }
+    assert!(world.run.goal > goal, "one frame of the loop is enough once it is seen");
+}
+
 #[test]
 fn a_hack_names_only_an_act_of_the_app() {
     let places = Places::read(&assets()).expect("places.json");
