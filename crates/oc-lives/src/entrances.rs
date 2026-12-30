@@ -5,7 +5,7 @@
 //! ([`Way`]). Only points outside the building are asked about: the wall itself is the building's own. See `docs/HOMES.md`.
 
 use crate::world::Plot;
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use oc_interiors::doors::Style;
 
 /// How far a way to the pavement may be from the door, metres.
@@ -19,7 +19,7 @@ const CORNER: f32 = 0.3;
 /// How far a slide along the wall steps, metres.
 const STEP: f32 = 0.25;
 /// How far outward from the wall the clear zone is checked, metres: the door's own depth.
-const DEPTH: [f32; 3] = [0.05, 0.3, 0.6];
+const DEPTH: [f32; 4] = [0.05, 0.3, 0.6, 1.0];
 /// A wall longer than this gets one more door per this many metres of it, and the homes are shared among them.
 pub const CHUNK: f32 = 12.0;
 /// Two doors on one wall are at least this far apart, metres.
@@ -62,7 +62,20 @@ impl Entrance {
 /// lamp or door there. The caller shrinks the other buildings by a small tolerance.
 pub trait Free {
     fn free(&self, p: Vec2) -> bool;
+    /// Whether a solid wall stands right behind a door at `at` facing `out`: at every point of its width and height. The city
+    /// decides ([`Clear`]); a place without solids has none to check.
+    fn wall(&self, at: Vec2, _out: Vec2) -> Option<Vec2> {
+        Some(at)
+    }
 }
+
+/// Heights of the wall tests above the ground: the foot, the handle and the top of the leaf.
+const WALL_HEIGHTS: [f32; 3] = [0.3, 1.0, 1.9];
+/// How far outside the plot's edge the tests start, and how far in the wall may stand from that edge.
+const WALL_START: f32 = 0.5;
+const WALL_DEPTH: f32 = 12.0;
+/// The nine rays of a door must meet the same wall within this.
+const WALL_FLAT: f32 = 0.05;
 
 /// The walk from a point outside a wall to the pavement.
 #[derive(Clone, Debug, PartialEq)]
@@ -153,7 +166,7 @@ pub fn entrances(
         let spots = spots(&wall);
         // The way is only asked for where the door fits: the first spot that has one is kept with its route.
         let fits_here = |s: f32| {
-            let at = wall.mid + t * s;
+            let at = free.wall(wall.mid + t * s, wall.out)?;
             if !fits(&wall, at, free) {
                 return None;
             }
@@ -202,7 +215,7 @@ const DOOR_HIGH: f32 = 2.3;
 pub const PALETTE: [u32; 4] = [0x3c464b, 0x5a4a3c, 0x2f5f63, 0x6b5f52];
 
 /// Clear of every solid box of the city: walls, fences, lamps, trees, benches, bins, signs and panes of glass.
-struct Clear<'a>(&'a oc_city::collide::World);
+pub(crate) struct Clear<'a>(pub(crate) &'a oc_city::collide::World);
 impl Free for Clear<'_> {
     fn free(&self, p: Vec2) -> bool {
         let mut hit = false;
@@ -210,6 +223,38 @@ impl Free for Clear<'_> {
         self.0.solids_between(p - r, p + r, 0.0, DOOR_HIGH, |b| hit |= b.touches(p, RADIUS));
         !hit
     }
+    fn wall(&self, at: Vec2, out: Vec2) -> Option<Vec2> {
+        // The door goes on the drawn wall, wherever it stands behind the plot's edge.
+        let d = wall_distance(self.0, at, out)?;
+        Some(at + out * (WALL_START - d))
+    }
+}
+
+/// The distance from a door's outside point to the drawn wall behind it: the mean of the nine rays (three heights, three places across),
+/// when they all meet one flat wall within [`WALL_DEPTH`]. `None` when a ray meets nothing or the rays differ by more than [`WALL_FLAT`].
+pub fn wall_distance(world: &oc_city::collide::World, at: Vec2, out: Vec2) -> Option<f32> {
+    let t = along(out);
+    let mut found = Vec::with_capacity(9);
+    for &h in &WALL_HEIGHTS {
+        for s in [-HALF_DOOR, 0.0, HALF_DOOR] {
+            let p = at + t * s + out * WALL_START;
+            let origin = Vec3::new(p.x, h, p.y);
+            let dir = Vec3::new(-out.x, 0.0, -out.y);
+            let max = WALL_START + WALL_DEPTH;
+            let d = world.sweep(origin, dir, max, 0.0);
+            if d >= max - 1e-3 {
+                return None;
+            }
+            found.push(d);
+        }
+    }
+    let (lo, hi) = found.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &d| (lo.min(d), hi.max(d)));
+    (hi - lo <= WALL_FLAT).then(|| found.iter().sum::<f32>() / found.len() as f32)
+}
+
+/// The city's drawn wall behind a door at `at`: the rays of [`wall_distance`] as a list, for the tests.
+pub fn wall_distances(world: &oc_city::collide::World, at: Vec2, out: Vec2) -> Option<f32> {
+    wall_distance(world, at, out)
 }
 
 /// The walk to the pavement that the game walks: clear of every solid box, to a node of the town's largest network.

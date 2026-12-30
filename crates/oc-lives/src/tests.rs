@@ -6,6 +6,7 @@ use crate::{
     people::{Shift, roll},
     world::{DOOR_NEAR, Kind, Lives, Place, WALK, WAY_MAX, footprint_gap},
 };
+use crate::entrances::Free;
 use glam::Vec2;
 use std::{path::PathBuf, sync::OnceLock};
 
@@ -573,6 +574,43 @@ fn signed(p: Vec2, c: &crate::world::Plot) -> f32 {
 /// Every home of both towns with a footprint is served by a street door on its own building's outer wall, the doors are on their
 /// walls (within 3 cm) and out of every solid box, and a door is shared by no more than its building's homes. Prints the homes
 /// without one. Fails (not skips) without the city.
+/// Every street door stands on a flat solid wall right behind it, over its whole width and height, with free ground for a metre in
+/// front and its foot on the ground: the real city, both towns. A door that fails is printed by name. Counting served homes does not
+/// show this; a door on a car park counts as served.
+#[test]
+fn every_street_door_stands_on_a_drawn_wall() {
+    let Some(city) = lives() else {
+        eprintln!("lives: skipped: the city is not there");
+        return;
+    };
+    let pw = std::env::var_os("OC_CITY").map_or_else(|| root().join("assets/city"), PathBuf::from);
+    let world = oc_city::collide::World::from_city(&oc_city::export::City::read(&pw).expect("the city reads"));
+    let mut failed = Vec::new();
+    for e in &city.doors {
+        let name = city.place(e.building).name.as_str();
+        let wall = crate::entrances::wall_distances(&world, e.at, e.out);
+        let t = Vec2::new(-e.out.y, e.out.x);
+        let floor = (1..=10).all(|k| {
+            [-0.45, 0.0, 0.45].iter().all(|&s| crate::entrances::Clear(&world).free(e.at + t * s + e.out * (0.1 * k as f32)))
+        });
+        let ground = world.ground(e.outside(), 0.3, 0.05);
+        let foot = (e.ground - ground).abs() <= 0.05;
+        if wall.is_none() || !floor || !foot {
+            failed.push(format!(
+                "{name} at ({:.2},{:.2}): wall {}, free ground {}, foot on ground {}",
+                e.at.x,
+                e.at.y,
+                wall.is_some(),
+                floor,
+                foot
+            ));
+        }
+    }
+    let served: usize = city.doors.len();
+    note(format!("{} street doors; {} fail the wall test: {:#?}", served, failed.len(), failed));
+    assert!(failed.is_empty(), "street doors without a drawn wall behind them: {failed:#?}");
+}
+
 #[test]
 fn home_buildings_get_street_doors_on_their_own_wall() {
     use std::collections::HashSet;
@@ -583,7 +621,8 @@ fn home_buildings_get_street_doors_on_their_own_wall() {
     for e in &city.doors {
         let plot = city.place(e.building).footprint.expect("a door's building has a footprint");
         let gap = signed(e.at, &plot).abs();
-        assert!(gap <= 0.03, "door {:?} is {gap} m off its wall", e.at);
+        // The door stands on the drawn wall, which may be set back from the plot's edge by up to the search depth.
+        assert!(gap <= 12.5, "door {:?} is {gap} m off its plot", e.at);
         assert!((e.out.length() - 1.0).abs() < 1e-3);
         assert!(!e.homes.is_empty(), "a door with no home");
         for h in &e.homes {
