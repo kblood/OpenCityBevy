@@ -7,7 +7,8 @@ use crate::join::rooms::Rooms;
 use bevy::prelude::*;
 use oc_bodywork::{BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
-use oc_contract::{Alarm, AlarmKind, Body, Keeper, Motion, Phase, PlaySound, Player, Town, Unstarted, Vehicle};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Person, Phase, PlaySound, Player, Role, Seated, Town, Unstarted, Vehicle};
+use oc_figures::wants::Glance;
 use oc_economy::backroom::BACKS;
 use oc_hacking::{
     cameras::Camera as HackCamera,
@@ -35,6 +36,11 @@ const HOLD: f32 = 20.0;
 const STOPPED: f32 = 6.0;
 /// The horn that a hacked car sounds to draw its owner out.
 const HORN: &str = "horn_high";
+/// Seconds a passer-by looks at what a hack has shown them, and how far from a lamp that has gone out they look up at it, and how high
+/// the lamp is.
+const LOOK: f64 = 4.0;
+const LOOKS_UP_FROM: f32 = 14.0;
+const LAMP_HEIGHT: f32 = 6.0;
 
 /// The first target ids of the street, by kind. Places use 1 to 99; each car takes eight ids (one for each of its acts).
 const LAMPS: u32 = 1 << 19;
@@ -47,6 +53,33 @@ const ENGINE: u32 = 1;
 const LURE: u32 = 2;
 const BOOTED: u32 = 3;
 const STOP: u32 = 4;
+
+/// The glances that the hacks have put on passers-by, and the time at which each is taken away again.
+#[derive(Resource, Default)]
+pub struct Glances {
+    seen: usize,
+    until: Vec<(Entity, f64)>,
+}
+
+/// The people on foot who are within `reach` of `centre`, nearest first. The people are `(who, where)` on the ground.
+pub fn passers(on_foot: &[(Entity, Vec2)], centre: Vec2, reach: f32) -> Vec<Entity> {
+    let mut near: Vec<(f32, Entity)> = on_foot.iter().filter_map(|(e, at)| Some((at.distance(centre), *e)).filter(|(d, _)| *d <= reach)).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().map(|(_, e)| e).collect()
+}
+
+/// Takes away the glances whose time has come, from whoever is still there.
+fn let_go(commands: &mut Commands, glances: &mut Glances, now: f64) {
+    glances.until.retain(|(e, until)| {
+        if now < *until {
+            return true;
+        }
+        if let Ok(mut who) = commands.get_entity(*e) {
+            who.try_remove::<Glance>();
+        }
+        false
+    });
+}
 
 /// The lamps that are out for a block that was hacked: the lamp that was hacked, and the target it was hacked as.
 #[derive(Resource, Clone, Debug, Default)]
@@ -70,8 +103,10 @@ impl Plugin for HackingGlue {
                 nearby.before(oc_hacking::plugin::serve),
                 effects.after(oc_hacking::plugin::serve),
                 lamps_out.after(effects),
+                look_up.after(effects),
             ),
         )
+        .init_resource::<Glances>()
         .add_systems(Update, summon.in_set(Phase::React).run_if(resource_exists::<Hacks>));
     }
 }
@@ -269,6 +304,32 @@ fn effects(
     }
 }
 
+/// Passers-by near a lamp that has just gone out look up at it for a moment, and walk on: nothing else of theirs changes.
+fn look_up(
+    mut glances: ResMut<Glances>,
+    blackout: Res<Blackout>,
+    clock: Res<Clock>,
+    mut commands: Commands,
+    people: Query<(Entity, &Body, &Person, &oc_contract::Act), (Without<Dead>, Without<Seated>, Without<Player>)>,
+) {
+    let now = clock.seconds;
+    let_go(&mut commands, &mut glances, now);
+    if blackout.0.len() > glances.seen
+        && let Some(&(_, centre)) = blackout.0.last()
+    {
+        let on_foot: Vec<(Entity, Vec2)> = people
+            .iter()
+            .filter(|(_, _, person, act)| person.role == Role::Civilian && **act == oc_contract::Act::Move)
+            .map(|(e, body, _, _)| (e, Vec2::new(body.at.x, body.at.z)))
+            .collect();
+        for e in passers(&on_foot, centre, LOOKS_UP_FROM) {
+            commands.entity(e).try_insert(Glance { at: Vec3::new(centre.x, LAMP_HEIGHT, centre.y), lag: 0.4 });
+            glances.until.push((e, now + LOOK));
+        }
+    }
+    glances.seen = blackout.0.len();
+}
+
 /// The blocks that are out are kept only while the hack's lamps are off in the world.
 fn lamps_out(hacks: Res<Hacks>, mut blackout: ResMut<Blackout>) {
     let live = |id: u32| hacks.world.live.iter().any(|l| l.target == id && l.what == What::DarkBlock);
@@ -360,6 +421,15 @@ mod tests {
         blackout.0.push((LAMPS, Vec2::new(100.0, 100.0)));
         assert!(dark(&blackout, Vec2::new(120.0, 100.0)));
         assert!(!dark(&blackout, Vec2::new(200.0, 100.0)));
+    }
+
+    #[test]
+    fn the_passers_who_look_up_are_the_near_ones_nearest_first() {
+        let (a, b, c) = (Entity::from_raw_u32(1).unwrap(), Entity::from_raw_u32(2).unwrap(), Entity::from_raw_u32(3).unwrap());
+        let centre = Vec2::ZERO;
+        let on_foot = [(a, Vec2::new(20.0, 0.0)), (b, Vec2::new(5.0, 0.0)), (c, Vec2::new(0.0, 9.0))];
+        assert_eq!(passers(&on_foot, centre, LOOKS_UP_FROM), vec![b, c]);
+        assert!(passers(&on_foot, Vec2::new(100.0, 0.0), LOOKS_UP_FROM).is_empty());
     }
 
     #[test]

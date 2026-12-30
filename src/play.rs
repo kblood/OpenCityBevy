@@ -3607,7 +3607,7 @@ fn act(
             let cash = look.wallet.cash;
             done = if cash == number(1, 0.0) as i64 { Some(true) } else { (t > number(2, 5.0)).then_some(false) };
             if done == Some(false) {
-                play.status(&w, cash);
+                play.status(&w, cash, look.wallet.dirty);
             }
         }
         "stars" => {
