@@ -735,10 +735,10 @@ impl Mind {
             return;
         }
         // The walk to the door is taken up only when calm; somebody frightened or held up keeps it for later.
-        if matches!(self.doing, Doing::Walk | Doing::Idle) {
-            if let Some(e) = self.entry.take() {
-                return self.through(c, e);
-            }
+        if matches!(self.doing, Doing::Walk | Doing::Idle)
+            && let Some(e) = self.entry.take()
+        {
+            return self.through(c, e);
         }
         if let Doing::GetsIn(car) = self.doing {
             if now >= self.until {
