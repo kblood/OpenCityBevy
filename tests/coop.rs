@@ -292,4 +292,21 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     g[1].teleport(beside, 0.0);
     run(&mut g, 3.0);
     until(&mut g, "they see each other again", see_each_other);
+
+    // Ann stands by a locked car of hers: the lock goes to Ben with it, and he has to deal with it like anybody.
+    for city in &mut g {
+        city.app.world_mut().insert_resource(oc_theft::wants::NoGuards(false));
+    }
+    let model = g[0].app.world().get::<Vehicle>(hers).expect("her car is gone").model.clone();
+    let lock = oc_theft::locks::Guard::bolted(&model);
+    g[0].app.world_mut().entity_mut(hers).insert(oc_theft::wants::Guarded(lock));
+    let body = *g[0].app.world().get::<Body>(hers).unwrap();
+    g[0].teleport(body.at - Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 1.5), body.yaw);
+    g[1].beside(car);
+    run(&mut g, 1.0);
+    g[1].get_in(car);
+    let locked = |c: &City| c.app.world().get::<oc_theft::wants::Guarded>(car).is_some_and(|g| g.0.locked);
+    until(&mut g, "the lock comes to Ben with the car", |g| locked(&g[1]));
+    run(&mut g, 1.0);
+    assert!(locked(&g[1]) && g[1].seat().is_none(), "Ben walked into a locked car");
 }
