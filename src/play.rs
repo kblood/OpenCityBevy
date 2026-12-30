@@ -2415,7 +2415,7 @@ fn act(
                     let r = shared.0.lock().unwrap_or_else(|e| e.into_inner());
                     let p = Vec2::new(number(1, 0.0), number(2, 0.0));
                     let metres = number(3, 5.0);
-                    match r.lives.doors.iter().min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))) {
+                    match r.lives.doors.iter().min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))).filter(|e| e.at.distance(p) <= 8.0) {
                         Some(e) => {
                             let stand = e.at + e.out * metres;
                             let back = e.at - stand;
@@ -2423,9 +2423,15 @@ fn act(
                             let at = Vec3::new(stand.x, e.ground, stand.y);
                             send.teleport.write(Teleport { who: me_id, at, yaw: back.x.atan2(back.y) });
                         }
-                        None => println!("play: no street door near {p}"),
+                        None => {
+                            // A step that finds no door fails: the picture would show a wall with nothing on it.
+                            println!("play: no street door within 8 m of {p}: the step fails");
+                            done = Some(false);
+                        }
                     }
-                    done = Some(true);
+                    if done.is_none() {
+                        done = Some(true);
+                    }
                 }
             }
         }

@@ -64,21 +64,26 @@ fn attach(
     let (Some(mut people), Some(pavement)) = (people, pavement) else { return };
     *done = true;
     let Some(port_wren) = ["city", "imported/city-export"].iter().map(|p| folder.0.join(p)).find(|p| p.join("layout.json").exists()) else {
-        warn!("lives: no city folder, so nobody comes in from their day");
+        error!("lives: no city folder with layout.json (assets/city or assets/imported/city-export): nobody comes in from their day");
         return;
     };
     // Both towns are cut from the game's own streets, read once with the city.
     let started = std::time::Instant::now();
     match Lives::load_with(&port_wren, &pavement.0, &folder.0.join("../towns/larkhaven")) {
         Ok(lives) => {
-            info!("lives: {} households in the city, read in {:.0} ms", lives.households(), started.elapsed().as_secs_f64() * 1000.0);
+            let (pw, lh) = (lives.places.iter().filter(|p| p.town == 0 && p.kind == oc_lives::Kind::Home).count(), lives.places.iter().filter(|p| p.town == 1 && p.kind == oc_lives::Kind::Home).count());
+            info!(
+                "lives: {} households loaded: Port Wren {pw} homes, Larkhaven {lh} homes; read in {:.0} ms",
+                lives.households(),
+                started.elapsed().as_secs_f64() * 1000.0
+            );
             let mut residents = Residents::new(lives);
             residents.doors = visit::drawn_doors(&residents.lives);
             let shared = Shared(Arc::new(Mutex::new(residents)));
             people.set_feed(Box::new(Feed(shared.0.clone())));
             commands.insert_resource(shared);
         }
-        Err(why) => warn!("lives: {why}"),
+        Err(why) => error!("lives: {why}: nobody comes in from their day, and no doors are placed"),
     }
 }
 
