@@ -116,6 +116,27 @@ a camera was looped: saves stay minimal). A plant is saved as "planted at place 
 6. Story: Ivor Quayle sells the gear and teaches it, in three small jobs (`assets/missions`).
 7. Proof: play scripts `scripts/play/hack-*.txt`, one at a time, after the release build.
 
+## Status (what is built, and what is not)
+
+Built and tested:
+- Rules in `oc-hacking` (targets, levels, gear and prices, arrow puzzle, trace, outcomes, cooldown, world timers, camera loop
+  logic, car stop logic, city payout): 44 unit tests, no Bevy.
+- The `Hacking` phone app (feature `game`): gear purchase, the connection with the arrow puzzle, the camera watch mode (turn, next
+  in reach, loop, wipe, stop), the saved gear kit (key `hacking`), and the install points for back-room cameras, doors, alarms
+  and lights (`src/hacking.rs`, from `oc-economy::backroom::BACKS`).
+
+Not wired yet (rules and messages exist, nothing in the game reads them yet):
+- Camera picture: no render-to-texture view yet, so the picture cost is not measured.
+- Buildings: the door, alarm and lights effects are not applied to `oc-interiors` or `oc-economy`. The `Summon` message (a
+  traced hack asking for a guard or a siren) has no reader yet.
+- Cars: rules only; no link to `oc-theft` or `oc-vehicles`.
+- City: traffic override and street lamps are not connected to `oc-traffic` or `oc-sky`. Cash machine payout is not connected to
+  `oc-cash`.
+- Story (step 6 in the order of work): no hack goal exists in `oc-missions`, so no JSON missions were written.
+- Play scripts `scripts/play/hack-*.txt`: not written, not run. No release build was made for this lane.
+
+Cost: while no session and no watch is open, the plugin's systems return early. Nothing else is updated.
+
 ## My choices (change them)
 
 - The puzzle is four arrows, not a grid: it reads on a small phone screen and needs one key only.
