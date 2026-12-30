@@ -8,10 +8,11 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
+use oc_economy::plugin::Parked;
 use oc_hud::wants::{AtTitle, PageNow};
 use oc_net::{
     mirrors::Known,
-    protocol::Word,
+    protocol::{Kept, NetId, Word},
     puppets::FriendName,
     seam::{Friends, HeardWord, Numbered, SendWord, Side},
     wire::{MemoryHub, WireSettings},
@@ -41,6 +42,9 @@ struct Log {
     frame: u32,
     lines: std::collections::VecDeque<String>,
     entering: String,
+    /// One car to follow, and how it was last seen.
+    watched: Option<Entity>,
+    car: String,
 }
 
 impl Log {
@@ -58,8 +62,31 @@ fn log(
     (mut sent, mut heard, mut notices): (MessageReader<SendWord>, MessageReader<HeardWord>, MessageReader<Notice>),
     mut teleports: MessageReader<Teleport>,
     me: Query<(Entity, Option<&Entering>, Option<&Seated>), With<Player>>,
+    cars: Query<(&Body, &Owner, Option<&Numbered>, &Vehicle)>,
+    (kept, known): (Query<(&NetId, &Kept)>, Res<Known>),
 ) {
     log.frame += 1;
+    if let Some(car) = log.watched {
+        let id = known.id(car);
+        let keeper: Vec<u8> = kept.iter().filter(|k| Some(*k.0) == id).map(|k| k.1.0).collect();
+        let now = cars.get(car).map_or_else(
+            |_| format!("gone; id {id:?} kept by {keeper:?}"),
+            |(b, o, n, v)| {
+                format!(
+                    "owner {} id {id:?} numbered {:?} kept by {keeper:?} {:?} seats {:?} at {:.0}",
+                    o.0,
+                    n.map(|n| n.0),
+                    v.keeper,
+                    v.seats,
+                    b.at
+                )
+            },
+        );
+        if now != log.car {
+            log.add(format!("watched {car:?}: {now}"));
+            log.car = now;
+        }
+    }
     for g in get_in.read() {
         log.add(format!("asked {g:?}"));
     }
@@ -397,6 +424,9 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     until(&mut g, "Ann sees where Ben walked to", see_each_other);
 
     let (hers, his) = parked_car(&mut g);
+    for (city, car) in g.iter_mut().zip([hers, his]) {
+        city.app.world_mut().resource_mut::<Log>().watched = Some(car);
+    }
 
     // Ben drives it off, and Ann sees it go with him in it.
     clear(&mut g, [hers, his], 30.0);
@@ -577,4 +607,78 @@ fn a_car_with_no_room_beside_it_says_so_and_is_climbed_into_from_the_other_side(
     assert!(g[0].seat().is_some());
     tap(&mut g, 0, KeyCode::KeyF);
     until(&mut g, "Ann climbs out", |g| g[0].seat().is_none());
+}
+
+/// Where a car would stand `left` metres beside the host's `hers`, and which way round.
+fn spot(g: &[City; 2], hers: Entity, left: f32) -> (Vec3, f32) {
+    let body = *g[0].app.world().get::<Body>(hers).unwrap();
+    let (sin, cos) = body.yaw.sin_cos();
+    (body.at + Vec3::new(cos, 0.0, -sin) * left, body.yaw)
+}
+
+/// A car there as one machine's kerbs make it.
+fn kerb_car(c: &mut City, (at, yaw): (Vec3, f32)) -> Entity {
+    let world = c.app.world_mut();
+    let entity = world.spawn(Parked { locked: false, alarmed: false, slot: 0 }).id();
+    let (owner, model, motion) = ("economy", "vireo_coupe".into(), Motion::Still);
+    world.write_message(MakeCar { entity, owner, model, paint: 0, keeper: Keeper::Civilian, at, yaw, motion });
+    entity
+}
+
+/// How many cars stand where `at` is in one game.
+fn there(c: &mut City, at: Vec3) -> usize {
+    let world = c.app.world_mut();
+    world.query_filtered::<&Body, With<Vehicle>>().iter(world).filter(|b| b.at.distance(at) < 0.5).count()
+}
+
+#[test]
+fn of_two_copies_of_a_parked_car_one_stays_and_takes_the_key() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    if !assets.join("imported/city-export/layout.json").exists() {
+        println!("skipped: the city is not there");
+        return;
+    }
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = meet(&assets);
+    let (hers, his) = parked_car(&mut g);
+    clear(&mut g, [hers, his], 30.0);
+    let (at, yaw) = spot(&g, hers, 8.0);
+    // He is on the way into his own copy before there is one of hers.
+    let ben = kerb_car(&mut g[1], (at, yaw));
+    run(&mut g, 0.5);
+    g[1].teleport(at + Vec3::new(yaw.cos(), 0.0, -yaw.sin()) * 2.5, yaw);
+    run(&mut g, 0.1);
+    g[1].get_in(ben);
+    run(&mut g, 0.1);
+    assert!(g[1].app.world().get::<Entering>(g[1].me).is_some() && g[1].seat().is_none(), "he is not walking to it");
+    kerb_car(&mut g[0], (at, yaw));
+    run(&mut g, 3.0);
+    assert_eq!([there(&mut g[0], at), there(&mut g[1], at)].map(|n| n.min(2)), [1, 1], "cars at {at}");
+    until(&mut g, "Ben sits in the copy that stayed", |g| g[1].seat().is_some());
+    assert_ne!(g[1].seat(), Some(ben));
+}
+
+#[test]
+fn a_parked_car_stays_while_the_friend_stands_by_it() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    if !assets.join("imported/city-export/layout.json").exists() {
+        println!("skipped: the city is not there");
+        return;
+    }
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = meet(&assets);
+    let (hers, his) = parked_car(&mut g);
+    clear(&mut g, [hers, his], 30.0);
+    let (at, yaw) = spot(&g, hers, 8.0);
+    kerb_car(&mut g[0], (at, yaw));
+    run(&mut g, 3.0);
+    assert_eq!(there(&mut g[1], at), 1, "Ben has one car there");
+    g[1].teleport(at + Vec3::X * 3.0, 0.0);
+    run(&mut g, 2.0);
+    let away = g[0].here() + Vec3::X * 300.0;
+    g[0].teleport(away, 0.0);
+    for frame in 0..600 {
+        run(&mut g, 1.0 / 30.0);
+        assert_eq!(there(&mut g[1], at), 1, "frame {frame} after Ann left: cars at {at}");
+    }
 }
