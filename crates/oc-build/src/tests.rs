@@ -213,3 +213,63 @@ fn a_plot_without_a_roof_is_walked_the_same_way_as_a_finished_one() {
     let w = walk(&p, &bare, [0.0, -p.deep / 2.0 - 0.5]);
     assert!(w.reaches(0.0, -p.deep / 2.0 + crate::plots::SETBACK - 1.0, 0), "the bare shell has its door reached from the pavement");
 }
+
+/// Whether a ray from `o` along `d` meets the box.
+fn meets(o: [f32; 3], d: [f32; 3], min: [f32; 3], max: [f32; 3]) -> bool {
+    let (mut t0, mut t1) = (0.0f32, f32::INFINITY);
+    for i in 0..3 {
+        if d[i].abs() < 1e-9 {
+            if o[i] < min[i] || o[i] > max[i] {
+                return false;
+            }
+        } else {
+            let (a, b) = ((min[i] - o[i]) / d[i], (max[i] - o[i]) / d[i]);
+            t0 = t0.max(a.min(b));
+            t1 = t1.min(a.max(b));
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[test]
+fn from_every_place_every_way_up_and_round_something_is_hit() {
+    // The rooms are closed: from each place a ray straight up, and rays up and round at 30, 60 and 85 degrees, meet a wall, a ceiling,
+    // a floor, a roof or a door or window in the way. A ray that meets nothing is a gap in the house, and the sky shows through it.
+    // Garage places and the front door place stand outside the walls, so they are not looked from.
+    let mut faults = Vec::new();
+    let mut rays = vec![[0.0, 1.0, 0.0]];
+    for a in 0..16 {
+        let az = a as f32 * std::f32::consts::TAU / 16.0;
+        for el in [0.0f32, 30.0, 60.0, 85.0] {
+            let el = el.to_radians();
+            rays.push([el.cos() * az.sin(), el.sin(), el.cos() * az.cos()]);
+        }
+    }
+    let p = plot("fuel-row");
+    let mut checked = 0;
+    for floors in 0..=2u8 {
+        for roof in [Roof::Flat, Roof::Pitched] {
+            for fitting in [None, Some(Use::Home), Some(Use::Shop), Some(Use::Club)] {
+                let b = Build { floors, roof: Some(roof), fitting, shell: Some(Shell::ALL[0]), ..Build::default() };
+                if !allowed(&p, &b) {
+                    continue;
+                }
+                let s = shape(&p, &b);
+                for pl in s.places.iter().filter(|pl| !pl.name.starts_with("front door") && !pl.name.starts_with("garage")) {
+                    checked += 1;
+                    let eye = [pl.u, pl.storey as f32 * crate::shape::STOREY + 1.6, pl.v];
+                    for d in &rays {
+                        if !s.parts().any(|part| meets(eye, *d, part.min, part.max)) {
+                            faults.push(format!("{} storey {} floors {floors} {roof:?} {fitting:?}: open to {d:?}", pl.name, pl.storey));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 20, "only {checked} places were looked from");
+    assert!(faults.is_empty(), "{} open rays:\n{}", faults.len(), faults[..faults.len().min(20)].join("\n"));
+}

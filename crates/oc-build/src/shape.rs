@@ -327,6 +327,19 @@ fn window_frame(out: &mut Vec<Piece>, tag: Tag, x: f32, y0: f32, face: f32, dir:
     push(out, tag, Part::new(Role::Trim, [x - 0.66, x + 0.66], [y0 + 0.8, y0 + 0.9], sill_v, SILL_C));
 }
 
+/// A window in a side wall, at `c` along the front: the same glass and frame as the front windows, with the axes turned.
+fn side_window(out: &mut Vec<Piece>, tag: Tag, c: f32, y0: f32, face: f32, dir: f32) {
+    let glass_u = if dir < 0.0 { [face - 0.02, face] } else { [face, face + 0.02] };
+    push(out, tag, Part::new(Role::Window, glass_u, [y0 + 0.9, y0 + 1.9], [c - 0.5, c + 0.5], GLASS_C));
+    let (out_u, back_u) = if dir < 0.0 { (face - 0.05, face + 0.02) } else { (face - 0.02, face + 0.05) };
+    let frame = |v: [f32; 2], y: [f32; 2]| Part::new(Role::Trim, [out_u, back_u], y, v, TRIM_C);
+    push(out, tag, frame([c - 0.56, c - 0.5], [y0 + 0.84, y0 + 1.96]));
+    push(out, tag, frame([c + 0.5, c + 0.56], [y0 + 0.84, y0 + 1.96]));
+    push(out, tag, frame([c - 0.56, c + 0.56], [y0 + 1.9, y0 + 1.96]));
+    let sill_u = if dir < 0.0 { [face - 0.05, face + 0.02] } else { [face - 0.02, face + 0.12] };
+    push(out, tag, Part::new(Role::Trim, sill_u, [y0 + 0.8, y0 + 0.9], [c - 0.66, c + 0.66], SILL_C));
+}
+
 fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places: &mut Vec<Place>) {
     let (w, d) = shell.size();
     let (hw, vf) = (w / 2.0, front_v(plot));
@@ -357,6 +370,10 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
             window_frame(out, tag, x, y0, vf, -1.0);
             window_frame(out, tag, x, y0, vb, 1.0);
         }
+        // The side walls have a window in each front room, on every storey. The back room's sides hold the stairs.
+        let c = iv0 + 3.0;
+        side_window(out, tag, c, y0, -hw, -1.0);
+        side_window(out, tag, c, y0, hw, 1.0);
         // Partitions: the hall's two sides with a door each into the front rooms, and the back wall of the front rooms with its door.
         wall_along_v(out, tag, [-hall - WALL, -hall], [iv0, fz], y, &[room_gap], WALL_C, true);
         wall_along_v(out, tag, [hall, hall + WALL], [iv0, fz], y, &[room_gap], WALL_C, true);
@@ -402,6 +419,8 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
     match build.roof {
         Some(Roof::Flat) => push(out, tag, Part::new(Role::Roof, [-hw - 0.2, hw + 0.2], [top - SLAB, top], [vf - 0.2, vb + 0.2], ROOF_C)),
         Some(Roof::Pitched) => {
+            // The ceiling of the top storey, as under a flat roof: without it the pitched layers leave a gap over the walls.
+            push(out, tag, Part::new(Role::Roof, [-hw - 0.2, hw + 0.2], [top - SLAB, top], [vf - 0.2, vb + 0.2], CEIL_C));
             for k in 0..4 {
                 let inset = 0.5 * k as f32;
                 let y = top + 0.4 * k as f32;
@@ -445,6 +464,9 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
     }
     if let Some(usage) = build.fitting {
         fittings(usage, build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
+        if usage == Use::Home {
+            upper_home(out, places, storeys, [iu0, iu1, iv0, iv1, fz, b0, hall, hw]);
+        }
     } else if build.store {
         store(build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
     }
@@ -579,7 +601,7 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
                 );
             }
             for at in [top_v - 0.8, top_v + 0.8] {
-                chair(out, rmid, at);
+                chair(out, rmid, at, 0.0);
             }
             push(
                 out,
@@ -637,12 +659,51 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
 }
 
 /// A dining chair facing `-v`, with its back to the outer wall side: a seat, four legs and a back.
-fn chair(out: &mut Vec<Piece>, u: f32, v: f32) {
+fn chair(out: &mut Vec<Piece>, u: f32, v: f32, y0: f32) {
     let tag = Tag::Fitting(Fit::Chair);
-    push(out, tag, Part::new(Role::Fitting, [u - 0.22, u + 0.22], [0.42, 0.46], [v - 0.22, v + 0.22], WOOD_C));
-    push(out, tag, Part::new(Role::Fitting, [u - 0.22, u + 0.22], [0.46, 0.92], [v + 0.19, v + 0.22], WOOD_C));
+    push(out, tag, Part::new(Role::Fitting, [u - 0.22, u + 0.22], [y0 + 0.42, y0 + 0.46], [v - 0.22, v + 0.22], WOOD_C));
+    push(out, tag, Part::new(Role::Fitting, [u - 0.22, u + 0.22], [y0 + 0.46, y0 + 0.92], [v + 0.19, v + 0.22], WOOD_C));
     for (du, dv) in [(-0.19, -0.19), (0.19, -0.19), (-0.19, 0.19), (0.19, 0.19)] {
-        push(out, tag, Part::new(Role::Fitting, [u + du - 0.025, u + du + 0.025], [0.0, 0.42], [v + dv - 0.025, v + dv + 0.025], WOOD_C));
+        push(
+            out,
+            tag,
+            Part::new(Role::Fitting, [u + du - 0.025, u + du + 0.025], [y0, y0 + 0.42], [v + dv - 0.025, v + dv + 0.025], WOOD_C),
+        );
+    }
+}
+
+/// The floors above the ground of a home: a bedroom in the left room (a bed along the outer wall, a wardrobe by the front), and a
+/// dining table with two chairs in the right room. The back room has the stairs in its corners, so it stays bare.
+fn upper_home(out: &mut Vec<Piece>, places: &mut Vec<Place>, storeys: u8, f: [f32; 8]) {
+    let [_, _, iv0, _, fz, _, _, hw] = f;
+    let lw0 = -hw + WALL;
+    let rw1 = hw - WALL;
+    for s in 1..storeys {
+        let y0 = s as f32 * STOREY;
+        push(out, Tag::Fitting(Fit::Bed), Part::new(Role::Fitting, [lw0 + 0.1, lw0 + 1.0], [y0, y0 + 0.6], [iv0 + 0.9, iv0 + 2.7], WOOD_C));
+        push(
+            out,
+            Tag::Fitting(Fit::Wardrobe),
+            Part::new(Role::Fitting, [lw0 + 0.1, lw0 + 0.7], [y0, y0 + 2.0], [fz - 0.9, fz - 0.3], WOOD_C),
+        );
+        // The table stands against the outer wall, so that the place of the room in its middle stays free.
+        let top = iv0 + 3.0;
+        let tu = rw1 - 0.6;
+        push(
+            out,
+            Tag::Fitting(Fit::Table),
+            Part::new(Role::Fitting, [tu - 0.4, tu + 0.4], [y0 + 0.72, y0 + 0.78], [top - 0.4, top + 0.4], WOOD_C),
+        );
+        push(
+            out,
+            Tag::Fitting(Fit::Table),
+            Part::new(Role::Fitting, [tu - 0.05, tu + 0.05], [y0, y0 + 0.72], [top - 0.05, top + 0.05], WOOD_C),
+        );
+        for at in [top - 0.8, top + 0.8] {
+            chair(out, tu, at, y0);
+        }
+        places.push(Place { name: format!("bed {s}"), u: lw0 + 1.5, v: iv0 + 1.8, storey: s });
+        places.push(Place { name: format!("dining {s}"), u: tu - 0.9, v: top, storey: s });
     }
 }
 

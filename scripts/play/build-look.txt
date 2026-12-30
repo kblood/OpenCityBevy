@@ -62,8 +62,8 @@ tap enter
 reads 3 The work starts on Cellar Street plot
 tap backspace
 
-# ---- from the pavement, the work at four stages, the crew in view between eight and five
-place 36 246 0
+# ---- from the gate, the work at four stages, the crew in view between eight and five (they stand just inside the front edge)
+place 36 242 0
 wait 1
 turn 180 0.1
 hour 8.5
@@ -132,9 +132,8 @@ wait 60
 hour 12.5
 wait 2
 shot 07-finished-front-by-day
-place 62 238 0
+place 54 248 225
 wait 1
-turn 270 0.1
 wait 2
 shot 08-finished-side-by-day
 
@@ -145,37 +144,32 @@ turn 180 0.1
 hour 21.5
 wait 2
 shot 09-finished-front-by-night
-place 62 238 0
+place 54 248 225
 wait 1
-turn 270 0.1
 wait 2
 shot 10-finished-side-by-night
 
-# ---- in at the front door, by day so that the furniture shows: the hall, and each room on the ground floor
+# ---- in at the front door, by day, on the place of each room: the hall, then the rooms of the ground floor and of the floor above
 hour 12.5
 wait 2
-place 36 234 0
+plot hall
 wait 1
-walk 36 230
-turn 180 0.1
-walk 36 228.6
+shot 11-the-hall
+plot left room 0
 wait 1
-walk 36 221
-turn 0 0.1
+shot 12-the-left-room-ground
+plot right room 0
 wait 1
-shot 11-the-hall-by-day
-turn 180 0.1
+shot 13-the-right-room-ground
+plot back room 0
 wait 1
-shot 11b-the-hall-looking-out
-walk 33 224
-turn 90 0.1
+shot 14-the-back-room-ground
+plot left room 1
 wait 1
-shot 12-the-left-room
-walk 39 224
-turn -90 0.1
+shot 15-the-left-room-upstairs
+plot right room 1
 wait 1
-shot 13-the-right-room
-walk 36 219
-turn 0 0.1
+shot 16-the-right-room-upstairs
+plot back room 1
 wait 1
-shot 14-the-back-room
+shot 17-the-back-room-upstairs
