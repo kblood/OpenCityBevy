@@ -1,29 +1,47 @@
-# The city, hacked from the phone with the City software: a crossing held green one way for a while (cars on the other road wait),
-# the street lamps of a block out at night, and a cash machine that pays out once in a day, as dirty money.
-#   node scripts/smoke.mjs --play scripts/play/hack-city.txt --limit 290 --out test-results/hack-city
+# The city, hacked from the phone at the bank at night: a crossing is held all red, then the cash machine pays out, then the street
+# lamps of the block go out. Each connection's arrows are played by `solve`.
+# Expect: the crossing is held (its lights do not change for 20 s); dirty cash up by 300 from the cash machine; the lamps are out, and
+# they come on again after about three minutes.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city.txt --draw --size 960x540 --out test-results/hack-city
+# Look at: the traffic lights of the crossing in the phone's list and on the street; the cash machine's counter; the lamps of the block
+# going dark, the people on the pavement looking up, and the lamps coming back.
 title off
-wait 2
 tap backspace 3
 guard
 unseen
 weather clear
 hour 23
-cash 9000
-place 12 12 0
-wait 2
+cash 3000
+place 89.97 149 0
+wait 3
 tap t
 until menu 5
 choose hacking
-wait 0.5
+until menu 3
+shot 01-the-app
 choose buy software: the city
-tap enter
-wait 0.5
-shot 01-the-city
+wait 1
+choose buy field handset
+wait 1
+shot 02-bought
 choose traffic lights: green, north and south
-tap enter
-wait 0.5
-shot 02-the-crossing
-tap backspace
-until nomenu 3
-wait 20
-shot 03-after-twenty-seconds
+solve
+wait 1
+shot 03-crossing-held
+wait 10
+state
+shot 04-still-held
+choose cash machine: take the cash
+solve
+wait 1
+state
+shot 05-cash-taken
+choose street lamps this block: lights out
+solve
+wait 1
+shot 06-lamps-out
+wait 60
+shot 07-dark
+wait 120
+shot 08-lamps-back
+state

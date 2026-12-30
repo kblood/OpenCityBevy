@@ -1,9 +1,9 @@
-# A car of somebody else on the street, hacked from the phone: the Cars software is bought in the app, then the car is unlocked with
-# a short arrow puzzle, its alarm and tracker are switched off, its boot is opened, and its horn draws the owner's attention.
-# The puzzle steps are on screen as (done), [next] and the rest; the script plays them as the seed gives them.
-#   node scripts/smoke.mjs --play scripts/play/hack-car.txt --limit 280 --out test-results/hack-car
+# A parked car of somebody else, hacked from the phone: the Cars software is bought, the car is unlocked, its alarm is switched off, the
+# engine is started, the horn draws the owner out, and the boot is opened. Each connection's arrows are played by `solve`.
+# Expect: unlocked after the first connection; alarm off after the second; the engine starts after the third; the horn sounds; the boot opens.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-car.txt --draw --size 960x540 --out test-results/hack-car
+# Look at: the car stands at the kerb, the phone's menu, each connection's arrows, the car's lights and boot after each act.
 title off
-wait 2
 tap backspace 3
 guard
 unseen
@@ -17,20 +17,38 @@ theft lock mote_hatch 1 alarm
 wait 1
 beside left mote_hatch
 wait 0.5
-# ---- buy the Cars software in the app
 tap t
 until menu 5
 choose hacking
-wait 0.5
+until menu 3
 shot 01-the-app
 choose buy software: cars
-tap enter
-wait 0.5
-shot 02-bought
-# ---- the car is in reach: unlock it
+wait 1
+state
+shot 02-bought-cars
 choose mote hatch, parked: unlock
-tap enter
-wait 0.5
-shot 03-connecting
+solve
+wait 1
+state
+shot 03-unlocked
+choose mote hatch, parked: alarm off
+solve
+wait 1
+shot 04-alarm-off
+choose mote hatch, engine off: start
+solve
+wait 1
+shot 05-engine-started
+choose mote hatch, parked: horn
+wait 1
+shot 06-horn
+wait 12
+shot 07-owner-comes-out
+choose mote hatch, parked: open the boot
+solve
 wait 2
-shot 04-the-puzzle
+shot 08-boot
+state
+tap back
+wait 1
+shot 09-closed
