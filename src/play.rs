@@ -1774,7 +1774,6 @@ struct Send<'w> {
     pay: MessageWriter<'w, Pay>,
     dirty: MessageWriter<'w, Dirty>,
     heat: MessageWriter<'w, Heat>,
-    hideout: MessageWriter<'w, oc_hideouts::wants::HideoutNews>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     calm: MessageWriter<'w, oc_police::wants::ClearStars>,
     hurt: MessageWriter<'w, Hurt>,
@@ -3512,7 +3511,10 @@ fn act(
         "hideout" => {
             // `hideout clear <id>`: the player has cleared this hideout. The books hear of it, and its place can be taken over.
             let hideout = words.get(2).map(|w| w.to_string()).unwrap_or_default();
-            send.hideout.write(oc_hideouts::wants::HideoutNews { hideout, by: String::new(), what: oc_hideouts::wants::What::Cleared });
+            // Through the world: `act` already reads these news (prowl), so a second writer here would conflict with it.
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                world.write_message(oc_hideouts::wants::HideoutNews { hideout, by: String::new(), what: oc_hideouts::wants::What::Cleared });
+            });
             done = Some(true);
         }
         "heat" => {
