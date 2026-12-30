@@ -241,7 +241,8 @@ fn the_way_from_the_hall_to_the_back_room_is_open() {
         for shell in Shell::ALL.into_iter().filter(|s| shell_fits(&p, *s)) {
             let b = Build { floors: 1, fitting: Some(Use::Home), store: false, garages: 0, ..roofed(shell) };
             let s = shape(&p, &b);
-            let find = |name: &str| s.spaces.iter().find(|x| x.name == name && x.storey == 0).unwrap_or_else(|| panic!("{}: no {name}", p.id));
+            let find =
+                |name: &str| s.spaces.iter().find(|x| x.name == name && x.storey == 0).unwrap_or_else(|| panic!("{}: no {name}", p.id));
             let (hall, back) = (find("hall"), find("back room"));
             let (h, k) = ((hall.low + hall.high) / 2.0, (back.low + back.high) / 2.0);
             let (o, d) = ([h.x, 1.6, h.y], [k.x - h.x, 0.0, k.y - h.y]);
