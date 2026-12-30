@@ -12,7 +12,7 @@
 //! new goes up from the bottom. A roof therefore comes off before a floor is added under it.
 
 use crate::plots::{DRIVE_HALF, Plot};
-use crate::shape::{BRICK_C, CRANE_C, MIXER_C, POST_C, Part, Piece, Role, SIGN_C, Tag, VAN_C, WOOD_C, shape};
+use crate::shape::{BRICK_C, CRANE_C, MIXER_C, POST_C, Part, Piece, Role, SIGN_C, Tag, VAN_C, WOOD_C, front_v, shape};
 use crate::shells::{Build, Roof, Use, WORK_HOURS, cost, refund};
 use std::collections::BTreeMap;
 
@@ -285,10 +285,17 @@ pub fn crane(plot: &Plot) -> Vec<Part> {
     ]
 }
 
-/// Where worker `i` stands: on the driveway strip, before the front of the house, so it is always open ground.
+/// Where worker `i` stands: two at the front wall being built, either side of the door, one in the opening with something to carry,
+/// and one on the driveway strip, so that from the gate the crew is in view and not behind the hoarding.
 pub fn spot(plot: &Plot, i: usize) -> [f32; 2] {
-    let u = if i.is_multiple_of(2) { -1.2 } else { 1.2 };
-    [u, -plot.deep / 2.0 + 0.6 + (i / 2) as f32 * 1.6]
+    let wall = front_v(plot) - 0.8;
+    let strip = -plot.deep / 2.0 + 0.9;
+    match i {
+        0 => [-1.2, wall],
+        1 => [1.2, wall],
+        2 => [0.0, strip],
+        _ => [-1.2, strip],
+    }
 }
 
 /// The boxes of a build on the plot, in the order they go up.

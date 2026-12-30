@@ -65,15 +65,23 @@ wait 1
 turn 180 0.1
 hour 8.5
 wait 1
+wait 60
+crew 2
 shot 03-work-ground-begun
 hour 11.5
 wait 1
+wait 60
+crew 2
 shot 04-work-walls-rising
 hour 14.5
 wait 1
+wait 60
+crew 2
 shot 05-work-roof-and-floor
 hour 16.5
 wait 1
+wait 60
+crew 2
 shot 06-work-nearly-done
 hour 18.5
 wait 60

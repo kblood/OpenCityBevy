@@ -1729,6 +1729,7 @@ struct Look<'w, 's> {
     lights: Res<'w, Signals>,
     wanted: Res<'w, Wanted>,
     wallet: Res<'w, Wallet>,
+    crew: Query<'w, 's, (&'static oc_build::plugin::Hand, &'static Transform, Option<&'static ViewVisibility>)>,
     people: Query<
         'w,
         's,
@@ -2283,6 +2284,22 @@ fn act(
                 },
                 _ => done = Some(false),
             }
+        }
+        "crew" => {
+            // `crew N`: at least N of the building crew are in the picture now. Prints each worker: where, how it stands, and whether it is in view.
+            let need: usize = word(1).parse().unwrap_or(2);
+            let (mut total, mut shown) = (0, 0);
+            for (hand, at, view) in look.crew.iter() {
+                total += 1;
+                let inside = view.is_some_and(|v| v.get());
+                shown += usize::from(inside);
+                println!(
+                    "play: crew {} plot {} stance {:?} at {:.2} {:.2} {:.2} in picture {} day {} hour {:.2}",
+                    hand.index, hand.plot, hand.stance, at.translation.x, at.translation.y, at.translation.z, inside, look.clock.day, look.clock.hour
+                );
+            }
+            println!("play: crew {total} on the plot, {shown} in the picture (need {need})");
+            done = Some(shown >= need);
         }
         "walk" | "run" | "sneak" => {
             if word(0) == "sneak" {
