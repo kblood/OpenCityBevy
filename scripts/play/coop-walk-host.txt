@@ -66,7 +66,8 @@ shot coop-walk-host-08-map-far-apart
 tap escape
 say a6
 
-# ---- together again; first nobody can be hurt
+# ---- together again, with no police after either; first nobody can be hurt
+stars 0
 told b-back 90
 friend within 5 30
 wait 1

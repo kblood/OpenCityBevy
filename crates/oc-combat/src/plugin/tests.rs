@@ -1610,7 +1610,7 @@ fn what_another_machine_keeps_loses_no_health_here_and_its_car_hurts_nobody() {
 #[test]
 fn a_friend_who_cannot_be_hurt_is_not_laid_down_from_behind() {
     for shielded in [true, false] {
-        let mut s = Sim::new();
+        let mut s = Street::new(vec![]);
         let friend = s.person(Role::Player, 0.0, 1.0);
         s.app.world_mut().entity_mut(friend).insert(Owner(AFAR));
         if shielded {

@@ -3423,12 +3423,8 @@ fn act(
         }
         "friend" => {
             // Their figure where it is here; far off there is none, and only the place is known.
-            let figure = look.friends.iter().next().map(|(b, s)| coop::Figure {
-                at: b.at,
-                yaw: b.yaw,
-                velocity: b.velocity,
-                car: s.map(|s| s.car),
-            });
+            let figure =
+                look.friends.iter().next().map(|(b, s)| coop::Figure { at: b.at, yaw: b.yaw, velocity: b.velocity, car: s.map(|s| s.car) });
             let mine = match *look.side {
                 oc_net::seam::Side::Guest(n) => n,
                 _ => 0,
