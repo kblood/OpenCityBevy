@@ -85,6 +85,8 @@ pub struct Visitor {
     pub route: Vec<u32>,
     /// The door they go in at: the point outside it and the point inside. None at a house without a door in the city.
     pub door: Option<(Vec2, Vec2)>,
+    /// The corner their way over the yard turns at, between the pavement and the point outside the door. Empty for a straight way.
+    pub yard: Vec<Vec2>,
     /// They come out of their door now: they start inside, and walk out first.
     pub leaving: bool,
 }
@@ -111,6 +113,8 @@ struct Visit {
     /// The last pavement link of their route, and their door.
     last: u32,
     door: Option<(Vec2, Vec2)>,
+    /// The corner of their way over the yard, if it turns.
+    yard: Vec<Vec2>,
     leaving: bool,
     /// They have come to their door (or to the front of their house).
     arrived: bool,
@@ -198,6 +202,7 @@ impl Population {
             number: v.number,
             last: v.route.last().copied().unwrap_or_default(),
             door: v.door,
+            yard: v.yard.clone(),
             leaving,
             arrived: leaving,
             frightened: false,
@@ -284,7 +289,15 @@ impl Population {
             let end = streets.link(v.last).b;
             if m.link == v.last && m.at.distance(end) < 3.0 {
                 let (points, hold) = match v.door {
-                    Some((out, inside)) => (vec![out, inside], 0.0),
+                    // Over the yard by the way they came, to the door; inside it, if the door is not the house's own wall.
+                    Some((out, inside)) => {
+                        let mut points = v.yard.clone();
+                        points.push(out);
+                        if inside != out {
+                            points.push(inside);
+                        }
+                        (points, 0.0)
+                    }
                     None => (vec![end], DOOR_HOLD),
                 };
                 m.entry = Some(Entry::new(points, hold, now));

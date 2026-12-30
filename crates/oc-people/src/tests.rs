@@ -1535,7 +1535,7 @@ impl crate::population::Feed for Fake {
 }
 
 fn visitor(number: u32, at: Vec2, route: Vec<u32>) -> crate::population::Visitor {
-    crate::population::Visitor { number, seed: 9, at, route, door: None, leaving: false }
+    crate::population::Visitor { number, seed: 9, at, route, door: None, yard: Vec::new(), leaving: false }
 }
 
 /// A pavement point near the end of a link, out of sight of the eye, a few tens of metres from the player: (link, point, ground).
@@ -1710,6 +1710,7 @@ impl crate::population::Feed for Spots {
                     at,
                     route: vec![link],
                     door: None,
+                    yard: Vec::new(),
                     leaving: false,
                 }
             })

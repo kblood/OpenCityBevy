@@ -4,7 +4,7 @@ use crate::{
     day::{Where, plan, where_is},
     near::{Near, near_by_hand},
     people::{Shift, roll},
-    world::{DOOR_NEAR, HOUSE_DOOR_NEAR, Kind, Lives, Place, WALK, footprint_gap},
+    world::{DOOR_NEAR, Kind, Lives, Place, WALK, WAY_MAX, footprint_gap},
 };
 use glam::Vec2;
 use std::{path::PathBuf, sync::OnceLock};
@@ -419,20 +419,21 @@ fn export_folder() -> PathBuf {
     std::env::var_os("OC_CITY").map_or_else(|| root().join("assets/city"), PathBuf::from)
 }
 
-/// Each Larkhaven house drawn from the export's boxes, checked against those boxes. A house that fails a check is left out of the
-/// places, so every place that is there must pass; the counts of the 84 are reported.
+/// Each Larkhaven house drawn from the export's boxes, checked against those boxes and its way to the pavement. A house that fails a
+/// check is left out of the places, so every place that is there must pass; the counts of the export's houses are reported.
 #[test]
 fn larkhaven_houses_stand_where_their_boxes_are() {
     let Some(city) = lives() else { return };
     let data = oc_city::export::City::read(&export_folder()).expect("the city reads");
-    let candidates: Vec<&oc_city::export::House> = data
+    let solids = oc_city::collide::World::from_city(&data);
+    let candidates = data
         .tiles
         .iter()
         .flat_map(|t| &t.houses)
         .filter(|h| oc_city::outland::larkhaven(Vec2::new(h.centre[0], h.centre[1])).is_some())
-        .collect();
+        .count();
     let placed: Vec<&Place> = city.places.iter().filter(|p| p.facade.is_some()).collect();
-    let (mut kind, mut unique, mut inside, mut outer, mut pavement) = (0, 0, 0, 0, 0);
+    let (mut kind, mut unique, mut inside, mut outer, mut clear_way, mut short, mut drawn) = (0, 0, 0, 0, 0, 0, 0);
     let mut seen = std::collections::HashSet::new();
     for p in &placed {
         let (fp, facade) = (p.footprint.expect("a house has its lot"), p.facade.expect("a house has its facade"));
@@ -464,27 +465,48 @@ fn larkhaven_houses_stand_where_their_boxes_are() {
         let right = Vec2::new(fp.yaw.cos(), -fp.yaw.sin());
         let (x, z) = (d.dot(right).abs(), d.dot(forward).abs());
         let (hw, hd) = (fp.width / 2.0, fp.depth / 2.0);
-        if x >= hw - 0.05 || z >= hd - 0.05 {
+        if (x >= hw - 0.05 || z >= hd - 0.05) && footprint_gap(p.door, fp.centre, fp.yaw, fp.width, fp.depth) <= 1.05 {
             outer += 1;
         }
-        if footprint_gap(p.door, fp.centre, fp.yaw, fp.width, fp.depth) <= HOUSE_DOOR_NEAR {
-            pavement += 1;
+        // The way: node, corner, door; every quarter metre of it clear of solids and water.
+        let mut points = vec![city.town(p.id).node_at(p.node)];
+        points.extend(p.yard.iter().copied());
+        points.push(p.door);
+        let mut ok = true;
+        let mut len = 0.0;
+        for w in points.windows(2) {
+            len += w[0].distance(w[1]);
+            let steps = (w[0].distance(w[1]) / 0.25).ceil().max(1.0) as usize;
+            ok &= (0..=steps).all(|k| {
+                let q = w[0].lerp(w[1], k as f32 / steps as f32);
+                !oc_people::streets::in_solid(&solids, q, 0.0) && solids.walks(q, 0.3) && oc_city::outland::wet(q) != Some(true)
+            });
+        }
+        if ok {
+            clear_way += 1;
+        }
+        if len <= WAY_MAX + 0.01 {
+            short += 1;
+        }
+        if p.drawn {
+            drawn += 1;
         }
     }
-    for d in city.dropped.iter().filter(|d| !d.contains("house-real") && !d.contains("apartment-real")) {
-        note(format!("dropped (not a house): {d}"));
+    for d in city.dropped.iter() {
+        note(format!("dropped: {d}"));
     }
-    let left_out = candidates.len() - placed.len();
+    let left_out = candidates - placed.len();
     note(format!(
-        "Larkhaven houses from the boxes: {} in the export; {} placed, {left_out} left out. Of the placed: kind by box count {kind}, \
-         no box shared {unique}, centre inside its own boxes {inside}, door on the outer wall {outer}, pavement within {} m {pavement}",
-        candidates.len(),
-        placed.len(),
-        HOUSE_DOOR_NEAR
+        "Larkhaven houses from the boxes: {candidates} in the export; {placed} placed, {left_out} left out. Of the placed: kind by box count {kind}, \
+         no box shared {unique}, centre inside its own boxes {inside}, door on the outer wall {outer}, way clear of solids and water {clear_way}, \
+         way at most {WAY_MAX} m {short}; door from the game's drawn door {drawn}, from the wall {wall}",
+        placed = placed.len(),
+        wall = placed.len() - drawn
     ));
     assert_eq!(placed.len(), kind, "every placed house has the box count of its kind");
     assert_eq!(placed.len(), unique, "no box is used by two houses");
     assert_eq!(placed.len(), inside, "every house stands inside its own boxes");
     assert_eq!(placed.len(), outer, "every door is on the outer wall");
-    assert_eq!(placed.len(), pavement, "every door has pavement within {HOUSE_DOOR_NEAR} m");
+    assert_eq!(placed.len(), clear_way, "every way is clear of solids and water");
+    assert_eq!(placed.len(), short, "every way is at most {WAY_MAX} m");
 }

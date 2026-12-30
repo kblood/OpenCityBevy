@@ -371,7 +371,14 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
             // A resident on their way walks the rest of the route; one who comes out of their house walks out of the door first.
             mind.route = v.route[1..].iter().copied().collect();
             if let (true, Some((out, inside))) = (v.leaving, v.door) {
-                mind.entry = Some(Entry::new(vec![inside, out], 0.0, now));
+                // Out of the door, then over the yard the way back to the pavement.
+                let mut points = vec![inside];
+                if inside != out {
+                    points.push(out);
+                }
+                points.extend(v.yard.iter().rev().copied());
+                points.push(v.route.first().map(|&l| streets.link(l).a).unwrap_or(out));
+                mind.entry = Some(Entry::new(points, 0.0, now));
             }
             people.population.arrived(mind.id, v);
         }

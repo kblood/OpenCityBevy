@@ -4408,6 +4408,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "oc-city",
+ "oc-interiors",
  "oc-people",
  "serde",
  "serde_json",

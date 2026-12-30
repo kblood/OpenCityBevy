@@ -13,6 +13,8 @@ glam.workspace = true
 # Without its feature `game`: plain rules, no Bevy.
 oc-city = { path = "../oc-city" }
 oc-people = { path = "../oc-people" }
+# The game's drawn doors: a house with one is walked to from it.
+oc-interiors = { path = "../oc-interiors" }
 serde.workspace = true
 serde_json.workspace = true
 

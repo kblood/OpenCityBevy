@@ -52,6 +52,14 @@ impl Residents {
             .collect()
     }
 
+    /// The door of a place: the game's interior door where it draws one, else the house's own wall, which is walked to and not into.
+    fn door(&self, id: u32) -> Option<(Vec2, Vec2)> {
+        self.doors.get(&id).copied().or_else(|| {
+            let p = self.lives.place(id);
+            p.facade.is_some().then_some((p.door, p.door))
+        })
+    }
+
     /// The visitor for a walker, if their walk is on the game's streets.
     fn visitor(&self, streets: &Streets, town: usize, n: u32, at: Vec2, from: u32, to: u32, along: f32) -> Option<Visitor> {
         let dest = self.lives.place(to);
@@ -60,15 +68,16 @@ impl Residents {
         }
         let seed = roll(self.lives.seed, n, salt::LOOK);
         // Just out of their door: they start inside it, come out, and walk on from the pavement of the house.
-        if let Some(&(_, inside)) = self.doors.get(&from) {
+        if let Some((_, inside)) = self.door(from) {
             let origin = self.lives.place(from);
             if along <= OUT && origin.town == town {
                 let route = self.lives.town(from).links(origin.node, dest.node).filter(|r| !r.is_empty())?;
-                return Some(Visitor { number: n, seed, at: inside, route, door: Some(self.doors[&from]), leaving: true });
+                let door = self.door(from);
+                return Some(Visitor { number: n, seed, at: inside, route, door, yard: origin.yard.clone(), leaving: true });
             }
         }
         let route = route(&self.lives, streets, at, dest)?;
-        Some(Visitor { number: n, seed, at, route, door: self.doors.get(&to).copied(), leaving: false })
+        Some(Visitor { number: n, seed, at, route, door: self.door(to), yard: dest.yard.clone(), leaving: false })
     }
 }
 
@@ -95,7 +104,7 @@ impl oc_people::population::Feed for Residents {
         }
         let route = route(&self.lives, streets, at, dest)?;
         let seed = roll(self.lives.seed, number, salt::LOOK);
-        Some(Visitor { number, seed, at, route, door: self.doors.get(&next).copied(), leaving: false })
+        Some(Visitor { number, seed, at, route, door: self.door(next), yard: dest.yard.clone(), leaving: false })
     }
 }
 

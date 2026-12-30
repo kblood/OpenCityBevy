@@ -5,7 +5,8 @@
 //! they are not places yet; see `docs/LIVES.md`.
 
 use glam::Vec2;
-use oc_people::streets::Streets;
+use oc_city::collide::World as Solids;
+use oc_people::streets::{Streets, in_solid};
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
@@ -22,8 +23,10 @@ const MAX_NODES: usize = u16::MAX as usize;
 type Raw = (usize, usize, Vec<Vec2>, u32);
 /// How far a door may stand from the nearest pavement node: a shop on a plaza is walked to straight across the open ground, 40 m at most.
 pub const DOOR_NEAR: f32 = 40.0;
-/// A house drawn from the export's boxes is left out unless its pavement is within this many metres of its outer wall.
-pub const HOUSE_DOOR_NEAR: f32 = 5.0;
+/// How far a home's way from its door to the pavement may be: a straight or one-cornered walk over its yard, 40 m at most.
+pub const WAY_MAX: f32 = 40.0;
+/// The game's interior door, as `oc_interiors` has it.
+type Drawn = oc_interiors::doors::Door;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -61,6 +64,10 @@ pub struct Place {
     pub footprint: Option<Plot>,
     /// For a house drawn from the export's boxes: the facade group of those boxes.
     pub facade: Option<i32>,
+    /// The way from the pavement node to the door, where it turns: the corner in between, if any. Empty for a straight way.
+    pub yard: Vec<Vec2>,
+    /// Whether the game draws a door on this house (its interior door), which the way starts from; else the wall's own door.
+    pub drawn: bool,
 }
 
 /// A lot's footprint: its centre, the way it faces, and its size.
@@ -259,6 +266,7 @@ impl Lives {
     /// Both towns are cut from those streets, and every house is where the export draws it.
     pub fn load_with(port_wren: &Path, streets: &Streets, larkhaven: &Path) -> Result<Lives, String> {
         let city = oc_city::export::City::read(port_wren)?;
+        let solids = Solids::from_city(&city);
         let (nodes, edges) = pavement(streets);
         let names = [
             ("Port Wren", json::<Layout>(&port_wren.join("layout.json"))?.seed),
@@ -275,6 +283,7 @@ impl Lives {
         let mut places = Vec::new();
         let mut dropped = Vec::new();
         let cands = port_wren_sites(port_wren)?.into_iter().chain(houses(&city)).chain(larkhaven_lots(larkhaven)?);
+        let drawn: Vec<Drawn> = oc_interiors::doors::doors(&oc_interiors::rooms());
         for c in cands {
             let at = match c.spot {
                 Spot::Lot { centre, .. } => centre,
@@ -283,22 +292,66 @@ impl Lives {
             let t = oc_city::outland::larkhaven(at).is_some() as usize;
             let own = &towns[t].nodes;
             let mut footprint = None;
-            let (door, node, gap) = match c.spot {
-                Spot::Lot { centre, yaw, width, depth } => {
-                    let (door, node, _) = door_of(centre, yaw, width, depth, own);
-                    footprint = Some(Plot { centre, yaw, width, depth });
-                    (door, node, footprint_gap(door, centre, yaw, width, depth))
-                }
+            let access = match c.spot {
                 Spot::Door(d) => {
-                    let (n, g) = nearest(own, d);
-                    (d, n, g)
+                    let (node, gap) = nearest(own, d);
+                    if gap > DOOR_NEAR { None } else { Some(Access { door: d, node, yard: Vec::new(), drawn: false, gap }) }
+                }
+                Spot::Lot { centre, yaw, width, depth } => {
+                    let plot = Plot { centre, yaw, width, depth };
+                    footprint = Some(plot);
+                    if c.facade.is_some() {
+                        // A house: the drawn door on its footprint decides, else the shortest clear way from one of its walls.
+                        let drawn_here = drawn
+                            .iter()
+                            .filter(|d| footprint_gap(d.middle, centre, yaw, width, depth) <= 2.0)
+                            .min_by(|a, b| a.middle.distance(centre).total_cmp(&b.middle.distance(centre)));
+                        match drawn_here {
+                            Some(d) => {
+                                let out = d.middle + Vec2::new(0.0, d.out);
+                                way_from(&solids, out, own).map(|w| Access {
+                                    door: out,
+                                    node: w.node,
+                                    yard: w.yard,
+                                    drawn: true,
+                                    gap: w.len,
+                                })
+                            }
+                            None => wall_way(&solids, own, plot),
+                        }
+                    } else {
+                        let (door, node, _) = door_of(centre, yaw, width, depth, own);
+                        let gap = footprint_gap(door, centre, yaw, width, depth);
+                        if gap <= DOOR_NEAR {
+                            Some(Access { door, node, yard: Vec::new(), drawn: false, gap })
+                        } else if c.archetype == "parking-garage-real" {
+                            None
+                        } else {
+                            wall_way(&solids, own, plot)
+                        }
+                    }
                 }
             };
-            let limit = if c.facade.is_some() { HOUSE_DOOR_NEAR } else { DOOR_NEAR };
-            if !reach[t][node] || gap > limit {
-                let why =
-                    if reach[t][node] { format!("door {gap:.1} m off its pavement") } else { "not on the walkable network".to_string() };
-                dropped.push(format!("{} ({}, {}) {} [{}]", c.name, door.x.round(), door.y.round(), c.archetype, why));
+            let Some(access) = access else {
+                dropped.push(format!(
+                    "{} ({}, {}) {} [{}]",
+                    c.name,
+                    at.x.round(),
+                    at.y.round(),
+                    c.archetype,
+                    "no clear way to the pavement within 40 m"
+                ));
+                continue;
+            };
+            let limit = if c.facade.is_some() { WAY_MAX } else { DOOR_NEAR };
+            let node = access.node;
+            if !reach[t][node] || access.gap > limit {
+                let why = if reach[t][node] {
+                    format!("door {:.1} m off its pavement", access.gap)
+                } else {
+                    "not on the walkable network".to_string()
+                };
+                dropped.push(format!("{} ({}, {}) {} [{}]", c.name, access.door.x.round(), access.door.y.round(), c.archetype, why));
                 continue;
             }
             places.push(Place {
@@ -307,12 +360,14 @@ impl Lives {
                 town: t,
                 kind: c.kind,
                 archetype: c.archetype,
-                door,
+                door: access.door,
                 node,
                 units: c.units,
                 night: c.night,
                 footprint,
                 facade: c.facade,
+                yard: access.yard,
+                drawn: access.drawn,
             });
         }
         for (i, p) in places.iter_mut().enumerate() {
@@ -579,6 +634,77 @@ fn cut_nodes(nodes: &[Vec2], t: usize) -> (Vec<Vec2>, HashMap<usize, usize>) {
 /// The walks with both ends in the town, on the town's own node indices. Each keeps the game's link id.
 fn cut_edges(edges: &[Raw], index: &HashMap<usize, usize>) -> Vec<Raw> {
     edges.iter().filter_map(|(a, b, points, link)| Some((*index.get(a)?, *index.get(b)?, points.clone(), *link))).collect()
+}
+
+/// A door, the pavement node its way ends at, the corner the way turns at, and the way's length.
+struct Way {
+    node: usize,
+    yard: Vec<Vec2>,
+    len: f32,
+}
+
+/// The way from a door to the pavement: the straight walk to a pavement node, or one with a single corner, the shortest of them,
+/// within [`WAY_MAX`]. Every quarter metre of it is clear of buildings, walls, fences and water, by the solids the walkers use.
+fn way_from(solids: &Solids, out: Vec2, own: &[Vec2]) -> Option<Way> {
+    let clear = |a: Vec2, b: Vec2| {
+        let steps = (a.distance(b) / 0.25).ceil().max(1.0) as usize;
+        (0..=steps).all(|i| {
+            let p = a.lerp(b, i as f32 / steps as f32);
+            !in_solid(solids, p, 0.0) && solids.walks(p, 0.3) && oc_city::outland::wet(p) != Some(true)
+        })
+    };
+    if !clear(out, out) {
+        return None;
+    }
+    let mut best: Option<Way> = None;
+    for (node, &n) in own.iter().enumerate() {
+        if out.distance(n) > WAY_MAX {
+            continue;
+        }
+        let mut options = Vec::new();
+        if clear(out, n) {
+            options.push((out.distance(n), Vec::new()));
+        }
+        for corner in [Vec2::new(out.x, n.y), Vec2::new(n.x, out.y)] {
+            let len = out.distance(corner) + corner.distance(n);
+            if len <= WAY_MAX && clear(out, corner) && clear(corner, n) {
+                options.push((len, vec![corner]));
+            }
+        }
+        for (len, yard) in options {
+            if best.as_ref().is_none_or(|b| len < b.len) {
+                best = Some(Way { node, yard, len });
+            }
+        }
+    }
+    best
+}
+
+/// The door of a house drawn on its box: out from the wall, on the side of the shortest clear way to the pavement among its four walls.
+/// The door is 0.5 m out from its wall, so the walk starts on the yard.
+fn wall_way(solids: &Solids, own: &[Vec2], plot: Plot) -> Option<Access> {
+    let forward = Vec2::new(plot.yaw.sin(), plot.yaw.cos());
+    let right = Vec2::new(plot.yaw.cos(), -plot.yaw.sin());
+    let (hw, hd) = (plot.width / 2.0, plot.depth / 2.0);
+    let mut best: Option<Access> = None;
+    for (normal, half) in [(right, hw), (-right, hw), (forward, hd), (-forward, hd)] {
+        let out = plot.centre + normal * (half + 0.5);
+        let Some(w) = way_from(solids, out, own) else { continue };
+        if best.as_ref().is_none_or(|b| w.len < b.gap) {
+            best = Some(Access { door: out, node: w.node, yard: w.yard, drawn: false, gap: w.len });
+        }
+    }
+    best
+}
+
+/// Where a place is let in, from the pavement: the door, the pavement node the way ends at, the corner, whether the game draws the
+/// door, and the way's length (or, for a door at the pavement, how far it is from it).
+struct Access {
+    door: Vec2,
+    node: usize,
+    yard: Vec<Vec2>,
+    drawn: bool,
+    gap: f32,
 }
 
 /// How far a point is from a lot's footprint: 0 on it or inside it.
