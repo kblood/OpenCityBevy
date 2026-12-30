@@ -21,10 +21,10 @@ play/pilots.txt 150
 play/laundry-1-front.txt 90
 play/laundry-2-takeover.txt 120
 play/laundry-bag-1-route.txt 150
-play/laundry-bag-2-courier.txt 170
-play/laundry-bag-3-robbery.txt 170
+play/laundry-bag-2-courier.txt 190
+play/laundry-bag-3-robbery.txt 190
 play/laundry-bag-4-bribe.txt 120
-play/laundry-bag-5-raid.txt 150
+play/laundry-bag-5-raid.txt 190
 play/wardrobe.txt 360
 play/faces-cars.txt 240
 play/car-skins.txt 200

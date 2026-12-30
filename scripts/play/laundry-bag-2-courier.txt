@@ -1,5 +1,5 @@
 # The courier: hired, route planned, the day turns over, then at 10:00 he leaves with the bag; the player waits outside, phone closed.
-# Under 200 s. Run muted: OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/laundry-bag-2-courier.txt --limit 190 --out test-results/laundry-bag-2-courier
+# Under 200 s. Run muted: OPENCITY_MUTE=1 OPENCITY_EARLY=1 node scripts/smoke.mjs --play scripts/play/laundry-bag-2-courier.txt --limit 190 --out test-results/laundry-bag-2-courier
 wait 2
 tap backspace 3
 title off
@@ -81,18 +81,18 @@ place 88.97 97 0
 turn 0 0.1
 
 # ---- the route starts tomorrow: the day turns over, then at 10:00 the courier leaves the Lock-ups with the bag
+# (turn is the view's absolute yaw: 0 is the door, 180 the plaza behind; the road runs to either side)
 hour 23.9
 wait 12
 hour 10
 wait 30
 shot 04-courier-at-10-oclock
-wait 25
-# look down the road the courier comes along
-turn 180 0.1
-shot 05-courier-on-the-road
-wait 15
-turn 180 0.1
-wait 10
-shot 06-courier-at-the-door
-wait 20
-shot 07-courier-with-the-bag
+turn 90 0.1
+wait 12
+shot 05-looking-along-the-road-one-way
+turn -90 0.1
+wait 12
+shot 06-looking-along-the-road-other-way
+turn 0 0.1
+wait 8
+shot 07-courier-at-the-door
