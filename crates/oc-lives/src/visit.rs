@@ -5,14 +5,14 @@
 //! the same day and hour is the same walk every time.
 
 use crate::{
-    day::{Where, locate, where_is},
+    day::{Leg, Where, where_is},
     near::{Near, hour_for},
     people::{roll, salt},
-    world::{Lives, Place},
+    world::{Kind, Lives, Place, WALK},
 };
 use glam::Vec2;
 use oc_people::{population::Visitor, streets::Streets};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The town a point is in: 0 Port Wren, 1 Larkhaven.
 pub fn town_at(p: Vec2) -> usize {
@@ -26,11 +26,19 @@ const OUT: f32 = 2.5;
 const AHEAD: u32 = 120;
 /// How far from a drawn door a place's own door may be, metres: the game's interior door it is taken to be.
 const DRAWN_NEAR: f32 = 15.0;
-/// At the rush hours one new resident in this many is taken from those due out of a door near the player.
-const DOOR_SHARE: u32 = 3;
-/// How far a resident's day may be moved, so that the door they are due out of is at the hour: three-quarters of an hour.
-const SHIFT: f32 = 0.75;
+/// The 45 seconds, in hours, with no door event after which the next new person is one.
+const FALLBACK: f32 = 45.0 / 3600.0;
 
+/// The rush hours, when one new person in two is a door event rather than one in three.
+fn rush(h: f32) -> bool {
+    (6.5..9.0).contains(&h) || (16.5..19.0).contains(&h)
+}
+/// A newcomer is born this far on foot from the door they go in at, metres, and at least this far from the player.
+const ARRIVE_MIN: f32 = 40.0;
+const ARRIVE_MAX: f32 = 90.0;
+const BORN_FROM: f32 = 60.0;
+/// A door is one the player can be near: within this many metres of them.
+const DOOR_NEAR: f32 = 60.0;
 /// Each indoor place of either town with its door in the game: the point outside the door and the point inside.
 /// Places with no interior door in the game (the houses without one) are left out, and a visitor there stands and goes.
 pub fn drawn_doors(lives: &Lives) -> HashMap<u32, (Vec2, Vec2)> {
@@ -46,11 +54,23 @@ pub fn drawn_doors(lives: &Lives) -> HashMap<u32, (Vec2, Vec2)> {
     map
 }
 
+/// A newcomer's trip: born at `birth`, walking `route` to `door` from hour `start`, for `hours`.
+#[derive(Clone, Debug)]
+pub struct Arrival {
+    pub start: f32,
+    pub hours: f32,
+    pub birth: Vec2,
+    pub route: Vec<u32>,
+    pub door: (Vec2, Vec2),
+    pub yard: Vec<Vec2>,
+}
+
 /// The door of a place: the game's interior door where it draws one, else the house's own wall, which is walked to and not into.
 fn door_at(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32) -> Option<(Vec2, Vec2)> {
     doors.get(&id).copied().or_else(|| {
         let p = lives.place(id);
-        p.facade.is_some().then_some((p.door, p.door))
+        // Every home has its door on the wall where the way ends; the drawn ones are in the map above.
+        (p.facade.is_some() || p.kind == Kind::Home).then_some((p.door, p.door))
     })
 }
 
@@ -64,13 +84,21 @@ pub struct Residents {
     pub last: Option<(Vec2, u32, f32)>,
     /// Debug: no resident comes into the street while this is set (the costs runs with and without them).
     pub off: bool,
+    /// Newcomers on their way: by number, the trip is under way from `start` for `hours` (see [`Arrival`]).
+    arrival: HashMap<u32, Arrival>,
+    /// The pavement nodes of a town that are 40-90 m on foot from a door's node, by town and node: worked out once.
+    birth_nodes: HashMap<(usize, usize), Vec<usize>>,
+    /// Residents the player has been near: their days are theirs for good.
+    met: HashSet<u32>,
+    /// The hour of the last door event seen; with none for 45 seconds, the next new person is one.
+    last_event: Option<f32>,
     /// Residents whose day has been moved, by hours: picked once, when they were due out of a door near the player.
     pub shifts: HashMap<u32, f32>,
 }
 
 impl Residents {
     pub fn new(lives: Lives) -> Residents {
-        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None, off: false, shifts: HashMap::new() }
+        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None, off: false, shifts: HashMap::new(), arrival: HashMap::new(), birth_nodes: HashMap::new(), met: HashSet::new(), last_event: None }
     }
 
     /// The residents out of doors near `centre`, not standing at a door: (number, where, walking from, walking to, metres along).
@@ -90,33 +118,92 @@ impl Residents {
         door_at(&self.doors, &self.lives, id)
     }
 
-    /// At the rush hours, residents at a door near `centre` who are due out of it within three-quarters of an hour are picked, one in
-    /// three: their day is moved so that they set off now. Picked once, so the rest of their day moves with it and nothing else does.
-    /// Nobody is added: the same residents, a little earlier.
-    fn door_events(&mut self, centre: Vec2, day: u32, hour: f32) {
+    /// The new person, if any, this call: at most one. A resident the player has never been near, with a trip out of, or home to, a
+    /// door within 60 m of them: the trip nearest the hour is taken and their day is moved so that it is now. One in two at the rush
+    /// hours, else one in three; with `force` the first one takes it, whatever the roll. Nobody after dark. Their day is theirs from then on.
+    fn picks(&mut self, centre: Vec2, day: u32, hour: f32, force: bool) {
         let town = town_at(centre);
         let h = hour.rem_euclid(24.0);
-        let mut picks: Vec<(u32, f32)> = Vec::new();
-        let plans = self.near.plans_for(&self.lives, day);
-        for (n, it) in plans {
-            if self.shifts.contains_key(n) || roll(self.lives.seed, *n, salt::SHIFT) % DOOR_SHARE != 0 {
-                continue;
-            }
-            let place = match locate(&self.lives, it, h) {
-                Where::Inside { place, .. } | Where::Outdoors { place, .. } => place,
-                Where::Walking { .. } => continue,
-            };
-            let Some((out, _)) = door_at(&self.doors, &self.lives, place) else { continue };
-            if out.distance(centre) > RING || self.lives.place(place).town != town {
-                continue;
-            }
-            let Some(leg) = it.legs.iter().find(|l| l.walk && l.start == place && l.from >= h && l.from <= h + SHIFT) else { continue };
-            picks.push((*n, h - leg.from));
+        if !(6.0..22.0).contains(&h) {
+            return;
         }
-        if !picks.is_empty() {
-            self.shifts.extend(picks);
+        let share = if rush(h) { 2 } else { 3 };
+        let (lives, doors, seed) = (&self.lives, &self.doors, self.lives.seed);
+        let near_door = |id: u32| {
+            lives.place(id).town == town && door_at(doors, lives, id).is_some_and(|(out, _)| out.distance(centre) <= DOOR_NEAR)
+        };
+        let mut pick: Option<(u32, f32, Option<Arrival>)> = None;
+        let plans = self.near.plans_for(lives, day);
+        for (n, it) in plans {
+            if self.met.contains(n) || self.shifts.contains_key(n) || self.arrival.contains_key(n) {
+                continue;
+            }
+            if !force && !roll(seed, *n, salt::SHIFT).is_multiple_of(share) {
+                continue;
+            }
+            // The trip out of, or home to, a near door that is nearest the hour.
+            let mut best: Option<(f32, Leg, bool)> = None;
+            for l in it.legs.iter().filter(|l| l.walk) {
+                let arrival = if near_door(l.start) {
+                    false
+                } else if near_door(l.end) {
+                    true
+                } else {
+                    continue;
+                };
+                let dist = (l.from - h).abs();
+                if best.as_ref().is_none_or(|b| dist < b.0) {
+                    best = Some((dist, *l, arrival));
+                }
+            }
+            let Some((_, leg, arrival)) = best else { continue };
+            let shift = h - leg.from;
+            if !arrival {
+                pick = Some((*n, shift, None));
+                break;
+            }
+            // Home from somewhere else: a newcomer born out of sight, 40-90 m on foot from the door, walks in.
+            let dest = lives.place(leg.end);
+            let Some(door) = door_at(doors, lives, leg.end) else { continue };
+            let t = lives.town(leg.end);
+            let spots = self.birth_nodes.entry((dest.town, dest.node)).or_insert_with(|| {
+                (0..t.node_count()).filter(|&i| (ARRIVE_MIN..=ARRIVE_MAX).contains(&t.metres(i, dest.node))).collect()
+            });
+            let spots: Vec<usize> = spots.iter().copied().filter(|&i| t.node_at(i).distance(centre) >= BORN_FROM).collect();
+            if spots.is_empty() {
+                continue;
+            }
+            let at = spots[roll(seed, *n, salt::ARRIVE + 1) as usize % spots.len()];
+            let Some(route) = t.links(at, dest.node).filter(|r| !r.is_empty()) else { continue };
+            let hours = t.metres(at, dest.node) / (WALK * 3600.0);
+            let arrival = Arrival { start: h, hours, birth: t.node_at(at), route, door, yard: dest.yard.clone() };
+            pick = Some((*n, shift, Some(arrival)));
+            break;
+        }
+        if let Some((n, shift, arrival)) = pick {
+            self.shifts.insert(n, shift);
+            if let Some(a) = arrival {
+                self.arrival.insert(n, a);
+            }
             self.near.forget();
         }
+    }
+
+    /// The newcomers born now: each walks from its birth point to its door while its walk lasts; the crowd takes them once.
+    fn arrivals(&self, h: f32, walking: &HashSet<u32>) -> Vec<Visitor> {
+        self.arrival
+            .iter()
+            .filter(|(n, a)| !walking.contains(n) && (h - a.start).rem_euclid(24.0) <= a.hours + 0.1)
+            .map(|(n, a)| Visitor {
+                number: *n,
+                seed: roll(self.lives.seed, *n, salt::LOOK),
+                at: a.birth,
+                route: a.route.clone(),
+                door: Some(a.door),
+                yard: a.yard.clone(),
+                leaving: false,
+            })
+            .collect()
     }
 
     /// The visitor for a walker, if their walk is on the game's streets.
@@ -147,11 +234,23 @@ impl oc_people::population::Feed for Residents {
             return Vec::new();
         }
         let town = town_at(centre);
-        self.door_events(centre, day, hour);
-        let mut walking = self.walking(centre, day, hour);
-        // The ones due out of a door come first: the crowd takes its new residents from the front of the list.
-        walking.sort_by_key(|(_, _, from, _, along)| !(*along <= OUT && self.door(*from).is_some()));
-        walking.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect()
+        // No door event for 45 seconds: the next new person is one.
+        let h = hour.rem_euclid(24.0);
+        let quiet = self.last_event.is_none_or(|t| (h - t).rem_euclid(24.0) >= FALLBACK);
+        self.picks(centre, day, hour, quiet);
+        self.arrival.retain(|_, a| (h - a.start).rem_euclid(24.0) <= a.hours + 0.1);
+        let walking = self.walking(centre, day, hour);
+        let numbers: HashSet<u32> = walking.iter().map(|w| w.0).collect();
+        self.met.extend(numbers.iter().copied());
+        // The crowd takes its new residents from the front of the list: those due out of a door, then the newcomers, then the walkers.
+        let (events, rest): (Vec<_>, Vec<_>) = walking.into_iter().partition(|(_, _, from, _, along)| *along <= OUT && self.door(*from).is_some());
+        let mut out: Vec<Visitor> = events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect();
+        out.extend(self.arrivals(h, &numbers));
+        out.extend(rest.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
+        if out.iter().any(|v| v.door.is_some_and(|(d, _)| d.distance(centre) <= DOOR_NEAR)) {
+            self.last_event = Some(h);
+        }
+        out
     }
 
     fn way_on(&mut self, streets: &Streets, number: u32, at: Vec2, day: u32, hour: f32) -> Option<Visitor> {

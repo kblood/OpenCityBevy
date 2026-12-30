@@ -99,6 +99,8 @@ impl Near {
                 }
             }
         }
+        // A resident whose day has been moved may be out now though the grid's minute had them indoors: they are always looked at.
+        candidates.extend(shifts.keys().copied());
         candidates.sort_unstable();
         candidates.dedup();
         let plans = self.plans_for(lives, day);
