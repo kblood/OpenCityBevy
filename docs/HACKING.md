@@ -119,23 +119,38 @@ a camera was looped: saves stay minimal). A plant is saved as "planted at place 
 ## Status (what is built, and what is not)
 
 Built and tested:
-- Rules in `oc-hacking` (targets, levels, gear and prices, arrow puzzle, trace, outcomes, cooldown, world timers, camera loop
-  logic, car stop logic, city payout): 44 unit tests, no Bevy.
+- Rules in `oc-hacking` (targets, levels, gear and prices, arrow puzzle, trace, outcomes, cooldown per target and per act for cars,
+  world timers, camera loop logic, car stop logic, city payout): no Bevy. Tests in the crate: `cargo test -p oc-hacking`.
 - The `Hacking` phone app (feature `game`): gear purchase, the connection with the arrow puzzle, the camera watch mode (turn, next
   in reach, loop, wipe, stop), the saved gear kit (key `hacking`), and the install points for back-room cameras, doors, alarms
-  and lights (`src/hacking.rs`, from `oc-economy::backroom::BACKS`).
+  and lights (`src/hacking.rs`, from `oc-economy::backroom::BACKS`). The menu starts at its first row each time it is opened.
+- Cars (`src/hacking.rs`): a parked car of somebody else, found as it is: unlock, alarm off, start the engine (only a car that is
+  `Unstarted`, as `oc-theft` leaves it), horn and lights, open the boot. A car on the road: stop it. Its cooldown is per act.
+- City: a signal crossing held green along one street or all red (`oc-traffic` hold, 20 s); a block of street lamps out for three
+  minutes (`Blackout`, read by `lamplight`); the bank's cash machine (dirty money).
+- People who react, each shown step by step (no jumps):
+  - Lamps out: passers-by within 14 m of the lamp look up for four seconds, then walk on.
+  - Horn: passers-by within 25 m turn to the car. The nearest passer-by of the crowd within 60 m walks out after two seconds,
+    stands beside the car for four seconds, and walks back to where they were.
+  - Stopped car: the car stands 25 s. The driver gets out, walks to the bonnet, looks at the engine for six seconds, and gets back
+    in; then the car drives on.
+  - All red: the cross traffic stands for the hold (20 s); `state` prints the cars within 40 m and how many are still.
 
-Not wired yet (rules and messages exist, nothing in the game reads them yet):
+Not built, or not as the brief asks:
+- The stopped car pulls to the kerb: it stops in its lane. Pulling to the kerb needs a change in `oc-traffic` (the pilot's lane
+  offset), which is not made.
+- The horn sample plays to its end: the owner cannot stop it, because `oc-sound` has no stop message for a lasting sound.
+- The owner summoned by a hack walks out on the horn only. A traced hack's `Summon` still reaches only the siren for police and
+  force (no keeper is sent to walk to the place).
+- The patrol within 150 m that drives past a hack: not built.
 - Camera picture: no render-to-texture view yet, so the picture cost is not measured.
-- Buildings: the door, alarm and lights effects are not applied to `oc-interiors` or `oc-economy`. The `Summon` message (a
-  traced hack asking for a guard or a siren) has no reader yet.
-- Cars: rules only; no link to `oc-theft` or `oc-vehicles`.
-- City: traffic override and street lamps are not connected to `oc-traffic` or `oc-sky`. Cash machine payout is not connected to
-  `oc-cash`.
+- Buildings: the door, alarm and lights effects are not applied to `oc-interiors` or `oc-economy`.
 - Story (step 6 in the order of work): no hack goal exists in `oc-missions`, so no JSON missions were written.
-- Play scripts `scripts/play/hack-*.txt`: not written, not run. No release build was made for this lane.
 
-Cost: while no session and no watch is open, the plugin's systems return early. Nothing else is updated.
+Play scripts (`scripts/play/hack-car.txt`, `scripts/play/hack-city.txt`): the results are in the lane's report, with the pictures.
+
+Cost: while no session and no watch is open, the plugin's systems return early. The people's reactions run only while something is
+on (a glance, a walker, a driver); nothing else is updated.
 
 ## My choices (change them)
 
