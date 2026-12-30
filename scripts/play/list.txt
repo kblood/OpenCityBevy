@@ -379,5 +379,5 @@ play/quiet-hands.txt 360
 play/slack-water.txt 480
 play/save-far.txt 120
 play/films-seek.txt 300
-play/people-ambrose.txt 420
-play/people-agatha.txt 420
+play/people-ambrose.txt 780
+play/people-agatha.txt 780
