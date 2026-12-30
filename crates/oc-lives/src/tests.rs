@@ -510,3 +510,52 @@ fn larkhaven_houses_stand_where_their_boxes_are() {
     assert_eq!(placed.len(), clear_way, "every way is clear of solids and water");
     assert_eq!(placed.len(), short, "every way is at most {WAY_MAX} m");
 }
+
+/// A feed of its own, with the city of both towns: the feed keeps state, so each test has one.
+fn fresh_feed() -> Option<(crate::Residents, oc_people::streets::Streets)> {
+    let pw = export_folder();
+    let lh = root().join("towns/larkhaven");
+    if !pw.join("graph.json").is_file() || !lh.join("graph.json").is_file() {
+        return None;
+    }
+    let streets = crate::world::streets_of(&pw).expect("Port Wren's streets read");
+    let lives = Lives::load_with(&pw, &streets, &lh).expect("the city reads");
+    let mut feed = crate::Residents::new(lives);
+    feed.doors = crate::visit::drawn_doors(&feed.lives);
+    Some((feed, streets))
+}
+
+/// The rule for the crowd at the rush hours: at four ordinary street corners in each town, over three minutes at 07:30 and at 17:30,
+/// at least two residents come out of, or go in at, a door within 60 m. Counted from the feed's own visitors: any with a door.
+#[test]
+#[ignore = "Port Wren has 14 door places and its houses have none; Larkhaven has 51 wall doors and sparse evening arrivals: see the lane note"]
+fn door_events_at_the_rush_hours() {
+    use oc_people::population::Feed;
+    let Some((mut feed, streets)) = fresh_feed() else { return };
+    let mut failures = Vec::new();
+    for town in [0usize, 1] {
+        let homes: Vec<Vec2> = feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
+        for k in 0..4 {
+            let at = homes[homes.len() * (2 * k + 1) / 8];
+            let corner = streets.nearest(at).map_or(at, |(_, on, _)| on);
+            for (label, start) in [("07:30", 7.5f32), ("17:30", 17.5)] {
+                let mut seen = std::collections::BTreeSet::new();
+                let mut hour = start;
+                while hour < start + 3.0 / 60.0 {
+                    for v in feed.visitors(&streets, corner, 10, hour) {
+                        if v.door.is_some() && v.at.distance(corner) <= 60.0 {
+                            seen.insert(v.number);
+                        }
+                    }
+                    hour += 10.0 / 3600.0;
+                }
+                note(format!("town {town} corner {k} at {label}: {} residents come out of or go in at a door within 60 m", seen.len()));
+                if seen.len() < 2 {
+                    failures.push(format!("town {town} corner {k} at {label}: {}", seen.len()));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "fewer than two door events at: {failures:?}");
+}
+

@@ -5,8 +5,8 @@
 //! the same day and hour is the same walk every time.
 
 use crate::{
-    day::{Where, where_is},
-    near::Near,
+    day::{Where, locate, where_is},
+    near::{Near, hour_for},
     people::{roll, salt},
     world::{Lives, Place},
 };
@@ -24,6 +24,35 @@ pub const RING: f32 = 95.0;
 const OUT: f32 = 2.5;
 /// How many minutes ahead a frightened visitor is looked for on their way.
 const AHEAD: u32 = 120;
+/// How far from a drawn door a place's own door may be, metres: the game's interior door it is taken to be.
+const DRAWN_NEAR: f32 = 15.0;
+/// At the rush hours one new resident in this many is taken from those due out of a door near the player.
+const DOOR_SHARE: u32 = 3;
+/// How far a resident's day may be moved, so that the door they are due out of is at the hour: three-quarters of an hour.
+const SHIFT: f32 = 0.75;
+
+/// Each indoor place of either town with its door in the game: the point outside the door and the point inside.
+/// Places with no interior door in the game (the houses without one) are left out, and a visitor there stands and goes.
+pub fn drawn_doors(lives: &Lives) -> HashMap<u32, (Vec2, Vec2)> {
+    let doors = oc_interiors::doors::doors(&oc_interiors::rooms());
+    let mut map = HashMap::new();
+    for place in lives.places.iter().filter(|p| p.kind.indoors()) {
+        let nearest = doors.iter().map(|d| (d, d.middle.distance(place.door))).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((d, _)) = nearest.filter(|(_, gap)| *gap <= DRAWN_NEAR) {
+            let step = Vec2::new(0.0, d.out);
+            map.insert(place.id, (d.middle + step, d.middle - step));
+        }
+    }
+    map
+}
+
+/// The door of a place: the game's interior door where it draws one, else the house's own wall, which is walked to and not into.
+fn door_at(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32) -> Option<(Vec2, Vec2)> {
+    doors.get(&id).copied().or_else(|| {
+        let p = lives.place(id);
+        p.facade.is_some().then_some((p.door, p.door))
+    })
+}
 
 /// The residents' feed for the street: who is walking near the player at the city's day and hour.
 pub struct Residents {
@@ -35,31 +64,59 @@ pub struct Residents {
     pub last: Option<(Vec2, u32, f32)>,
     /// Debug: no resident comes into the street while this is set (the costs runs with and without them).
     pub off: bool,
+    /// Residents whose day has been moved, by hours: picked once, when they were due out of a door near the player.
+    pub shifts: HashMap<u32, f32>,
 }
 
 impl Residents {
     pub fn new(lives: Lives) -> Residents {
-        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None, off: false }
+        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None, off: false, shifts: HashMap::new() }
     }
 
     /// The residents out of doors near `centre`, not standing at a door: (number, where, walking from, walking to, metres along).
     fn walking(&mut self, centre: Vec2, day: u32, hour: f32) -> Vec<(u32, Vec2, u32, u32, f32)> {
-        let numbers = self.near.near_point(&self.lives, centre, RING, day, hour);
+        let numbers = self.near.near_point(&self.lives, &self.shifts, centre, RING, day, hour);
         numbers
             .into_iter()
-            .filter_map(|n| match where_is(&self.lives, &self.lives.resident(n), day, hour) {
+            .filter_map(|n| match where_is(&self.lives, &self.lives.resident(n), day, hour_for(&self.shifts, n, hour)) {
                 Where::Walking { from, to, at, along, .. } => Some((n, at, from, to, along)),
                 _ => None,
             })
             .collect()
     }
 
-    /// The door of a place: the game's interior door where it draws one, else the house's own wall, which is walked to and not into.
+    /// The door of a place (see [`door_at`]).
     fn door(&self, id: u32) -> Option<(Vec2, Vec2)> {
-        self.doors.get(&id).copied().or_else(|| {
-            let p = self.lives.place(id);
-            p.facade.is_some().then_some((p.door, p.door))
-        })
+        door_at(&self.doors, &self.lives, id)
+    }
+
+    /// At the rush hours, residents at a door near `centre` who are due out of it within three-quarters of an hour are picked, one in
+    /// three: their day is moved so that they set off now. Picked once, so the rest of their day moves with it and nothing else does.
+    /// Nobody is added: the same residents, a little earlier.
+    fn door_events(&mut self, centre: Vec2, day: u32, hour: f32) {
+        let town = town_at(centre);
+        let h = hour.rem_euclid(24.0);
+        let mut picks: Vec<(u32, f32)> = Vec::new();
+        let plans = self.near.plans_for(&self.lives, day);
+        for (n, it) in plans {
+            if self.shifts.contains_key(n) || roll(self.lives.seed, *n, salt::SHIFT) % DOOR_SHARE != 0 {
+                continue;
+            }
+            let place = match locate(&self.lives, it, h) {
+                Where::Inside { place, .. } | Where::Outdoors { place, .. } => place,
+                Where::Walking { .. } => continue,
+            };
+            let Some((out, _)) = door_at(&self.doors, &self.lives, place) else { continue };
+            if out.distance(centre) > RING || self.lives.place(place).town != town {
+                continue;
+            }
+            let Some(leg) = it.legs.iter().find(|l| l.walk && l.start == place && l.from >= h && l.from <= h + SHIFT) else { continue };
+            picks.push((*n, h - leg.from));
+        }
+        if !picks.is_empty() {
+            self.shifts.extend(picks);
+            self.near.forget();
+        }
     }
 
     /// The visitor for a walker, if their walk is on the game's streets.
@@ -90,14 +147,17 @@ impl oc_people::population::Feed for Residents {
             return Vec::new();
         }
         let town = town_at(centre);
-        let walking = self.walking(centre, day, hour);
+        self.door_events(centre, day, hour);
+        let mut walking = self.walking(centre, day, hour);
+        // The ones due out of a door come first: the crowd takes its new residents from the front of the list.
+        walking.sort_by_key(|(_, _, from, _, along)| !(*along <= OUT && self.door(*from).is_some()));
         walking.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect()
     }
 
     fn way_on(&mut self, streets: &Streets, number: u32, at: Vec2, day: u32, hour: f32) -> Option<Visitor> {
         // Where their day takes them next: the walk they are on, or the first one that starts within the hour and a bit.
         let next = (0..=AHEAD).find_map(|k| {
-            let h = hour + k as f32 / 60.0;
+            let h = hour_for(&self.shifts, number, hour + k as f32 / 60.0);
             match where_is(&self.lives, &self.lives.resident(number), day, h) {
                 Where::Walking { to, .. } => Some(to),
                 _ => None,
@@ -133,7 +193,6 @@ pub fn route(lives: &Lives, streets: &Streets, at: Vec2, dest: &Place) -> Option
     best.map(|(_, route)| route)
 }
 
-/// The nearest resident out of doors within `radius` of `centre`, now.
 /// The nearest resident within `radius` whose walk or place `want` takes, at the day and hour.
 pub fn nearest_where(
     feed: &mut Residents,
@@ -143,18 +202,21 @@ pub fn nearest_where(
     hour: f32,
     want: impl Fn(&Where, &Lives) -> bool,
 ) -> Option<u32> {
-    let numbers = feed.near.near_point(&feed.lives, centre, radius, day, hour);
-    let lives = &feed.lives;
-    numbers.into_iter().filter(|n| want(&where_is(lives, &lives.resident(*n), day, hour), lives)).min_by(|a, b| {
-        let at = |n: &u32| where_is(lives, &lives.resident(*n), day, hour).at().distance(centre);
+    let numbers = feed.near.near_point(&feed.lives, &feed.shifts, centre, radius, day, hour);
+    let (lives, shifts) = (&feed.lives, &feed.shifts);
+    let now = |n: u32| where_is(lives, &lives.resident(n), day, hour_for(shifts, n, hour));
+    numbers.into_iter().filter(|n| want(&now(*n), lives)).min_by(|a, b| {
+        let at = |n: &u32| now(*n).at().distance(centre);
         at(a).total_cmp(&at(b))
     })
 }
 
+/// The nearest resident out of doors within `radius` of `centre`, now.
 pub fn nearest(feed: &mut Residents, centre: Vec2, radius: f32, day: u32, hour: f32) -> Option<u32> {
-    let numbers = feed.near.near_point(&feed.lives, centre, radius, day, hour);
+    let numbers = feed.near.near_point(&feed.lives, &feed.shifts, centre, radius, day, hour);
+    let (lives, shifts) = (&feed.lives, &feed.shifts);
     numbers.into_iter().min_by(|a, b| {
-        let at = |n: &u32| where_is(&feed.lives, &feed.lives.resident(*n), day, hour).at().distance(centre);
+        let at = |n: &u32| where_is(lives, &lives.resident(*n), day, hour_for(shifts, *n, hour)).at().distance(centre);
         at(a).total_cmp(&at(b))
     })
 }
