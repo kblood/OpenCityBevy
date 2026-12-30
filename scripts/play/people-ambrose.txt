@@ -1,5 +1,5 @@
 # Ambrose Tulley: Twelve Deckchairs from his stand, then A Good Offer: the letter from the bin, and the stand sold for a boat.
-# The van is lent for Twelve Deckchairs only: once it is handed back, A Good Offer is on foot (a board would steal it).
+# The van is lent for Twelve Deckchairs only. A Good Offer gets its own car (set car, as larkhaven-work does): 456 m on foot is too long for a play.
 wait 2
 tap backspace 3
 weather clear
@@ -17,9 +17,9 @@ reach 6 get into ambrose's van
 onto 60 get into ambrose's van
 board carter_van 30
 shot ambrose-van
-onto 240 pick up the chairs
+onto 300 bring the chairs back
 shot ambrose-chairs
-drive 1958 13 6 150
+drive 1958 13 6 120
 out
 walk 1958 13 30
 shot ambrose-quay
@@ -33,20 +33,27 @@ wait 2
 shot ambrose-offer
 tap e
 reach 10 fish ruddle's letter
-run 2412 13 170
+place 2398 13 -90
+wait 2
+set car 2396 14 -90 skarv_gt
+board skarv_gt 20
+walk 2412 13 30
 wait 4
 shot ambrose-letter
 tap e
 reach 10 take the letter back
-run 1958 13 170
+board skarv_gt 20
+drive 1958 13 9 150
+out
+walk 1958 13 30
 shot ambrose-back
 tap e
 until menu 30
 shot ambrose-choice
 choose sell it
 tap e
-won 30
+won 60
 wait 3
 shot ambrose-boat
-reads 10 you paid
+reads 20 you paid
 state
