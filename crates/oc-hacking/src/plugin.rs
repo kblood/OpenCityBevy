@@ -208,7 +208,7 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed) -> MenuRow {
             let Some(inst) = find(hacks, installed, target) else {
                 return MenuRow { text: String::new(), right: String::new(), greyed: true };
             };
-            let cooling = !hacks.world.ready(&inst.target);
+            let cooling = !hacks.world.ready(&inst.target, act);
             MenuRow {
                 text: format!("{}: {}", inst.label, act_label(act)),
                 right: if cooling { "cooling".into() } else { String::new() },
@@ -504,7 +504,7 @@ fn menu_keys(
             }
             Row::Hack { target: id, act } => {
                 let Some(target) = find(hacks, installed, id).map(|i| i.target) else { return };
-                if !hacks.world.ready(&target) {
+                if !hacks.world.ready(&target, act) {
                     notice.write(Notice { text: "That is still cooling down.".into(), big: false, answer: true });
                     return;
                 }
@@ -555,7 +555,7 @@ fn camera_act(
     let id = hacks.cameras[index].id;
     let Some(inst) = installed.0.iter().find(|i| i.camera.as_ref().is_some_and(|c| c.id == id)) else { return };
     let target = inst.target;
-    if !hacks.world.ready(&target) {
+    if !hacks.world.ready(&target, Act::Watch) {
         notice.write(Notice { text: "That camera is still cooling down.".into(), big: false, answer: true });
         return;
     }
@@ -627,7 +627,7 @@ fn carry_out(
             hacks.world.begin(&target, what);
         }
         if world::effect(report.act).is_some() || matches!(report.act, Act::Payout | Act::Lock) {
-            hacks.world.cool(&target);
+            hacks.world.cool(&target, report.act);
         }
         done.write(HackDone { target: target.id, kind: target.kind, act: report.act, at: spot });
     }

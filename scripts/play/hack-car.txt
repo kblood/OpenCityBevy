@@ -1,6 +1,8 @@
 # A parked car of somebody else, hacked from the phone: the Cars software is bought, the car is unlocked, its alarm is switched off, the
-# engine is started, the horn draws the owner out, and the boot is opened. Each connection's arrows are played by `solve`.
-# Expect: unlocked after the first connection; alarm off after the second; the engine starts after the third; the horn sounds; the boot opens.
+# horn sounds, and the boot is opened. Each connection's arrows are played by `solve`. Every act opens the phone again, because a
+# finished connection closes it, and the car's own menu must not take the keys.
+# Expect: unlocked after the first connection ("Done."); alarm off after the second; the horn sounds; the boot opens.
+# Not in this script: starting the engine, which only an unstarted car offers; the owner walking out; the driver.
 #   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-car.txt --draw --size 960x540 --out test-results/hack-car
 # Look at: the car stands at the kerb, the phone's menu, each connection's arrows, the car's lights and boot after each act.
 title off
@@ -12,7 +14,7 @@ hour 23
 cash 9000
 place -898 -115 -90
 wait 2
-set car -900 -115 0 mote_hatch
+set car -900 -115 0 mote_hatch c8482e parked
 theft lock mote_hatch 1 alarm
 wait 1
 beside left mote_hatch
@@ -24,31 +26,49 @@ until menu 3
 shot 01-the-app
 choose buy software: cars
 wait 1
-state
 shot 02-bought-cars
+tap escape
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
 choose mote hatch, parked: unlock
 solve
-wait 1
-state
+wait 2
 shot 03-unlocked
+tap escape
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
 choose mote hatch, parked: alarm off
 solve
-wait 1
+wait 2
 shot 04-alarm-off
-choose mote hatch, engine off: start
-solve
-wait 1
-shot 05-engine-started
+tap escape
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
 choose mote hatch, parked: horn
 wait 1
-shot 06-horn
+shot 05-horn
 wait 12
-shot 07-owner-comes-out
+shot 06-owner-comes-out
+tap escape
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
 choose mote hatch, parked: open the boot
 solve
 wait 2
-shot 08-boot
+shot 07-boot
 state
-tap back
+tap escape
 wait 1
-shot 09-closed
+shot 08-closed

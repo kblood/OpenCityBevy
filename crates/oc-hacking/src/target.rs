@@ -142,6 +142,11 @@ impl Target {
 }
 
 impl Kind {
+    /// Whether the kind is a car's: each act on a car has its own cooldown, so a car can be unlocked and then switched off.
+    pub fn is_car(self) -> bool {
+        matches!(self, Kind::ParkedCar | Kind::CarEngine | Kind::CarLure | Kind::CarBoot | Kind::CarStop)
+    }
+
     /// What the kind is called in a title on the phone.
     pub fn title(self) -> &'static str {
         match self {

@@ -2,7 +2,7 @@
 //! are out, crossings on green, cars that run or are unlocked. Also the cooldown of each target. Only what is live is kept, and the
 //! list is short, so a frame that hacks nothing costs nothing.
 
-use crate::target::{Axis, Target};
+use crate::target::{Act, Axis, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -60,13 +60,18 @@ pub struct Live {
     pub until: f32,
 }
 
+/// The key of a target's cooldown. A car's acts each have their own, so one can be undone while the car stays open to the next.
+fn cooling_key(target: &Target, act: Act) -> String {
+    if target.kind.is_car() { format!("{}/{act:?}", target.id) } else { target.id.to_string() }
+}
+
 /// The world of hacks: the time it has run, the changes in force, and when each target is secure again or ready.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct World {
     pub now: f32,
     pub live: Vec<Live>,
     /// Target id to the time it is ready again: secured again after a hack, or refilled for a cash machine.
-    pub ready_at: BTreeMap<u32, f32>,
+    pub ready_at: BTreeMap<String, f32>,
 }
 
 impl World {
@@ -84,13 +89,13 @@ impl World {
     }
 
     /// Whether the target is ready to be hacked: not in its cooldown.
-    pub fn ready(&self, target: &Target) -> bool {
-        self.ready_at.get(&target.id).is_none_or(|&t| self.now >= t)
+    pub fn ready(&self, target: &Target, act: Act) -> bool {
+        self.ready_at.get(&cooling_key(target, act)).is_none_or(|&t| self.now >= t)
     }
 
     /// Starts the cooldown of a target that was hacked. A cash machine waits longer than a door.
-    pub fn cool(&mut self, target: &Target) {
-        self.ready_at.insert(target.id, self.now + target.cooldown());
+    pub fn cool(&mut self, target: &Target, act: Act) {
+        self.ready_at.insert(cooling_key(target, act), self.now + target.cooldown());
     }
 
     /// Whether a change is in force for this target.

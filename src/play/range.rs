@@ -131,7 +131,9 @@ impl Range {
                         let entity = commands.spawn_empty().id();
                         let (model, keeper) = (model.into(), Keeper::Civilian);
                         let paint = u32::from_str_radix(word(6), 16).unwrap_or(0xc8482e);
-                        send.car.write(MakeCar { entity, owner, model, paint, keeper, at, yaw, motion: Motion::Free });
+                        // `set car x z yaw model paint parked`: a civilian car at rest, as the city parks them, not one on the move.
+                        let motion = if word(7) == "parked" { Motion::Still } else { Motion::Free };
+                        send.car.write(MakeCar { entity, owner, model, paint, keeper, at, yaw, motion });
                         self.made.push(entity);
                     }
                     if what != "car" {

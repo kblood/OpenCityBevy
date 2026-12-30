@@ -394,11 +394,11 @@ fn locking_a_door_again_ends_it_early() {
 fn a_hacked_target_is_ready_again_after_its_cooldown() {
     let door = tg(1, Kind::Door, 1, Some(1));
     let mut w = World::default();
-    assert!(w.ready(&door));
-    w.cool(&door);
-    assert!(!w.ready(&door));
+    assert!(w.ready(&door, Act::Watch));
+    w.cool(&door, Act::Watch);
+    assert!(!w.ready(&door, Act::Watch));
     w.tick(door.cooldown() + 0.1);
-    assert!(w.ready(&door));
+    assert!(w.ready(&door, Act::Watch));
 }
 
 #[test]
