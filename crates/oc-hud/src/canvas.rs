@@ -6,6 +6,8 @@ pub type Ink = [u8; 4];
 pub const WHITE: Ink = [240, 238, 226, 255];
 pub const AMBER: Ink = [255, 190, 74, 255];
 pub const DIM: Ink = [168, 172, 178, 255];
+/// Dirty money: a second colour beside the cash.
+pub const DIRTY: Ink = [214, 128, 230, 255];
 pub const FAINT: Ink = [96, 100, 112, 255];
 pub const RED: Ink = [239, 84, 74, 255];
 pub const GREEN: Ink = [126, 224, 140, 255];

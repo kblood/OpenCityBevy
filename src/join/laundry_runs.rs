@@ -1,0 +1,602 @@
+//! Acts out the laundry's courier runs and raids where the player can see them. A courier comes out of the criminal place with the bag,
+//! gets into a car parked on the road, drives the route over the road net, parks at the front and walks in. A raid brings two police
+//! cars with sirens to the front; the officers get out, go in, come out and leave. Nothing is made in sight of the player, and a run or
+//! a raid the player is too far from is only counted, as the rules count it. The rules say what happens to the money; this only shows
+//! the way.
+
+use crate::join::laundry_road::{ahead, drive_pedals, flat, heading, lane_point, line, unseen, walk_to, STOP};
+use bevy::prelude::*;
+use oc_contract::{
+    Alarm, AlarmKind, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals, Person, Phase,
+    ArrestWish, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
+};
+use oc_figures::figure::Carries;
+use oc_figures::wants::Lies;
+use crate::join::laundry_bag;
+use oc_economy::shops::SHOPS;
+use oc_hideouts::layout::LAYOUTS;
+use oc_laundry::{Event, Stage, plugin::{Laundering, Outbound}};
+use oc_traffic::{graph::Graph, plugin::Traffic};
+
+/// A run or a raid is acted out only while the player is nearer than this to its place.
+const NEAR: f32 = 250.0;
+/// Within this of the car, a person gets in; within this of the door, goes in.
+const GET_IN: f32 = 2.5;
+const DOOR: f32 = 1.5;
+/// A courier who has not been made by now is forgotten, and one who has not got there. The rules have already counted the run.
+const GIVE_UP: f64 = 240.0;
+/// A raid that has not been made by now, or has not finished, is forgotten.
+const RAID_GIVE_UP: f64 = 600.0;
+/// The parked car of a courier is taken away this long after the courier has walked in.
+const PARKED_FOR: f64 = 20.0;
+/// How often a request to get in or out is repeated.
+const ASK: f64 = 0.6;
+/// The police cars come from this far away on the road, over at least this much road.
+const COME_FROM: f32 = 200.0;
+const COME_LONG: f32 = 120.0;
+/// Two police cars come to a raid.
+const RAID_CARS: usize = 2;
+/// Who made these people and cars: the laundry, and nobody else may remove them.
+pub const OWNER: &str = "laundry";
+const COURIER_CAR: &str = "linden_saloon";
+const COURIER_PAINT: u32 = 0x9aa7b2;
+const POLICE_CAR: &str = "police_saloon";
+const POLICE_PAINT: u32 = 0x1f2a44;
+
+pub struct LaundryRuns;
+impl Plugin for LaundryRuns {
+    fn build(&self, app: &mut App) {
+        let ready = resource_exists::<Laundering>.and_then(resource_exists::<Town>).and_then(resource_exists::<Traffic>);
+        app.init_resource::<Runs>();
+        app.add_systems(Update, (start, courier, raid).chain().in_set(Phase::Think).run_if(ready));
+    }
+}
+
+/// Whether the player is near enough to act a thing out at `at`.
+fn near(me: Option<Vec2>, at: Vec2) -> bool {
+    me.is_some_and(|m| m.distance(at) < NEAR)
+}
+
+// ---- couriers ----------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// Walks to the car, which waits on the road.
+    ToCar,
+    /// In the car, on the route.
+    Driving,
+    /// Out of the car, walks in at the front.
+    ToDoor,
+    /// Gone inside; the car stands at the front until it is taken away.
+    Parked,
+}
+
+/// One courier run. It is made once nobody can see where it starts, so that nothing appears in sight.
+#[derive(Clone, Debug)]
+struct Courier {
+    /// Where the courier leaves the place, where the car waits on the road, and its yaw there.
+    out: Vec2,
+    spot: Vec2,
+    yaw: f32,
+    /// The front's door, and the road to it.
+    door: Vec2,
+    /// The bag the courier carries, until it is delivered (the rules wash it then).
+    bag: Option<u32>,
+    line: Vec<Vec2>,
+    leg: usize,
+    /// The courier and the car, once they are made.
+    made: Option<(Entity, Entity)>,
+    part: Part,
+    since: f64,
+    asked: f64,
+    parked_at: f64,
+}
+
+// ---- raids -------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CarPart {
+    /// Driving to the front.
+    Coming,
+    /// At the front: the crew gets out, goes in and comes back to it.
+    Parked,
+    /// Away, with the crew in it.
+    Leaving,
+}
+
+/// One police car of a raid, and its two officers.
+#[derive(Clone, Debug)]
+struct Patrol {
+    spot: Vec2,
+    yaw: f32,
+    /// The road to the front; reversed when it leaves.
+    line: Vec<Vec2>,
+    leg: usize,
+    made: Option<(Entity, [Entity; 2])>,
+    part: CarPart,
+    asked: f64,
+    done: bool,
+}
+
+/// A raid on a front. Its stage is the one the rules have reached.
+#[derive(Clone, Debug)]
+struct Raid {
+    front: String,
+    door: Vec2,
+    counter: Vec2,
+    stage: Stage,
+    cars: Vec<Patrol>,
+    since: f64,
+    /// The officers have been asked to arrest the player (once).
+    wished: bool,
+}
+
+/// The runs and raids on the road now: entities of the laundry, and only those.
+#[derive(Resource, Default)]
+pub struct Runs {
+    couriers: Vec<Courier>,
+    raids: Vec<Raid>,
+}
+
+// ---- starting them -----------------------------------------------------------------------------------------------------
+
+/// Where a police car may come from: points on the road about [`COME_FROM`] metres away, in different directions, and the road
+/// from each to the door.
+fn approaches(graph: &Graph, door: Vec2) -> Vec<(Vec2, Vec<Vec2>)> {
+    let mut out: Vec<(Vec2, Vec<Vec2>)> = vec![];
+    for k in 0..8 {
+        let a = k as f32 * std::f32::consts::TAU / 8.0;
+        let Some(spot) = lane_point(graph, door + Vec2::new(a.sin(), a.cos()) * COME_FROM) else { continue };
+        let Some(road) = line(graph, spot, door) else { continue };
+        let long: f32 = road.windows(2).map(|w| w[0].distance(w[1])).sum();
+        if long >= COME_LONG && out.iter().all(|(s, _)| s.distance(spot) > 30.0) {
+            out.push((spot, road));
+        }
+        if out.len() == RAID_CARS {
+            break;
+        }
+    }
+    out
+}
+
+/// The courier's bag reaches the front (or the run ends): the rules deliver it there.
+fn hand_over(bag: &mut Option<u32>, bags: &mut MessageWriter<BagAction>) {
+    if let Some(bag) = bag.take() {
+        bags.write(BagAction { bag, what: BagWhat::Delivered });
+    }
+}
+
+/// Takes the events the rules sent out, and keeps a run or a raid for each one the player is near.
+fn start(
+    mut outbound: ResMut<Outbound>,
+    traffic: Res<Traffic>,
+    mut runs: ResMut<Runs>,
+    me: Query<&Body, With<Player>>,
+    clock: Res<Clock>,
+    mut bags: MessageWriter<BagAction>,
+) {
+    let me = me.single().ok().map(|b| flat(b.at));
+    for event in outbound.0.drain(..) {
+        match event {
+            Event::Sent { from, to, courier: true, bag, .. } => {
+                // A bag nobody acts out is delivered at once, as the rules settle it. The same when the run cannot be shown.
+                let settle = |bags: &mut MessageWriter<BagAction>| {
+                    if let Some(bag) = bag {
+                        bags.write(BagAction { bag, what: BagWhat::Delivered });
+                    }
+                };
+                let (Some(place), Some(shop)) = (LAYOUTS.iter().find(|l| l.id == from), SHOPS.iter().find(|s| s.id == to)) else {
+                    settle(&mut bags);
+                    continue;
+                };
+                let out = flat(place.open.first().map_or(place.at, |b| (b.0 + b.1) / 2.0));
+                let door = shop.counter;
+                if !near(me, out) && !near(me, door) {
+                    settle(&mut bags);
+                    continue;
+                }
+                let Some(road) = line(&traffic.street.graph, out, door) else {
+                    settle(&mut bags);
+                    continue;
+                };
+                let spot = road[0];
+                let yaw = heading(road.get(1).map_or(Vec2::Y, |n| *n - spot));
+                runs.couriers.push(Courier {
+                    out,
+                    spot,
+                    yaw,
+                    door,
+                    bag,
+                    line: road,
+                    leg: 1,
+                    made: None,
+                    part: Part::ToCar,
+                    since: clock.seconds,
+                    asked: 0.0,
+                    parked_at: 0.0,
+                });
+            }
+            Event::Raid { front, stage: Stage::Arrive } => {
+                let Some(shop) = SHOPS.iter().find(|s| s.id == front) else { continue };
+                if !near(me, shop.counter) || runs.raids.iter().any(|r| r.front == front) {
+                    continue;
+                }
+                let cars: Vec<Patrol> = approaches(&traffic.street.graph, shop.counter)
+                    .into_iter()
+                    .map(|(spot, road)| Patrol {
+                        spot,
+                        yaw: heading(road.get(1).map_or(Vec2::Y, |n| *n - spot)),
+                        line: road,
+                        leg: 1,
+                        made: None,
+                        part: CarPart::Coming,
+                        asked: 0.0,
+                        done: false,
+                    })
+                    .collect();
+                if !cars.is_empty() {
+                    runs.raids.push(Raid {
+                        front,
+                        door: shop.counter,
+                        counter: shop.counter,
+                        stage: Stage::Arrive,
+                        cars,
+                        since: clock.seconds,
+                        wished: false,
+                    });
+                }
+            }
+            Event::Raid { front, stage } => {
+                if let Some(raid) = runs.raids.iter_mut().find(|r| r.front == front) {
+                    raid.stage = stage;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- couriers acted out ------------------------------------------------------------------------------------------------
+
+/// Makes a courier and a car once nobody sees the place, walks the courier, gets them into the car, drives it along the route, and walks
+/// them in at the front.
+fn courier(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    view: Option<Res<View>>,
+    town: Res<Town>,
+    mut runs: ResMut<Runs>,
+    me: Query<&Body, With<Player>>,
+    mut walkers: Query<(&Body, &mut Walk, Has<Seated>), With<Person>>,
+    mut cars: Query<(&Body, &mut Pedals), (With<Vehicle>, Without<Person>)>,
+    mut get_in: MessageWriter<GetIn>,
+    mut get_out: MessageWriter<GetOut>,
+    mut people: MessageWriter<MakePerson>,
+    mut made: MessageWriter<MakeCar>,
+    mut made_count: Local<u32>,
+    mut bags: MessageWriter<BagAction>,
+    downed: Query<&Body, Or<(With<Dead>, With<Lies>)>>,
+) {
+    let now = clock.seconds;
+    let me = me.single().ok().map(|b| flat(b.at));
+    let eye = view.map(|v| (v.eye, v.forward));
+    let ground = |p: Vec2| town.solids.ground(p, 1.0, 0.0);
+    let mut gone = vec![];
+    for (k, c) in runs.couriers.iter_mut().enumerate() {
+        let Some((person, car)) = c.made else {
+            // Not made yet: made when nobody sees the place, and dropped when the player walks off or it takes too long.
+            if now - c.since > GIVE_UP || (!near(me, c.out) && !near(me, c.door)) {
+                hand_over(&mut c.bag, &mut bags);
+                gone.push(k);
+            } else if unseen(eye, c.out) && unseen(eye, c.spot) {
+                *made_count += 1;
+                let (person, car) = (commands.spawn_empty().id(), commands.spawn_empty().id());
+                // The bag in the courier's arms: a dark box, as the figures carry one.
+                commands.entity(person).insert(Carries { size: Vec3::new(0.42, 0.5, 0.26), colour: 0x2b_2b_2b });
+                people.write(MakePerson {
+                    entity: person,
+                    owner: OWNER,
+                    role: Role::Civilian,
+                    seed: u32::from(*made_count).wrapping_mul(7919),
+                    at: Vec3::new(c.out.x, ground(c.out), c.out.y),
+                    yaw: c.yaw,
+                });
+                made.write(MakeCar {
+                    entity: car,
+                    owner: OWNER,
+                    model: COURIER_CAR.into(),
+                    paint: COURIER_PAINT,
+                    keeper: Keeper::Nobody,
+                    at: Vec3::new(c.spot.x, ground(c.spot), c.spot.y),
+                    yaw: c.yaw,
+                    motion: Motion::Free,
+                });
+                c.made = Some((person, car));
+                c.since = now;
+            }
+            continue;
+        };
+        if now - c.since > GIVE_UP {
+            hand_over(&mut c.bag, &mut bags);
+            commands.entity(person).try_despawn();
+            commands.entity(car).try_despawn();
+            gone.push(k);
+            continue;
+        }
+        if c.part == Part::Parked {
+            if now - c.parked_at > PARKED_FOR {
+                commands.entity(car).try_despawn();
+                gone.push(k);
+            }
+            continue;
+        }
+        // Knocked down or killed on the way: the bag falls where they lie, and the run is over.
+        if let Ok(fell) = downed.get(person) {
+            if let Some(bag) = c.bag.take() {
+                bags.write(BagAction { bag, what: BagWhat::Ground });
+                let at = fell.at;
+                laundry_bag::drop_here(&mut commands, bag, Vec3::new(at.x, ground(flat(at)), at.z), now);
+            }
+            commands.entity(person).try_remove::<Carries>();
+            gone.push(k);
+            continue;
+        }
+        // The people and the car are made by the core at the next frame.
+        let Ok((body, mut walk, seated)) = walkers.get_mut(person) else { continue };
+        let Ok((vehicle, mut pedals)) = cars.get_mut(car) else { continue };
+        let (car_at, car_yaw) = (flat(vehicle.at), vehicle.yaw);
+        let speed = flat(vehicle.velocity).dot(ahead(car_yaw));
+        match c.part {
+            Part::ToCar => {
+                let dist = walk_to(flat(body.at), car_at, &mut walk);
+                if dist < GET_IN && now >= c.asked {
+                    c.asked = now + ASK;
+                    get_in.write(GetIn { who: person, car, seat: 0, force: false });
+                }
+                if seated {
+                    c.part = Part::Driving;
+                    *walk = Walk::default();
+                }
+                *pedals = Pedals { handbrake: true, ..default() };
+            }
+            Part::Driving => {
+                if !seated {
+                    if now >= c.asked {
+                        c.asked = now + ASK;
+                        get_in.write(GetIn { who: person, car, seat: 0, force: false });
+                    }
+                    *pedals = Pedals { handbrake: true, ..default() };
+                    continue;
+                }
+                *pedals = drive_pedals(&c.line, &mut c.leg, car_at, car_yaw, speed);
+                let last = c.line.len() - 1;
+                if c.leg == last && car_at.distance(c.line[last]) < STOP && speed.abs() < 1.0 {
+                    c.part = Part::ToDoor;
+                    *pedals = Pedals { handbrake: true, ..default() };
+                    get_out.write(GetOut { who: person, dive: false });
+                }
+            }
+            Part::ToDoor => {
+                let dist = walk_to(flat(body.at), c.door, &mut walk);
+                *pedals = Pedals { handbrake: true, ..default() };
+                if dist < DOOR {
+                    commands.entity(person).try_despawn();
+                    c.part = Part::Parked;
+                    c.parked_at = now;
+                    hand_over(&mut c.bag, &mut bags);
+                    *walk = Walk::default();
+                }
+            }
+            Part::Parked => {}
+        }
+    }
+    for k in gone.into_iter().rev() {
+        runs.couriers.swap_remove(k);
+    }
+}
+
+// ---- raids acted out ---------------------------------------------------------------------------------------------------
+
+/// Brings the police cars to the front, the officers out and in, and the cars away. Each step waits for the stage the rules have reached.
+fn raid(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    view: Option<Res<View>>,
+    town: Res<Town>,
+    mut runs: ResMut<Runs>,
+    me: Query<&Body, With<Player>>,
+    mut walkers: Query<(&Body, &mut Walk, Has<Seated>), With<Person>>,
+    mut cars: Query<(&Body, &mut Pedals, &mut Vehicle), (With<Vehicle>, Without<Person>)>,
+    mut get_in: MessageWriter<GetIn>,
+    mut get_out: MessageWriter<GetOut>,
+    mut people: MessageWriter<MakePerson>,
+    mut made: MessageWriter<MakeCar>,
+    mut alarm: MessageWriter<Alarm>,
+    mut made_count: Local<u32>,
+    (wallet, player): (Res<Wallet>, Query<Entity, With<Player>>),
+    mut wishes: MessageWriter<ArrestWish>,
+) {
+    let now = clock.seconds;
+    let me = me.single().ok().map(|b| flat(b.at));
+    let eye = view.map(|v| (v.eye, v.forward));
+    let ground = |p: Vec2| town.solids.ground(p, 1.0, 0.0);
+    let mut gone_raids = vec![];
+    for (ri, raid) in runs.raids.iter_mut().enumerate() {
+        let nothing_made = raid.cars.iter().all(|p| p.made.is_none());
+        if now - raid.since > RAID_GIVE_UP || (nothing_made && !near(me, raid.door)) {
+            gone_raids.push(ri);
+            continue;
+        }
+        let stage = raid.stage;
+        if wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) {
+            if let (Ok(who), Some(officer)) = (player.single(), raid.cars.iter().find_map(|p| p.made.map(|(_, crew)| crew[0]))) {
+                wishes.write(ArrestWish { officer, who });
+                raid.wished = true;
+            }
+        }
+        for p in raid.cars.iter_mut().filter(|p| !p.done) {
+            let Some((car, crew)) = p.made else {
+                // Made when nobody sees where the cars come from.
+                if unseen(eye, p.spot) {
+                    *made_count += 1;
+                    let car = commands.spawn_empty().id();
+                    let crew = [commands.spawn_empty().id(), commands.spawn_empty().id()];
+                    let side = Vec2::new(-p.yaw.cos(), p.yaw.sin()) * 1.2;
+                    for (k, &who) in crew.iter().enumerate() {
+                        *made_count += 1;
+                        let at = if k == 0 { p.spot + side } else { p.spot - side };
+                        people.write(MakePerson {
+                            entity: who,
+                            owner: OWNER,
+                            role: Role::Officer,
+                            seed: u32::from(*made_count).wrapping_mul(104_729),
+                            at: Vec3::new(at.x, ground(at), at.y),
+                            yaw: p.yaw,
+                        });
+                    }
+                    made.write(MakeCar {
+                        entity: car,
+                        owner: OWNER,
+                        model: POLICE_CAR.into(),
+                        paint: POLICE_PAINT,
+                        keeper: Keeper::Police,
+                        at: Vec3::new(p.spot.x, ground(p.spot), p.spot.y),
+                        yaw: p.yaw,
+                        motion: Motion::Free,
+                    });
+                    alarm.write(Alarm { at: Vec3::new(p.spot.x, ground(p.spot), p.spot.y), kind: AlarmKind::Siren, by: None, reach: 120.0 });
+                    p.made = Some((car, crew));
+                    p.asked = now;
+                }
+                continue;
+            };
+            let Ok((vehicle_body, mut pedals, mut vehicle)) = cars.get_mut(car) else { continue };
+            let (car_at, car_yaw) = (flat(vehicle_body.at), vehicle_body.yaw);
+            let speed = flat(vehicle_body.velocity).dot(ahead(car_yaw));
+            // Where each officer is, and whether they sit in the car. Nothing is done until all of them are made.
+            let mut crew_at = [(Vec2::ZERO, false); 2];
+            let mut all_made = true;
+            for (k, &who) in crew.iter().enumerate() {
+                match walkers.get(who) {
+                    Ok((body, _, seated)) => crew_at[k] = (flat(body.at), seated),
+                    Err(_) => all_made = false,
+                }
+            }
+            if !all_made {
+                continue;
+            }
+            let ask = now >= p.asked + ASK;
+            let last = p.line.len() - 1;
+            match p.part {
+                CarPart::Coming => {
+                    vehicle.siren = true;
+                    vehicle.lights = true;
+                    *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
+                    if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
+                        p.part = CarPart::Parked;
+                        vehicle.siren = false;
+                        vehicle.lights = false;
+                        *pedals = Pedals { handbrake: true, ..default() };
+                    }
+                }
+                CarPart::Parked => {
+                    *pedals = Pedals { handbrake: true, ..default() };
+                    vehicle.siren = false;
+                    vehicle.lights = false;
+                    if matches!(stage, Stage::Leave) && crew_at.iter().all(|c| c.1) {
+                        p.part = CarPart::Leaving;
+                        p.line.reverse();
+                        p.leg = 1;
+                    }
+                }
+                CarPart::Leaving => {
+                    vehicle.siren = true;
+                    vehicle.lights = true;
+                    *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
+                    if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
+                        commands.entity(car).try_despawn();
+                        for who in crew {
+                            commands.entity(who).try_despawn();
+                        }
+                        p.done = true;
+                        continue;
+                    }
+                }
+            }
+            let mut asked = false;
+            for (k, &who) in crew.iter().enumerate() {
+                let (at, seated) = crew_at[k];
+                let Ok((_, mut walk, _)) = walkers.get_mut(who) else { continue };
+                let seat = k as u8;
+                match p.part {
+                    CarPart::Coming => {
+                        if !seated {
+                            let dist = walk_to(at, car_at, &mut walk);
+                            if dist < GET_IN && ask {
+                                asked = true;
+                                get_in.write(GetIn { who, car, seat, force: false });
+                            }
+                        }
+                    }
+                    CarPart::Parked => {
+                        if seated {
+                            // Out they get, and go in, unless the stage has them come out again.
+                            if matches!(stage, Stage::Arrive | Stage::GoIn | Stage::Search) && ask {
+                                asked = true;
+                                get_out.write(GetOut { who, dive: false });
+                            }
+                        } else {
+                            let to = match stage {
+                                Stage::Arrive => raid.door,
+                                Stage::CarryOut | Stage::Leave => car_at,
+                                Stage::GoIn | Stage::Search => raid.counter,
+                            };
+                            let dist = walk_to(at, to, &mut walk);
+                            if matches!(stage, Stage::CarryOut | Stage::Leave) && dist < GET_IN && ask {
+                                asked = true;
+                                get_in.write(GetIn { who, car, seat, force: false });
+                            }
+                        }
+                    }
+                    CarPart::Leaving => {}
+                }
+            }
+            if asked {
+                p.asked = now;
+            }
+        }
+        raid.cars.retain(|p| !p.done);
+        if raid.cars.is_empty() {
+            gone_raids.push(ri);
+        }
+    }
+    for ri in gone_raids.into_iter().rev() {
+        runs.raids.swap_remove(ri);
+    }
+}
+
+/// The officers are inside, the player is at the front with dirty money on them, and nobody has asked yet.
+fn wish_due(stage: Stage, dirty: i64, near: bool, asked: bool) -> bool {
+    !asked && near && dirty > 0 && !matches!(stage, Stage::Arrive)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wish_comes_once_the_officers_are_in_and_there_is_dirty_money_on_the_player() {
+        assert!(wish_due(Stage::GoIn, 500, true, false));
+        assert!(!wish_due(Stage::Arrive, 500, true, false), "not before they are in");
+        assert!(!wish_due(Stage::Search, 0, true, false), "nothing dirty, nothing to arrest for");
+        assert!(!wish_due(Stage::Search, 500, false, false), "the player is far off");
+        assert!(!wish_due(Stage::Leave, 500, true, true), "asked once only");
+    }
+
+    #[test]
+    fn a_run_or_a_raid_only_starts_near_the_player() {
+        assert!(near(Some(Vec2::ZERO), Vec2::new(100.0, 0.0)));
+        assert!(!near(Some(Vec2::ZERO), Vec2::new(400.0, 0.0)), "too far");
+        assert!(!near(None, Vec2::ZERO), "no player, nothing is acted out");
+    }
+}
