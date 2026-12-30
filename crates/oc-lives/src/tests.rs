@@ -528,7 +528,7 @@ fn fresh_feed() -> Option<(crate::Residents, oc_people::streets::Streets)> {
 /// The rule for the crowd at the rush hours: at four ordinary street corners in each town, over three minutes at 07:30 and at 17:30,
 /// at least two residents come out of, or go in at, a door within 60 m. Counted from the feed's own visitors: any with a door.
 #[test]
-#[ignore = "13 of 16 windows below two: evening arrivals not picked yet, and no door leaves drawn on the houses"]
+#[ignore = "Not met: 17:30 trips home to a door within 60 m of a corner are 0 at 7 of 8 corners (door_candidates_at_the_rush_hours), so no shift of up to 45 min can make two; morning departures get 0-3 per window"]
 fn door_events_at_the_rush_hours() {
     use oc_people::population::Feed;
     let Some((mut feed, streets)) = fresh_feed() else { return };
@@ -538,12 +538,13 @@ fn door_events_at_the_rush_hours() {
         for k in 0..4 {
             let at = homes[homes.len() * (2 * k + 1) / 8];
             let corner = streets.nearest(at).map_or(at, |(_, on, _)| on);
+            note(format!("town {town} corner {k}: {} home doors within 60 m", homes.iter().filter(|d| d.distance(corner) <= 60.0).count()));
             for (label, start) in [("07:30", 7.5f32), ("17:30", 17.5)] {
                 let mut seen = std::collections::BTreeSet::new();
                 let mut hour = start;
                 while hour < start + 3.0 / 60.0 {
                     for v in feed.visitors(&streets, corner, 10, hour) {
-                        if v.door.is_some() && v.at.distance(corner) <= 60.0 {
+                        if v.door.is_some_and(|(out, _)| out.distance(corner) <= 60.0) {
                             seen.insert(v.number);
                         }
                     }
@@ -559,3 +560,41 @@ fn door_events_at_the_rush_hours() {
     assert!(failures.is_empty(), "fewer than two door events at: {failures:?}");
 }
 
+
+/// Why a window has few door events: per corner, how many residents have a walk to or from a door within 60 m of it, and when.
+#[test]
+fn door_candidates_at_the_rush_hours() {
+    let Some((feed, streets)) = fresh_feed() else { return };
+    let mut near = crate::near::Near::new();
+    let door_of = |id: u32| feed.doors.get(&id).map(|d| d.0).or_else(|| {
+        let p = feed.lives.place(id);
+        (p.kind == Kind::Home || p.facade.is_some()).then_some(p.door)
+    });
+    for town in [0usize, 1] {
+        let homes: Vec<Vec2> = feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
+        let doors: Vec<(u32, Vec2)> = feed.lives.places.iter().filter(|p| p.town == town).filter_map(|p| door_of(p.id).map(|d| (p.id, d))).collect();
+        for k in 0..4 {
+            let at = homes[homes.len() * (2 * k + 1) / 8];
+            let corner = streets.nearest(at).map_or(at, |(_, on, _)| on);
+            let near_doors: std::collections::BTreeSet<u32> = doors.iter().filter(|(_, d)| d.distance(corner) <= 60.0).map(|(id, _)| *id).collect();
+            let (mut any, mut eve, mut morn) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+            for (n, it) in near.plans_for(&feed.lives, 10) {
+                for l in it.legs.iter().filter(|l| l.walk) {
+                    if near_doors.contains(&l.end) {
+                        any.insert(*n);
+                        if (17.5 - 0.75..=17.5 + 0.75).contains(&l.from) {
+                            eve.insert(*n);
+                        }
+                    }
+                    if near_doors.contains(&l.start) && (7.5 - 0.75..=7.5 + 0.75).contains(&l.from) {
+                        morn.insert(*n);
+                    }
+                }
+            }
+            note(format!(
+                "CAND town {town} corner {k}: doors within 60 m {}; residents with a walk to/from them any time {}; trip home within 45 min of 17:30 {}; leaving within 45 min of 07:30 {}",
+                near_doors.len(), any.len(), eve.len(), morn.len()
+            ));
+        }
+    }
+}

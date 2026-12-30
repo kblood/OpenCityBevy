@@ -28,6 +28,7 @@ pub(crate) mod salt {
     pub const WEEKEND: u32 = 14;
     pub const LOOK: u32 = 13;
     pub const SHIFT: u32 = 15;
+    pub const ARRIVE: u32 = 16;
     pub const ORDER: u32 = 100;
 }
 
