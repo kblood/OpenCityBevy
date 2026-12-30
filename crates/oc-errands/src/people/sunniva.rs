@@ -39,8 +39,8 @@ pub static SUNNIVA: Person = Person {
         ),
         ("mina", "Do you know Mina Takko, at the airfield? She sends me grease on my birthday. In a tin, with a ribbon round it."),
         (
-            "hattie",
-            "I get my flour from Hattie Quince, in the Corridor. The bag's always a bit heavier than it says. I've never said a word.",
+            "agatha",
+            "Agatha Crewe walks a tortoise round the lighthouse path on Sundays, and writes down the times. I've never seen him once.",
         ),
     ],
     quests: &[

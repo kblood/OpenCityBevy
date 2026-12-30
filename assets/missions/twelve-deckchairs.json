@@ -1,0 +1,39 @@
+{
+  "id": "twelve-deckchairs",
+  "name": "Twelve Deckchairs",
+  "giver": "Ambrose Tulley",
+  "giver_seed": 9401,
+  "about": "Twelve of my chairs went walkabout on Saturday. One was found in the sea, one in the diner, and one is being sat on by a man who says he's a lifeguard.",
+  "asked_by": "ambrose",
+  "pays": 90,
+  "after": [],
+  "start": [1958.0, 13.0],
+  "people": {
+    "ambrose": { "name": "Ambrose Tulley", "seed": 9401, "at": [1960.0, 13.0], "yaw": -1.5708, "does": "waits" }
+  },
+  "cars": {
+    "van": { "name": "Ambrose's van", "model": "carter_van", "paint": "#7a9c6e", "at": [1933.5, 21.05], "yaw": 3.1416, "lent": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ambrose"], "radius": 7.0, "text": "Talk to Ambrose at the stand.",
+      "lines": [
+        "Ambrose Tulley: Twelve chairs, a dollar a sit, and not one of them has been paid for since June.",
+        "Remy: Where are they?",
+        "Ambrose Tulley: The diner, the bank and the quay. Take my van. It has no brakes, but opinions."
+      ] },
+    { "goal": "enter", "car": "van", "text": "Get into Ambrose's van." },
+    { "goal": "collect", "car": "van", "at": [[2409.25, 13.65], [2376.25, 13.65], [1956.0, 9.0]], "radius": 9.0, "limit": 260.0, "shape": ["van", 0.5],
+      "text": "Pick up the chairs from the diner, the pawn shop and the quay. Gently.",
+      "says": [
+        "Ambrose Tulley: That one's got a sticker on it that says Property of Ambrose. The sticker is mine.",
+        "Ambrose Tulley: Don't stack them. They sulk when stacked."
+      ] },
+    { "goal": "talk", "with": ["ambrose"], "radius": 12.0, "text": "Bring the chairs back to Ambrose on the quay.",
+      "lines": [
+        "Ambrose Tulley: Twelve. I count twelve. I'd know that gull anywhere.",
+        "Remy: Is the gull paying?",
+        "Ambrose Tulley: He's paying in feathers. Here's your dollar, and a chair for the walk home."
+      ] }
+  ],
+  "thanks": "$n. Twelve chairs back on the front, and the gull has been asked to leave by the council, who were sat in one at the time."
+}

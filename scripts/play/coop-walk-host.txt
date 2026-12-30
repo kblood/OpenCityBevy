@@ -70,6 +70,9 @@ wheel -8
 wait 0.5
 shot coop-walk-host-08-map-far-apart
 tap escape
+# Out in the open: beside a house the two could end up with its wall between them, and a blow does not go through it.
+place 88.97 93 0
+wait 1
 say a6
 
 # ---- together again, with no police after either; first nobody can be hurt
