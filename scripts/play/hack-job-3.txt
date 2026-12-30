@@ -1,0 +1,32 @@
+# The Decoy: after Quiet Alarm. Set the bank's alarm box off on purpose from the counter, so the police come to the box, and tell Ivor
+# it rang. Ends won. Every `reads` and `reach` is an expectation: the step fails when the word does not come.
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+cash 5000
+mission the-decoy
+wait 2
+shot 01-start
+walk 89.97 149 90
+tap t
+until menu 3
+choose hacking
+until menu 3
+choose buy field handset
+choose buy ruggedised rig
+choose buy software: doors and alarms
+choose Quay Credit Bank alarm box: Alarm on, to draw them
+solve
+reads 10 Done.
+shot 02-rang
+wait 20
+police 20
+shot 03-police-come
+reach 20 Go and tell Ivor
+onto 120 Go and tell Ivor
+tap e
+won 60
+shot 04-won
+state

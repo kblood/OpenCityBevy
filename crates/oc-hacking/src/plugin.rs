@@ -52,6 +52,7 @@ impl Plugin for HackingPlugin {
             .add_message::<Summon>()
             .add_systems(Update, serve.after(Phase::Think).before(Phase::Move).run_if(town))
             .init_resource::<view::WatchView>()
+            .init_resource::<view::Screen>()
             .add_message::<Hacked>()
             .add_systems(Update, announce.after(serve).run_if(town))
             .add_systems(Update, view::watch_view.after(serve).run_if(town))
