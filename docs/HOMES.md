@@ -1,46 +1,75 @@
-# Home street doors
+# Home doors
 
-Status: lane `lane/doors`. Doors are on in the code. Nothing here has been checked by a player yet beyond the release build and play run listed at the end.
+Status: lane `lane/doors`. Doors are on in debug builds and with `OPENCITY_EARLY=1`. In other builds the street doors are off, so
+no home has a door in the street and its residents follow the unseen rule (below). Nothing here has been checked by a player beyond
+the play run listed at the end.
 
-## What is built
+## What the residents do at a home
 
-- Each home building in Port Wren and Larkhaven gets one street door on its front wall. The door is hung once from `residents.lives.doors` (`src/join/doors.rs`, `street`) and uses the existing door system in `crates/oc-interiors/src/doors.rs` (`street()`, `boxes()`, `solid()`).
-- A residents' walk goes out through the door: it swings open for a walker in the folk list and shuts after them.
-- The player can knock (`knock` system, prompt "E  KNOCK", reach 1.3 m, at most once every 6 s). One answer in four is quiet; otherwise a line is said behind the door (`KNOCK_DAY` / `KNOCK_NIGHT`).
-- A shut door is a solid box (`solid()`, 0.08 m thick) for the player, people and shots. `a_shut_street_door_stops_a_person_and_a_shot` checks a person at its middle and a shot through it.
-- The leaf has frame, two panels in the building's colour, a kick plate, a handle and a brass number plate. The number plate carries no digits.
+- Port Wren: every home with an entrance in the export walks out through it. The entrance is the drawn wall point of the home (the
+  export's `known` entry, matched to the home's footprint by its lot centre within 0.5 m). Its way is the pavement, then the walk on
+  the ground to the entrance. The loader does not hang a street door on those homes.
+- Larkhaven: no home has a hung door (51 homes). Their residents come out and go in through the older facade door only while nobody
+  sees it. This is the unseen rule (`visit::unseen_doors`, `Residents.watched`): a home with no known entrance, no street door and no
+  drawn door, and a facade.
+- Other homes (flats, towers, drawn-entrance homes): the drawn entrance is used, and a home with a drawn or known entrance gets no
+  extra street door.
 
-## How the door's place is chosen
+## Loader
 
-Code: `crates/oc-lives/src/entrances.rs`, loaded by `crates/oc-lives/src/world.rs` (`city_doors`).
+Code: `crates/oc-lives/src/world.rs` (`known_doors`, `way_to`, `Town::segments`, `walk_clear`), `crates/oc-lives/src/entrances.rs`
+(`city_doors`, the older search for a door on a plot's wall, used for homes without a known entrance), `crates/oc-city/src/export.rs`
+(`Known` now carries `name` and `tile`).
 
-1. Walls of the plot are tried longest first.
-2. Along each wall the search goes inward up to 12 m (`WALL_DEPTH`) until it finds a drawn wall: nine rays (three heights 0.3, 1.0, 1.9 m; three across ±0.45 m) from 0.5 m out, toward the wall, must agree within 0.05 m (`WALL_FLAT`).
-3. The strip 0.02–0.6 m out (`FRONT_FROM`..`FRONT_DEPTH`), 2.3 m high (`DOOR_HIGH`), ±0.45 m across (`HALF_DOOR`) must be clear of boxes. The wall's own facade box is not counted.
-4. The ground in front, 1 m out, must be free, and its level is taken from the collision data.
-5. Each home's door must be within 40 m of the pavement route (`WAY_MAX`).
-6. Homes are grouped by footprint key, and a group takes its door from the same placement search (`city_doors`).
+- Known entrance: door = (`at + out`, `at − out`), the 1 m convention of `Door.out`.
+- Way to the door: from the pavement segments within `WAY_MAX` (40 m), the first segment from which the walk to the door is clear
+  (`walk_clear`, the same sweep as the game's `rob::clear`). The node is the segment's start; the yard is the point on the segment
+  where the walk leaves it.
+- Watching: a home's walk out or back waits while a player sees the door (`lives::watch`, `seen` in `src/join/rob.rs`, within 110 m, in
+  view and with a clear line). Any one of the players watching is enough (`watched_doors`).
 
-Style: Glass for apartments and flats, Wood otherwise. Colour: one of four district palette colours by the home's index (`PALETTE`).
+## Numbers (tests, 2026-12-30)
 
-## Numbers (release build, 2026-12-30)
+- Port Wren: 314 homes, 314 served by a known entrance (100 %). Test: `home_buildings_get_street_doors_on_their_own_wall`.
+- Larkhaven: 51 homes, 0 with a hung door. The same test asserts exactly `(51, 0)`, so the number must change when they get doors.
+- Known entrances in the export: 324. 314 matched to a Port Wren home, 10 not matched (see below).
+- `doors_are_on_a_pavement`: every known door walks to a pavement segment with a clear last leg; the nine doors that lie 40–43 m
+  from a node walk along the segment (no limit raised).
+- Unseen rule over five play days: 0 exits and 0 walks home while watched, 20 exits and 152 walks home while unwatched.
 
-- Homes: 365 in the two towns (Port Wren 314, Larkhaven 51, from the load log of the packaged exe: "1650 households loaded").
-- Doors placed: 339 of 365 (92.9 %). Test: `home_buildings_get_street_doors_on_their_own_wall` asserts at least 0.9.
-- Every placed door passes `every_street_door_stands_on_a_drawn_wall`: 0 failures.
+## Known entrances without a home (10)
 
-## What is not done
+These are real homes that the loader drops: their centre is not on the walkable network (drop reason "not on the walkable network").
+The export has no site id; name, archetype, tile, lot, and where the loader dropped them:
 
-- 26 homes have no door. They are all Apartments, Residences, Flats or Gulfstar, Wren, Coquina, Brindle, Tarpon, Breakwater, Coral Gate and Sandpiper buildings, mainly on the 56 × 40 m plots at x = −105.8 and −302.5. Their residents do not use a drawn entrance in this version. Their residents must not appear or vanish in the street; the rule that handles them (drawn lobby entrance, or out of the player's sight) is not implemented yet.
+| name | archetype | tile | lot (x, z) | dropped at |
+|---|---|---|---|---|
+| Seagrape House | house-real | 1_-3 | 207.7, -526.1 | 192, -552 |
+| house suburb b1_0.11 | house-real | 1_-3 | 316.9, -526.1 | 334, -552 |
+| house suburb b0_3.4 | house-real | 0_-2 | 130.0, -276.0 | 131, -253 |
+| house suburb b0_2.18 | house-real | 1_-2 | 206.5, -328.3 | 212, -352 |
+| house suburb b0_2.19 | house-real | 1_-2 | 228.6, -328.3 | 212, -352 |
+| house suburb b1_2.14 | house-real | 2_-2 | 400.1, -328.3 | 425, -348 |
+| house suburb b1_2.15 | house-real | 2_-2 | 421.2, -328.3 | 425, -348 |
+| house suburb b0_3.11 | house-real | 0_-1 | 48.9, -231.1 | 70, -254 |
+| house suburb b0_3.12 | house-real | 0_-1 | 69.3, -231.1 | 70, -254 |
+| house suburb b1_5.13 | house-real | 2_0 | 357.3, -33.9 | 359, -57 |
+
+They are left for later: the residents' list lacks them because the walkable network does not reach them.
+
+## Not done (open work)
+
+- Larkhaven detector (dropped in this lane, by the coordinator's instruction): a way to tell a Larkhaven home's door from its wall in the
+  data. Until it exists the 51 homes stay on the unseen rule and get no street door.
+- The 10 homes above: connect them to the pavement network, or the loader must match them another way.
 - Sill under the door: not built.
-- House numbers: a plate only, no digits. Real numbers need per-home text.
+- House numbers: a plate only, no digits.
 - District colours: the four palette colours by index, not by real district data.
-- Sawgrass: its door result after the frontage check has not been checked in a picture.
-- Known limit: flush panes in a wall cannot be told from the wall in the collision data. The frontage check uses boxes, not the shader-painted facade. The wall test's "independent" check uses the same predicate geometry (a brute-force scan of all boxes rather than the cell index).
-- Not yet measured: draw calls and frame time with doors on and off; `early()` decision; leaf motion series; knock heard in the game; clippy `-D warnings` across the crates.
+- Known limit: flush panes in a wall cannot be told from the wall in the collision data.
+- Not measured here: draw calls (left out by the coordinator).
 
 ## Play run
 
-`scripts/play/home-doors.txt` (listed in `scripts/play/list.txt`) walks a `street` step to a door in each town at 07:30, 17:30 and 02:00, a `resident out` / `resident home` series, and a knock. The `street` step fails when no street door is within 8 m.
-
-Pictures of the run are in `temp/lane-doors-play2/` (before the frontage check) and will be replaced by the final run.
+`scripts/play/home-doors.txt` runs from the packaged exe. It walks `street` steps to Port Wren homes (known entrances) at 07:30 and
+17:30, a `resident out` / `resident home` series, a knock, and a frame-time corner. There are no Larkhaven steps: a step with no door
+fails and would stop the run.

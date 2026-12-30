@@ -1,8 +1,9 @@
-# Home street doors in both towns. Each home has a door on its street wall: residents walk to it, the leaf opens, they go through, it shuts.
-# `street x z metres` finds the nearest street door to (x, z) from the city's own door list and puts the player `metres` out in front of
-# it, facing the wall: 6 m for the front, 2.5 m for the close-up. `resident out 5` stands 5 m from a door where a resident is coming
-# out; the shots every half second follow the leaf while it moves.
-# Run from bevy-lift (it has towns/larkhaven, the Larkhaven data; bevy-bonnet has none, so there the lives never load):
+# Home doors in Port Wren. Every home there has an entrance on its drawn wall (the known entrance): residents walk to it, go through, and it is seen to open.
+# `street x z metres` finds the nearest door to (x, z) (a hung street door, or a known entrance) within 8 m and puts the player `metres` out
+# in front of it, facing the wall: 6 m for the front, 2.5 m for the close-up. `resident out 5` stands 5 m from a door where a resident is
+# coming out; the shots every half second follow them.
+# Larkhaven homes have no door in the street (their residents come out only while nobody sees the door), so no step is given for them here.
+# Run from the packaged exe (it has the city data):
 #   OPENCITY_MUTE=1 <exe> --play scripts/play/home-doors.txt --draw --size 960x540 --out test-results/home-doors --limit 1500
 films off
 new-game
@@ -12,27 +13,21 @@ tap backspace 3
 wait 1
 weather clear
 
-# Residents at 07:30, when people leave for work: stand at a Larkhaven home and follow the one who comes out.
-hour 7.5
-street 2428.1 -270.2 6
-resident out 5
-wait 0.5
-shot lh-0730-leaves-0
-wait 0.5
-shot lh-0730-leaves-1
-wait 0.5
-shot lh-0730-leaves-2
-wait 0.5
-shot lh-0730-leaves-3
-resident home 5
-wait 2
-shot lh-0730-leaves-end
-
-# Port Wren, 07:30
+# Port Wren, 07:30: people leave for work. Stand at a home and follow the one who comes out.
 hour 7.5
 street -190.3 35.2 6
+resident out 5
+wait 0.5
+shot pw-0730-leaves-0
+wait 0.5
+shot pw-0730-leaves-1
+wait 0.5
+shot pw-0730-leaves-2
+wait 0.5
+shot pw-0730-leaves-3
+resident home 5
 wait 2
-shot pw-0730-keylime-front
+shot pw-0730-leaves-end
 street -190.3 35.2 2.5
 wait 2
 shot pw-0730-keylime-close
@@ -68,42 +63,6 @@ resident home 5
 wait 2
 shot pw-1730-goes-in
 
-# Larkhaven, 07:30
-hour 7.5
-street 2326.1 -364.7 6
-wait 2
-shot lh-0730-osprey-front
-street 2326.1 -364.7 2.5
-wait 2
-shot lh-0730-osprey-close
-street 2428.1 -270.2 6
-wait 2
-shot lh-0730-mangrove-front
-
-# Larkhaven, 17:30
-hour 17.5
-street 2392.9 -85.9 6
-wait 2
-shot lh-1730-suburb-b0_3.3-front
-resident out 5
-wait 0.5
-shot lh-1730-leaves-0
-wait 0.5
-shot lh-1730-leaves-1
-wait 0.5
-shot lh-1730-leaves-2
-wait 0.5
-shot lh-1730-leaves-3
-resident home 5
-wait 2
-shot lh-1730-goes-in
-
-# Larkhaven, night 02:00
-hour 2
-street 2468.3 -270.2 6
-wait 2
-shot lh-0200-lowtide-front
-
 # Knock: at 1 m from a door, the prompt shows; E knocks, and an answer comes or not (one knock in four stays quiet).
 hour 17.5
 street -190.3 35.2 1.0
@@ -112,20 +71,9 @@ shot pw-knock-prompt
 tap e
 wait 3
 shot pw-knock-answer
-street 2428.1 -270.2 1.0
-wait 1
-shot lh-knock-prompt
-tap e
-wait 3
-shot lh-knock-answer
 
-# Frame time at one busy corner per town, doors as the run was started (`OPENCITY_NO_STREET_DOORS=1` for the off run). Run with q.py --alone.
+# Frame time at one busy corner, doors as the run was started (`OPENCITY_NO_STREET_DOORS=1` for the off run). Run with q.py --alone.
 street -190.3 35.2 6
 wait 2
 fast 5
 shot pw-corner-after-fast
-street 2428.1 -270.2 6
-wait 2
-fast 5
-shot lh-corner-after-fast
-

@@ -2452,12 +2452,16 @@ fn act(
                     let r = shared.0.lock().unwrap_or_else(|e| e.into_inner());
                     let p = Vec2::new(number(1, 0.0), number(2, 0.0));
                     let metres = number(3, 5.0);
-                    match r.lives.doors.iter().min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))).filter(|e| e.at.distance(p) <= 8.0) {
-                        Some(e) => {
-                            let stand = e.at + e.out * metres;
-                            let back = e.at - stand;
-                            println!("play: street door at {:.1} {:.1} (out {:.2} {:.2}), standing {metres} m out", e.at.x, e.at.y, e.out.x, e.out.y);
-                            let at = Vec3::new(stand.x, e.ground, stand.y);
+                    // Hung street doors, and the homes with a known entrance (no leaf: the wall point, `out` from the entrance).
+                    // Teleport snaps the height to the ground, so the ground of a known entrance is 0.
+                    let mut doors: Vec<(Vec2, Vec2, f32)> = r.lives.doors.iter().map(|e| (e.at, e.out, e.ground)).collect();
+                    doors.extend(r.lives.known_doors.values().map(|(outside, inside)| ((*outside + *inside) * 0.5, (*outside - *inside) * 0.5, 0.0)));
+                    match doors.iter().min_by(|a, b| a.0.distance(p).total_cmp(&b.0.distance(p))).filter(|e| e.0.distance(p) <= 8.0) {
+                        Some(&(at_wall, out, ground)) => {
+                            let stand = at_wall + out * metres;
+                            let back = at_wall - stand;
+                            println!("play: door at {:.1} {:.1} (out {:.2} {:.2}), standing {metres} m out", at_wall.x, at_wall.y, out.x, out.y);
+                            let at = Vec3::new(stand.x, ground, stand.y);
                             send.teleport.write(Teleport { who: me_id, at, yaw: back.x.atan2(back.y) });
                         }
                         None => {

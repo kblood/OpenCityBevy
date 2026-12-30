@@ -17,8 +17,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// How far from a place's way in the interior door of the building must be to be its door.
-
 /// Where the assets are, to find the cities.
 pub struct LivesPlugin {
     pub assets: PathBuf,
