@@ -197,7 +197,7 @@ fn street(mut doors: ResMut<Doors>, shared: Res<Shared>, mut done: Local<bool>) 
     }
     let residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
     doors.0.extend(residents.lives.doors.iter().map(|e| Hung {
-        door: doors::street(e.at, e.out, e.ground, e.style),
+        door: doors::street(e.at, e.out, e.ground, e.style, e.colour),
         leaf: Leaf::default(),
         solid: false,
     }));

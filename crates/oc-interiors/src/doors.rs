@@ -41,6 +41,8 @@ pub struct Door {
     /// The yaw of the frame: 0 for a room's door; a street door on a wall at any angle has its outward normal at `out` times
     /// (sin turn, cos turn), see [`street`].
     pub turn: f32,
+    /// The colour of a street door's panels (0 for a room's, which have their own).
+    pub colour: u32,
 }
 
 /// The room of a street door: not in [`rooms`], so nothing about a room (its lock, its lift) is asked of it.
@@ -186,6 +188,17 @@ impl Door {
             let centre = Vec3::new((x[0] + x[1]) / 2.0, (y[0] + y[1]) / 2.0, 0.0);
             all.push((centre, Vec3::new(x[1] - x[0], y[1] - y[0], t), colour, glass));
         };
+        if self.is_street() && self.style == Style::Wood {
+            // A house's front door: two panels in the building's colour, a frame, a handle and a kick plate at the foot.
+            let panel = self.colour;
+            put([0.0, w], [0.0, h], 0.05, FRAME, false);
+            for y in [[0.22, 0.95], [1.1, h - 0.14]] {
+                put([0.08, w - 0.08], y, 0.07, panel, false);
+            }
+            put([0.0, w], [0.0, 0.22], 0.06, 0x8a9296, false);
+            put([w - 0.12, w - 0.07], [0.95, 1.05], 0.12, HANDLE, false);
+            return all;
+        }
         if self.style == Style::Wood {
             const TEAL: u32 = 0x2f7f86;
             put([0.0, w], [0.0, h], 0.05, TEAL, false);
@@ -254,24 +267,46 @@ pub fn doors(rooms: &[Room]) -> Vec<Door> {
         let Some((style, half, off, high, slides)) = hangs(room.kind) else { continue };
         for [a, b] in &room.doors {
             let middle = room.at((a + b) / 2.0, -off);
-            all.push(Door { room: i, style, middle, out: room.out, half, low: room.floor, high: room.floor + high, slides, turn: 0.0 });
+            all.push(Door {
+                room: i,
+                style,
+                middle,
+                out: room.out,
+                half,
+                low: room.floor,
+                high: room.floor + high,
+                slides,
+                turn: 0.0,
+                colour: 0,
+            });
         }
     }
     for (i, room) in rooms.iter().enumerate() {
         let Some(a) = room.cabin() else { continue };
         let (middle, low) = (room.at(a, room.depth() - DEEP - WALL / 2.0), room.floor);
-        all.push(Door { room: i, style: Style::Lift, middle, out: room.out, half: GAP, low, high: low + LINTEL, slides: 0.5, turn: 0.0 });
+        all.push(Door {
+            room: i,
+            style: Style::Lift,
+            middle,
+            out: room.out,
+            half: GAP,
+            low,
+            high: low + LINTEL,
+            slides: 0.5,
+            turn: 0.0,
+            colour: 0,
+        });
     }
     all
 }
 
 /// The front door of a home, on a street wall: its middle on the wall, the wall's outward normal, the ground under it, and its style. A
 /// door of 0.9 m and 2.15 m, one leaf on hinges (or two of glass that slide, for flats).
-pub fn street(middle: Vec2, normal: Vec2, low: f32, style: Style) -> Door {
+pub fn street(middle: Vec2, normal: Vec2, low: f32, style: Style, colour: u32) -> Door {
     // Outwards is (sin turn, cos turn): the normal, so the frame's outward direction is the wall's.
     let turn = normal.x.atan2(normal.y);
     let slides = if matches!(style, Style::Slides | Style::Lift) { 0.4 } else { 0.0 };
-    Door { room: STREET, style, middle, out: 1.0, half: 0.45, low, high: low + 2.15, slides, turn }
+    Door { room: STREET, style, middle, out: 1.0, half: 0.45, low, high: low + 2.15, slides, turn, colour }
 }
 
 /// Whether this box of the export is a painted part of a door that really hangs there now.
@@ -284,4 +319,26 @@ pub fn is_drawn(centre: Vec3, size: Vec3, colour: u32) -> bool {
         let p = d.from(centre.xz2());
         p.x.abs() + size.x / 2.0 < d.half + 0.012 && p.y.abs() < 0.3 && centre.y + size.y / 2.0 < d.high + 0.12
     })
+}
+
+#[cfg(test)]
+mod street_tests {
+    use super::*;
+
+    /// A street door on any wall: the outside is on the frame's outward side, the inside on the other, and the leaves stand on its middle.
+    #[test]
+    fn a_street_door_faces_its_wall_at_any_angle() {
+        for normal in [Vec2::Y, Vec2::NEG_Y, Vec2::X, Vec2::NEG_X, Vec2::new(0.6, 0.8).normalize()] {
+            let middle = Vec2::new(10.0, -4.0);
+            let d = street(middle, normal, 0.0, Style::Wood, 0x123456);
+            let out = d.from(middle + normal * 0.5);
+            let inside = d.from(middle - normal * 0.5);
+            assert!(out.y > 0.49 && out.y < 0.51, "{normal:?}: outside is {out:?}");
+            assert!(inside.y < -0.49 && inside.y > -0.51, "{normal:?}: inside is {inside:?}");
+            assert!(out.x.abs() < 1e-4 && inside.x.abs() < 1e-4, "{normal:?}: on the middle");
+            // The leaf's foot is on the middle: its one leaf goes along the wall.
+            let (foot, _) = d.leaves(&Leaf::default())[0];
+            assert!((Vec2::new(foot.x, foot.z) - middle).length() <= d.half + 1e-3, "{normal:?}: {foot:?}");
+        }
+    }
 }
