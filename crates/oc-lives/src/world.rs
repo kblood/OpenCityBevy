@@ -250,6 +250,8 @@ pub struct Lives {
     pub lists: Vec<Lists>,
     /// Places that were read but not on a walkable pavement, and so left out. Their names, for the report.
     pub dropped: Vec<String>,
+    /// The street doors of the home buildings: see [`crate::entrances`].
+    pub doors: Vec<crate::entrances::Entrance>,
 }
 
 /// Households of up to four are dealt out over the dwelling units, two to a unit.
@@ -380,7 +382,8 @@ impl Lives {
             units.extend(std::iter::repeat_n(p.id, p.units.max(1)));
         }
         let seed = towns.iter().fold(0u32, |s, t| s ^ t.seed.rotate_left(13));
-        let mut lives = Lives { seed, towns, places, units, unit_start, lists: Vec::new(), dropped };
+        let doors = crate::entrances::city_doors(&solids, &towns, &places);
+        let mut lives = Lives { seed, towns, places, units, unit_start, lists: Vec::new(), dropped, doors };
         lives.lists = (0..lives.places.len()).map(|i| lives.lists_for(i)).collect();
         Ok(lives)
     }

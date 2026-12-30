@@ -1,7 +1,8 @@
-//! Where a home building's street door goes: one per building, on an outer wall, with a free way to the pavement.
+//! Where a home building's street doors go: on an outer wall that faces a free way to the pavement, one door per [`CHUNK`] metres of
+//! wall, and the homes of the building shared out among them.
 //!
 //! The chooser is pure. The caller says what is free ([`Free`]) and how far the way to the pavement is from a point outside a wall
-//! ([`Way`]); this module only walks the four walls of a footprint in a fixed order and slides along each one. See `docs/HOMES.md`.
+//! ([`Way`]). Only points outside the building are asked about: the wall itself is the building's own. See `docs/HOMES.md`.
 
 use crate::world::Plot;
 use glam::Vec2;
@@ -9,14 +10,20 @@ use oc_interiors::doors::Style;
 
 /// How far a way to the pavement may be from the door, metres.
 pub const WAY_MAX: f32 = 40.0;
-/// The door's width is 0.9 m: it needs this much clear wall on either side of its middle.
+/// The door is 0.9 m wide: it needs this much clear wall on either side of its middle.
 const HALF_DOOR: f32 = 0.45;
-/// How far in front of the wall the walk starts (the yard in front of the door).
+/// How far in front of the wall the walk starts (the yard in front of the door), metres.
 const YARD: f32 = 0.5;
-/// Clear wall kept free at each corner of a wall.
+/// Clear wall kept free at each corner of a wall, metres.
 const CORNER: f32 = 0.3;
 /// How far a slide along the wall steps, metres.
 const STEP: f32 = 0.25;
+/// How far outward from the wall the clear zone is checked, metres: the door's own depth.
+const DEPTH: [f32; 3] = [0.05, 0.3, 0.6];
+/// A wall longer than this gets one more door per this many metres of it, and the homes are shared among them.
+pub const CHUNK: f32 = 12.0;
+/// Two doors on one wall are at least this far apart, metres.
+const APART: f32 = 8.0;
 
 /// A door placed on a building's outer wall.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,12 +42,13 @@ pub struct Entrance {
     pub homes: Vec<u32>,
 }
 
-/// Whether a point is free for a door's footprint: no window, shop front, awning, sign, tree, lamp, other door or wall.
+/// Whether a point outside a building is free for a door's footprint: no other building, window, shop front, awning, sign, tree,
+/// lamp or door there. The caller shrinks the other buildings by a small tolerance.
 pub trait Free {
     fn free(&self, p: Vec2) -> bool;
 }
 
-/// Metres along the pavement from a point outside a wall to a pavement, or None when there is no way within [`WAY_MAX`].
+/// Metres along the pavement from a point outside a wall to the pavement, or None when there is no way within [`WAY_MAX`].
 pub trait Way {
     fn metres(&self, from: Vec2) -> Option<f32>;
 }
@@ -53,8 +61,9 @@ pub struct Wall {
     pub half: f32,
 }
 
-/// The four walls of a plot in the order a door is tried: the wall numbered `number % 4` first, so that a street of houses does not
-/// all open the same way.
+/// The four walls of a plot in the order a door is tried: the longest first, so that a long front takes the several doors of a row;
+/// between walls of the same length, the one numbered `number % 4` comes first, so that a street of houses does not all open the same
+/// way.
 pub fn walls(plot: &Plot, number: u32) -> [Wall; 4] {
     let forward = Vec2::new(plot.yaw.sin(), plot.yaw.cos());
     let right = Vec2::new(plot.yaw.cos(), -plot.yaw.sin());
@@ -62,57 +71,145 @@ pub fn walls(plot: &Plot, number: u32) -> [Wall; 4] {
     // The walls on the sides run along the depth, the front and back along the width.
     let all = [(right, hw, hd), (forward, hd, hw), (-right, hw, hd), (-forward, hd, hw)];
     let first = (number % 4) as usize;
+    let mut order: [usize; 4] = std::array::from_fn(|i| (first + i) % 4);
+    order.sort_by(|&a, &b| all[b].2.total_cmp(&all[a].2));
     std::array::from_fn(|i| {
-        let (out, dist, half) = all[(first + i) % 4];
+        let (out, dist, half) = all[order[i]];
         Wall { out, mid: plot.centre + out * dist, half }
     })
 }
 
-/// The door of one building: on the first wall, in the order of [`walls`], where a door fits and its way is short enough. Along a
-/// wall it starts at the middle and slides to either side, nearest first, within the corners.
-pub fn entrance(
+/// The tangent of a wall, the way along it.
+fn along(out: Vec2) -> Vec2 {
+    Vec2::new(-out.y, out.x)
+}
+
+/// Whether a door fits at `at` on `wall`: its footprint, outward from the wall, is free, and so is its yard.
+fn fits(wall: &Wall, at: Vec2, free: &dyn Free) -> bool {
+    let t = along(wall.out);
+    DEPTH.iter().all(|&d| [-HALF_DOOR, 0.0, HALF_DOOR].iter().all(|&s| free.free(at + t * s + wall.out * d)))
+}
+
+/// Where along a wall a door may stand: the middle first, then sliding to either side, nearest first, within the corners.
+fn spots(wall: &Wall) -> Vec<f32> {
+    let slide = wall.half - CORNER - HALF_DOOR;
+    if slide < 0.0 {
+        return Vec::new();
+    }
+    let steps = (slide / STEP).floor() as i32;
+    let mut out = Vec::new();
+    for k in 0..=steps * 2 {
+        // 0, +1, -1, +2, -2, ... steps.
+        let n = (k + 1) / 2;
+        let s = if k % 2 == 0 { -(n as f32) * STEP } else { (n as f32) * STEP };
+        if s.abs() <= slide {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// The street doors of one building: on the first wall (in the order of [`walls`]) where a door fits and its way to the pavement is at
+/// most [`WAY_MAX`]. A wall longer than [`CHUNK`] gets one door more per chunk, each at least [`APART`] from the others; the homes are
+/// shared out among them in order. Empty when no wall has a free place.
+pub fn entrances(
     plot: &Plot,
     building: u32,
     number: u32,
-    homes: Vec<u32>,
+    homes: &[u32],
     style: Style,
     colour: u32,
     free: &dyn Free,
     way: &dyn Way,
-) -> Option<Entrance> {
-    let tangent = |n: Vec2| Vec2::new(-n.y, n.x);
+) -> Vec<Entrance> {
     for wall in walls(plot, number) {
-        let Wall { out, mid, half } = wall;
-        let t = tangent(out);
-        // Half the wall's length along the tangent, less the corner and half the door.
-        let slide = half - CORNER - HALF_DOOR;
-        if slide < 0.0 {
-            continue;
+        let t = along(wall.out);
+        let spots = spots(&wall);
+        let fits_here = |s: f32| {
+            let at = wall.mid + t * s;
+            fits(&wall, at, free) && way.metres(at + wall.out * YARD).is_some_and(|m| m <= WAY_MAX)
+        };
+        let Some(first) = spots.iter().copied().find(|&s| fits_here(s)) else { continue };
+        let mut at = vec![first];
+        // Extra doors along a long wall, from the first one outward, each APART from the rest.
+        let wanted = ((wall.half * 2.0 / CHUNK).ceil() as usize).clamp(1, homes.len().max(1));
+        for &s in &spots {
+            if at.len() >= wanted {
+                break;
+            }
+            if at.iter().all(|&a| (s - a).abs() >= APART) && fits_here(s) {
+                at.push(s);
+            }
         }
-        let steps = (slide / STEP).floor() as i32;
-        for k in 0..=steps * 2 {
-            // 0, +1, -1, +2, -2, ... steps along the wall.
-            let n = (k + 1) / 2;
-            let s = if k % 2 == 0 { -(n as f32) * STEP } else { (n as f32) * STEP };
-            if s.abs() > slide {
-                continue;
-            }
-            let at = mid + t * s;
-            let yard = at + out * YARD;
-            let ok = [at + t * HALF_DOOR, at - t * HALF_DOOR].iter().all(|&p| free.free(p) && free.free(p + out * YARD))
-                && free.free(at)
-                && free.free(yard);
-            if !ok {
-                continue;
-            }
-            let Some(m) = way.metres(yard) else { continue };
-            if m > WAY_MAX {
-                continue;
-            }
-            return Some(Entrance { building, at, out, style, colour, homes });
-        }
+        // Shared out in order: the first door takes the first homes, and so on.
+        let per = homes.len().div_ceil(at.len().max(1)).max(1);
+        return at
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| Entrance {
+                building,
+                at: wall.mid + t * s,
+                out: wall.out,
+                style,
+                colour,
+                homes: homes.iter().skip(i * per).take(per).copied().collect(),
+            })
+            .collect();
     }
-    None
+    Vec::new()
+}
+
+/// What a door cell touches, metres around it: a solid box of the city within this is in the way.
+const RADIUS: f32 = 0.02;
+/// Solids below this height are in the way of a door: the lintel is above it.
+const DOOR_HIGH: f32 = 2.3;
+/// The muted colours of the doors, by building number.
+pub const PALETTE: [u32; 4] = [0x3c464b, 0x5a4a3c, 0x2f5f63, 0x6b5f52];
+
+/// Clear of every solid box of the city: walls, fences, lamps, trees, benches, bins, signs and panes of glass.
+struct Clear<'a>(&'a oc_city::collide::World);
+impl Free for Clear<'_> {
+    fn free(&self, p: Vec2) -> bool {
+        let mut hit = false;
+        let r = Vec2::splat(RADIUS);
+        self.0.solids_between(p - r, p + r, 0.0, DOOR_HIGH, |b| hit |= b.touches(p, RADIUS));
+        !hit
+    }
+}
+
+/// A way to the pavement: the nearest pavement node of the town, straight-line, within [`WAY_MAX`].
+struct Pavement<'a>(&'a crate::world::Town);
+impl Way for Pavement<'_> {
+    fn metres(&self, from: Vec2) -> Option<f32> {
+        let near = (0..self.0.node_count()).map(|i| self.0.node_at(i).distance(from)).fold(f32::INFINITY, f32::min);
+        (near <= WAY_MAX).then_some(near)
+    }
+}
+
+/// The street doors of every home building of both towns: a building is the homes with one footprint. In order of their first home.
+pub fn city_doors(solids: &oc_city::collide::World, towns: &[crate::world::Town], places: &[crate::world::Place]) -> Vec<Entrance> {
+    use crate::world::Kind;
+    let mut order: Vec<(String, u32)> = Vec::new();
+    let mut groups: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
+    for p in places.iter().filter(|p| p.kind == Kind::Home && p.footprint.is_some()) {
+        // Facade numbers restart in every tile, so a building is the homes with one footprint.
+        let f = p.footprint.expect("homes with a footprint");
+        let key = format!("{:.2} {:.2} {:.2} {:.2}", f.centre.x, f.centre.y, f.width, f.depth);
+        if !groups.contains_key(&key) {
+            order.push((key.clone(), p.id));
+        }
+        groups.entry(key).or_default().push(p.id);
+    }
+    let mut out = Vec::new();
+    for (key, first) in order {
+        let homes = &groups[&key];
+        let place = &places[first as usize];
+        let Some(plot) = place.footprint else { continue };
+        let colour = PALETTE[first as usize % PALETTE.len()];
+        let style = if place.archetype.contains("apartment") || place.archetype.contains("flat") { Style::Glass } else { Style::Wood };
+        out.extend(entrances(&plot, first, first, homes, style, colour, &Clear(solids), &Pavement(&towns[place.town])));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -147,55 +244,82 @@ mod tests {
         Plot { centre: Vec2::ZERO, yaw: 0.0, width: 10.0, depth: 8.0 }
     }
 
+    fn one(p: &Plot, homes: &[u32], free: &dyn Free, way: &dyn Way) -> Option<Entrance> {
+        entrances(p, 7, 0, homes, Style::Wood, 0x123456, free, way).into_iter().next()
+    }
+
     #[test]
     fn an_open_wall_takes_its_middle() {
-        let e = entrance(&plot(), 7, 0, vec![7], Style::Wood, 0x123456, &Open, &Open).unwrap();
+        let e = one(&plot(), &[7], &Open, &Open).unwrap();
         assert!((e.out.length() - 1.0).abs() < 1e-4);
-        // The first wall is the right-hand one: its middle is (5, 0).
-        assert!((e.at - Vec2::new(5.0, 0.0)).length() < 1e-3, "{:?}", e.at);
+        // The first wall is the longest, the front (10 m, at z = 4): its middle.
+        assert!((e.at - Vec2::new(0.0, 4.0)).length() < 1e-3, "{:?}", e.at);
         assert_eq!(e.homes, vec![7]);
     }
 
     #[test]
     fn a_taken_middle_slides_along_the_wall() {
-        // Wall 0 of number 0 is the right-hand one at x = 5: its middle is taken, so the door moves along it.
-        let taken = Vec2::new(5.0, 0.0);
-        let e = entrance(&plot(), 1, 0, vec![1], Style::Wood, 0, &Blocked(move |p: Vec2| p.distance(taken) < 0.6), &Open).unwrap();
-        assert!((e.at.x - 5.0).abs() < 1e-3, "still on the same wall: {:?}", e.at);
-        assert!(e.at.y.abs() > 0.5, "slid along it: {:?}", e.at);
+        // The front (z = 4) is first: its middle is taken, so the door moves along it.
+        let taken = Vec2::new(0.0, 4.0);
+        let e = one(&plot(), &[1], &Blocked(move |p: Vec2| p.distance(taken) < 0.6), &Open).unwrap();
+        assert!((e.at.y - 4.0).abs() < 1e-3, "still on the same wall: {:?}", e.at);
+        assert!(e.at.x.abs() > 0.5, "slid along it: {:?}", e.at);
+    }
+
+    #[test]
+    fn a_neighbour_that_touches_the_wall_does_not_refuse_the_front() {
+        // A neighbour on the right-hand side, touching the wall (x > 5 is inside it): the right wall is refused, the front is not.
+        let touching = Blocked(|p: Vec2| p.x > 5.0 && p.y.abs() < 4.0);
+        let e = one(&plot(), &[1], &touching, &Open).unwrap();
+        assert!(e.out.x.abs() < 0.5, "{:?}", e.out);
     }
 
     #[test]
     fn no_free_place_means_no_door() {
-        let everywhere = Blocked(|_| true);
-        assert!(entrance(&plot(), 1, 0, vec![1], Style::Wood, 0, &everywhere, &Open).is_none());
+        assert!(one(&plot(), &[1], &Blocked(|_| true), &Open).is_none());
     }
 
     #[test]
-    fn a_way_longer_than_forty_metres_is_refused_on_every_wall() {
-        assert!(entrance(&plot(), 1, 0, vec![1], Style::Wood, 0, &Open, &Far(41.0)).is_none());
-        assert!(entrance(&plot(), 1, 0, vec![1], Style::Wood, 0, &Open, &Far(40.0)).is_some());
+    fn a_way_longer_than_forty_metres_is_refused() {
+        assert!(one(&plot(), &[1], &Open, &Far(41.0)).is_none());
+        assert!(one(&plot(), &[1], &Open, &Far(40.0)).is_some());
+    }
+
+    #[test]
+    fn a_long_wall_gets_several_doors_sharing_the_homes() {
+        let long = Plot { centre: Vec2::ZERO, yaw: 0.0, width: 30.0, depth: 8.0 };
+        let homes: Vec<u32> = (0..6).collect();
+        let doors = entrances(&long, 7, 0, &homes, Style::Wood, 0, &Open, &Open);
+        assert!(doors.len() >= 2, "{}", doors.len());
+        let shared: usize = doors.iter().map(|d| d.homes.len()).sum();
+        assert_eq!(shared, 6, "every home goes through one door");
+        for w in doors.windows(2) {
+            assert!((w[0].at - w[1].at).length() >= APART - 1e-3);
+        }
     }
 
     #[test]
     fn the_wall_that_has_a_way_is_taken_when_the_first_has_none() {
-        // Only the far side of the first wall in order has a way: it is found on another wall.
+        // Only the left-hand side has a way: the right-hand wall is refused, and the front is taken with its door slid to the left.
         struct OnlyLeft;
         impl Way for OnlyLeft {
             fn metres(&self, from: Vec2) -> Option<f32> {
                 (from.x < 0.0).then_some(3.0)
             }
         }
-        // The right-hand wall has no way; the front wall is taken, with its door slid to the left where the way is.
-        let e = entrance(&plot(), 0, 0, vec![0], Style::Wood, 0, &Open, &OnlyLeft).unwrap();
+        let e = one(&plot(), &[0], &Open, &OnlyLeft).unwrap();
         assert!(e.out.x.abs() < 0.5 && e.at.x < 0.0, "{:?} {:?}", e.at, e.out);
     }
 
     #[test]
     fn walls_turn_with_the_plot_and_a_building_number_starts_elsewhere() {
+        // On a square plot every wall is as long as the next, so the building number picks the first.
+        let square = Plot { centre: Vec2::ZERO, yaw: 0.0, width: 8.0, depth: 8.0 };
+        let first: Vec<Vec2> = (0..4).map(|n| walls(&square, n)[0].out).collect();
+        assert!(first.iter().enumerate().all(|(i, a)| first[..i].iter().all(|b| a != b)), "{first:?}");
         let a = walls(&plot(), 0);
-        let b = walls(&plot(), 1);
-        assert_ne!(a[0].out, b[0].out);
+        // The long front (10 m) comes before the sides (8 m).
+        assert!(a[0].half >= a[3].half && a[0].half == 5.0, "{a:?}");
         for w in a {
             assert!((w.mid - plot().centre).dot(w.out) > 0.0, "the midpoint is on the outward side");
         }
