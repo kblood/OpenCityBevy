@@ -619,6 +619,8 @@ fn home_buildings_get_street_doors_on_their_own_wall() {
         refused.iter().take(12).collect::<Vec<_>>()
     ));
     assert!(share >= 0.9, "only {:.1} % of the homes have a street door", 100.0 * share);
+}
+
 /// The same question asked of two fresh feeds gives the same people, in the same order.
 #[test]
 fn door_events_are_the_same_each_time() {
