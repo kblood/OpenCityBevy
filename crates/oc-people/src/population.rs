@@ -373,8 +373,9 @@ impl Population {
                         println!("trace t{:.1} #{} gone in at ({:.2},{:.2}) hidden true", s.now, v.number, at.x, at.y);
                     }
                     gone.push(v.id);
-                } else if s.now - done > DONE_WAIT {
-                    // Seen standing at the door for too long: they walk on along the pavement instead.
+                } else if s.now - done > DONE_WAIT && v.door.is_some() {
+                    // Seen standing at a door for too long: they walk on along the pavement instead. Without a door they stay where
+                    // they stop, and go only when nobody sees them.
                     let route: std::collections::VecDeque<u32> = streets.escape(streets.link(link).to, at, &crowd.trouble).into();
                     if let Some(m) = crowd.get_mut(v.id) {
                         (m.entry, m.route) = (None, route);
