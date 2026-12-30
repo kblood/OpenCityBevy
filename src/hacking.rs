@@ -52,7 +52,8 @@ fn install(rooms: Res<Rooms>, mut installed: ResMut<Installed>, mut done: Local<
 pub fn places(rooms: &Rooms) -> Vec<Installation> {
     let mut out = Vec::new();
     for (k, back) in BACKS.iter().enumerate() {
-        let Some(room) = rooms.0.get(k) else { break };
+        // By name: the rooms are the street's shops in the street's order, not in the order of `BACKS`.
+        let Some(room) = rooms.0.iter().find(|r| r.name == back.shop) else { continue };
         let place = k as u32 + 1;
         let base = place * 10;
         // The room's own frame: across, height above the floor, and deep. The floor is the room's.
