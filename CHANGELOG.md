@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.84 · 30 December 2026
+
+Work, property and four stories in Larkhaven.
+
+- Fixed: the game could not be saved in most of Larkhaven, neither by hand nor by itself. It said "Save failed".
+- Four new missions: *Over the Bay*, *Harrow Row Run*, *Quiet Hands* and *Slack Water*.
+- Work in Larkhaven: taxi, ambulance and fire engine, from the hospital and the streets there.
+- Three races: Gannet Mile, Larkfield Sprint and Larkfield Scooter Dash.
+- Three shops and three flats to buy in Larkhaven. What your businesses and tenants pay goes into your bank account each morning; nobody has to go round and collect it any more.
+- Fifteen tin crickets are hidden across the bay, with a reward for whoever finds all fifty-five.
+- The small events of the street happen in Larkhaven too.
+
 ## 0.5.83 · 29 December 2026
 
 Larkhaven opens its doors.

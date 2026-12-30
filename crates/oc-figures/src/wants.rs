@@ -94,6 +94,14 @@ impl Rides {
     }
 }
 
+/// Somebody looks at this place in the world, once the lag has passed (seconds): the head turns to it, as far as a neck can.
+/// Films and the chat put it on, and take it away when they are done. Nobody else writes it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Glance {
+    pub at: Vec3,
+    pub lag: f32,
+}
+
 /// How somebody on foot holds themselves who does something of their own: they lie on a towel, dance, sweep, stand on a board. All in
 /// their own frame: from the point between their feet, x to their left, y up, z ahead. **Anyone** writes it, as often as it moves, and
 /// takes it away again. It counts only while nothing more urgent goes on: while `Act` is `Move`, `Sit` or `Talk`.

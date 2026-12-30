@@ -691,7 +691,7 @@ fn engage(
     });
     // Nobody reaches somebody in the air or on a roof.
     let up = t.at.y - body.at.y;
-    let distance = if up.abs() > 3.0 { distance.hypot(up) } else { distance };
+    let distance = reach_distance(distance, up);
     let speed = t.velocity.length();
     let sees = t.sees && distance <= officer::SIGHT + 15.0;
     let sense = Sense {
@@ -1035,4 +1035,27 @@ pub fn pose(police: Res<Police>, mut shown: Local<bool>, mut player: Query<&mut 
         }
     }
     *shown = want.is_some();
+}
+
+/// How far a grab or a shot has to go between an officer and somebody: a body more than 3 m above or below the
+/// officer is not reached from the ground, so the height adds to the distance; a deck or a roof is out of reach.
+pub fn reach_distance(planar: f32, up: f32) -> f32 {
+    if up.abs() > 3.0 { planar.hypot(up) } else { planar }
+}
+
+#[cfg(test)]
+mod reach_tests {
+    use super::reach_distance;
+
+    #[test]
+    fn a_deck_above_the_road_is_out_of_reach_from_below_and_the_road_beside_it_is_not() {
+        // On the bridge deck six metres up: planar 0, still far out of a grab's 1.25 m.
+        assert!(reach_distance(0.0, 6.0) > 5.9);
+        // Beneath it, on the road: the same plan point, no height apart.
+        assert_eq!(reach_distance(0.0, 0.0), 0.0);
+        // Just under the deck, on a ramp of two metres: the plan distance counts as before.
+        assert_eq!(reach_distance(1.0, 2.0), 1.0);
+        // From above, on the deck, to the road beside the bridge: the same rule works the other way.
+        assert!((reach_distance(1.0, -6.0) - 6.08).abs() < 0.01);
+    }
 }
