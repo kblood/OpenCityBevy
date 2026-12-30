@@ -34,6 +34,8 @@ pub mod farm;
 pub mod fight;
 #[cfg(test)]
 mod fill;
+#[cfg(test)]
+mod seaplane;
 pub mod finds;
 pub mod firms;
 pub mod fuel;
