@@ -13,7 +13,7 @@
     "dorrit": { "name": "Dorrit Vane", "seed": 7101, "at": [1956.0, 9.0], "yaw": -1.5708, "does": "waits" }
   },
   "cars": {
-    "bench": { "name": "Agatha's van", "model": "carter_van", "paint": "#7a9c6e", "at": [2386.0, 14.0], "yaw": 1.5708, "lent": true },
+    "bench": { "name": "Agatha's van", "model": "carter_van", "paint": "#7a9c6e", "at": [2390.0, 14.0], "yaw": 1.5708, "lent": true },
     "harbour": { "name": "Agatha's van, by the harbour", "model": "carter_van", "paint": "#7a9c6e", "at": [1952.0, 14.0], "yaw": -1.5708, "lent": true }
   },
   "goals": [

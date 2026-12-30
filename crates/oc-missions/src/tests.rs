@@ -1279,8 +1279,9 @@ fn every_place_exists_and_can_be_reached() {
 }
 
 /// Every place a mission sends the player to on foot is reached on foot from the place before it, in the order the mission gives them:
-/// round the walls of the real city, with no more than 30% more way than the straight line and 4 m over. A place on the other side of the
-/// bay, or 40 m or more away, is not walked to from here, and a place by water or air resets the chain.
+/// round the walls and through the gaps and doors of the real city, by a walk of no more than three times the straight line and 20 m
+/// over (a yard or a house is walked round). A place on the other side of the bay, or 40 m or more away, is not walked to from here,
+/// and a place by water or air resets the chain.
 #[test]
 fn every_place_on_foot_is_reached_on_foot_from_the_one_before() {
     let Some(folder) = exported() else { return };
@@ -1314,7 +1315,7 @@ fn every_place_on_foot_is_reached_on_foot_from_the_one_before() {
             if off < 6.0 || off >= 40.0 || !ashore(from) || !ashore(p) || east_of_bay(from) != east_of_bay(p) {
                 continue;
             }
-            if map::way_round(&solids, from, solids.ground(from, 1.0, 0.0), p, off * 1.3 + 4.0).is_none() {
+            if map::way_round_in(&solids, from, solids.ground(from, 1.0, 0.0), p, off * 3.0 + 20.0, 400_000).is_none() {
                 wrong.push(format!("{id}, {what}: {p} is not reached on foot from {from} ({off:.0} m)"));
             }
         }

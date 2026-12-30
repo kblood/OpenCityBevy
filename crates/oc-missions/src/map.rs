@@ -651,10 +651,14 @@ fn free_step(solids: &World, p: Vec2, floor: f32, radius: f32) -> Option<f32> {
 /// The shortest way on foot round walls and through doors, from a place with its floor at `floor`. `None` when it would be longer
 /// than `most` metres. From the first turn to `to` itself.
 pub fn way_round(solids: &World, from: Vec2, floor: f32, to: Vec2, most: f32) -> Option<Vec<Vec2>> {
+    way_round_in(solids, from, floor, to, most, 4000)
+}
+
+/// `way_round` with the number of cells it may search: each is half a metre square, so 4000 cells reach about 30 m round, which is
+/// not far enough to walk round a walled yard. The tests search farther.
+pub fn way_round_in(solids: &World, from: Vec2, floor: f32, to: Vec2, most: f32, cells: usize) -> Option<Vec<Vec2>> {
     const STEP: f32 = 0.5;
     const RADIUS: f32 = 0.3;
-    // Out in the open there is no door to be found.
-    const CELLS: usize = 4000;
     let at = |(x, z): (i32, i32)| from + Vec2::new(x as f32, z as f32) * STEP;
     let mut came = HashMap::from([((0, 0), ((0, 0), 0.0f32, floor))]);
     let mut done = HashSet::new();
@@ -663,7 +667,7 @@ pub fn way_round(solids: &World, from: Vec2, floor: f32, to: Vec2, most: f32) ->
         if !done.insert(cell) {
             continue;
         }
-        if done.len() > CELLS {
+        if done.len() > cells {
             return None;
         }
         let (_, gone, floor) = came[&cell];
