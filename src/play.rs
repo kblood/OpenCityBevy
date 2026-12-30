@@ -1753,8 +1753,6 @@ struct Look<'w, 's> {
     /// Couriers of the laundry, with their bags; and the strangers who take bags off the ground (for `watch`).
     carriers: Query<'w, 's, Entity, With<oc_figures::figure::Duffel>>,
     thieves: Query<'w, 's, Entity, With<crate::join::laundry_bag::Snatcher>>,
-    /// Those knocked down and lying (not dead).
-    lying: Query<'w, 's, Entity, With<oc_figures::wants::Lies>>,
     /// The laundry's bags on the ground or in hand (for `watch victim`).
     bags: Query<'w, 's, &'static Transform, With<crate::join::laundry_bag::LaundryBag>>,
     /// The officers of a laundry raid.

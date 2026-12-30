@@ -10,12 +10,7 @@ use oc_city::{
 };
 use oc_platform::fs;
 use serde::Deserialize;
-use std::{
-    cmp::Reverse,
-    collections::{BinaryHeap, HashMap},
-    path::Path,
-    sync::OnceLock,
-};
+use std::{collections::HashMap, path::Path, sync::OnceLock};
 
 /// The road class of an alley. Its mouth is a driveway that the pavement runs straight across, so it counts as no street.
 const ALLEY: u8 = 4;
@@ -374,54 +369,6 @@ impl Streets {
             }
         }
         best
-    }
-
-    /// The pavement node nearest to a point on the ground that has a line out of it, and its distance.
-    pub fn nearest_node(&self, p: Vec2) -> Option<(u32, f32)> {
-        (0..self.nodes.len())
-            .filter(|&n| !self.out[n].is_empty())
-            .map(|n| (n as u32, self.nodes[n].distance(p)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-    }
-
-    /// The cheapest way along the pavements from one node to another, as the links to walk in order (crossings included). Empty when
-    /// they are the same node; `None` when no way links them.
-    pub fn route(&self, from: u32, to: u32) -> Option<Vec<u32>> {
-        let mut best = vec![f32::INFINITY; self.nodes.len()];
-        let mut came = vec![u32::MAX; self.nodes.len()];
-        best[from as usize] = 0.0;
-        // Non-negative floats order the same as their bits, so the heap can hold the bits.
-        let mut heap = BinaryHeap::from([Reverse((0u32, from))]);
-        while let Some(Reverse((bits, node))) = heap.pop() {
-            if node == to {
-                break;
-            }
-            let here = f32::from_bits(bits);
-            if here > best[node as usize] {
-                continue;
-            }
-            for &l in &self.out[node as usize] {
-                let link = self.link(l);
-                let d = here + link.length;
-                if d < best[link.to as usize] {
-                    best[link.to as usize] = d;
-                    came[link.to as usize] = l;
-                    heap.push(Reverse((d.to_bits(), link.to)));
-                }
-            }
-        }
-        if !best[to as usize].is_finite() {
-            return None;
-        }
-        let mut path = Vec::new();
-        let mut at = to;
-        while at != from {
-            let l = came[at as usize];
-            path.push(l);
-            at = self.link(l).from;
-        }
-        path.reverse();
-        Some(path)
     }
 
     pub fn district(&self, p: Vec2) -> &str {

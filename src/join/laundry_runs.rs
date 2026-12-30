@@ -6,7 +6,7 @@
 //! reach its front goes back to its place, undelivered. The rules say what happens to the money; this only shows the way.
 
 use crate::join::laundry_bag;
-use crate::join::laundry_road::{STOP, Walked, Way, ahead, door_of, drive_pedals, flat, heading, kerb, lane_point, line, unseen, walk_on_foot, walk_to};
+use crate::join::laundry_road::{STOP, Walked, Way, ahead, door_of, drive_pedals, flat, front_of, heading, lane_point, line, unseen, walk_on_foot, walk_to};
 use bevy::prelude::*;
 use oc_contract::{
     Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
@@ -57,7 +57,16 @@ impl Plugin for LaundryRuns {
             .and_then(resource_exists::<Traffic>)
             .and_then(resource_exists::<Pavement>);
         app.init_resource::<Runs>();
-        app.add_systems(Update, (start, courier, raid).chain().in_set(Phase::Think).run_if(ready));
+        app.add_systems(Update, ((start, courier, raid).chain().in_set(Phase::Think), warm_fronts).run_if(ready));
+    }
+}
+
+/// Works out the way on foot for one front a frame, once the city is there, so that no run waits for the first one. Each front is kept
+/// after that; a run only reads it.
+fn warm_fronts(mut next: Local<usize>, pavement: Res<Pavement>, town: Res<Town>, traffic: Res<Traffic>) {
+    if let Some(shop) = SHOPS.get(*next) {
+        front_of(&pavement.0, &town.solids, &traffic.street.graph, &town.folder, shop);
+        *next += 1;
     }
 }
 
@@ -228,11 +237,12 @@ fn start(
                     settle(&mut bags);
                     continue;
                 }
-                // The car stops at the kerb nearest the front, as far as the road goes there.
-                let Some(stop) = kerb(&pavement.0, door) else {
+                // The car stops at the front's kerb, and the way on foot from there to the door is worked out once for the front.
+                let Some(front) = front_of(&pavement.0, &town.solids, &traffic.street.graph, &town.folder, shop) else {
                     settle(&mut bags);
                     continue;
                 };
+                let stop = front.stop;
                 let Some(road) = line(&traffic.street.graph, out, stop) else {
                     settle(&mut bags);
                     continue;
@@ -253,7 +263,7 @@ fn start(
                     since: clock.seconds,
                     asked: 0.0,
                     parked_at: 0.0,
-                    foot: None,
+                    foot: Some(Way::new(door, front.path, clock.seconds, 1)),
                 });
             }
             Event::Raid { front, stage: Stage::Arrive } => {
