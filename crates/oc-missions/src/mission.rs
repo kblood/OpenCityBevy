@@ -586,7 +586,7 @@ impl Mission {
     /// the city's anchors are checked when the city export is there.
     pub fn read_all(folder: &Path) -> Result<BTreeMap<String, Mission>, String> {
         let places = Places::read(folder)?;
-        let anchors = city_anchors();
+        let anchors = city_anchors(folder);
         let mut all = BTreeMap::new();
         for entry in oc_platform::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten() {
             let path = entry.path();

@@ -98,3 +98,15 @@ fn every_named_place_lies_on_ground_one_can_stand_on() {
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
+
+#[test]
+fn the_names_of_the_city_are_read_from_beside_the_missions() {
+    let folder = std::env::temp_dir().join(format!("oc-missions-anchors-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("missions")).unwrap();
+    assert_eq!(crate::places::city_anchors(&folder.join("missions")), None);
+    std::fs::create_dir_all(folder.join("city")).unwrap();
+    std::fs::write(folder.join("city/anchors.json"), r#"{"anchors":[{"name":"dock"}]}"#).unwrap();
+    let names = crate::places::city_anchors(&folder.join("missions")).unwrap();
+    assert!(names.contains("dock") && names.len() == 1, "{names:?}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}

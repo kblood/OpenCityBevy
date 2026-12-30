@@ -54,8 +54,9 @@ impl Places {
     }
 }
 
-/// The names of the anchors of the city export, when the export is there: a mission may name any of them.
-pub fn city_anchors() -> Option<BTreeSet<String>> {
+/// The names of the anchors of the city export, when the export is there: a mission may name any of them. `missions` is the folder
+/// of the missions; the city lies beside it, where the game itself finds it.
+pub fn city_anchors(missions: &Path) -> Option<BTreeSet<String>> {
     #[derive(Deserialize)]
     struct Export {
         anchors: Vec<Named>,
@@ -64,7 +65,8 @@ pub fn city_anchors() -> Option<BTreeSet<String>> {
     struct Named {
         name: String,
     }
-    let text = oc_platform::fs::read_to_string(oc_city::export::folder().join("anchors.json")).ok()?;
+    let read = |city: &str| oc_platform::fs::read_to_string(missions.join("..").join(city).join("anchors.json")).ok();
+    let text = ["city", "imported/city-export"].into_iter().find_map(read)?;
     let export: Export = serde_json::from_str(&text).ok()?;
     Some(export.anchors.into_iter().map(|a| a.name).collect())
 }
