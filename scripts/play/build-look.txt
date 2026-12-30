@@ -23,7 +23,7 @@ wait 2
 walk 52 233
 turn 57 0.1
 reads 20 E  BUY CELLAR STREET PLOT
-cash 5000
+cash 10000
 tap e
 wait 0.3
 choose Buy the plot
