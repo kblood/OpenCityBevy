@@ -52,6 +52,16 @@ pub struct Demand {
     pub walkers: [bool; 2],
 }
 
+/// A hold put on a crossing from outside the traffic, such as a hacker's: one axis green for a while, or all red for a while. Nothing
+/// else changes; the lights come back to their own rules when it runs out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// The stage of this axis is green, whatever is waiting on the other.
+    Along(Axis),
+    /// Every light is red.
+    AllRed,
+}
+
 #[derive(Clone, Debug)]
 pub struct Controller {
     pub stages: Vec<Stage>,
@@ -70,6 +80,8 @@ pub struct Controller {
     walk: Option<f32>,
     walked: bool,
     called: [bool; 2],
+    /// A hold in force, and the seconds it has left.
+    hold: Option<(Hold, f32)>,
 }
 
 impl Controller {
@@ -143,6 +155,7 @@ impl Controller {
             walk: None,
             walked: false,
             called: [false; 2],
+            hold: None,
         }
     }
 
@@ -167,6 +180,51 @@ impl Controller {
         }
     }
 
+    /// Puts a hold on this crossing for `seconds`. A hold for an axis that has no stage here is ignored.
+    pub fn hold(&mut self, hold: Hold, seconds: f32) {
+        if self.stages.is_empty() {
+            return;
+        }
+        self.hold = Some((hold, seconds.max(0.0)));
+    }
+
+    /// The stage that a hold keeps green, if this crossing has one for it.
+    fn held_stage(&self, hold: Hold) -> Option<usize> {
+        match hold {
+            Hold::Along(axis) => self.stages.iter().position(|s| s.axis == axis && s.arrow.is_none()),
+            Hold::AllRed => None,
+        }
+    }
+
+    /// What a hold asks of the lights as they are now. Returns `true` when they stay as they are for this step: an axis held green, or
+    /// all red. Amber and the change to red run on as they do.
+    fn keep(&mut self, hold: Hold, want: Option<usize>) -> bool {
+        match (hold, self.show) {
+            (Hold::AllRed, Show::Green) => {
+                self.next = self.stage;
+                self.walk = None;
+                self.change(Show::Amber);
+                false
+            }
+            (Hold::AllRed, Show::Red) => {
+                self.time = 0.0;
+                true
+            }
+            (Hold::AllRed, Show::Amber) => false,
+            (Hold::Along(_), Show::Green) if want == Some(self.stage) => true,
+            (Hold::Along(_), Show::Green) => {
+                self.next = want.unwrap_or(self.stage);
+                self.walk = None;
+                self.change(Show::Amber);
+                false
+            }
+            (Hold::Along(_), _) => {
+                self.next = want.unwrap_or(self.next);
+                false
+            }
+        }
+    }
+
     pub fn step(&mut self, dt: f32, demand: &Demand) {
         if self.stages.is_empty() {
             return;
@@ -175,6 +233,18 @@ impl Controller {
             *called |= walker;
         }
         self.time += dt;
+        if let Some((hold, left)) = self.hold {
+            let left = left - dt;
+            let want = self.held_stage(hold);
+            if left <= 0.0 || (hold != Hold::AllRed && want.is_none()) {
+                self.hold = None;
+            } else {
+                self.hold = Some((hold, left));
+                if self.keep(hold, want) {
+                    return;
+                }
+            }
+        }
         let stage = self.stages[self.stage];
         let axis = stage.axis as usize;
         match self.show {
@@ -313,6 +383,21 @@ impl Lights {
         }
         self.publish();
     }
+    /// Puts a hold on the cluster of the crossing nearest `at`, if one is within `reach` metres. False when no crossing is there.
+    pub fn hold_near(&mut self, at: Vec2, reach: f32, hold: Hold, seconds: f32) -> bool {
+        let nearest = self
+            .shown
+            .junctions
+            .iter()
+            .enumerate()
+            .map(|(i, j)| (i, j.at.distance(at)))
+            .filter(|(_, d)| *d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((i, _)) = nearest else { return false };
+        let Some(c) = self.controllers.get_mut(self.of[i]).and_then(Option::as_mut) else { return false };
+        c.hold(hold, seconds);
+        true
+    }
     fn publish(&mut self) {
         for (j, &cluster) in self.shown.junctions.iter_mut().zip(&self.of) {
             if let Some(c) = &self.controllers[cluster] {
@@ -431,5 +516,58 @@ mod tests {
             assert!((middle - h.foot).dot(h.face) > 10.0);
             assert_eq!(Approach::of(h.face).axis, h.along);
         }
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use crate::test_town;
+
+    /// The test town's lights, and the signalled junction nearest the middle of it.
+    fn town() -> (Lights, usize) {
+        let lights = Lights::new(&test_town::grid(), &[]);
+        let nearest = lights.shown.junctions.iter().enumerate().min_by(|a, b| a.1.at.length().total_cmp(&b.1.at.length())).map(|(i, _)| i);
+        (lights, nearest.expect("the test town has lights"))
+    }
+
+    fn run(lights: &mut Lights, seconds: f32) {
+        let idle = vec![Demand::default(); lights.controllers.len()];
+        for _ in 0..(seconds / 0.1).round() as usize {
+            lights.step(0.1, &idle);
+        }
+    }
+
+    /// The lamps of the junction, by approach: x+, x-, z+, z-.
+    fn lamps(lights: &Lights, j: usize) -> [Lamp; 4] {
+        lights.shown.junctions[j].lamps
+    }
+
+    #[test]
+    fn a_hold_turns_one_axis_green_and_the_other_red() {
+        let (mut lights, j) = town();
+        assert!(lights.hold_near(Vec2::ZERO, 30.0, Hold::Along(Axis::X), 20.0));
+        run(&mut lights, 12.0);
+        let now = lamps(&lights, j);
+        assert_eq!([now[0], now[1]], [Lamp::Green, Lamp::Green], "the held axis is green: {now:?}");
+        assert_eq!([now[2], now[3]], [Lamp::Red, Lamp::Red], "the other axis is red: {now:?}");
+    }
+
+    #[test]
+    fn an_all_red_hold_keeps_every_light_red_past_its_usual_green_and_then_lets_go() {
+        let (mut lights, j) = town();
+        assert!(lights.hold_near(Vec2::ZERO, 30.0, Hold::AllRed, 10.0));
+        run(&mut lights, 5.0);
+        assert!(lamps(&lights, j).iter().all(|&l| l == Lamp::Red), "all red while held: {:?}", lamps(&lights, j));
+        run(&mut lights, 20.0);
+        let c = lights.controllers[lights.of[j]].as_ref().expect("a controller");
+        assert!(c.hold.is_none(), "the hold has run out");
+        assert!(lamps(&lights, j).contains(&Lamp::Green),"the lights come back to green once the hold ends");
+    }
+
+    #[test]
+    fn a_hold_far_from_every_crossing_is_refused() {
+        let (mut lights, _) = town();
+        assert!(!lights.hold_near(Vec2::new(10_000.0, 10_000.0), 30.0, Hold::AllRed, 10.0));
     }
 }

@@ -132,10 +132,10 @@ impl Target {
         self.kind.acts().contains(&act)
     }
 
-    /// Seconds before a hacked target is secure again. Harder targets take longer to set up again. A cash machine refills in 20 minutes.
+    /// Seconds before a hacked target is secure again. Harder targets take longer to set up again. A cash machine refills in a day.
     pub fn cooldown(&self) -> f32 {
         match self.kind {
-            Kind::Cash => 1200.0,
+            Kind::Cash => crate::city::DAY,
             _ => [120.0, 180.0, 240.0, 300.0][self.level as usize - 1],
         }
     }

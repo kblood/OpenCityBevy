@@ -16,7 +16,7 @@ use crate::{
     street::{Event, Kind, Street, Thing},
     temper::{AfterCrash, Fright, Honked, Rest, Wear, after_crash, at_gun, honked_at},
     trouble::{BLAST, BLOCK, IMPACT, SHOT, SOLDIERS, Size},
-    wants::{BrokeRule, CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC, WaitThere},
+    wants::{BrokeRule, CallWalk, ClosedStreet, PEOPLE, SignalHold, Signals, TRAFFIC, WaitThere},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use glam::Vec2;
@@ -103,6 +103,8 @@ const STOOD: f32 = 30.0;
 const CAME_PAST: &str = "came past";
 const WANTED: &str = "wanted to turn in";
 const TURNED: &str = "turned in";
+/// Metres from a hold's place within which the crossing is held.
+const HOLD_REACH: f32 = 30.0;
 
 pub struct TrafficPlugin;
 impl Plugin for TrafficPlugin {
@@ -111,9 +113,10 @@ impl Plugin for TrafficPlugin {
             .init_resource::<ClosedStreet>()
             .add_message::<CallWalk>()
             .add_message::<WaitThere>()
+            .add_message::<SignalHold>()
             .add_message::<BrokeRule>()
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
-            .add_systems(Update, (see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
+            .add_systems(Update, (holds, see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
             .add_systems(Update, place.in_set(Phase::Move).run_if(resource_exists::<Traffic>))
             .add_systems(Update, (hear, waits, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>))
             .add_systems(Update, judge.in_set(Phase::React).run_if(resource_exists::<Traffic>.and_then(resource_exists::<Town>)));
@@ -1634,6 +1637,14 @@ fn hear(
         }
     }
     t.taking += began.elapsed();
+}
+
+/// A crossing held by somebody (see [`SignalHold`]): the lights of its cluster keep to it, and nothing else in the traffic changes.
+fn holds(mut traffic: ResMut<Traffic>, mut asked: MessageReader<SignalHold>) {
+    let t = &mut *traffic;
+    for h in asked.read() {
+        t.street.lights.hold_near(h.at, HOLD_REACH, h.hold, h.seconds);
+    }
 }
 
 /// A driver who was asked to wait does so.

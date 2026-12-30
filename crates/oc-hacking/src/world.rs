@@ -15,8 +15,10 @@ pub enum What {
     AlarmOff,
     /// The alarm of a place is on, to draw somebody.
     Diverting,
-    /// The lights of a place, or a block's lamps, are out.
+    /// The lights of a place are out.
     Dark,
+    /// The street lamps of a block are out.
+    DarkBlock,
     /// A crossing is green for this axis.
     Green(Axis),
     /// A crossing is all red.
@@ -39,7 +41,8 @@ impl What {
             What::AlarmOff => 90.0,
             What::Diverting => 45.0,
             What::Dark => 60.0,
-            What::Green(_) | What::AllRed => 12.0,
+            What::DarkBlock => 180.0,
+            What::Green(_) | What::AllRed => 20.0,
             What::Running => 120.0,
             What::Lured => 20.0,
             What::BootOpen => 40.0,
