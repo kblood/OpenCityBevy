@@ -1,10 +1,11 @@
-# The city, hacked from the phone at the bank at night: a crossing is held all red, then the cash machine pays out, then the street
-# lamps of the block go out. Each connection's arrows are played by `solve`.
-# Expect: the crossing is held (its lights do not change for 20 s); dirty cash up by 300 from the cash machine; the lamps are out, and
-# they come on again after about three minutes.
+# The city, hacked from the phone at one real place: a signal crossing and a street lamp of the city data (graph.json junction at
+# 152.24, 252.68; the lamp at 158.59, 268.43), both in reach from the pavement at 152.24, 260.28. The crossing is held green along the
+# street, then all red in turn; the lamps of the block go out and come back on after three minutes. Then the bank's cash machine gives
+# dirty money. `state` prints the dirty money before and after the cash.
+# Expect: the crossing holds (state shows the lights held); the lamps are dark in the picture and lit again after about 3 minutes;
+# dirty money goes from 200 to 500; no FAILED line in the log.
 #   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city.txt --draw --size 960x540 --out test-results/hack-city
-# Look at: the traffic lights of the crossing in the phone's list and on the street; the cash machine's counter; the lamps of the block
-# going dark, the people on the pavement looking up, and the lamps coming back.
+# Look at: the pavement, the crossing's lights, the lamp lit and dark, the cash machine.
 title off
 tap backspace 3
 guard
@@ -12,8 +13,9 @@ unseen
 weather clear
 hour 23
 cash 3000
-place 89.97 149 0
-wait 3
+dirty 200
+place 152.24 260.28 0
+wait 2
 tap t
 until menu 5
 choose hacking
@@ -24,24 +26,44 @@ wait 1
 choose buy field handset
 wait 1
 shot 02-bought
+tap escape
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
 choose traffic lights: green, north and south
 solve
-wait 1
+wait 2
 shot 03-crossing-held
 wait 10
 state
 shot 04-still-held
+tap escape
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose street lamps, this block: lights out
+solve
+wait 2
+state
+shot 05-lamps-out
+wait 60
+shot 06-dark
+wait 130
+state
+shot 07-lamps-back
+place 87.02 140.37 0
+wait 2
+state
+tap t
+until menu 5
+choose hacking
+until menu 3
 choose cash machine: take the cash
 solve
-wait 1
+wait 2
 state
-shot 05-cash-taken
-choose street lamps this block: lights out
-solve
-wait 1
-shot 06-lamps-out
-wait 60
-shot 07-dark
-wait 120
-shot 08-lamps-back
-state
+shot 08-cash-taken

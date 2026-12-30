@@ -1572,7 +1572,7 @@ impl Play {
         self.walk(w, hands, to, true, 0.4);
     }
 
-    fn status(&self, w: &World, cash: i64) {
+    fn status(&self, w: &World, cash: i64, dirty: i64) {
         let car = w.car().map_or("on foot".into(), |c| {
             format!(
                 "in {} seat {} at {:.0} m/s shape {:.2}",
@@ -1586,7 +1586,7 @@ impl Play {
         self.say(
             w.clock.seconds,
             format!(
-                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, dirty ${dirty}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
                 w.clock.day,
                 w.clock.hour,
                 w.me.at.x,
@@ -2041,7 +2041,7 @@ fn act(
             done = (t > number(1, 30.0)).then_some(true);
         }
         "state" => {
-            play.status(&w, look.wallet.cash);
+            play.status(&w, look.wallet.cash, look.wallet.dirty);
             if let Ok((.., Some(health), _)) = look.people.get(me_id) {
                 play.say(w.clock.seconds, format!("STATE health {:.0}, armour {:.0}", health.now, health.armour));
             }
@@ -3009,7 +3009,7 @@ fn act(
                 }
             }
             if t > 9.0 {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
                 done = Some(false);
             }
         }
@@ -3034,7 +3034,7 @@ fn act(
                 point.0 = None;
                 done = Some(true);
             } else if play.part == 0.0 && t > 9.0 {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
                 done = Some(false);
             }
         }
@@ -3052,7 +3052,7 @@ fn act(
                 play.follow(&w, &mut hands);
             }
             if t > number(1, 300.0) {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
                 done = Some(false);
             }
         }
@@ -3099,7 +3099,7 @@ fn act(
             };
             done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
             if done == Some(false) {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "reads" => {
@@ -3114,7 +3114,7 @@ fn act(
             let prompt = format!("{} · {} · {}", w.prompt.text, w.prompt.beside, w.prompt.line()).replace("{interact}", "E");
             done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "advice" => {
@@ -3124,7 +3124,7 @@ fn act(
             done = if shown.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
             if done == Some(false) {
                 play.say(w.clock.seconds, format!("the tip that is shown: {shown}"));
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "page" => {
@@ -3134,7 +3134,7 @@ fn act(
             done = if open.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
             if done == Some(false) {
                 play.say(w.clock.seconds, format!("the page that is open: {open}"));
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "creep" => {
