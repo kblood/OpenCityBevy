@@ -22,7 +22,8 @@ reach 6 take mr dunstable
 walk 2392 42 20
 wait 4
 shot agatha-tortoise
-walk 2380 13 60
+# Run 2: the walk back from the hedge stalled at the hospital wall (2385,33) for 60 s. The play puts the player by the bench.
+place 2378 15 90
 shot agatha-home-walk
 tap e
 won 60
