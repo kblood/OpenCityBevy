@@ -28,6 +28,7 @@ wait 1
 choose buy field handset
 wait 1
 shot 02-bought
+measure before 0 0 240 100
 tap escape
 tap backspace
 wait 0.5
@@ -38,13 +39,20 @@ until menu 3
 choose street lamps, this block: lights out
 solve
 wait 2
+tap escape
+wait 1
 state
 shot 05-lamps-out
+measure during-early 0 0 240 100
 wait 60
 shot 06-dark
+measure during 0 0 240 100
+gauge during below before
 wait 130
 state
 shot 07-lamps-back
+measure after 0 0 240 100
+gauge after above during
 tap escape
 tap backspace
 wait 5

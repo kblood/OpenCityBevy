@@ -589,6 +589,8 @@ pub(crate) struct Play {
     quiet: f32,
     shut_out: HashSet<Entity>,
     pending: Arc<AtomicUsize>,
+    /// The mean brightness of picture regions, taken by `measure` once each picture is drawn: name and mean (0 dark, 255 light).
+    gauges: Arc<std::sync::Mutex<Vec<(String, f32)>>>,
     dir: PathBuf,
     /// The sequence that runs, and its second.
     film: String,
@@ -3825,6 +3827,40 @@ fn act(
                 }
             }
         }
+        "measure" => {
+            // The mean brightness of a rectangle of the picture as drawn: `measure name x0 y0 x1 y1`, in the picture's pixels.
+            let rect = [number(2, 0.0) as u32, number(3, 0.0) as u32, number(4, 0.0) as u32, number(5, 0.0) as u32];
+            match output.as_ref().and_then(|o| o.image.clone()) {
+                None => {}
+                Some(image) => {
+                    if first {
+                        let (name, gauges) = (word(1).to_string(), play.gauges.clone());
+                        commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                            let mean = mean_brightness(&shot.image, rect);
+                            if let Ok(mut all) = gauges.lock() {
+                                all.push((name.clone(), mean));
+                            }
+                        });
+                    }
+                    done = Some(true);
+                }
+            }
+        }
+        "gauge" => {
+            // `gauge a below b`: the picture region `a` is darker than `b`; `above`: lighter. Waits until both are measured.
+            let (a, relation, b) = (word(1), word(2), word(3));
+            let all = play.gauges.lock().map(|g| g.clone()).unwrap_or_default();
+            let find = |name: &str| all.iter().rev().find(|(n, _)| n == name).map(|(_, v)| *v);
+            if let (Some(x), Some(y)) = (find(a), find(b)) {
+                let ok = match relation {
+                    "below" => x < y,
+                    "above" => x > y,
+                    _ => false,
+                };
+                println!("play: gauge {a} {x:.1} {relation} {b} {y:.1}: {}", if ok { "as expected" } else { "NOT as expected" });
+                done = Some(ok);
+            }
+        }
         "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
@@ -4240,6 +4276,7 @@ impl Plugin for PlayPlugin {
                 quiet: 0.0,
                 shut_out: HashSet::new(),
                 pending: Arc::default(),
+                gauges: Arc::default(),
                 dir: self.dir.clone(),
                 started: Instant::now(),
                 limit: self.limit,
@@ -4446,4 +4483,23 @@ mod tests {
         assert_eq!(side(&[], Some(-2.7)), Some(-1.0), "a wall on the left");
         assert_eq!(side(&[(Vec2::new(30.0, -2.8), 0.9)], None), Some(1.0), "that one is far enough away");
     }
+}
+
+/// The mean brightness, 0 to 255, of a rectangle `[x0, y0, x1, y1]` of a picture, in its pixels.
+fn mean_brightness(image: &Image, rect: [u32; 4]) -> f32 {
+    let Some(data) = image.data.as_deref() else { return 0.0 };
+    let size = image.size();
+    let [x0, y0, x1, y1] = rect.map(|v| v.min(u32::MAX));
+    let (x1, y1) = (x1.min(size.x), y1.min(size.y));
+    let (mut sum, mut n) = (0.0f32, 0u32);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = ((y * size.x + x) * 4) as usize;
+            if let Some(px) = data.get(i..i + 3) {
+                sum += 0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32;
+                n += 1;
+            }
+        }
+    }
+    if n == 0 { 0.0 } else { sum / n as f32 }
 }

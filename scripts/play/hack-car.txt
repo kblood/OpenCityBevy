@@ -1,11 +1,13 @@
-# A parked car of somebody else, hacked from the phone, as a player finds it: locked, alarmed and not started. The Cars software is bought;
-# the car is unlocked (a second-level car needs the field handset, which is bought here), its alarm is switched off, its engine is started (only an unstarted car offers that), the horn sounds, and the boot
-# is opened. Each connection's arrows are played by `solve`. Every act opens the phone again, because a finished connection closes it,
-# and the car's own menu must not take the keys. The engine row is the car's "engine off" row, not "parked".
+# A parked car on the city's street, by the crossing and its lamp (152.24, 260.28), hacked from the phone as a player finds it: locked,
+# alarmed and not started. The Cars software is bought; the car is unlocked (a second-level car needs the field handset, which is bought
+# here), its alarm is switched off, its engine is started (only an unstarted car offers that), the horn sounds for 8 s, and the boot is
+# opened. A resident of the crowd stands 10 m from the car: when the horn sounds, they walk out to the car, look, and walk back.
+# Each connection's arrows are played by `solve`. Every act opens the phone again, because a finished connection closes it,
+# and the car's own menu must not take the keys.
 # Expect: unlocked after the first connection ("Done."); alarm off after the second; the engine starts after the third; the horn sounds;
-# the boot opens; no FAILED line in the log.
+# the resident walks out at the horn (picture 07 shows them beside the car, with the phone closed); the boot opens; no FAILED line.
 #   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-car.txt --draw --size 960x540 --out test-results/hack-car
-# Look at: the car stands at the kerb, the phone's menu with the engine row, each connection's arrows, the car's lights and boot after each act.
+# Look at: the car at the kerb under the lamp, the phone's menu with the engine row, the resident walking out, the car's boot.
 title off
 tap backspace 3
 guard
@@ -13,9 +15,10 @@ unseen
 weather clear
 hour 23
 cash 9000
-place -898 -115 -90
+place 152.24 260.28 0
 wait 2
-set car -900 -115 0 mote_hatch c8482e parked
+set car 146.0 262.0 0 mote_hatch c8482e parked
+set resident 137.0 270.0 0
 theft lock mote_hatch 1 alarm
 wait 1
 beside left mote_hatch
@@ -77,13 +80,15 @@ until menu 3
 choose mote hatch, parked: horn
 solve
 wait 2
+# The phone is shut for the pictures: the horn's blasts run for 8 s, and the owner walks out while they sound.
+tap escape
+wait 2
 shot 06-horn
-# Escape steps off the car's own window, which would hide the owner: they walk out from the crowd to the car.
-tap escape
-wait 12
+wait 4
 shot 07-owner-comes-out
-tap escape
-wait 0.5
+state
+wait 6
+shot 08-horn-done
 tap backspace
 wait 0.3
 tap t
@@ -93,8 +98,8 @@ until menu 3
 choose mote hatch, parked: open the boot
 solve
 wait 2
-shot 08-boot
+shot 09-boot
 state
 tap escape
 wait 1
-shot 09-closed
+shot 10-closed

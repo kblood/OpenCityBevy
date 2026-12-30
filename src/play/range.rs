@@ -113,7 +113,8 @@ impl Range {
                 if first {
                     let at = Vec3::new(number(2).unwrap_or(0.0), 0.4, number(3).unwrap_or(0.0));
                     let yaw = number(4).unwrap_or(0.0).to_radians();
-                    let owner = "script";
+                    // A resident is one of the crowd, so the street gives them a walk and the hacks' owners are among them.
+                    let owner = if what == "resident" { oc_people::plugin::PEOPLE } else { "script" };
                     // A removable test post. Like a garage shutter its drawing and solid share one key.
                     if matches!(what, "post" | "clearpost") {
                         let post = oc_economy::buildings::Block {
@@ -127,7 +128,7 @@ impl Range {
                         shelf.blocks.write(oc_economy::wants::Blocks { key: "script/shutter/post".into(), blocks });
                         return None;
                     }
-                    if what != "person" {
+                    if !matches!(what, "person" | "resident") {
                         let entity = commands.spawn_empty().id();
                         let (model, keeper) = (model.into(), Keeper::Civilian);
                         let paint = u32::from_str_radix(word(6), 16).unwrap_or(0xc8482e);
@@ -146,7 +147,7 @@ impl Range {
                 }
                 if what != "driver" {
                     // Once they are there.
-                    if what == "person" && !model.is_empty() && t > 0.15 && t - w.dt <= 0.15 {
+                    if matches!(what, "person" | "resident") && !model.is_empty() && t > 0.15 && t - w.dt <= 0.15 {
                         let Some(&who) = self.made.last() else { return Some(false) };
                         send.give.write(GiveWeapon { who, weapon: model.into(), rounds: 0 });
                     }
