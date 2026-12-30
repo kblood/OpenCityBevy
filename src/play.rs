@@ -3706,7 +3706,10 @@ fn act(
         }
         "mark" => {
             play.mark = Some([look.wallet.cash, look.wallet.account, look.wallet.dirty, i64::from(w.wanted.stars)]);
-            println!("mark: cash {} account {} dirty {} stars {}", look.wallet.cash, look.wallet.account, look.wallet.dirty, w.wanted.stars);
+            println!(
+                "mark: cash {} account {} dirty {} stars {}",
+                look.wallet.cash, look.wallet.account, look.wallet.dirty, w.wanted.stars
+            );
             done = Some(true);
         }
         "watch" => {
@@ -3730,9 +3733,9 @@ fn act(
                 Some(at) if flat(at).distance(flat(w.me.at)) <= within => {
                     let metres = number(4, 5.0);
                     let spot = [metres, 8.0, 12.0, 20.0, 30.0].into_iter().find_map(|d| {
-                        (0..12).map(|k| flat(at) + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 12.0) * d).find(|p| {
-                            !oc_people::streets::in_solid(&w.game.solids, *p, at.y)
-                        })
+                        (0..12)
+                            .map(|k| flat(at) + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 12.0) * d)
+                            .find(|p| !oc_people::streets::in_solid(&w.game.solids, *p, at.y))
                     });
                     place = spot.map(|p| {
                         let face = flat(at) - p;

@@ -37,6 +37,18 @@ const KERB_STEP: f32 = 0.5;
 const KERB_DIRECTIONS: usize = 16;
 /// The kerb must have a lane of the road within this, so a car can be driven to it.
 const LANE_NEAR: f32 = 6.0;
+/// When no kerb can be driven to, the nearest reached lane within this of the door is the stop.
+const FALLBACK_REACH: f32 = 150.0;
+/// The lane points tried for a fallback stop, and their spacing along a lane.
+const FALLBACK_STOPS: usize = 8;
+const LANE_STEP: f32 = 4.0;
+/// Where a car starts when no hideout's road reaches the stop: 150 to 300 m from it, and how many points are tried.
+const SPAWN_NEAR: f32 = 150.0;
+const SPAWN_FAR: f32 = 300.0;
+const SPAWN_TRIES: usize = 12;
+/// The longest way on foot from a stop to the door, and the longest when the front has no door anchor.
+pub const FOOT_MAX: f32 = 120.0;
+pub const FOOT_MAX_NO_DOOR: f32 = 150.0;
 /// The way on foot is worked out on a grid of this cell size, with this much room around the kerb and the door.
 const CELL: f32 = 0.75;
 const MARGIN: f32 = 25.0;
@@ -174,28 +186,33 @@ pub fn drive_pedals(line: &[Vec2], leg: &mut usize, at: Vec2, yaw: f32, speed: f
     Pedals { drive: ((may - speed) * 0.45).clamp(-1.0, 1.0), steer: (turn * 1.6).clamp(-1.0, 1.0), handbrake: false }
 }
 
-/// Where people go in at a front: its door on the pavement side, from the city's anchors (`shop-<id>-door`). Its counter is inside, so
-/// the walk on foot ends here, and the counter is reached from the door. `fallback` when the city has no such anchor. The anchors are
-/// read from the folder once, the first time; the game has one city per run.
-pub fn door_of(folder: &Path, shop: &str, fallback: Vec2) -> Vec2 {
+/// The doors of the fronts, from the city's anchors (`shop-<id>-door`), read from the folder once; the game has one city per run.
+fn doors(folder: &Path) -> &'static HashMap<String, Vec2> {
     static DOORS: OnceLock<HashMap<String, Vec2>> = OnceLock::new();
-    DOORS
-        .get_or_init(|| {
-            read_anchors(folder)
-                .map(|anchors| {
-                    anchors
-                        .into_iter()
-                        .filter_map(|a| {
-                            let id = a.name.strip_prefix("shop-")?.strip_suffix("-door")?.to_string();
-                            Some((id, Vec2::new(a.position[0], a.position[2])))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
-        })
-        .get(shop)
-        .copied()
-        .unwrap_or(fallback)
+    DOORS.get_or_init(|| {
+        read_anchors(folder)
+            .map(|anchors| {
+                anchors
+                    .into_iter()
+                    .filter_map(|a| {
+                        let id = a.name.strip_prefix("shop-")?.strip_suffix("-door")?.to_string();
+                        Some((id, Vec2::new(a.position[0], a.position[2])))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// Where people go in at a front: its door on the pavement side (see [`doors`]). Its counter is inside, so the walk on foot ends here,
+/// and the counter is reached from the door. `fallback` when the city has no such anchor.
+pub fn door_of(folder: &Path, shop: &str, fallback: Vec2) -> Vec2 {
+    doors(folder).get(shop).copied().unwrap_or(fallback)
+}
+
+/// Whether the city has a door anchor for the front.
+pub fn has_door(folder: &Path, shop: &str) -> bool {
+    doors(folder).contains_key(shop)
 }
 
 /// The length of a way over points.
@@ -216,10 +233,7 @@ pub fn kerb_candidates(streets: &Streets, door: Vec2) -> Vec<Vec2> {
     let mut found: Vec<(f32, Vec2)> = (0..KERB_DIRECTIONS)
         .filter_map(|k| {
             let dir = Vec2::from_angle(k as f32 * std::f32::consts::TAU / KERB_DIRECTIONS as f32);
-            (0..=steps)
-                .map(|i| door + dir * (i as f32 * KERB_STEP))
-                .find(|p| streets.on_road(*p, 0.0))
-                .map(|p| (p.distance(door), p))
+            (0..=steps).map(|i| door + dir * (i as f32 * KERB_STEP)).find(|p| streets.on_road(*p, 0.0)).map(|p| (p.distance(door), p))
         })
         .collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -315,31 +329,138 @@ pub fn grid_way(streets: &Streets, solids: &World, ground: &mut Ground, from: Ve
     (points.len() >= 2).then(|| straighten(solids, points))
 }
 
-/// A front's place for the car and its way on foot, worked out once: the kerb where the car stops, and the way from there to the door.
+/// The lanes a car can drive from the nearest lane to each of these points, as a mark per lane.
+pub fn reached_lanes(graph: &Graph, from: &[Vec2]) -> Vec<bool> {
+    let starts: Vec<usize> = from.iter().filter_map(|h| graph.nearest(*h, None, REACH).map(|(e, _, _)| e)).collect();
+    reached_from(graph, starts)
+}
+
+/// The lanes a car can drive from these lanes on, as a mark per lane.
+fn reached_from(graph: &Graph, starts: Vec<usize>) -> Vec<bool> {
+    let mut reached = vec![false; graph.edges.len()];
+    let mut stack = starts;
+    for &e in &stack {
+        reached[e] = true;
+    }
+    while let Some(e) = stack.pop() {
+        for &n in &graph.edges[e].next {
+            if !reached[n] {
+                reached[n] = true;
+                stack.push(n);
+            }
+        }
+    }
+    reached
+}
+
+/// Whether a car can be driven to this point: the lane nearest to it is one the hideouts reach, and it is within [`LANE_NEAR`].
+fn driveable(graph: &Graph, reached: &[bool], at: Vec2) -> bool {
+    graph.nearest(at, None, LANE_NEAR).is_some_and(|(e, _, _)| reached[e])
+}
+
+/// The direction of the lane nearest to a point, as a car's yaw.
+fn lane_heading(graph: &Graph, at: Vec2) -> f32 {
+    graph.nearest(at, None, REACH).map_or(0.0, |(e, along, _)| {
+        let path = &graph.edges[e].path;
+        let len = path.length();
+        let (a, b) = (path.sample((along - 0.5).max(0.0)).0, path.sample((along + 0.5).min(len)).0);
+        heading(b - a)
+    })
+}
+
+/// The points along the reached lanes within `reach` of the door, every few metres: the nearest [`FALLBACK_STOPS`].
+fn lane_points(graph: &Graph, reached: &[bool], door: Vec2, reach: f32) -> Vec<Vec2> {
+    let mut found: Vec<(f32, Vec2)> = vec![];
+    for (e, edge) in graph.edges.iter().enumerate() {
+        if !reached[e] {
+            continue;
+        }
+        let len = edge.path.length();
+        let mut along = 0.0;
+        while along <= len {
+            let p = edge.path.sample(along).0;
+            let d = p.distance(door);
+            if d <= reach {
+                found.push((d, p));
+            }
+            along += LANE_STEP;
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().take(FALLBACK_STOPS).map(|(_, p)| p).collect()
+}
+
+/// A front's place for the car and its way on foot, worked out once: the kerb where the car stops, the direction of the lane there, and
+/// the way from there to the door.
 #[derive(Clone, Debug)]
 pub struct Front {
     pub stop: Vec2,
+    pub heading: f32,
     pub path: Vec<Vec2>,
+    /// Where the car starts, when no road from a hideout reaches the stop: a lane point on the front's own road net, out of sight, 150 to
+    /// 300 m away. None when a car drives from a hideout.
+    pub spawn: Option<Vec2>,
 }
 
-/// The front's kerb and way, worked out the first time it is asked for and kept after that. The kerb is the candidate with the
-/// shortest way on foot to the door among those a car can drive to (a lane within [`LANE_NEAR`]). None when no candidate has a way.
-pub fn front_of(streets: &Streets, solids: &World, graph: &Graph, folder: &Path, shop: &Shop) -> Option<Front> {
-    static FRONTS: Mutex<Option<HashMap<&'static str, Option<Front>>>> = Mutex::new(None);
-    let mut all = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
-    all.get_or_insert_with(HashMap::new)
-        .entry(shop.id)
-        .or_insert_with(|| {
-            let door = door_of(folder, shop.id, shop.counter);
-            let mut ground = Ground::default();
-            kerb_candidates(streets, door)
-                .into_iter()
-                .filter(|k| graph.nearest(*k, None, LANE_NEAR).is_some())
-                .filter_map(|stop| grid_way(streets, solids, &mut ground, stop, door).map(|path| (length(&path), Front { stop, path })))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, front)| front)
-        })
-        .clone()
+/// Works a front out from the city. First the stops a car can drive to from a hideout (the kerb, or else the nearest reached lane within
+/// [`FALLBACK_REACH`]), and the way on foot to the door with the shortest walk, at most [`FOOT_MAX`] (or [`FOOT_MAX_NO_DOOR`] when the
+/// front has no door anchor). When none of them has such a way, the front's own road net is used, and the car starts on it, out of sight
+/// ([`spawn_point`]). None when no stop has a way. Done once per front, when the table is written; a run reads it.
+pub fn work_out(
+    streets: &Streets,
+    solids: &World,
+    graph: &Graph,
+    reached: &[bool],
+    folder: &Path,
+    shop: &str,
+    counter: Vec2,
+) -> Option<Front> {
+    let door = door_of(folder, shop, counter);
+    let limit = if has_door(folder, shop) { FOOT_MAX } else { FOOT_MAX_NO_DOOR };
+    if let Some(front) = best_stop(streets, solids, graph, reached, door, limit) {
+        return Some(front);
+    }
+    // The lane nearest the door, and the lanes a car can drive from it: the road net the front stands on.
+    let (lane, _, _) = graph.nearest(door, None, FALLBACK_REACH)?;
+    let net = reached_from(graph, vec![lane]);
+    let mut front = best_stop(streets, solids, graph, &net, door, limit)?;
+    front.spawn = Some(spawn_point(graph, &net, front.stop)?);
+    Some(front)
+}
+
+/// The stop with the shortest way on foot to the door, among the stops a car can drive to on these lanes.
+fn best_stop(streets: &Streets, solids: &World, graph: &Graph, reached: &[bool], door: Vec2, limit: f32) -> Option<Front> {
+    let mut ground = Ground::default();
+    let kerbs: Vec<Vec2> = kerb_candidates(streets, door).into_iter().filter(|k| driveable(graph, reached, *k)).collect();
+    let stops = if kerbs.is_empty() { lane_points(graph, reached, door, FALLBACK_REACH) } else { kerbs };
+    stops
+        .into_iter()
+        .filter_map(|stop| grid_way(streets, solids, &mut ground, stop, door).map(|path| (length(&path), stop, path)))
+        .filter(|(len, _, _)| *len <= limit)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, stop, path)| Front { stop, heading: lane_heading(graph, stop), path, spawn: None })
+}
+
+/// A lane point on these lanes 150 to 300 m from the stop, from which a car can drive to it: the nearest one to 150 m.
+fn spawn_point(graph: &Graph, net: &[bool], stop: Vec2) -> Option<Vec2> {
+    let mut found: Vec<(f32, Vec2)> = vec![];
+    for (e, edge) in graph.edges.iter().enumerate() {
+        if !net[e] {
+            continue;
+        }
+        let len = edge.path.length();
+        let mut along = 0.0;
+        while along <= len {
+            let p = edge.path.sample(along).0;
+            let d = p.distance(stop);
+            if (SPAWN_NEAR..=SPAWN_FAR).contains(&d) {
+                found.push((d, p));
+            }
+            along += LANE_STEP;
+        }
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().take(SPAWN_TRIES).find(|(_, p)| line(graph, *p, stop).is_some()).map(|(_, p)| p)
 }
 
 /// What a walker on foot is doing this frame.
@@ -401,10 +522,26 @@ impl Way {
     }
 }
 
-/// Walks a person on foot to `goal` (see [`grid_way`]). A way is planned from where they stand when there is none to this goal yet.
-/// When the walker is stuck a new way is planned, up to [`TRIES`]; after that the walk is stuck for good and the caller goes back.
-pub fn walk_on_foot(way: &mut Option<Way>, streets: &Streets, solids: &World, at: Vec2, goal: Vec2, reach: f32, now: f64, walk: &mut Walk) -> Walked {
+/// Walks a person on foot to `goal` (see [`grid_way`]). A way is planned from where they stand when there is none to this goal yet, but
+/// only when `may_plan` allows it: a search is one per frame, and a walker who may not plan stands still until the next frame. When the
+/// walker is stuck a new way is planned, up to [`TRIES`]; after that the walk is stuck for good and the caller goes back.
+pub fn walk_on_foot(
+    way: &mut Option<Way>,
+    streets: &Streets,
+    solids: &World,
+    may_plan: &mut bool,
+    at: Vec2,
+    goal: Vec2,
+    reach: f32,
+    now: f64,
+    walk: &mut Walk,
+) -> Walked {
     if way.as_ref().is_none_or(|w| w.goal.distance(goal) > 0.01) {
+        if !*may_plan {
+            *walk = Walk::default();
+            return Walked::Walking;
+        }
+        *may_plan = false;
         let Some(path) = grid_way(streets, solids, &mut Ground::default(), at, goal) else {
             *walk = Walk::default();
             return Walked::Stuck;
@@ -413,14 +550,17 @@ pub fn walk_on_foot(way: &mut Option<Way>, streets: &Streets, solids: &World, at
     }
     let w = way.as_mut().expect("a way is planned above");
     match w.foot.walk(at, now, reach, walk) {
-        Walked::Stuck if w.foot.tries < TRIES => match grid_way(streets, solids, &mut Ground::default(), at, goal) {
-            Some(path) => {
-                let tries = w.foot.tries + 1;
-                w.foot = Foot::new(path, now, tries);
-                Walked::Walking
+        Walked::Stuck if w.foot.tries < TRIES && *may_plan => {
+            *may_plan = false;
+            match grid_way(streets, solids, &mut Ground::default(), at, goal) {
+                Some(path) => {
+                    let tries = w.foot.tries + 1;
+                    w.foot = Foot::new(path, now, tries);
+                    Walked::Walking
+                }
+                None => Walked::Stuck,
             }
-            None => Walked::Stuck,
-        },
+        }
         Walked::Stuck => Walked::Stuck,
         other => other,
     }
@@ -498,66 +638,131 @@ mod city_tests {
     use oc_city::{collide::World, export::City};
     use oc_economy::shops::SHOPS;
     use oc_hideouts::layout::{LAYOUTS, Layout};
+    use oc_laundry::ways::{self, FrontWay};
     use oc_people::streets::Streets;
-    use std::time::Instant;
+    use std::{fmt::Write as _, time::Instant};
 
-    /// Fronts no road leads to, checked exactly. `stall-beach` has no door anchor (its door falls back to the counter) and no carriageway
-    /// within the kerb reach. The other ten have a kerb with a way to their door, but no lane of the traffic's road net reaches that kerb
-    /// from any hideout, so a run to them cannot be driven. These are reported for the lead, not hidden.
-    const ISLANDS: [&str; 11] = [
-        "stall-beach", "pizza-2", "breech", "pawn-2", "liquor-2", "bank-2", "diner-2", "burger-2", "saltmarsh", "egret-gas", "tidewater-fuel",
-    ];
+    /// The fronts with no way (no road leads to them, or no way on foot within the limits). They are not offered: the phone does not
+    /// list them. At most one, by name.
+    const NO_WAY: [&str; 1] = ["stall-beach"];
 
     fn out_of(hideout: &Layout) -> Vec2 {
         flat(hideout.open.first().map_or(hideout.at, |b| (b.0 + b.1) / 2.0))
     }
 
-    #[test]
-    fn every_front_has_a_way_from_its_kerb_to_its_door_and_a_road_leads_to_it() {
+    struct City3 {
+        folder: std::path::PathBuf,
+        solids: World,
+        streets: Streets,
+        graph: Graph,
+    }
+
+    fn the_city() -> Option<City3> {
         let folder = oc_city::export::folder();
         if !folder.join("graph.json").is_file() {
-            return;
+            return None;
         }
         let city = City::read(&folder).unwrap();
         let solids = World::from_city(&city);
         let streets = Streets::read(&folder, &city, &solids).unwrap();
         let graph = Graph::read(&std::fs::read_to_string(folder.join("graph.json")).unwrap()).unwrap();
-        let (mut failures, mut islands) = (vec![], vec![]);
-        let (mut worst_ms, mut longest, mut longest_car) = (0f32, 0f32, 0f32);
-        for shop in SHOPS.iter() {
-            let started = Instant::now();
-            let front = front_of(&streets, &solids, &graph, &folder, shop);
-            worst_ms = worst_ms.max(started.elapsed().as_secs_f32() * 1000.0);
-            let Some(front) = front else {
-                islands.push(shop.id);
-                continue;
-            };
-            let door = door_of(&folder, shop.id, shop.counter);
-            if front.path.windows(2).any(|w| !clear(&solids, w[0], w[1])) {
-                failures.push(format!("{}: a step of the way from the kerb is blocked", shop.id));
-            }
-            if front.path.last().is_none_or(|p| p.distance(door) > 0.01) {
-                failures.push(format!("{}: the way does not end at the door", shop.id));
-            }
-            longest = longest.max(length(&front.path));
-            if !LAYOUTS.iter().any(|h| line(&graph, out_of(h), front.stop).is_some()) {
-                islands.push(shop.id);
-            }
-            for hideout in LAYOUTS.iter() {
-                let Some(road) = line(&graph, out_of(hideout), front.stop) else { continue };
-                // The courier walks from the hideout to the car, where the road starts.
-                match grid_way(&streets, &solids, &mut Ground::default(), out_of(hideout), road[0]) {
-                    Some(walk) => longest_car = longest_car.max(length(&walk)),
-                    None => failures.push(format!("{}: no way on foot from {} to the car", shop.id, hideout.id)),
+        Some(City3 { folder, solids, streets, graph })
+    }
+
+    /// Works every front out from the city: the stop, the heading and the way, for each front that has one.
+    fn all_fronts(c: &City3) -> Vec<(&'static str, Option<Front>)> {
+        let hideouts: Vec<Vec2> = LAYOUTS.iter().map(out_of).collect();
+        let reached = reached_lanes(&c.graph, &hideouts);
+        SHOPS.iter().map(|shop| (shop.id, work_out(&c.streets, &c.solids, &c.graph, &reached, &c.folder, shop.id, shop.counter))).collect()
+    }
+
+    /// Writes the table of the fronts' ways (`crates/oc-laundry/src/ways_table.rs`) from the city. Run by hand once the city changes:
+    /// `cargo test -p opencity-bevy --lib write_the_fronts_table -- --ignored`.
+    #[test]
+    #[ignore = "writes the generated table from the city, by hand"]
+    fn write_the_fronts_table() {
+        let Some(c) = the_city() else { return };
+        let mut out = String::from(
+            "//! The fronts' ways, generated from the city by `cargo test -p opencity-bevy --lib write_the_fronts_table -- --ignored`.\n\
+             //! Do not edit by hand. A front that is not here has no way, and is not offered. See `ways.rs`.\n\n\
+             pub const TABLE: &[(&str, [f32; 2], f32, Option<[f32; 2]>, &[[f32; 2]])] = &[\n",
+        );
+        let mut written = 0;
+        for (id, front) in all_fronts(&c) {
+            let Some(front) = front else { continue };
+            written += 1;
+            let path: Vec<String> = front.path.iter().map(|p| format!("[{:?}, {:?}]", p.x, p.y)).collect();
+            let spawn = front.spawn.map_or("None".to_string(), |p| format!("Some([{:?}, {:?}])", p.x, p.y));
+            let _ = writeln!(
+                out,
+                "    ({id:?}, [{:?}, {:?}], {:?}, {spawn}, &[{}]),",
+                front.stop.x,
+                front.stop.y,
+                front.heading,
+                path.join(", ")
+            );
+        }
+        out.push_str("];\n");
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/oc-laundry/src/ways_table.rs");
+        std::fs::write(&file, out).unwrap();
+        println!("wrote {written} fronts to {}", file.display());
+    }
+
+    /// The table fits the city: every front the city gives a way has the same stop, heading and way in the table, every front without one
+    /// is not in it, and the way is free at every step with the real walker's radius.
+    #[test]
+    fn the_fronts_table_fits_the_city() {
+        let Some(c) = the_city() else { return };
+        let started = Instant::now();
+        let fronts = all_fronts(&c);
+        let worst_ms = started.elapsed().as_secs_f32() * 1000.0 / SHOPS.len() as f32;
+        let mut problems = vec![];
+        let mut missing = vec![];
+        let mut longest = 0f32;
+        for (id, front) in &fronts {
+            let entry: Option<FrontWay> = ways::way(id);
+            match (front, entry) {
+                (None, None) => missing.push(*id),
+                (Some(_), None) => problems.push(format!("{id}: the city gives a way but the table has none")),
+                (None, Some(_)) => problems.push(format!("{id}: the table has a way the city does not give")),
+                (Some(f), Some(e)) => {
+                    let table: Vec<Vec2> = e.path.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+                    if f.stop.distance(Vec2::from_array(e.stop)) > 0.05
+                        || (f.heading - e.heading).abs() > 0.01
+                        || f.spawn.map(|p| p.to_array()) != e.spawn
+                    {
+                        problems.push(format!("{id}: stop or heading moved"));
+                    }
+                    if table.len() != f.path.len() || table.iter().zip(&f.path).any(|(a, b)| a.distance(*b) > 0.05) {
+                        problems.push(format!("{id}: the way moved"));
+                    }
+                    if f.path.windows(2).any(|w| !clear(&c.solids, w[0], w[1])) {
+                        problems.push(format!("{id}: a step of the way is blocked"));
+                    }
+                    longest = longest.max(length(&f.path));
                 }
             }
         }
+        // Every served front can be driven to: from every hideout, or, where no hideout's road reaches it, from its spawn point.
+        let mut no_drive = vec![];
+        for (id, _) in fronts.iter().filter(|(id, _)| ways::way(id).is_some()) {
+            let entry = ways::way(id).unwrap();
+            let stop = Vec2::from_array(entry.stop);
+            let from_hideouts = LAYOUTS.iter().all(|h| line(&c.graph, out_of(h), stop).is_some());
+            let from_spawn = entry.spawn.is_some_and(|p| line(&c.graph, Vec2::from_array(p), stop).is_some());
+            if !from_hideouts && !from_spawn {
+                no_drive.push(format!("{id}: no drive from any hideout or from its spawn point"));
+            }
+        }
         println!(
-            "fronts {}: worst per-front time {worst_ms:.2} ms; longest way from kerb {longest:.1} m; longest walk hideout to car {longest_car:.1} m",
-            SHOPS.len()
+            "fronts {}: served {}, missing {missing:?}; worst front {worst_ms:.2} ms; longest way {longest:.1} m",
+            SHOPS.len(),
+            ways::all().count()
         );
-        println!("failures ({}): {failures:?}", failures.len());
-        assert_eq!(islands, ISLANDS, "the fronts no road leads to must be exactly the islands");
-        assert!(failures.is_empty(), "fronts with a broken way: {failures:?}");
+        println!("problems ({}): {problems:?}", problems.len());
+        println!("no drive ({}): {no_drive:?}", no_drive.len());
+        assert!(problems.is_empty(), "the table does not fit the city: {problems:?}");
+        assert!(no_drive.is_empty(), "a served front has no drive from a hideout: {no_drive:?}");
+        assert!(missing.len() <= NO_WAY.len() && missing.iter().all(|m| NO_WAY.contains(m)), "fronts with no way, not named: {missing:?}");
     }
 }

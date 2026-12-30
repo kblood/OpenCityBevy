@@ -172,6 +172,8 @@ fn fronts_of(holdings: &Holdings) -> Vec<Business> {
         .keys()
         .filter_map(|id| {
             let b = business(id)?;
+            // A front with no way on foot to its door is not offered.
+            crate::ways::way(id)?;
             let shop = SHOPS.iter().find(|s| s.id == id)?;
             let place = if shop.counter.x >= LARKHAVEN { "Larkhaven" } else { "Port Wren" };
             Some(Business { id: id.clone(), name: shop.name.into(), place: place.into(), takings: b.takings })
@@ -202,7 +204,9 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
             format!("A patrol stopped a courier for {}. The bag, {}, is gone.", name_of(l, front), dollars(*dirty))
         }
         Event::Rival { front, dirty } => format!("A rival took a courier's bag for {}: {}.", name_of(l, front), dollars(*dirty)),
-        Event::Returned { from, dirty } => format!("A courier never reached the front. {} went back to {}.", dollars(*dirty), name_of(l, from)),
+        Event::Returned { from, dirty } => {
+            format!("A courier never reached the front. {} went back to {}.", dollars(*dirty), name_of(l, from))
+        }
         Event::Seen { front } => format!("A patrol saw a courier at {}.", name_of(l, front)),
         Event::Letter { front, .. } => format!("A letter from the tax office about {}.", name_of(l, front)),
         Event::Watched { front } => format!("A plain car is parked outside {}. A detective is at the door.", name_of(l, front)),
@@ -318,7 +322,9 @@ fn clock_steps(
     for e in &events {
         match e {
             Event::Idle { from, to, why } => info!("laundry: run {from} -> {to} did not start: {why:?} (hour {now})"),
-            Event::Sent { from, to, dirty, courier, .. } => info!("laundry: run {from} -> {to} started, ${dirty}, courier {courier} (hour {now})"),
+            Event::Sent { from, to, dirty, courier, .. } => {
+                info!("laundry: run {from} -> {to} started, ${dirty}, courier {courier} (hour {now})")
+            }
             Event::Raid { front, stage } => info!("laundry: raid at {front}, stage {stage:?} (hour {now})"),
             _ => {}
         }

@@ -6,7 +6,9 @@
 //! reach its front goes back to its place, undelivered. The rules say what happens to the money; this only shows the way.
 
 use crate::join::laundry_bag;
-use crate::join::laundry_road::{STOP, Walked, Way, ahead, door_of, drive_pedals, flat, front_of, heading, lane_point, line, unseen, walk_on_foot, walk_to};
+use crate::join::laundry_road::{
+    STOP, Walked, Way, ahead, door_of, drive_pedals, flat, heading, lane_point, line, unseen, walk_on_foot, walk_to,
+};
 use bevy::prelude::*;
 use oc_contract::{
     Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
@@ -57,16 +59,7 @@ impl Plugin for LaundryRuns {
             .and_then(resource_exists::<Traffic>)
             .and_then(resource_exists::<Pavement>);
         app.init_resource::<Runs>();
-        app.add_systems(Update, ((start, courier, raid).chain().in_set(Phase::Think), warm_fronts).run_if(ready));
-    }
-}
-
-/// Works out the way on foot for one front a frame, once the city is there, so that no run waits for the first one. Each front is kept
-/// after that; a run only reads it.
-fn warm_fronts(mut next: Local<usize>, pavement: Res<Pavement>, town: Res<Town>, traffic: Res<Traffic>) {
-    if let Some(shop) = SHOPS.get(*next) {
-        front_of(&pavement.0, &town.solids, &traffic.street.graph, &town.folder, shop);
-        *next += 1;
+        app.add_systems(Update, (start, courier, raid).chain().in_set(Phase::Think).run_if(ready));
     }
 }
 
@@ -169,6 +162,9 @@ struct Raid {
 pub struct Runs {
     couriers: Vec<Courier>,
     raids: Vec<Raid>,
+    /// Whether this frame's one search for a way on foot has been spent. `start` clears it; a walker who needs a search waits for the next
+    /// frame when it is spent.
+    planned: bool,
 }
 
 // ---- starting them -----------------------------------------------------------------------------------------------------
@@ -217,6 +213,7 @@ fn start(
     clock: Res<Clock>,
     mut bags: MessageWriter<BagAction>,
 ) {
+    runs.planned = false;
     let me = me.single().ok().map(|b| flat(b.at));
     for event in outbound.0.drain(..) {
         match event {
@@ -231,22 +228,33 @@ fn start(
                     settle(&mut bags);
                     continue;
                 };
-                let out = flat(place.open.first().map_or(place.at, |b| (b.0 + b.1) / 2.0));
+                let hideout = flat(place.open.first().map_or(place.at, |b| (b.0 + b.1) / 2.0));
                 let door = door_of(&town.folder, shop.id, shop.counter);
+                // The car stops where the front's table says, and the way on foot from there to the door is the table's too.
+                let Some(way) = oc_laundry::ways::way(shop.id) else {
+                    settle(&mut bags);
+                    continue;
+                };
+                let stop = Vec2::from_array(way.stop);
+                // Out of the hideout when its road reaches the stop; else the car starts at the table's spawn point, on the front's road net.
+                let (out, road) = match line(&traffic.street.graph, hideout, stop) {
+                    Some(road) => (hideout, road),
+                    None => {
+                        let Some(spawn) = way.spawn.map(Vec2::from_array) else {
+                            settle(&mut bags);
+                            continue;
+                        };
+                        let Some(road) = line(&traffic.street.graph, spawn, stop) else {
+                            settle(&mut bags);
+                            continue;
+                        };
+                        (spawn, road)
+                    }
+                };
                 if !near(me, out) && !near(me, door) {
                     settle(&mut bags);
                     continue;
                 }
-                // The car stops at the front's kerb, and the way on foot from there to the door is worked out once for the front.
-                let Some(front) = front_of(&pavement.0, &town.solids, &traffic.street.graph, &town.folder, shop) else {
-                    settle(&mut bags);
-                    continue;
-                };
-                let stop = front.stop;
-                let Some(road) = line(&traffic.street.graph, out, stop) else {
-                    settle(&mut bags);
-                    continue;
-                };
                 let spot = road[0];
                 let yaw = heading(road.get(1).map_or(Vec2::Y, |n| *n - spot));
                 runs.couriers.push(Courier {
@@ -263,7 +271,7 @@ fn start(
                     since: clock.seconds,
                     asked: 0.0,
                     parked_at: 0.0,
-                    foot: Some(Way::new(door, front.path, clock.seconds, 1)),
+                    foot: Some(Way::new(door, way.path.iter().map(|p| Vec2::from_array(*p)).collect(), clock.seconds, 1)),
                 });
             }
             Event::Raid { front, stage: Stage::Arrive } => {
@@ -335,6 +343,7 @@ fn courier(
     let eye = view.map(|v| (v.eye, v.forward));
     let ground = |p: Vec2| town.solids.ground(p, 1.0, 0.0);
     let mut gone = vec![];
+    let runs = &mut *runs;
     for (k, c) in runs.couriers.iter_mut().enumerate() {
         let Some((person, car)) = c.made else {
             // Not made yet: made when nobody sees the place, and dropped when the player walks off or it takes too long.
@@ -435,7 +444,7 @@ fn courier(
             }
             Part::ToDoor => {
                 *pedals = Pedals { handbrake: true, ..default() };
-                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, flat(body.at), c.door, DOOR, now, &mut walk) {
+                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &mut runs.planned, flat(body.at), c.door, DOOR, now, &mut walk) {
                     Walked::Arrived => {
                         commands.entity(person).try_despawn();
                         c.part = Part::Parked;
@@ -490,7 +499,12 @@ fn courier(
         }
     }
     for k in gone.into_iter().rev() {
-        info!("courier: left the run, part {:?}, made {:?}, {:.0} s after it was made", runs.couriers[k].part, runs.couriers[k].made, now - runs.couriers[k].since);
+        info!(
+            "courier: left the run, part {:?}, made {:?}, {:.0} s after it was made",
+            runs.couriers[k].part,
+            runs.couriers[k].made,
+            now - runs.couriers[k].since
+        );
         runs.couriers.swap_remove(k);
     }
 }
@@ -522,6 +536,7 @@ fn raid(
     let eye = view.map(|v| (v.eye, v.forward));
     let ground = |p: Vec2| town.solids.ground(p, 1.0, 0.0);
     let mut gone_raids = vec![];
+    let runs = &mut *runs;
     for (ri, raid) in runs.raids.iter_mut().enumerate() {
         let nothing_made = raid.cars.iter().all(|p| p.made.is_none());
         if now - raid.since > RAID_GIVE_UP || (nothing_made && !near(me, raid.door)) {
@@ -531,7 +546,10 @@ fn raid(
         let stage = raid.stage;
         // Every officer of the raid who is made by now is asked to arrest the player; the wish is made once.
         let crew: Vec<Entity> = raid.cars.iter().filter_map(|p| p.made).flat_map(|(_, crew)| crew).collect();
-        if !crew.is_empty() && wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) && let Ok(who) = player.single() {
+        if !crew.is_empty()
+            && wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished)
+            && let Ok(who) = player.single()
+        {
             for officer in crew {
                 wishes.write(ArrestWish { officer, who });
             }
@@ -669,7 +687,18 @@ fn raid(
                             match stage {
                                 Stage::Arrive => {
                                     // To the door over the pavements; inside, straight to the counter.
-                                    if walk_on_foot(&mut p.ways[k], &pavement.0, &town.solids, at, raid.door, DOOR, now, &mut walk) == Walked::Stuck {
+                                    if walk_on_foot(
+                                        &mut p.ways[k],
+                                        &pavement.0,
+                                        &town.solids,
+                                        &mut runs.planned,
+                                        at,
+                                        raid.door,
+                                        DOOR,
+                                        now,
+                                        &mut walk,
+                                    ) == Walked::Stuck
+                                    {
                                         p.stuck = true;
                                     }
                                 }
@@ -699,7 +728,10 @@ fn raid(
                 }
             }
             if p.part != before {
-                info!("raid {}: car {:?} -> {:?} (officers at {:?} and {:?}, stage {:?})", raid.front, before, p.part, crew_at[0].0, crew_at[1].0, stage);
+                info!(
+                    "raid {}: car {:?} -> {:?} (officers at {:?} and {:?}, stage {:?})",
+                    raid.front, before, p.part, crew_at[0].0, crew_at[1].0, stage
+                );
             }
             if asked {
                 p.asked = now;

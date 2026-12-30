@@ -17,6 +17,8 @@ pub mod police;
 pub mod purse;
 #[cfg(test)]
 mod tests;
+pub mod ways;
+mod ways_table;
 
 pub use couriers::{Bag, BagState, Courier, Route};
 pub use dice::Dice;
