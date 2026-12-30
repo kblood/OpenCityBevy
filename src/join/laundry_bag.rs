@@ -7,7 +7,7 @@
 use crate::join::laundry_road::{WALK, flat, heading, unseen, walk_to};
 use crate::join::laundry_runs::OWNER;
 use bevy::prelude::*;
-use oc_contract::{Action, BagAction, BagWhat, Body, Clock, MakePerson, Person, Phase, Player, Pressed, Prompt, Role, Town, View, Walk};
+use oc_contract::{Action, BagAction, BagWhat, Body, Clock, Focus, MakePerson, Person, Phase, Player, Pressed, Prompt, Role, Town, View, Walk};
 use oc_figures::wants::{Loose, Stance};
 
 /// A bag lies this long on the ground before a stranger may come for it.
@@ -226,7 +226,10 @@ fn pickup(
         match bag.state {
             Where::Ground => {
                 let line = "E  PICK UP THE BAG";
-                prompt.offer(Prompt::URGENT, line);
+                // Offered only while the game has the keys: with the phone or a shop open, E goes there and cannot take the bag.
+                if pressed.focus == Focus::Game {
+                    prompt.offer(Prompt::URGENT, line);
+                }
                 if pressed.takes(Action::Interact, &prompt, line) {
                     out.write(BagAction { bag: bag.bag, what: BagWhat::PickedUp });
                     commands.entity(e).try_despawn();
@@ -234,7 +237,9 @@ fn pickup(
             }
             Where::Carried(s) => {
                 let line = "E  TAKE THE BAG BACK";
-                prompt.offer(Prompt::URGENT, line);
+                if pressed.focus == Focus::Game {
+                    prompt.offer(Prompt::URGENT, line);
+                }
                 if pressed.takes(Action::Interact, &prompt, line) {
                     let Ok((body, mut sn)) = strangers.get_mut(s) else { continue };
                     sn.bag = None;

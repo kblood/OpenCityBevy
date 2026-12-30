@@ -77,7 +77,9 @@ until menu 3
 choose Courier 1
 wait 1
 shot 03-route-planned
-tap backspace 2
+# the phone is shut before anything else: E must reach the bag, not the phone
+tap backspace 4
+until nophone 6
 
 # out of sight of the Lock-ups, facing away from them
 place -168 -75 0

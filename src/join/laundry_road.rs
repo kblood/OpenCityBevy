@@ -4,14 +4,13 @@
 use bevy::prelude::*;
 use oc_city::{collide::World, graph::read_anchors};
 use oc_contract::{Pedals, Walk};
-use oc_economy::shops::Shop;
 use oc_people::streets::{Streets, in_solid};
 use oc_traffic::graph::Graph;
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap},
     path::Path,
-    sync::{Mutex, OnceLock},
+    sync::OnceLock,
 };
 
 /// Metres between the points of a road.

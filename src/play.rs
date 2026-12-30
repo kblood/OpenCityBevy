@@ -3112,6 +3112,8 @@ fn act(
                 }
                 "menu" => !w.menu.owner.is_empty(),
                 "nomenu" => w.menu.owner.is_empty(),
+                // The phone is shut: no menu of its own is open.
+                "nophone" => w.menu.owner != "phone",
                 "goal" => !w.goal.text.is_empty(),
                 "nogoal" => w.goal.text.is_empty(),
                 "setback" => play.setbacks > play.before,
@@ -3763,6 +3765,16 @@ fn act(
             if done == Some(false) {
                 println!("watch {}: nobody of that kind in time", word(1));
             }
+        }
+        "bribe" => {
+            // `bribe no|yes`: the next bribe at a front is refused, or paid, whatever the dice say. Set once, then the bribe takes it.
+            let refuse = word(1) == "no";
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                if let Some(mut l) = world.get_resource_mut::<oc_laundry::plugin::Laundering>() {
+                    l.0.next_refusal = Some(refuse);
+                }
+            });
+            done = Some(true);
         }
         "strike" => {
             // Shots that never miss, to see what comes after many deaths.
