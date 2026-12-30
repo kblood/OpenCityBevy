@@ -300,7 +300,7 @@ fn courier(
                     entity: person,
                     owner: OWNER,
                     role: Role::Civilian,
-                    seed: u32::from(*made_count).wrapping_mul(7919),
+                    seed: made_count.wrapping_mul(7919),
                     at: Vec3::new(c.out.x, ground(c.out), c.out.y),
                     yaw: c.yaw,
                 });
@@ -431,11 +431,11 @@ fn raid(
             continue;
         }
         let stage = raid.stage;
-        if wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) {
-            if let (Ok(who), Some(officer)) = (player.single(), raid.cars.iter().find_map(|p| p.made.map(|(_, crew)| crew[0]))) {
-                wishes.write(ArrestWish { officer, who });
-                raid.wished = true;
-            }
+        if wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished)
+            && let (Ok(who), Some(officer)) = (player.single(), raid.cars.iter().find_map(|p| p.made.map(|(_, crew)| crew[0])))
+        {
+            wishes.write(ArrestWish { officer, who });
+            raid.wished = true;
         }
         for p in raid.cars.iter_mut().filter(|p| !p.done) {
             let Some((car, crew)) = p.made else {
@@ -452,7 +452,7 @@ fn raid(
                             entity: who,
                             owner: OWNER,
                             role: Role::Officer,
-                            seed: u32::from(*made_count).wrapping_mul(104_729),
+                            seed: made_count.wrapping_mul(104_729),
                             at: Vec3::new(at.x, ground(at), at.y),
                             yaw: p.yaw,
                         });

@@ -345,7 +345,7 @@ fn a_raid_is_acted_out_one_stage_an_hour() {
     assert_eq!(stages, vec![(1, Stage::Arrive), (2, Stage::GoIn), (3, Stage::Search), (4, Stage::CarryOut), (5, Stage::Leave)],);
     assert_eq!(lost, Some((4, 900, 1200)), "away: the pool into the front and one day's takings are lost");
     let f = l.front("volt").unwrap();
-    assert_eq!((f.heat, f.closed_until), (30, 0 + 1 + 2), "heat 30, closed for two days");
+    assert_eq!((f.heat, f.closed_until), (30, 3), "heat 30, closed for two days");
     assert!(l.routes.is_empty(), "the route is gone");
 }
 
@@ -698,7 +698,7 @@ fn the_group_comes_back_four_to_eight_days_after_a_takeover_unless_a_guard_is_po
     let mut guarded = Laundry::new(7);
     own(&mut guarded, "lock-ups");
     guarded.guard("lock-ups", true).expect("a guard");
-    let wages = (0..10).map(|_| guarded.day(&quiet())).flatten().any(|e| e == Event::Wages { amount: crate::books::GUARD_WAGE });
+    let wages = (0..10).flat_map(|_| guarded.day(&quiet())).any(|e| e == Event::Wages { amount: crate::books::GUARD_WAGE });
     assert!(wages, "a guard is paid each day");
     assert!(guarded.place("lock-ups").expect("a place").owned, "the guard keeps the group out");
     assert_eq!(guarded.guard("net-shed", true), Err(Refusal::NotOwned("The Net Shed".into())));
