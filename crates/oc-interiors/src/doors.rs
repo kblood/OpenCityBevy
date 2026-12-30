@@ -38,7 +38,13 @@ pub struct Door {
     pub high: f32,
     /// How far each sliding leaf goes.
     pub slides: f32,
+    /// The yaw of the frame: 0 for a room's door; a street door on a wall at any angle has its outward normal at `out` times
+    /// (sin turn, cos turn), see [`street`].
+    pub turn: f32,
 }
+
+/// The room of a street door: not in [`rooms`], so nothing about a room (its lock, its lift) is asked of it.
+pub const STREET: usize = usize::MAX;
 
 /// Somebody who may want to go through.
 #[derive(Clone, Copy, Debug)]
@@ -93,9 +99,23 @@ impl Style {
     }
 }
 impl Door {
+    /// Whether this is a street door of a home: see [`street`].
+    pub fn is_street(&self) -> bool {
+        self.room == STREET
+    }
+    /// The across and outward directions of the frame, in the ground plane.
+    fn axes(&self) -> (Vec2, Vec2) {
+        let (sin, cos) = self.turn.sin_cos();
+        (Vec2::new(cos, -sin), Vec2::new(sin, cos))
+    }
+    /// A direction in the frame: across, and outwards (negated for a door that looks to -z).
+    pub fn local(&self, v: Vec2) -> Vec2 {
+        let (across, outwards) = self.axes();
+        Vec2::new(v.dot(across), v.dot(outwards)) * self.out
+    }
     /// Across and outwards.
     pub fn from(&self, p: Vec2) -> Vec2 {
-        (p - self.middle) * self.out
+        self.local(p - self.middle)
     }
     fn level(&self, y: f32) -> bool {
         (y - self.low).abs() < 1.2
@@ -108,7 +128,7 @@ impl Door {
         if !self.level(who.at.y) || far > 5.0 {
             return None;
         }
-        let comes = speed > 0.3 && (who.velocity * self.out).dot(to) > 0.8 * speed * far && far < 1.1 + 0.55 * speed;
+        let comes = speed > 0.3 && self.local(who.velocity).dot(to) > 0.8 * speed * far && far < 1.1 + 0.55 * speed;
         let eye = if self.style == Style::Slides { 1.0 } else { 0.5 };
         (comes || far < eye).then_some(if p.y > 0.0 { 1.0 } else { -1.0 })
     }
@@ -132,7 +152,7 @@ impl Door {
     }
     pub fn solid(&self) -> Obb {
         let centre = Vec3::new(self.middle.x, (self.low + self.high) / 2.0, self.middle.y);
-        let mut solid = Obb::new(centre, Vec3::new(self.half * 2.0, self.high - self.low, 0.08), 0.0, 0.0, Stops::Solid);
+        let mut solid = Obb::new(centre, Vec3::new(self.half * 2.0, self.high - self.low, 0.08), self.turn, 0.0, Stops::Solid);
         solid.gives = true;
         solid
     }
@@ -144,8 +164,12 @@ impl Door {
     /// Where the foot of each leaf's outer edge is, and its yaw. A leaf goes along +x from there.
     pub fn leaves(&self, leaf: &Leaf) -> Vec<(Vec3, f32)> {
         let s = leaf.open * leaf.open * (3.0 - 2.0 * leaf.open);
-        let turn = if self.out > 0.0 { 0.0 } else { PI };
-        let at = |x: f32| Vec3::new(self.middle.x + x * self.out, self.low + 0.015, self.middle.y);
+        let turn = self.turn + if self.out > 0.0 { 0.0 } else { PI };
+        let (across, _) = self.axes();
+        let at = |x: f32| {
+            let on = self.middle + across * (x * self.out);
+            Vec3::new(on.x, self.low + 0.015, on.y)
+        };
         match self.style {
             Style::Slides | Style::Lift => {
                 let edge = self.half + s * self.slides;
@@ -230,15 +254,24 @@ pub fn doors(rooms: &[Room]) -> Vec<Door> {
         let Some((style, half, off, high, slides)) = hangs(room.kind) else { continue };
         for [a, b] in &room.doors {
             let middle = room.at((a + b) / 2.0, -off);
-            all.push(Door { room: i, style, middle, out: room.out, half, low: room.floor, high: room.floor + high, slides });
+            all.push(Door { room: i, style, middle, out: room.out, half, low: room.floor, high: room.floor + high, slides, turn: 0.0 });
         }
     }
     for (i, room) in rooms.iter().enumerate() {
         let Some(a) = room.cabin() else { continue };
         let (middle, low) = (room.at(a, room.depth() - DEEP - WALL / 2.0), room.floor);
-        all.push(Door { room: i, style: Style::Lift, middle, out: room.out, half: GAP, low, high: low + LINTEL, slides: 0.5 });
+        all.push(Door { room: i, style: Style::Lift, middle, out: room.out, half: GAP, low, high: low + LINTEL, slides: 0.5, turn: 0.0 });
     }
     all
+}
+
+/// The front door of a home, on a street wall: its middle on the wall, the wall's outward normal, the ground under it, and its style. A
+/// door of 0.9 m and 2.15 m, one leaf on hinges (or two of glass that slide, for flats).
+pub fn street(middle: Vec2, normal: Vec2, low: f32, style: Style) -> Door {
+    // Outwards is (sin turn, cos turn): the normal, so the frame's outward direction is the wall's.
+    let turn = normal.x.atan2(normal.y);
+    let slides = if matches!(style, Style::Slides | Style::Lift) { 0.4 } else { 0.0 };
+    Door { room: STREET, style, middle, out: 1.0, half: 0.45, low, high: low + 2.15, slides, turn }
 }
 
 /// Whether this box of the export is a painted part of a door that really hangs there now.

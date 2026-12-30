@@ -14,6 +14,7 @@ use crate::{
     collide::World,
     core::Between,
     game::Game,
+    lives::Shared,
     look::*,
     stage::{Drawn, Patch, Stage},
 };
@@ -33,7 +34,8 @@ pub struct DoorsJoin;
 impl Plugin for DoorsJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Doors>()
-            .add_systems(Update, swing.in_set(Between::Answer).after(super::rooms::solids).run_if(resource_exists::<Town>));
+            .add_systems(Update, swing.in_set(Between::Answer).after(super::rooms::solids).run_if(resource_exists::<Town>))
+            .add_systems(Update, street.run_if(resource_exists::<Shared>));
     }
 }
 /// Hangs them in the picture.
@@ -123,8 +125,11 @@ pub fn swing(
             id if house::for_sale(id) => holdings.as_ref().is_some_and(|h| h.0.homes.contains(id)),
             _ => stranger.opens(id),
         };
-        let room = &rooms.0[d.door.room];
-        let locked = closed.locked(d.door.room, room, clock.hour, &goals) || room.kind == Kind::Apartment && !mine(room.name);
+        // A home's street door belongs to no room: nothing locks it but its shut leaf, and the walkers who are let through it.
+        let locked = !d.door.is_street() && {
+            let room = &rooms.0[d.door.room];
+            closed.locked(d.door.room, room, clock.hour, &goals) || room.kind == Kind::Apartment && !mine(room.name)
+        };
         let beside = || who.iter().filter(|(w, _)| Vec2::new(w.at.x, w.at.z).distance_squared(d.door.middle) < 36.0);
         let from = if d.door.style == Style::Lift {
             lifts.opens(d.door.room).then_some(1.0)
@@ -185,13 +190,27 @@ fn place((at, yaw): (Vec3, f32)) -> Transform {
     Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw))
 }
 
-/// Once: an entity for each leaf. Doors of one size share their mesh.
-fn hang(mut commands: Commands, stage: Res<Stage>, doors: Res<Doors>, mut meshes: ResMut<Assets<Mesh>>, mut done: Local<bool>) {
+/// Once the residents are in the game: the street doors of the homes join the doors, which then hang and open like the others.
+fn street(mut doors: ResMut<Doors>, shared: Res<Shared>, mut done: Local<bool>) {
     if std::mem::replace(&mut *done, true) {
         return;
     }
+    let residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+    doors.0.extend(residents.lives.doors.iter().map(|e| Hung {
+        door: doors::street(e.at, e.out, e.ground, e.style),
+        leaf: Leaf::default(),
+        solid: false,
+    }));
+}
+
+/// Each door that has no entities yet gets one for each leaf (doors of one size share their mesh). Doors added later are hung then.
+fn hang(mut commands: Commands, stage: Res<Stage>, doors: Res<Doors>, mut meshes: ResMut<Assets<Mesh>>, mut hung: Local<usize>) {
+    if *hung >= doors.0.len() {
+        return;
+    }
+    let from = std::mem::replace(&mut *hung, doors.0.len());
     let mut known: HashMap<(Style, IVec2), (Drawn, Handle<Mesh>)> = HashMap::new();
-    for (door, d) in doors.0.iter().enumerate() {
+    for (door, d) in doors.0.iter().enumerate().skip(from) {
         let size = (d.door.size() * 1000.0).round().as_ivec2();
         let (drawn, broken) = known.entry((d.door.style, size)).or_insert_with(|| {
             let whole = dress(&stage, &mut meshes, mesh(&d.door, false).finish());
