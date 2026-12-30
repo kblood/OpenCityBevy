@@ -19,8 +19,8 @@ use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::Cue as Voice;
 use oc_contract::{
-    Alarm, AlarmKind, Blip, BlipIcon, Blips, Body, Clock, Crash, Dead, Fx, Keeper, MakeCar, Motion, Notice, Owner, Release, Town, Vehicle,
-    View,
+    Alarm, AlarmKind, Blip, BlipIcon, Blips, Body, Clock, Crash, Dead, Fx, Keeper, MakeCar, Motion, Notice, Owner, Release, Town, Turf,
+    Vehicle, View,
 };
 
 /// What one round of the helicopter does to the player.
@@ -127,7 +127,7 @@ pub fn roadblock(
 pub fn depot(
     mut commands: Commands,
     clock: Res<Clock>,
-    view: Option<Res<View>>,
+    (view, turf): (Option<Res<View>>, Option<Res<Turf>>),
     rules: Res<DepotRules>,
     mut army: ResMut<Army>,
     mut out: Out,
@@ -169,7 +169,7 @@ pub fn depot(
     if !p.stocked && off < depot::NEAR.0 {
         let hidden = |at: Vec2| at.distance(here) > 60.0 && !crate::in_picture(view.0, view.1, at, 240.0);
         let mut points = p.depot.bays.iter().map(|b| b.at).chain(p.depot.guards.iter().map(|g| g[0]));
-        if points.all(hidden) || off > 250.0 {
+        if (points.all(hidden) || off > 250.0) && Turf::fills_flat(turf.as_deref(), p.depot.middle()) {
             stock(&mut commands, &mut out, p, now);
         }
     } else if p.stocked && off > depot::NEAR.1 {

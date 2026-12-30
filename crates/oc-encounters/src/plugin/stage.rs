@@ -34,6 +34,7 @@ pub(super) struct Stage<'w, 's> {
     pub clock: Res<'w, Clock>,
     weather: Option<Res<'w, Weather>>,
     view: Res<'w, View>,
+    pub turf: Option<Res<'w, Turf>>,
     pressed: Res<'w, Pressed>,
     held: Res<'w, Held>,
     goal: Option<Res<'w, Goal>>,

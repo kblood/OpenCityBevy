@@ -20,6 +20,8 @@ pub fn strike(
     mut manners: ResMut<Manners>,
     mut out: Out,
     mut striking: Local<Vec<Entity>>,
+    // Other players' people: those who cannot be hurt now, and whose machine keeps each.
+    others: Query<(Option<&Owner>, Has<Shielded>)>,
 ) {
     let now = clock.seconds;
     // Blows that are over give the turn to the next one.
@@ -96,8 +98,14 @@ pub fn strike(
         let way = flat(met.at - at).normalize_or(flat(forward(yaw)));
         let push = Vec3::new(way.x, 0.0, way.y);
         let hit = met.at + Vec3::Y * what.height - push * 0.2;
+        // A friend who cannot be hurt is not moved by it either.
+        let (owner, shielded) = others.get(met.id).unwrap_or_default();
+        if shielded {
+            continue;
+        }
         manners.0.hit(met.id, now);
-        if swing.blow == Blow::Hold {
+        // Whether somebody of another machine lies down is for that machine to say: here it is an ordinary blow.
+        if swing.blow == Blow::Hold && owner.is_none_or(|o| o.0 != AFAR) {
             // Asleep, not hurt; the message still tells the police.
             victim.fight.down_until = now + ASLEEP;
             victim.fight.drop_everything(now + ASLEEP);

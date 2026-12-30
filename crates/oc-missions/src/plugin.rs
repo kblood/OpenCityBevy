@@ -31,6 +31,7 @@ use bevy::prelude::*;
 use cast::Troupe;
 use oc_city::export::City;
 use oc_contract::*;
+use oc_net::seam::{Side, guest};
 use serde::Deserialize;
 use stage::{Hero, Stage};
 use std::{
@@ -84,8 +85,11 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Laden>()
             .init_resource::<Armed>()
             .init_resource::<Along>();
-        let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
-        let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
+        let waiting =
+            |town: Option<Res<Town>>, desk: Option<Res<Desk>>, side: Option<Res<Side>>| town.is_some() && desk.is_none() && !guest(side);
+        // A guest has no missions of their own: the host's machine runs them, and says what stands on the screen.
+        let ready =
+            |town: Option<Res<Town>>, desk: Option<Res<Desk>>, side: Option<Res<Side>>| town.is_some() && desk.is_some() && !guest(side);
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
         app.add_systems(Update, (think, race_street).chain().in_set(Phase::Think).run_if(ready));
         app.add_systems(Update, scene::hurry.after(Phase::Input).before(Phase::Think).run_if(ready));

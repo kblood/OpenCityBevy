@@ -476,6 +476,7 @@ fn fill(
     me: Me,
     guests: Query<&Guest>,
     passers: Query<Passer, Free>,
+    turf: Option<Res<Turf>>,
     mut make: MessageWriter<MakePerson>,
     mut release: MessageWriter<Release>,
 ) {
@@ -506,6 +507,9 @@ fn fill(
             }
             let spot = l.venue.spots[s];
             let place = l.spot(s, wheel.angle, foot);
+            if !Turf::fills(turf.as_deref(), place) {
+                continue;
+            }
             let unseen = |p: Vec3| p.distance(at) > 6.0 && eye.misses(&town.solids, p);
             let far = place.distance(at) > 2.0;
             let seed = hash(&[clock.day as u64, i as u64, s as u64, l.visits]) as u32;

@@ -202,6 +202,7 @@ fn keep(
     mut person: MessageWriter<MakePerson>,
     mut car: MessageWriter<MakeCar>,
     mut radio: MessageWriter<RadioLine>,
+    turf: Option<Res<Turf>>,
 ) {
     yard.wait -= clock.dt;
     let Some(me) = me.iter().next().map(|b| flat(b.at)).filter(|_| yard.wait <= 0.0) else { return };
@@ -252,7 +253,7 @@ fn keep(
         let Some(e) = ride.entity.filter(|e| commands.get_entity(*e).is_ok()) else {
             (ride.entity, ride.borrowed) = (None, false);
             let free = || cars.iter().all(|c| c.0.at.distance(at) > 4.5);
-            if comes(at) && !ride.taken && free() {
+            if comes(at) && !ride.taken && free() && Turf::fills(turf.as_deref(), at) {
                 let entity = commands.spawn_empty().id();
                 car.write(MakeCar { entity, owner: US, model: model.into(), paint, keeper: KEEPERS[i], at, yaw, motion: Motion::Free });
                 ride.entity = Some(entity);
