@@ -301,7 +301,7 @@ fn courier(
                     entity: person,
                     owner: OWNER,
                     role: Role::Civilian,
-                    seed: u32::from(*made_count).wrapping_mul(7919),
+                    seed: made_count.wrapping_mul(7919),
                     at: Vec3::new(c.out.x, ground(c.out), c.out.y),
                     yaw: c.yaw,
                 });
@@ -457,7 +457,7 @@ fn raid(
                             entity: who,
                             owner: OWNER,
                             role: Role::Officer,
-                            seed: u32::from(*made_count).wrapping_mul(104_729),
+                            seed: made_count.wrapping_mul(104_729),
                             at: Vec3::new(at.x, ground(at), at.y),
                             yaw: p.yaw,
                         });

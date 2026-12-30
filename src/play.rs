@@ -502,7 +502,7 @@ struct Hands {
 }
 
 #[derive(Resource)]
-struct Play {
+pub(crate) struct Play {
     steps: VecDeque<String>,
     t: f32,
     first: bool,

@@ -5,14 +5,19 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_build::{
     plugin::BuildPlugin,
-    wants::{Block, Blocks},
+    wants::{Block, Blocks, Changed},
 };
 use oc_economy::{buildings, wants as economy};
 
 pub struct BuildJoin;
 impl Plugin for BuildJoin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BuildPlugin).add_systems(Update, boxes.in_set(Between::Answer));
+        if crate::systems::early() {
+            app.add_plugins(BuildPlugin).add_systems(Update, boxes.in_set(Between::Answer));
+        } else {
+            // The streets listen for it whether anybody builds or not.
+            app.add_message::<Changed>();
+        }
     }
 }
 
