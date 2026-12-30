@@ -3,7 +3,7 @@
 //! (`Summon`). Only the kit is saved.
 //!
 //! The root crate says what is installed (`Installed`) and opens the app (`Open`); this crate needs neither the economy nor the
-//! missions. Watching a camera keeps the menu open as its controls. The picture itself is not drawn yet.
+//! missions. Watching a camera keeps the menu open as its controls; its picture is drawn by `view`, while a camera is watched.
 
 use crate::{
     cameras::{Camera, Notice as CameraNotice, next_in},
@@ -100,6 +100,8 @@ pub struct Hacks {
     pub watching: Option<(usize, f32)>,
     /// What the menu shows, row by row.
     pub rows: Vec<Row>,
+    /// Whether each installed target was ready when the menu was last drawn: the list is drawn again when one of them changes.
+    pub ready_shown: Vec<bool>,
     /// Counts the connections, for their seeds.
     pub seeds: u64,
     /// The places whose footage was wiped since the last picture taken there: nothing of it is told to anybody.
@@ -236,6 +238,7 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
     } else {
         note
     };
+    hacks.ready_shown = ready_now(hacks, installed);
     *menu = Menu {
         owner: KEY.into(),
         title: "Hacking".into(),
@@ -244,6 +247,11 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
         note,
         beside: false,
     };
+}
+
+/// Whether each installed target is ready now, in the order of `installed`.
+fn ready_now(hacks: &Hacks, installed: &Installed) -> Vec<bool> {
+    installed.0.iter().map(|i| hacks.world.ready(&i.target)).collect()
 }
 
 /// Whether the player stands where the camera's picture shows them: near, or in front of it.
@@ -282,6 +290,8 @@ fn serve(
     mut notice: MessageWriter<Notice>,
 ) {
     let opened = opens.read().count() > 0;
+    // The game's clock runs whether or not the phone is open: cooldowns count while the phone is away.
+    hacks.world.tick(time.dt);
     let Ok((who, body, act, seated, dead)) = player.single() else { return };
     let able = !seated && !dead && !matches!(act, oc_contract::Act::Cuffed | oc_contract::Act::HandsUp | oc_contract::Act::Limp);
     let at = body.at;
@@ -295,7 +305,6 @@ fn serve(
         open_app(&mut hacks, &installed, at, &mut menu, &mut pressed);
         return;
     }
-    hacks.world.tick(dt);
     if !able {
         // Falling down or being taken ends the watch and any connection, which is carried out as it stands.
         hacks.watching = None;
@@ -318,6 +327,7 @@ fn serve(
             &mut pressed,
             &mut menu,
             &mut hacks,
+            &installed,
             who,
             at,
             &mut wallet,
@@ -339,6 +349,10 @@ fn serve(
         hacks.open = false;
         return;
     }
+    // A cooldown that ran out, or began, while the list is open: the list is drawn again without a key.
+    if ready_now(&hacks, &installed) != hacks.ready_shown {
+        draw(&mut hacks, &installed, at, &mut menu, String::new());
+    }
     menu_keys(&mut hacks, &installed, at, &mut menu, &mut pressed, &mut wallet, &mut notice);
 }
 
@@ -350,6 +364,7 @@ fn connection(
     pressed: &mut Pressed,
     menu: &mut Menu,
     hacks: &mut Hacks,
+    installed: &Installed,
     who: Entity,
     at: Vec3,
     wallet: &mut Wallet,
@@ -375,6 +390,9 @@ fn connection(
         pressed.focus = if hacks.open { Focus::Menu } else { Focus::Game };
         if !hacks.open {
             *menu = Menu::default();
+        } else if hacks.watching.is_none() {
+            // The app's list comes back at once, whatever the outcome. A watch started from the camera page is drawn by `watch`.
+            draw(hacks, installed, at, menu, String::new());
         }
         return true;
     }
@@ -408,7 +426,7 @@ fn connection(
 }
 
 /// Watching a camera: the menu is its controls. Left and right turn it, Accept takes the next one in reach, Up puts it on loop,
-/// Down wipes the tape, Back stops. Its picture is not drawn yet; the menu says what the camera sees of the player.
+/// Down wipes the tape, Back stops. Its picture is drawn by `view`; the menu says what the camera sees of the player.
 #[allow(clippy::too_many_arguments)]
 fn watch(
     hacks: &mut Hacks,
@@ -468,7 +486,10 @@ fn watch(
     *menu = Menu {
         owner: KEY.into(),
         title: "Camera".into(),
-        rows: vec![MenuRow { text: "Left/right turn · Accept next · Up loop · Down wipe".into(), right: String::new(), greyed: false }],
+        rows: vec![
+            MenuRow { text: "Left/right turn · Enter next camera".into(), right: String::new(), greyed: false },
+            MenuRow { text: "Up puts it on loop · Down wipes its tape".into(), right: String::new(), greyed: false },
+        ],
         chosen: 0,
         note,
         beside: false,
@@ -715,5 +736,86 @@ fn saves(
     }
     if restored.read().count() > 0 {
         hacks.kit = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::target::Kind;
+
+    /// The systems of this plugin alone, with the messages and resources that `serve` reads and writes, and one player who walks.
+    fn app(target: Target) -> App {
+        let mut app = App::new();
+        app.init_resource::<Hacks>()
+            .insert_resource(Installed(vec![Installation { target, label: "bank alarm".into(), camera: None }]))
+            .insert_resource(Clock { dt: 0.1, ..default() })
+            .init_resource::<Menu>()
+            .init_resource::<Pressed>()
+            .init_resource::<Wallet>()
+            .add_message::<Open>()
+            .add_message::<Summon>()
+            .add_message::<Crime>()
+            .add_message::<Alarm>()
+            .add_message::<Notice>()
+            .add_systems(Update, serve);
+        app.world_mut().spawn((Player, Body::default(), oc_contract::Act::Move));
+        app
+    }
+
+    fn alarm() -> Target {
+        Target::new(7, Kind::Alarm, 1, Some(1), [0.0, 0.0])
+    }
+
+    /// A connection ends with nobody pressing anything else: the app's list is drawn again at once, with its title and rows.
+    #[test]
+    fn a_finished_connection_draws_the_app_again_without_a_key() {
+        let mut app = app(alarm());
+        {
+            let mut hacks = app.world_mut().resource_mut::<Hacks>();
+            hacks.open = true;
+            hacks.session = Session::new(alarm(), Act::AlarmOff, 1);
+        }
+        app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
+        app.world_mut().resource_mut::<Pressed>().just = vec![Action::Back];
+        app.update();
+        app.world_mut().resource_mut::<Pressed>().just.clear();
+        app.update();
+        let hacks = app.world().resource::<Hacks>();
+        assert!(hacks.session.is_none());
+        let menu = app.world().resource::<Menu>();
+        assert_eq!(menu.owner, KEY);
+        assert_eq!(menu.title, "Hacking");
+        assert!(!menu.rows.is_empty());
+    }
+
+    /// The cooldown counts while the phone is away: once it is over, the target is ready, with the app closed.
+    #[test]
+    fn a_cooldown_runs_on_while_the_phone_is_away() {
+        let mut app = app(alarm());
+        app.world_mut().resource_mut::<Hacks>().world.ready_at.insert(7, 5.0);
+        for _ in 0..60 {
+            app.update();
+        }
+        assert!(app.world().resource::<Hacks>().world.ready(&alarm()));
+    }
+
+    /// A cooldown that runs out while the list is open is drawn without a key: the list's shown states change to ready.
+    #[test]
+    fn the_list_is_drawn_again_when_a_cooldown_runs_out_while_it_is_open() {
+        let mut app = app(alarm());
+        {
+            let mut hacks = app.world_mut().resource_mut::<Hacks>();
+            hacks.open = true;
+            hacks.world.ready_at.insert(7, 2.0);
+        }
+        app.world_mut().resource_mut::<Menu>().owner = KEY.into();
+        app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
+        app.update();
+        assert_eq!(app.world().resource::<Hacks>().ready_shown, vec![false]);
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Hacks>().ready_shown, vec![true]);
     }
 }
