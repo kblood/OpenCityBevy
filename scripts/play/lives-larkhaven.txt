@@ -1,20 +1,20 @@
-# The residents' day in Larkhaven, across the bay: the player stands on the pavement by the town's middle at 08:00, follows the
-# nearest resident out of doors for up to 40 s, about six metres behind them, until they go in, then does the same at 17:30.
-# The log line says the number, where they are (x, z) and the door they go to.
+# The residents' day in Larkhaven, across the bay, at 17:30. The player stands on the pavement by the town's middle. `resident home 10`
+# walks to 10 m from the door of the nearest resident going home, and waits until they are that far off: picture on the pavement.
+# `resident door 40` waits until they are at their door (or in it): picture at the door. Larkhaven's houses have no drawn doors, so the
+# door is the wall where the way ends: they stand there, and cannot go in.
 #   node scripts/smoke.mjs --play scripts/play/lives-larkhaven.txt --out test-results/lives-larkhaven
 films off
 new-game
 wait 2
 weather clear
-hour 8
+hour 17.5
 place 2290 0 0
 wait 3
-shot larkhaven-0800-pavement
-resident follow 40
+resident home 10
 wait 1
-shot larkhaven-0800-follow-end
-hour 17.5
+shot larkhaven-1730-walking
+resident door 40
+wait 1
+shot larkhaven-1730-at-door
 wait 3
-resident follow 40
-wait 1
-shot larkhaven-1730-follow-end
+shot larkhaven-1730-after

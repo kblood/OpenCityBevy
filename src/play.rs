@@ -849,6 +849,95 @@ impl Play {
         None
     }
 
+    /// The `resident home`, `out` and `door` steps: see the notes at the `resident` verb. True when it is over.
+    fn resident_stand(&mut self, w: &World, hands: &mut Hands, shared: &Mutex<Residents>, verb: &str, metres: f32, t: f32) -> Option<bool> {
+        let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((centre, day, hour)) = r.last else {
+            println!("play: the street has not asked yet");
+            return Some(true);
+        };
+        let number = match self.resident {
+            Some(n) => n,
+            None if verb == "door" => {
+                println!("play: no resident to wait for");
+                return Some(true);
+            }
+            None => {
+                let want = |here: &Where, lives: &oc_lives::Lives| match (verb, here) {
+                    ("home", Where::Walking { to, .. }) => lives.place(*to).kind == oc_lives::Kind::Home,
+                    ("out", Where::Walking { from, along, .. }) => lives.place(*from).kind == oc_lives::Kind::Home && *along <= 2.5,
+                    _ => false,
+                };
+                match visit::nearest_where(&mut r, centre, 60.0, day, hour, want) {
+                    Some(n) => n,
+                    None if t >= 120.0 => {
+                        println!("play: nobody for `resident {verb}` within 60 m in two minutes");
+                        return Some(true);
+                    }
+                    None => return None,
+                }
+            }
+        };
+        if self.resident != Some(number) {
+            println!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour));
+        }
+        self.resident = Some(number);
+        let lives = &r.lives;
+        let here = where_is(lives, &lives.resident(number), day, hour);
+        let at = here.at();
+        if let Where::Inside { place, .. } = here {
+            println!("play: #{number} went in at {} x {:.1} z {:.1}", lives.place(place).name, lives.place(place).door.x, lives.place(place).door.y);
+            self.resident = None;
+            return Some(true);
+        }
+        let goes = match here {
+            Where::Walking { to, .. } => to,
+            Where::Outdoors { place, .. } | Where::Inside { place, .. } => place,
+        };
+        let door = lives.place(goes).door;
+        let dist = at.distance(door);
+        drop(r);
+        match verb {
+            "door" => {
+                if dist < 1.2 || t >= metres {
+                    println!("play: #{number} at {:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}", dist, door.x, door.y, at.x, at.y);
+                    self.resident = None;
+                    return Some(true);
+                }
+                None
+            }
+            "home" => {
+                let stand = door + (at - door).normalize_or_zero() * metres;
+                let arrived = self.walk(w, hands, stand, false, 1.0);
+                if arrived && dist <= metres + 0.5 {
+                    println!("play: #{number} walking, {dist:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}", door.x, door.y, at.x, at.y);
+                    return Some(true);
+                }
+                if t >= 150.0 {
+                    println!("play: time is up for `resident home` with #{number} at {dist:.1} m");
+                    self.resident = None;
+                    return Some(true);
+                }
+                None
+            }
+            _ => {
+                let to_me = (w.at() - door).normalize_or_zero();
+                let stand = door + if to_me == Vec2::ZERO { Vec2::X } else { to_me } * metres;
+                let arrived = self.walk(w, hands, stand, false, 1.0);
+                if arrived && dist <= 2.0 {
+                    println!("play: #{number} at their door, {dist:.1} m off x {:.1} z {:.1}", door.x, door.y);
+                    return Some(true);
+                }
+                if t >= 60.0 {
+                    println!("play: time is up for `resident out` with #{number} at {dist:.1} m");
+                    self.resident = None;
+                    return Some(true);
+                }
+                None
+            }
+        }
+    }
+
     /// Along the lanes with the traffic; true when it stands there.
     fn drive(&mut self, w: &World, hands: &mut Hands, to: Vec2, pace: f32, stop: bool) -> bool {
         let Some(car) = w.car() else { return false };
@@ -2119,12 +2208,27 @@ fn act(
         }
         // `resident follow <seconds>`: about six metres behind the nearest resident out of doors, until they go in or the time is up.
         // `resident find <number>`: walks to where that resident is now.
+        // `resident home <metres>`: stands that far from the door of the nearest resident going home, until they are as far off.
+        // `resident out <metres>`: stands that far from the door of the nearest resident just out of theirs, until they are at it.
+        // `resident door <seconds>`: waits by the one it has, until they are at their door or gone in, or the time is up.
+        // `lives on|off`: residents come into the street, or not (the costs runs with and without them).
         "resident" => {
             let arg = number(2, if word(1) == "find" { 0.0 } else { 30.0 });
             done = match look.residents.as_deref() {
                 None => Some(true),
+                Some(shared) if matches!(word(1), "home" | "out" | "door") => {
+                    play.resident_stand(&w, &mut hands, &shared.0, word(1), arg, t)
+                }
                 Some(shared) => play.resident_step(&w, &mut hands, &shared.0, word(1), arg, t),
             };
+        }
+        "lives" => {
+            if let Some(shared) = look.residents.as_deref() {
+                let mut r = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                r.off = word(1) == "off";
+                println!("play: residents {}", if r.off { "off" } else { "on" });
+            }
+            done = Some(true);
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));

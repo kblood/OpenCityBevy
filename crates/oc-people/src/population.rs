@@ -160,6 +160,9 @@ pub struct Population {
     visiting: Vec<Visit>,
     /// Residents who died in the street: they do not come back.
     dead: BTreeSet<u32>,
+    /// Debug: `OC_RESIDENT_TRACE=1` prints each visitor's birth, their place once a second, and when they go.
+    trace: bool,
+    trace_at: f64,
 }
 impl Population {
     pub fn new(seed: u64) -> Population {
@@ -178,6 +181,8 @@ impl Population {
             day: 0,
             visiting: Vec::new(),
             dead: BTreeSet::new(),
+            trace: std::env::var_os("OC_RESIDENT_TRACE").is_some(),
+            trace_at: 0.0,
         }
     }
 
@@ -224,6 +229,20 @@ impl Population {
             (self.fill, self.next, self.music_at) = (s.now + 1.5, s.now, s.now);
         }
         self.last = Some(centre);
+        if self.trace && s.now >= self.trace_at {
+            self.trace_at = s.now + 1.0;
+            for v in &self.visiting {
+                let Some(m) = crowd.get(v.id) else { continue };
+                let hidden = eye.misses(s.solids, m.at, m.y);
+                let entry = m.entry.as_ref().map(|e| format!("{}/{} done {:?}", e.at, e.points.len(), e.done));
+                let door = v.door.map_or(String::from("none"), |(o, i)| format!("out ({:.2},{:.2}) inside ({:.2},{:.2})", o.x, o.y, i.x, i.y));
+                let end = streets.link(m.link).b;
+                println!(
+                    "trace t{:.1} #{} at ({:.2},{:.2}) hidden {} doing {:?} entry [{}] leaving {} arrived {} door {} link {} end {:.2}m",
+                    s.now, v.number, m.at.x, m.at.y, hidden, m.doing, entry.unwrap_or_default(), v.leaving, v.arrived, door, m.link, m.at.distance(end)
+                );
+            }
+        }
         self.arrive(crowd, streets, s.now);
         if s.now < self.next {
             return Vec::new();
@@ -257,6 +276,12 @@ impl Population {
             // Nobody sees a resident come into being: they appear out of sight, as the rest do.
             if free && eye.misses(s.solids, v.at, y) {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
+                if self.trace {
+                    println!(
+                        "trace t{:.1} #{} born at ({:.2},{:.2}) hidden true leaving {} door {:?} yard {}",
+                        s.now, v.number, v.at.x, v.at.y, v.leaving, v.door, v.yard.len()
+                    );
+                }
                 births.push(Birth {
                     seed: v.seed,
                     criminal: false,
@@ -326,6 +351,9 @@ impl Population {
                     continue;
                 }
                 if out_of_sight {
+                    if self.trace {
+                        println!("trace t{:.1} #{} gone in at ({:.2},{:.2}) hidden true", s.now, v.number, at.x, at.y);
+                    }
                     gone.push(v.id);
                 } else if s.now - done > DONE_WAIT {
                     // Seen standing at the door for too long: they walk on along the pavement instead.

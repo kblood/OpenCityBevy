@@ -33,11 +33,13 @@ pub struct Residents {
     pub doors: HashMap<u32, (Vec2, Vec2)>,
     /// The last question asked: where the player was, the day and the hour.
     pub last: Option<(Vec2, u32, f32)>,
+    /// Debug: no resident comes into the street while this is set (the costs runs with and without them).
+    pub off: bool,
 }
 
 impl Residents {
     pub fn new(lives: Lives) -> Residents {
-        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None }
+        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None, off: false }
     }
 
     /// The residents out of doors near `centre`, not standing at a door: (number, where, walking from, walking to, metres along).
@@ -84,6 +86,9 @@ impl Residents {
 impl oc_people::population::Feed for Residents {
     fn visitors(&mut self, streets: &Streets, centre: Vec2, day: u32, hour: f32) -> Vec<Visitor> {
         self.last = Some((centre, day, hour));
+        if self.off {
+            return Vec::new();
+        }
         let town = town_at(centre);
         let walking = self.walking(centre, day, hour);
         walking.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect()
@@ -128,6 +133,19 @@ pub fn route(lives: &Lives, streets: &Streets, at: Vec2, dest: &Place) -> Option
 }
 
 /// The nearest resident out of doors within `radius` of `centre`, now.
+/// The nearest resident within `radius` whose walk or place `want` takes, at the day and hour.
+pub fn nearest_where(feed: &mut Residents, centre: Vec2, radius: f32, day: u32, hour: f32, want: impl Fn(&Where, &Lives) -> bool) -> Option<u32> {
+    let numbers = feed.near.near_point(&feed.lives, centre, radius, day, hour);
+    let lives = &feed.lives;
+    numbers
+        .into_iter()
+        .filter(|n| want(&where_is(lives, &lives.resident(*n), day, hour), lives))
+        .min_by(|a, b| {
+            let at = |n: &u32| where_is(lives, &lives.resident(*n), day, hour).at().distance(centre);
+            at(a).total_cmp(&at(b))
+        })
+}
+
 pub fn nearest(feed: &mut Residents, centre: Vec2, radius: f32, day: u32, hour: f32) -> Option<u32> {
     let numbers = feed.near.near_point(&feed.lives, centre, radius, day, hour);
     numbers.into_iter().min_by(|a, b| {

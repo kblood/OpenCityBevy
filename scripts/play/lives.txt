@@ -1,6 +1,7 @@
-# The residents' day in Port Wren: at 08:00 on a corner, the player follows the nearest resident out of doors for up to 40 s, about six
-# metres behind them, until they go in. The log line says the number, where they are (x, z) and the door they go to.
-# At 17:30 the player goes to resident 812, wherever that resident is now.
+# The residents' day in Port Wren. At 08:00 the player stands on a corner by a home and waits for a resident just out of their door
+# (`resident out 10`: stands 10 m from the door until they are at it), takes the picture there, then follows them on the pavement
+# (`resident follow 12`). At 17:30 the player goes to resident 812, wherever that resident is now.
+# The log says the number, where they are (x, z), and the door (`play: out ...`, `play: follow ...`).
 #   node scripts/smoke.mjs --play scripts/play/lives.txt --out test-results/lives
 films off
 new-game
@@ -9,10 +10,12 @@ weather clear
 hour 8
 place 70 8.5 0
 wait 3
-shot lives-0800-corner
-resident follow 40
+resident out 10
 wait 1
-shot lives-follow-end
+shot lives-0800-door
+resident follow 12
+wait 1
+shot lives-0800-walking
 hour 17.5
 wait 3
 resident find 812
