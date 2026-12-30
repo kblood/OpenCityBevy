@@ -67,14 +67,23 @@ pub struct Arrival {
 
 /// The door of a place: the game's interior door where it draws one, else the house's own wall, which is walked to and not into.
 pub(crate) fn door_at(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32) -> Option<(Vec2, Vec2)> {
+    door_at_with(doors, lives, id, lives.street_shown)
+}
+
+/// [`door_at`] with the street doors' gate given. Off: the rule from before the street doors (the drawn door, else the house's own
+/// wall point for a house with a facade), exactly as the game had it. On: the street door of a home that has one; otherwise
+/// nothing, so that nobody is seen to come out of a home with no door.
+pub(crate) fn door_at_with(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32, shown: bool) -> Option<(Vec2, Vec2)> {
     doors.get(&id).copied().or_else(|| {
         let p = lives.place(id);
+        if !shown {
+            return p.facade.is_some().then_some((p.door, p.door));
+        }
         // A home's street door (see `oc_lives::entrances`): the walk ends outside it, and they go in through it.
         if let Some(e) = p.street.and_then(|i| lives.doors.get(i as usize)) {
             return Some((e.outside(), e.inside()));
         }
-        // A home with no door at all (no drawn one, no street door on its wall) has none: its residents are out of sight, never on the pavement.
-        p.facade.is_some().then_some((p.door, p.door))
+        None
     })
 }
 
@@ -135,7 +144,7 @@ impl Residents {
 
     /// A home with no door: nobody comes out of it or goes into it in the street.
     fn hidden(&self, id: u32) -> bool {
-        self.lives.place(id).kind == Kind::Home && self.door(id).is_none()
+        self.lives.street_shown && self.lives.place(id).kind == Kind::Home && self.door(id).is_none()
     }
 
     /// The new person, if any, this call: at most one. A resident the player has never been near, with a trip out of, or home to, a

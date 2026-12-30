@@ -813,3 +813,19 @@ fn drawn_entrances_get_no_street_door() {
     assert!(failures.is_empty(), "homes with a drawn entrance and a street door: {failures:?}");
 }
 
+/// With the street doors off (a release build until they are opened), every home's door is the rule the game had before them: the
+/// drawn door, else the house's own wall point when it has a facade. Street doors make no difference then. Fails when the city is
+/// missing, rather than passing with nothing checked.
+#[test]
+fn gate_off_is_the_rule_from_before_the_street_doors() {
+    let lives = lives().expect("the city is missing: the gate test has nothing to read");
+    let drawn = crate::visit::drawn_doors(lives);
+    let mut checked = 0;
+    for p in &lives.places {
+        let legacy = drawn.get(&p.id).copied().or_else(|| p.facade.is_some().then_some((p.door, p.door)));
+        assert_eq!(crate::visit::door_at_with(&drawn, lives, p.id, false), legacy, "{} with the gate off", p.name);
+        checked += 1;
+    }
+    assert_eq!(checked, lives.places.len(), "every place is checked");
+}
+

@@ -255,6 +255,14 @@ pub struct Lives {
     pub dropped: Vec<String>,
     /// The street doors of the home buildings: see [`crate::entrances`].
     pub doors: Vec<crate::entrances::Entrance>,
+    /// Whether the street doors are on (see [`street_doors_shown`]). Off, the game has the rule it had before them.
+    pub street_shown: bool,
+}
+
+/// The street doors show in debug builds and with `OPENCITY_EARLY=1`: the same gate as the game's `early()` features. Until the
+/// coordinator opens it, a release build has the game as it was before the street doors.
+pub fn street_doors_shown() -> bool {
+    cfg!(debug_assertions) || std::env::var("OPENCITY_EARLY").is_ok_and(|v| v == "1")
 }
 
 /// Households of up to four are dealt out over the dwelling units, two to a unit.
@@ -404,7 +412,8 @@ impl Lives {
         doors.retain(|e| !e.homes.is_empty());
         // Not ready for players: the street doors show in debug builds and with OPENCITY_EARLY=1 only (as the game's early() features).
         // Without them no home has a door in the street, so its residents are out of sight, as the homes with no door.
-        if !(cfg!(debug_assertions) || std::env::var("OPENCITY_EARLY").is_ok_and(|v| v == "1")) {
+        let street_shown = street_doors_shown();
+        if !street_shown {
             doors.clear();
         }
         // A home's door is its street door: its way and pavement node are the door's.
@@ -418,7 +427,7 @@ impl Lives {
                 p.street = Some(i as u32);
             }
         }
-        let mut lives = Lives { seed, towns, places, units, unit_start, lists: Vec::new(), dropped, doors };
+        let mut lives = Lives { seed, towns, places, units, unit_start, lists: Vec::new(), dropped, doors, street_shown };
         lives.lists = (0..lives.places.len()).map(|i| lives.lists_for(i)).collect();
         Ok(lives)
     }
