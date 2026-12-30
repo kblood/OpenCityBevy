@@ -75,8 +75,11 @@ until menu 5
 choose hacking
 until menu 3
 choose mote hatch, parked: horn
-wait 1
+solve
+wait 2
 shot 06-horn
+# Escape steps off the car's own window, which would hide the owner: they walk out from the crowd to the car.
+tap escape
 wait 12
 shot 07-owner-comes-out
 tap escape
