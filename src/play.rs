@@ -1583,10 +1583,13 @@ impl Play {
             )
         });
         let count = |role: Role, dead: bool| w.people.iter().filter(|p| p.role == role && p.dead == dead).count();
+        // The cars within 40 m of the player, and how many of them stand still: a red light holds the cross traffic so.
+        let near = w.cars.iter().filter(|c| c.at.distance(w.me.at) < 40.0);
+        let (near_cars, still_cars) = near.fold((0, 0), |(n, s), c| (n + 1, s + usize::from(c.velocity.length() < 0.5)));
         self.say(
             w.clock.seconds,
             format!(
-                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, dirty ${dirty}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, dirty ${dirty}, stars {} cooling {:.2}, holds '{}' {}/{}, near cars {near_cars} still {still_cars}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
                 w.clock.day,
                 w.clock.hour,
                 w.me.at.x,

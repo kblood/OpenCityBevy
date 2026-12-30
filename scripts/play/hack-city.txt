@@ -2,7 +2,8 @@
 # 152.24, 252.68; the lamp at 158.59, 268.43), both in reach from the pavement at 152.24, 260.28. The crossing is held green along the
 # street, then all red in turn; the lamps of the block go out and come back on after three minutes. Then the bank's cash machine gives
 # dirty money. `state` prints the dirty money before and after the cash.
-# Expect: the crossing holds (state shows the lights held); the lamps are dark in the picture and lit again after about 3 minutes;
+# Expect: the crossing holds (state shows the lights held); all red stops the cross traffic (near cars still, most of them) for about
+# 20 s and the traffic goes on after, with no jam (still falls back); the lamps are dark in the picture and lit again after about 3 minutes;
 # dirty money goes from 200 to 500; no FAILED line in the log.
 #   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city.txt --draw --size 960x540 --out test-results/hack-city
 # Look at: the pavement, the crossing's lights, the lamp lit and dark, the cash machine.
@@ -39,6 +40,26 @@ shot 03-crossing-held
 wait 10
 state
 shot 04-still-held
+# All red: the cross traffic stands still for the hold's twenty seconds, then goes on, and nobody jams after.
+tap escape
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose traffic lights: all red
+solve
+wait 2
+state
+shot 05-all-red
+wait 12
+state
+shot 06-all-red-held
+wait 20
+state
+wait 30
+state
+shot 07-after-red
 tap escape
 wait 0.5
 tap t
@@ -49,12 +70,12 @@ choose street lamps, this block: lights out
 solve
 wait 2
 state
-shot 05-lamps-out
+shot 08-lamps-out
 wait 60
-shot 06-dark
+shot 09-dark
 wait 130
 state
-shot 07-lamps-back
+shot 10-lamps-back
 place 87.02 140.37 0
 wait 2
 state
@@ -66,4 +87,4 @@ choose cash machine: take the cash
 solve
 wait 2
 state
-shot 08-cash-taken
+shot 11-cash-taken
