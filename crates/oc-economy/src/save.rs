@@ -112,8 +112,10 @@ impl SaveFile {
         format!("{} · {} · {missions} · {} h {:02} m", self.place, money::dollars(self.cash), minutes / 60, minutes % 60)
     }
 }
+/// How far from the middle of Port Wren anybody can come. The town across the bay ends at 2,760 m.
+const FARTHEST: f32 = 4000.0;
 fn in_world(p: Vec3) -> bool {
-    p.is_finite() && p.x.abs() < 2000.0 && p.z.abs() < 2000.0 && (-20.0..500.0).contains(&p.y)
+    p.is_finite() && p.x.abs() < FARTHEST && p.z.abs() < FARTHEST && (-20.0..500.0).contains(&p.y)
 }
 
 /// Who writes into which folder. There is one list for the whole game, because the menus have a [`Store`] of their own.

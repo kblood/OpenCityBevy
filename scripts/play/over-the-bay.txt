@@ -13,9 +13,9 @@ shot 02-mole
 board pelican_seaplane 30
 shot 03-aboard
 reach 20 fly out over the bay
-fly 1250 60 -34 100
+fly 1250 27 -34 100
 shot 04-over-the-bay
-land 1400 -34 90
+land 1150 -34 90
 shot 05-landed
 taxi 1850 -34 25 10
 reach 20 walk up to dorrit

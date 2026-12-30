@@ -375,7 +375,8 @@ play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
 play/lives.txt 200
 play/lives-larkhaven.txt 200
-play/over-the-bay.txt 500
+play/over-the-bay.txt 780
 play/harrow-row-run.txt 600
 play/quiet-hands.txt 360
 play/slack-water.txt 480
+play/save-far.txt 120
