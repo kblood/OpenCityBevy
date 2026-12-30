@@ -34,6 +34,8 @@ pub const SNOWS: [&str; 3] = ["Off", "Rare", "Winter"];
 pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 /// How many people and cars there are: as many as goes with the quality, as many as at High, or as few as at Low.
 pub const STREETS: [&str; 3] = ["Automatic", "Full", "Fewer"];
+/// What a DualSense's adaptive triggers do: nothing, a softer push and no kick, or the full effect. docs/DUALSENSE.md says what each is.
+pub const ADAPTIVE: [&str; 3] = ["Off", "Light", "Full"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
@@ -75,6 +77,12 @@ pub struct Settings {
     pub invert: bool,
     /// The pad shakes in crashes, when hurt and when shooting.
     pub rumble: bool,
+    /// Index into [`ADAPTIVE`]: the triggers of a DualSense push back with the gun, the pedals and the engine.
+    pub adaptive: usize,
+    /// The DualSense's light bar and player lights show the police and the normal colour. Off hands them back to the pad.
+    pub controller_light: bool,
+    /// "Controller feel", 0 to 10 (0 to 100 per cent): scales the pad's motors and trigger effects, all of them.
+    pub feel: u8,
     /// One press starts running, aiming or crouching, and the next ends it; otherwise the key is held.
     pub toggle_run: bool,
     pub toggle_aim: bool,
@@ -146,6 +154,9 @@ impl Default for Settings {
             dead: 4,
             invert: false,
             rumble: true,
+            adaptive: 1,
+            controller_light: true,
+            feel: 10,
             locks: 0,
             toggle_run: false,
             toggle_aim: false,

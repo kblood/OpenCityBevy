@@ -1,0 +1,90 @@
+# Walking through the finished house on Cellar Street: the build is bought, started and carried through the day here, then the
+# player goes from the pavement, in at the front door, the hall and a back room. Self-contained: it does the whole build itself.
+# `hour` is the debug step that moves the clock on; the hours it skips count as work, as after a night's sleep (ten working hours).
+#   node scripts/smoke.mjs --play scripts/play/build-house.txt --out test-results/build-house
+# Sign of Cellar Street at (54.8, 234.8); the plot's front door at (36, 228.6).
+title off
+tap backspace
+guard
+weather clear
+hour 7.5
+wait 2
+
+# ---- buy the plot, a small shell and a flat roof, and start the work
+place 50 228 0
+wait 2
+walk 52 233
+turn 57 0.1
+reads 20 E  BUY CELLAR STREET PLOT
+cash 5000
+tap e
+wait 0.3
+choose Buy the plot
+reads 2 Yours: Cellar Street plot
+tap enter
+reads 3 Yours: Cellar Street plot
+# Off the plot, so that it can be cleared (nobody may stand on it or see it): the menu closes, the player walks 6.7 m east of the sign,
+# turns away for two seconds, turns back and shoots the plot. Then back to the sign to build from it.
+tap backspace
+walk 61.5 231.5
+turn 90
+wait 2
+turn -90
+walk 52 233
+turn 57 0.1
+wait 2
+shot 02-the-plot-cleared
+tap e
+wait 0.3
+choose A small shell
+tap enter
+wait 0.3
+choose A flat roof
+tap enter
+wait 0.3
+choose Start the work
+reads 2 The work starts
+tap enter
+reads 3 The work starts on Cellar Street plot
+tap backspace
+
+# ---- the day's work, an hour at a time, until the house is standing
+hour 8.5
+wait 1
+hour 9.5
+wait 1
+hour 10.5
+wait 1
+hour 11.5
+wait 1
+hour 12.5
+wait 1
+hour 13.5
+wait 1
+hour 14.5
+wait 1
+hour 15.5
+wait 1
+hour 16.5
+wait 1
+hour 17.5
+wait 1
+hour 18.5
+wait 60
+
+# ---- from the pavement, at the door
+place 36 234 0
+wait 2
+walk 36 230
+turn 180 0.1
+shot 01-the-front
+walk 36 228.6
+shot 02-at-the-door
+
+# ---- in, and along the hall
+walk 36 221
+turn 0 0.1
+wait 1
+shot 03-the-hall
+walk 36 219
+shot 04-the-back-room

@@ -585,7 +585,8 @@ fn stop_at(
     let hooks = unit.job.filter(|_| unit.kind.need == Need::Tow && !unit.waits).map(|j| flat(j.at));
     let tows = unit.job.filter(|_| hooks.is_some()).and_then(|j| r.car(j.who));
     let usable = |car: &Plan| {
-        r.danger.at(car.at).is_none()
+        !r.held.holds(car.at)
+            && r.danger.at(car.at).is_none()
             && hooks.is_none_or(|q| car.at.distance(q) < TOWS - 1.0)
             // Not on somebody who lies or kneels there.
             && r.folk.iter().all(|f| !f.dead && !r.asked(f.who) || !car.holds(flat(f.at), 0.6))

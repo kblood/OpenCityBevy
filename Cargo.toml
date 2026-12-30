@@ -54,6 +54,8 @@ oc-errands = { path = "crates/oc-errands", features = ["game"] }
 oc-fuel = { path = "crates/oc-fuel", features = ["game"] }
 oc-cash = { path = "crates/oc-cash", features = ["game"] }
 oc-net = { path = "crates/oc-net" }
+oc-laundry = { path = "crates/oc-laundry", features = ["game"] }
+oc-build = { path = "crates/oc-build", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
 oc-birds = { path = "crates/oc-birds", features = ["game"] }
 oc-bodywork = { path = "crates/oc-bodywork", features = ["game"] }
@@ -73,6 +75,7 @@ oc-zoo = { path = "crates/oc-zoo", features = ["game"] }
 oc-interiors = { path = "crates/oc-interiors" }
 oc-farm = { path = "crates/oc-farm", features = ["game"] }
 oc-scenes = { path = "crates/oc-scenes", features = ["game"] }
+oc-dualsense = { path = "crates/oc-dualsense" }
 
 [workspace.lints.clippy]
 # Bevy systems take what they need as arguments, and `chunks_exact(4)` reads better than `as_chunks::<4>().0`.
@@ -83,7 +86,7 @@ chunks_exact_to_as_chunks = "allow"
 [package]
 name = "opencity-bevy"
 description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
-version = "0.5.84" # 0.<milestone>.<build>, see docs/ROADMAP.md
+version = "0.5.85" # 0.<milestone>.<build>, see docs/ROADMAP.md
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -137,6 +140,8 @@ oc-errands.workspace = true
 oc-cycling.workspace = true
 oc-fuel.workspace = true
 oc-cash.workspace = true
+oc-laundry.workspace = true
+oc-build.workspace = true
 oc-army.workspace = true
 oc-birds.workspace = true
 oc-bodywork.workspace = true
@@ -167,6 +172,8 @@ winit = { version = "0.30", default-features = false }
 # The wire for co-op. A browser game plays alone.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oc-net = { workspace = true, features = ["wire"] }
+# The DualSense over HID: native only, never in the web build.
+oc-dualsense = { workspace = true, features = ["hid"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgl2", "web"] }

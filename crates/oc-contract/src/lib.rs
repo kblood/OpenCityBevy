@@ -37,6 +37,17 @@ pub struct Town {
     pub folder: PathBuf,
 }
 
+/// The grounds `[min x, min z, max x, max z]` whose filling is taken out of the town, because a plot there is built. Build writes it
+/// when it clears a plot and when it puts one back. Whoever picks a place to park or to stand keeps off it: see [`Cleared::holds`].
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Cleared(pub Vec<[f32; 4]>);
+impl Cleared {
+    /// Whether a place (`x`, `z` on the ground) lies on one of the cleared grounds.
+    pub fn holds(&self, place: Vec2) -> bool {
+        self.0.iter().any(|g| (g[0]..=g[2]).contains(&place.x) && (g[1]..=g[3]).contains(&place.y))
+    }
+}
+
 /// Game time. Core counts `seconds` and `dt`; the day-and-weather system owns `day` and `hour`.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Clock {
@@ -229,6 +240,12 @@ pub struct Wanted {
     pub cooling: f32,
 }
 
+/// Written by the DualSense glue each frame: a DualSense is plugged in and takes the motors itself, so the other rumble stays quiet.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DualSense {
+    pub connected: bool,
+}
+
 /// Written by the economy, in whole dollars, and by the cash machines. Others send [`Pay`].
 #[derive(Resource, Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Wallet {
@@ -238,6 +255,9 @@ pub struct Wallet {
     pub account: i64,
     /// What the account has paid since the economy last told the player.
     pub drawn: i64,
+    /// Dirty money: what crimes paid, in the purse. The laundry (`oc-laundry`) owns the rules for it. Kept out of `funds()`.
+    #[serde(default)]
+    pub dirty: i64,
 }
 impl Wallet {
     /// What a shop, a station or a cab can be paid with.
@@ -1304,6 +1324,21 @@ pub struct Trod {
     pub age: f32,
 }
 
+/// Dirty money that a crime pays: it goes into the dirty purse (`Wallet.dirty`), where no shop takes it. **Answered by oc-laundry.** The
+/// play script sends it as `dirty <amount>`.
+#[derive(Message, Clone, Debug)]
+pub struct Dirty {
+    pub amount: i64,
+    pub why: String,
+}
+
+/// Heat put on the criminal place that is hottest already, as a crime or a neighbour's complaint does. **Answered by oc-laundry.** The
+/// play script sends it as `heat <amount>`; the rules then decide what the heat brings (a letter, a watch, a warrant, a raid).
+#[derive(Message, Clone, Debug)]
+pub struct Heat {
+    pub amount: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1333,7 +1368,7 @@ mod tests {
 
     #[test]
     fn cash_goes_first_and_the_account_pays_the_rest() {
-        let mut w = Wallet { cash: 100, account: 50, drawn: 0 };
+        let mut w = Wallet { cash: 100, account: 50, drawn: 0, dirty: 0 };
         assert!(!w.spend(151) && !w.spend(-5) && w.funds() == 150);
         assert!(w.spend(80) && (w.cash, w.account, w.drawn) == (20, 50, 0));
         assert!(w.spend(30) && (w.cash, w.account, w.drawn) == (0, 40, 10));
@@ -1503,5 +1538,45 @@ mod tests {
         // Against the wind, across it, and too far off.
         assert_eq!([smells(0.0, -5.0), smells(20.0, 0.0), smells(0.0, 61.0)], [0.0; 3]);
         assert_eq!(Hunt::default().smells(Vec2::ZERO, Vec2::Y), 0.0);
+    }
+}
+
+/// What the world did to a courier's bag: it arrived at its front, lies on the ground where the courier was knocked down, was picked up
+/// by the player, or a stranger got away with it. **Answered by oc-laundry** (`Laundry::deliver`, `drop_bag`, `pick_up`, `lose_bag`).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BagAction {
+    pub bag: u32,
+    pub what: BagWhat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BagWhat {
+    Delivered,
+    Ground,
+    PickedUp,
+    Lost,
+}
+
+/// After a raid, the officers inside have found dirty money on the player: they are to arrest them. **Laundry writes it** (once per
+/// raid); **oc-police answers** by making the player wanted for one star, which its officers arrest on sight as on any arrest.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrestWish {
+    pub officer: Entity,
+    pub who: Entity,
+}
+
+#[cfg(test)]
+mod cleared_tests {
+    use super::*;
+
+    #[test]
+    fn a_place_on_a_cleared_ground_is_held_and_one_off_it_is_not() {
+        let none = Cleared::default();
+        assert!(!none.holds(Vec2::new(30.0, 220.0)), "nothing is held without a cleared ground");
+        let held = Cleared(vec![[16.0, 206.0, 56.0, 236.0]]);
+        assert!(held.holds(Vec2::new(30.0, 220.0)), "inside");
+        assert!(held.holds(Vec2::new(16.0, 236.0)), "on the edge counts as on it");
+        assert!(!held.holds(Vec2::new(60.0, 220.0)), "off the east side");
+        assert!(!held.holds(Vec2::new(30.0, 205.0)), "off the south side");
     }
 }

@@ -40,7 +40,7 @@ const WOOD: u32 = 0x7a5130;
 const GROWN: f32 = 1.15;
 
 /// Every id [`prop`] knows a shape of its own for.
-pub const IDS: [&str; 35] = [
+pub const IDS: [&str; 36] = [
     "kestrel",
     "pipit",
     "morrow",
@@ -57,6 +57,7 @@ pub const IDS: [&str; 35] = [
     "baton",
     "phone",
     "notes",
+    "bag",
     "hammer",
     "golf",
     "sawnoff",
@@ -366,6 +367,13 @@ pub fn prop(id: &str) -> Option<Prop> {
             s.0.cube(v(0.0, 0.020, 0.020), v(0.014, 0.066, 0.135), Skin::on(HIPS), 0x17181c);
             s.0.plate(v(0.0085, 0.020, 0.020), v(0.0, 0.0, -0.058), v(0.0, 0.026, 0.0), Skin::on(HIPS), 0x9fd0e0);
             s.done(Hold::Small, Vec3::ZERO, 0.0, v(0.0, 0.0, 0.08))
+        }
+        "bag" => {
+            s.0.cube(v(0.0, 0.085, 0.0), v(0.340, 0.170, 0.250), Skin::on(HIPS), 0x2e3a2c);
+            s.0.cube(v(0.0, 0.190, 0.0), v(0.250, 0.060, 0.200), Skin::on(HIPS), 0x3d4d3a);
+            s.0.cube(v(0.0, 0.230, 0.0), v(0.120, 0.050, 0.120), Skin::on(HIPS), 0x3d4d3a);
+            s.0.cube(v(0.0, 0.212, 0.0), v(0.130, 0.020, 0.130), Skin::on(HIPS), 0xc9b27a);
+            s.done(Hold::Small, Vec3::ZERO, 0.0, Vec3::ZERO)
         }
         "notes" => {
             s.0.cube(v(0.0, 0.045, 0.0), v(0.210, 0.090, 0.110), Skin::on(HIPS), 0x5f9a5a);

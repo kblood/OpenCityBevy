@@ -21,7 +21,7 @@ pub(super) fn key(installs: &Installs, number: u8, name: &str) -> String {
 
 pub(super) fn of(parts: &SaveParts, name: &str) -> Wallet {
     let (cash, account) = all(parts).get(name).copied().unwrap_or((NEW_PURSE, 0));
-    Wallet { cash, account, drawn: 0 }
+    Wallet { cash, account, ..Default::default() }
 }
 
 /// The purses as the host has them.

@@ -3,10 +3,12 @@
 
 use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
-    canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
+    canvas::{AMBER, Area, Canvas, DARK, DIM, DIRTY, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
     party::{self, Field, GIFTS, Party, PartyOrder, PartyState},
-    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{
+        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES,
+    },
     view::{EDGED, Icon, Mark, Search, draw_arrow, draw_friend, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
 };
 use glam::Vec2;
@@ -182,6 +184,9 @@ enum Set {
     Dead,
     Invert,
     Rumble,
+    Adaptive,
+    ControllerLight,
+    Feel,
     ToggleRun,
     ToggleAim,
     ToggleCrouch,
@@ -203,7 +208,7 @@ enum Set {
     Snow,
     Replays,
 }
-const SETS: [Set; 38] = [
+const SETS: [Set; 41] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -222,6 +227,9 @@ const SETS: [Set; 38] = [
     Set::Dead,
     Set::Invert,
     Set::Rumble,
+    Set::Adaptive,
+    Set::ControllerLight,
+    Set::Feel,
     Set::ToggleRun,
     Set::ToggleAim,
     Set::ToggleCrouch,
@@ -247,7 +255,9 @@ fn section(set: Set) -> Section {
     use Set::*;
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
-        Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch | Locks => Section::Hands,
+        Mouse | Stick | Dead | Invert | Rumble | Adaptive | ControllerLight | ToggleRun | ToggleAim | ToggleCrouch | Locks => {
+            Section::Hands
+        }
         Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
         | Replays => Section::Comfort,
         _ => Section::Picture,
@@ -306,6 +316,8 @@ pub struct Sheet {
     pub title: String,
     /// The player's money, in shops.
     pub cash: String,
+    /// Dirty money, in its own colour beside the cash.
+    pub dirty: String,
     pub rows: Vec<Row>,
     pub chosen: usize,
     /// On the controls page: the keys or the pad column is picked.
@@ -768,6 +780,7 @@ impl Pages {
         Some(Sheet {
             title: title.into(),
             cash: String::new(),
+            dirty: String::new(),
             rows: items.iter().map(|i| self.row(page, *i, desk)).collect(),
             chosen,
             column: (page == Page::Controls && matches!(items.get(chosen), Some(Item::Bind(_)))).then_some(self.column),
@@ -1093,6 +1106,9 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Dead => ("Stick dead zone", String::new(), Some((s.dead - 1) as f32 / 9.0)),
         Set::Invert => ("Look up is down", on(s.invert), None),
         Set::Rumble => ("Gamepad shakes", on(s.rumble), None),
+        Set::Adaptive => ("Adaptive triggers", ADAPTIVE[s.adaptive].into(), None),
+        Set::ControllerLight => ("Controller light", on(s.controller_light), None),
+        Set::Feel => ("Controller feel", String::new(), Some(s.feel as f32 / 10.0)),
         Set::ToggleRun => ("Run", toggle(s.toggle_run), None),
         Set::ToggleAim => ("Aim", toggle(s.toggle_aim), None),
         Set::ToggleCrouch => ("Crouch", toggle(s.toggle_crouch), None),
@@ -1160,6 +1176,9 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Dead => slide(&mut s.dead, step, 1, 10),
         Set::Invert => flip(&mut s.invert, step),
         Set::Rumble => flip(&mut s.rumble, step),
+        Set::Adaptive => pick(&mut s.adaptive, step, ADAPTIVE.len()),
+        Set::ControllerLight => flip(&mut s.controller_light, step),
+        Set::Feel => slide(&mut s.feel, step, 0, 10),
         Set::ToggleRun => flip(&mut s.toggle_run, step),
         Set::ToggleAim => flip(&mut s.toggle_aim, step),
         Set::ToggleCrouch => flip(&mut s.toggle_crouch, step),
@@ -1358,13 +1377,18 @@ impl Sheet {
             c.picture(area.x, area.y, m);
         }
         if !self.title.is_empty() {
-            let room = p.title.w - if self.cash.is_empty() { 2 } else { width(&self.cash) + 10 };
+            let money = width(&self.cash) + if self.dirty.is_empty() { 0 } else { width(&self.dirty) + 6 };
+            let room = p.title.w - if self.cash.is_empty() { 2 } else { money + 10 };
             let size = if width(&self.title) * 2 <= room { 2 } else { 1 };
             c.text(p.title.x + 2, p.title.y, &cut(&self.title, room), size, AMBER);
             c.rect(Area::new(p.title.x, p.title.y + p.title.h - 1, p.title.w, 1), FAINT);
         }
         if !self.cash.is_empty() {
-            c.text(p.title.x + p.title.w - 2 - width(&self.cash), p.title.y + 3, &self.cash, 1, WHITE);
+            let at = p.title.x + p.title.w - 2 - width(&self.cash);
+            c.text(at, p.title.y + 3, &self.cash, 1, WHITE);
+            if !self.dirty.is_empty() {
+                c.text(at - 6 - width(&self.dirty), p.title.y + 3, &self.dirty, 1, DIRTY);
+            }
         }
         if let Some(picture) = &self.picture {
             c.frame(Area::new(p.picture.x - 1, p.picture.y - 1, p.picture.w + 2, p.picture.h + 2), FAINT);

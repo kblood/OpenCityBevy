@@ -126,7 +126,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         )),
         vitals: Some(Vitals { health: 64, armour: 45, flash: false }),
         stars: Stars { lit: 3, dark: false, grey: false, eye: Some(7), seen: false },
-        money: Money { cash: dollars(1_234_567), change: "+$250".into(), gain: true },
+        money: Money { cash: dollars(1_234_567), dirty: String::new(), change: "+$250".into(), gain: true },
         gun: Gun { name: "Halberd pump shotgun".into(), count: "8 / 120".into(), warn: false },
         sought: SoughtShown {
             signs: vec![("Red Mote Hatch".into(), true), ("Orange top".into(), false), ("Blue trousers".into(), true)],
@@ -1680,7 +1680,7 @@ fn notices_and_lines_take_turns() {
     assert_eq!(f.money().change, "");
     f.cash(1300);
     f.cash(1250);
-    assert_eq!(f.money(), Money { cash: "$1,250".into(), change: "+$1,150".into(), gain: true });
+    assert_eq!(f.money(), Money { cash: "$1,250".into(), dirty: String::new(), change: "+$1,150".into(), gain: true });
     assert_eq!((dollars(-1234567), clock(64.2)), ("-$1,234,567".into(), "1:05".into()));
 }
 

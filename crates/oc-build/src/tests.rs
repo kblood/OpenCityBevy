@@ -1,0 +1,215 @@
+//! Shapes and the walk: every allowed build can be reached from the pavement, door by door, into every place it has. The outside and the
+//! inside are walked as two halves that meet at the front door; `full_product_on_the_roomiest_plot` walks every combination at once,
+//! and is ignored by default because it takes minutes in a debug build.
+
+use crate::plots::PLOTS;
+use crate::shape::{CLIMB, DOOR_H, Role, Shape, Tag, shape, walk};
+use crate::shells::{Build, Roof, Shell, Use, Walls, allowed, garage_places, shell_fits};
+
+const ROOMY: &str = "fuel-row";
+
+fn plot(id: &str) -> crate::plots::Plot {
+    *PLOTS.iter().find(|p| p.id == id).unwrap()
+}
+
+/// The places one cannot reach from the pavement, for this build on this plot. Empty when all can be reached.
+fn unreached(id: &str, build: &Build) -> Vec<String> {
+    let p = plot(id);
+    let s = shape(&p, build);
+    let w = walk(&p, &s, [0.0, -p.deep / 2.0 - 0.5]);
+    s.places
+        .iter()
+        .filter(|pl| !w.reaches(pl.u, pl.v, pl.storey))
+        .map(|pl| format!("{id}: {} (storey {}) for {:?}", pl.name, pl.storey, build))
+        .collect()
+}
+
+fn roofed(shell: Shell) -> Build {
+    Build { shell: Some(shell), roof: Some(Roof::Flat), ..Build::default() }
+}
+
+#[test]
+fn every_allowed_outside_reaches_every_place() {
+    // Outside and storeys: the walls, the garages, the workshop or the pool, and the storeys above. No fittings, so the rooms are bare.
+    let mut faults = Vec::new();
+    let mut checked = 0;
+    for p in PLOTS {
+        for shell in Shell::ALL.into_iter().filter(|s| shell_fits(&p, *s)) {
+            for floors in 0..=2 {
+                // Each garage slot is built the same way, so the ends stand for the middle; the full product is the ignored test below.
+                let mut slots = vec![0, garage_places(&p)];
+                slots.dedup();
+                for garages in slots {
+                    for (workshop, pool) in [(false, false), (true, false), (false, true)] {
+                        for bits in 0..8u8 {
+                            let walls = Walls { left: bits & 1 != 0, right: bits & 2 != 0, back: bits & 4 != 0 };
+                            let roof = if bits % 2 == 0 { Roof::Flat } else { Roof::Pitched };
+                            let b = Build { floors, garages, workshop, pool, walls, roof: Some(roof), ..roofed(shell) };
+                            if !allowed(&p, &b) {
+                                continue;
+                            }
+                            checked += 1;
+                            faults.extend(unreached(p.id, &b));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 1000, "only {checked} builds were walked");
+    assert!(faults.is_empty(), "{} places not reached:\n{}", faults.len(), faults[..faults.len().min(20)].join("\n"));
+}
+
+#[test]
+fn every_allowed_inside_reaches_every_room_and_fitting() {
+    // The inside, on the roomiest plot: each storey count with each use and each store room, with the roof on.
+    let mut faults = Vec::new();
+    let mut checked = 0;
+    for shell in Shell::ALL {
+        for floors in 0..=2 {
+            for fitting in [None, Some(Use::Home), Some(Use::Shop), Some(Use::Club)] {
+                for store in [false, true] {
+                    let b = Build { floors, fitting, store, ..roofed(shell) };
+                    if !allowed(&plot(ROOMY), &b) {
+                        continue;
+                    }
+                    checked += 1;
+                    faults.extend(unreached(ROOMY, &b));
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 3 * 3 * 6, "every shell, storey count, fitting and store room that the rules allow");
+    assert!(faults.is_empty(), "{} places not reached:\n{}", faults.len(), faults[..faults.len().min(20)].join("\n"));
+}
+
+#[test]
+#[ignore]
+fn full_product_on_the_roomiest_plot() {
+    let mut faults = Vec::new();
+    let p = plot(ROOMY);
+    for shell in Shell::ALL {
+        for floors in 0..=2 {
+            for garages in 0..=garage_places(&p) {
+                for (workshop, pool) in [(false, false), (true, false), (false, true)] {
+                    for bits in 0..8u8 {
+                        for fitting in [None, Some(Use::Home), Some(Use::Shop), Some(Use::Club)] {
+                            for store in [false, true] {
+                                let walls = Walls { left: bits & 1 != 0, right: bits & 2 != 0, back: bits & 4 != 0 };
+                                let b = Build { floors, garages, workshop, pool, walls, fitting, store, ..roofed(shell) };
+                                if allowed(&p, &b) {
+                                    faults.extend(unreached(ROOMY, &b));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{} places not reached:\n{}", faults.len(), faults[..faults.len().min(20)].join("\n"));
+}
+
+#[test]
+fn every_door_is_open_under_its_lintel() {
+    for p in PLOTS {
+        for shell in Shell::ALL.into_iter().filter(|s| shell_fits(&p, *s)) {
+            let b = Build { floors: 2, fitting: Some(Use::Home), store: false, garages: 0, ..roofed(shell) };
+            let s = shape(&p, &b);
+            for door in s.parts().filter(|x| x.role == Role::Door) {
+                for wall in s.parts().filter(|x| x.role == Role::Wall) {
+                    let over = |a: f32, b: f32, c: f32, d: f32| a < d && c < b;
+                    let touches_u = over(door.min[0], door.max[0], wall.min[0], wall.max[0]);
+                    let touches_v = over(door.min[2], door.max[2], wall.min[2], wall.max[2]);
+                    let touches_y = door.min[1] < wall.max[1] && wall.min[1] < door.min[1] + DOOR_H - 0.01;
+                    assert!(!(touches_u && touches_v && touches_y), "{}: a wall stands in a doorway at {:?}", p.id, door.min);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn stairs_rise_one_storey_in_steps_one_can_climb() {
+    let p = plot(ROOMY);
+    let s = shape(&p, &Build { floors: 2, ..roofed(Shell::M) });
+    for tag in [Tag::Stairs(0), Tag::Stairs(1)] {
+        let mut tops: Vec<f32> = s.pieces.iter().filter(|x| x.tag == tag).map(|x| x.part.max[1]).collect();
+        assert_eq!(tops.len(), crate::shape::STEPS, "{tag:?}");
+        tops.sort_by(f32::total_cmp);
+        for pair in tops.windows(2) {
+            assert!(pair[1] - pair[0] <= CLIMB + 1e-4, "a step of {} m is too high", pair[1] - pair[0]);
+        }
+    }
+    let top = s.pieces.iter().filter(|x| x.tag == Tag::Stairs(0)).map(|x| x.part.max[1]).fold(0.0, f32::max);
+    assert!((top - crate::shape::STOREY).abs() < 1e-3, "the first flight ends at the first storey, {top}");
+}
+
+#[test]
+fn what_a_build_holds_matches_what_it_offers() {
+    let p = plot(ROOMY);
+    let cases = [
+        (Build { fitting: Some(Use::Home), ..roofed(Shell::S) }, "bed", true),
+        (Build { fitting: Some(Use::Shop), ..roofed(Shell::S) }, "counter", true),
+        (Build { fitting: Some(Use::Club), ..roofed(Shell::S) }, "bar", true),
+        (Build { fitting: Some(Use::Shop), store: true, ..roofed(Shell::S) }, "store room", true),
+        (Build { fitting: Some(Use::Home), ..roofed(Shell::S) }, "counter", false),
+        (roofed(Shell::S), "bed", false),
+    ];
+    for (b, name, want) in cases {
+        let s: Shape = shape(&p, &b);
+        assert_eq!(s.place(name).is_some(), want, "{name} for {b:?}");
+    }
+    let b = Build { garages: 3, ..roofed(Shell::S) };
+    let s = shape(&p, &b);
+    assert_eq!(
+        s.pieces.iter().filter_map(|x| if let Tag::Garage(i) = x.tag { Some(i) } else { None }).max(),
+        Some(2),
+        "three garage places, the third one is number 3"
+    );
+    assert!(s.places.iter().filter(|x| x.name.starts_with("garage")).count() == 3);
+}
+
+#[test]
+fn the_build_is_made_of_what_it_says() {
+    let p = plot(ROOMY);
+    let b = Build { floors: 1, walls: Walls { left: true, right: false, back: true }, workshop: true, ..roofed(Shell::M) };
+    let s = shape(&p, &b);
+    let tags: std::collections::BTreeSet<Tag> = s.pieces.iter().map(|x| x.tag).collect();
+    assert!(tags.contains(&Tag::Ground) && tags.contains(&Tag::Storey(1)) && tags.contains(&Tag::Stairs(0)));
+    assert!(!tags.contains(&Tag::Storey(2)) && !tags.contains(&Tag::Stairs(1)));
+    assert!(tags.contains(&Tag::Side(0)) && tags.contains(&Tag::Side(2)) && !tags.contains(&Tag::Side(1)));
+    assert!(tags.contains(&Tag::Workshop) && tags.contains(&Tag::Roof));
+}
+
+#[test]
+fn the_front_of_the_house_faces_the_road() {
+    // Every plot's front door is on the road side of the house, between its side walls, and no box of the house lies past the front edge.
+    for p in PLOTS {
+        let s = shape(&p, &roofed(Shell::S));
+        let door = s.place("front door").unwrap();
+        assert!(door.v < -p.deep / 2.0 + crate::plots::SETBACK, "{}", p.id);
+        for part in s.parts().filter(|x| x.role != Role::Roof) {
+            assert!(part.min[2] >= -p.deep / 2.0 + crate::plots::SETBACK - 0.05 - 1e-3, "{} has a house box in the front band", p.id);
+        }
+    }
+}
+
+#[test]
+fn a_roof_is_the_last_thing_and_the_roof_kind_does_not_change_the_walk() {
+    let p = plot(ROOMY);
+    let flat = shape(&p, &Build { roof: Some(Roof::Flat), ..roofed(Shell::S) });
+    let pitched = shape(&p, &Build { roof: Some(Roof::Pitched), ..roofed(Shell::S) });
+    let a = walk(&p, &flat, [0.0, -p.deep / 2.0 - 0.5]);
+    let b = walk(&p, &pitched, [0.0, -p.deep / 2.0 - 0.5]);
+    assert_eq!(a.reached_cells(), b.reached_cells());
+    assert!(pitched.pieces.iter().filter(|x| x.tag == Tag::Roof).count() > flat.pieces.iter().filter(|x| x.tag == Tag::Roof).count());
+}
+
+#[test]
+fn a_plot_without_a_roof_is_walked_the_same_way_as_a_finished_one() {
+    let p = plot(ROOMY);
+    let bare = shape(&p, &Build { shell: Some(Shell::S), ..Build::default() });
+    let w = walk(&p, &bare, [0.0, -p.deep / 2.0 - 0.5]);
+    assert!(w.reaches(0.0, -p.deep / 2.0 + crate::plots::SETBACK - 1.0, 0), "the bare shell has its door reached from the pavement");
+}

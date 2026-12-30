@@ -138,7 +138,7 @@
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - in a script that is one of two playing together: `say words`, `told word [s]` (waits until the other has said it) and `friend ..` (`play/coop.rs`)
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`,
-//!   `cash n` (so much more), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
+//!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `heat n` (so much heat on the hottest criminal place; the rules bring the rest), `hideout clear <id>` (the player has cleared that hideout; its place can be taken over), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
 //!   `air-visitor model air|ground|parked` (sets up an aircraft for a side picture), `air-visitor off` (clears it),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
@@ -506,7 +506,7 @@ struct Hands {
 }
 
 #[derive(Resource)]
-struct Play {
+pub(crate) struct Play {
     steps: VecDeque<String>,
     t: f32,
     first: bool,
@@ -1785,6 +1785,8 @@ struct Send<'w> {
     sky: MessageWriter<'w, SkyOrder>,
     give: MessageWriter<'w, GiveWeapon>,
     pay: MessageWriter<'w, Pay>,
+    dirty: MessageWriter<'w, Dirty>,
+    heat: MessageWriter<'w, Heat>,
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     calm: MessageWriter<'w, oc_police::wants::ClearStars>,
     hurt: MessageWriter<'w, Hurt>,
@@ -3626,6 +3628,29 @@ fn act(
             send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
             done = Some(true);
         }
+        "dirty" => {
+            // Dirty money as a crime pays it: into the purse, where no shop takes it.
+            send.dirty.write(Dirty { amount: number(1, 0.0) as i64, why: "script".into() });
+            done = Some(true);
+        }
+        "hideout" => {
+            // `hideout clear <id>`: the player has cleared this hideout. The books hear of it, and its place can be taken over.
+            let hideout = words.get(2).map(|w| w.to_string()).unwrap_or_default();
+            // Through the world: `act` already reads these news (prowl), so a second writer here would conflict with it.
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                world.write_message(oc_hideouts::wants::HideoutNews {
+                    hideout,
+                    by: String::new(),
+                    what: oc_hideouts::wants::What::Cleared,
+                });
+            });
+            done = Some(true);
+        }
+        "heat" => {
+            // Heat on the hottest criminal place, as a crime or a complaint puts it: the rules bring the letter, the watch, the warrant or the raid.
+            send.heat.write(Heat { amount: number(1, 0.0) as i64 });
+            done = Some(true);
+        }
         "purse" => {
             let cash = look.wallet.cash;
             done = if cash == number(1, 0.0) as i64 { Some(true) } else { (t > number(2, 5.0)).then_some(false) };
@@ -3891,6 +3916,37 @@ fn finish(play: &mut Play, send: &mut Send) {
 }
 
 /// `side`: the picture follows the script's aircraft or boat crew.
+/// The sources the pad's mixer hears, said in the play's log when one starts or stops: so a play shows that the engine, a passing
+/// lorry and a shot reached the hands. Only the edges are said, not every frame.
+fn mix_lines(play: ResMut<Play>, feel: Res<crate::join::feelmix::Feel>, clock: Res<Clock>, mut was: Local<crate::join::feelmix::Heard>) {
+    let now = feel.heard;
+    let before = *was;
+    let at = clock.seconds;
+    if now.engine != before.engine {
+        play.say(at, if now.engine { "MIX engine on" } else { "MIX engine off" });
+    }
+    if now.passing.is_some() != before.passing.is_some() {
+        match now.passing {
+            Some((right, distance)) => {
+                let side = if right { "right" } else { "left" };
+                play.say(at, format!("MIX passing on the {side} at {distance:.1} m"));
+            }
+            None => play.say(at, "MIX passing gone"),
+        }
+    }
+    for (on, was_on, what) in [
+        (now.shot, before.shot, "MIX shot"),
+        (now.crash, before.crash, "MIX crash"),
+        (now.blast, before.blast, "MIX blast"),
+        (now.thunder, before.thunder, "MIX thunder"),
+    ] {
+        if on && !was_on {
+            play.say(at, what);
+        }
+    }
+    *was = now;
+}
+
 fn look_aside(
     mut play: ResMut<Play>,
     riders: Query<&Rider>,
@@ -4173,6 +4229,7 @@ impl Plugin for PlayPlugin {
                 Update,
                 (
                     look_aside.after(Between::Drive).before(Phase::Contact).run_if(resource_exists::<Game>),
+                    mix_lines.after(crate::join::feelmix::mix).run_if(resource_exists::<Game>),
                     lap("input").after(Phase::Input).before(Between::Begin),
                     lap("think").after(Phase::Think).before(Between::Answer),
                     lap("answer").after(Between::Answer).before(Phase::Move),
