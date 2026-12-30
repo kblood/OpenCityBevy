@@ -197,6 +197,8 @@ impl Door {
             }
             put([0.0, w], [0.0, 0.22], 0.06, 0x8a9296, false);
             put([w - 0.12, w - 0.07], [0.95, 1.05], 0.12, HANDLE, false);
+            // A brass number plate at eye height, on the leaf's upper panel. It carries no digits.
+            put([0.1, 0.32], [h - 0.36, h - 0.2], 0.1, 0xd8c58a, false);
             return all;
         }
         if self.style == Style::Wood {
@@ -340,5 +342,23 @@ mod street_tests {
             let (foot, _) = d.leaves(&Leaf::default())[0];
             assert!((Vec2::new(foot.x, foot.z) - middle).length() <= d.half + 1e-3, "{normal:?}: {foot:?}");
         }
+    }
+
+    /// A shut street door stops a person and a shot at its middle, on any wall.
+    #[test]
+    fn a_shut_street_door_stops_a_person_and_a_shot() {
+        use oc_city::collide::World;
+        let middle = Vec2::new(3.0, 7.0);
+        let d = street(middle, Vec2::X, 0.0, Style::Wood, 0x123456);
+        let world = World::from_boxes(vec![d.solid()]);
+        let mut person = false;
+        world.solids_between(middle - Vec2::splat(1.0), middle + Vec2::splat(1.0), 0.0, 2.0, |b| {
+            person |= b.touches(middle, 0.3);
+        });
+        assert!(person, "a person at the middle of a shut door is not stopped");
+        // A shot fired from 2 m outside at chest height, straight through the middle, travels less than 2 m.
+        let origin = Vec3::new(middle.x + 2.0, 1.0, middle.y);
+        let travelled = world.sweep(origin, -Vec3::X, 5.0, 0.02);
+        assert!(travelled < 2.0, "a shot went through the shut door: {travelled}");
     }
 }
