@@ -40,6 +40,22 @@ pub struct Entrance {
     pub colour: u32,
     /// The homes that go through it.
     pub homes: Vec<u32>,
+    /// The pavement node (of the town) its way ends at, and the corner the way turns at, if any.
+    pub node: usize,
+    pub yard: Vec<Vec2>,
+    /// The ground under the door, metres.
+    pub ground: f32,
+}
+
+impl Entrance {
+    /// The point outside the door, where the walk to it ends.
+    pub fn outside(&self) -> Vec2 {
+        self.at + self.out * YARD
+    }
+    /// The point just inside the door.
+    pub fn inside(&self) -> Vec2 {
+        self.at - self.out * YARD
+    }
 }
 
 /// Whether a point outside a building is free for a door's footprint: no other building, window, shop front, awning, sign, tree,
@@ -48,9 +64,19 @@ pub trait Free {
     fn free(&self, p: Vec2) -> bool;
 }
 
-/// Metres along the pavement from a point outside a wall to the pavement, or None when there is no way within [`WAY_MAX`].
+/// The walk from a point outside a wall to the pavement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Route {
+    /// Metres along the walk.
+    pub metres: f32,
+    /// The pavement node it ends at, and the corner it turns at, if any.
+    pub node: usize,
+    pub yard: Vec<Vec2>,
+}
+
+/// The walk from a point outside a wall to the pavement, or None when there is no way within [`WAY_MAX`].
 pub trait Way {
-    fn metres(&self, from: Vec2) -> Option<f32>;
+    fn route(&self, from: Vec2) -> Option<Route>;
 }
 
 /// A wall of a plot: its outward normal, its midpoint, and half its length.
@@ -125,34 +151,43 @@ pub fn entrances(
     for wall in walls(plot, number) {
         let t = along(wall.out);
         let spots = spots(&wall);
+        // The way is only asked for where the door fits: the first spot that has one is kept with its route.
         let fits_here = |s: f32| {
             let at = wall.mid + t * s;
-            fits(&wall, at, free) && way.metres(at + wall.out * YARD).is_some_and(|m| m <= WAY_MAX)
+            if !fits(&wall, at, free) {
+                return None;
+            }
+            way.route(at + wall.out * YARD).filter(|r| r.metres <= WAY_MAX).map(|r| (at, r))
         };
-        let Some(first) = spots.iter().copied().find(|&s| fits_here(s)) else { continue };
-        let mut at = vec![first];
+        let Some(first) = spots.iter().copied().find_map(fits_here) else { continue };
+        let mut doors = vec![first];
         // Extra doors along a long wall, from the first one outward, each APART from the rest.
         let wanted = ((wall.half * 2.0 / CHUNK).ceil() as usize).clamp(1, homes.len().max(1));
         for &s in &spots {
-            if at.len() >= wanted {
+            if doors.len() >= wanted {
                 break;
             }
-            if at.iter().all(|&a| (s - a).abs() >= APART) && fits_here(s) {
-                at.push(s);
+            if doors.iter().all(|(a, _)| (wall.mid + t * s - *a).length() >= APART)
+                && let Some(found) = fits_here(s)
+            {
+                doors.push(found);
             }
         }
         // Shared out in order: the first door takes the first homes, and so on.
-        let per = homes.len().div_ceil(at.len().max(1)).max(1);
-        return at
-            .iter()
+        let per = homes.len().div_ceil(doors.len().max(1)).max(1);
+        return doors
+            .into_iter()
             .enumerate()
-            .map(|(i, &s)| Entrance {
+            .map(|(i, (at, route))| Entrance {
                 building,
-                at: wall.mid + t * s,
+                at,
                 out: wall.out,
                 style,
                 colour,
                 homes: homes.iter().skip(i * per).take(per).copied().collect(),
+                node: route.node,
+                yard: route.yard,
+                ground: 0.0,
             })
             .collect();
     }
@@ -177,17 +212,26 @@ impl Free for Clear<'_> {
     }
 }
 
-/// A way to the pavement: the nearest pavement node of the town, straight-line, within [`WAY_MAX`].
-struct Pavement<'a>(&'a crate::world::Town);
+/// The walk to the pavement that the game walks: clear of every solid box, to a node of the town's largest network.
+struct Pavement<'a> {
+    solids: &'a oc_city::collide::World,
+    own: &'a [Vec2],
+    reach: &'a [bool],
+}
 impl Way for Pavement<'_> {
-    fn metres(&self, from: Vec2) -> Option<f32> {
-        let near = (0..self.0.node_count()).map(|i| self.0.node_at(i).distance(from)).fold(f32::INFINITY, f32::min);
-        (near <= WAY_MAX).then_some(near)
+    fn route(&self, from: Vec2) -> Option<Route> {
+        let w = crate::world::way_from(self.solids, from, self.own, self.reach)?;
+        Some(Route { metres: w.len, node: w.node, yard: w.yard })
     }
 }
 
 /// The street doors of every home building of both towns: a building is the homes with one footprint. In order of their first home.
-pub fn city_doors(solids: &oc_city::collide::World, towns: &[crate::world::Town], places: &[crate::world::Place]) -> Vec<Entrance> {
+pub fn city_doors(
+    solids: &oc_city::collide::World,
+    towns: &[crate::world::Town],
+    reach: &[Vec<bool>],
+    places: &[crate::world::Place],
+) -> Vec<Entrance> {
     use crate::world::Kind;
     let mut order: Vec<(String, u32)> = Vec::new();
     let mut groups: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
@@ -207,7 +251,14 @@ pub fn city_doors(solids: &oc_city::collide::World, towns: &[crate::world::Town]
         let Some(plot) = place.footprint else { continue };
         let colour = PALETTE[first as usize % PALETTE.len()];
         let style = if place.archetype.contains("apartment") || place.archetype.contains("flat") { Style::Glass } else { Style::Wood };
-        out.extend(entrances(&plot, first, first, homes, style, colour, &Clear(solids), &Pavement(&towns[place.town])));
+        let town = &towns[place.town];
+        let own: Vec<Vec2> = (0..town.node_count()).map(|i| town.node_at(i)).collect();
+        let way = Pavement { solids, own: &own, reach: &reach[place.town] };
+        let mut made = entrances(&plot, first, first, homes, style, colour, &Clear(solids), &way);
+        for e in &mut made {
+            e.ground = solids.ground(e.outside(), 0.3, 0.05);
+        }
+        out.extend(made);
     }
     out
 }
@@ -223,8 +274,8 @@ mod tests {
         }
     }
     impl Way for Open {
-        fn metres(&self, _: Vec2) -> Option<f32> {
-            Some(5.0)
+        fn route(&self, _: Vec2) -> Option<Route> {
+            Some(Route { metres: 5.0, node: 0, yard: Vec::new() })
         }
     }
     struct Blocked<F: Fn(Vec2) -> bool>(F);
@@ -235,8 +286,8 @@ mod tests {
     }
     struct Far(f32);
     impl Way for Far {
-        fn metres(&self, _: Vec2) -> Option<f32> {
-            (self.0 <= WAY_MAX).then_some(self.0)
+        fn route(&self, _: Vec2) -> Option<Route> {
+            Some(Route { metres: self.0, node: 0, yard: Vec::new() })
         }
     }
 
@@ -303,8 +354,8 @@ mod tests {
         // Only the left-hand side has a way: the right-hand wall is refused, and the front is taken with its door slid to the left.
         struct OnlyLeft;
         impl Way for OnlyLeft {
-            fn metres(&self, from: Vec2) -> Option<f32> {
-                (from.x < 0.0).then_some(3.0)
+            fn route(&self, from: Vec2) -> Option<Route> {
+                (from.x < 0.0).then_some(Route { metres: 3.0, node: 0, yard: Vec::new() })
             }
         }
         let e = one(&plot(), &[0], &Open, &OnlyLeft).unwrap();

@@ -68,6 +68,8 @@ pub struct Place {
     pub yard: Vec<Vec2>,
     /// Whether the game draws a door on this house (its interior door), which the way starts from; else the wall's own door.
     pub drawn: bool,
+    /// Homes only: the street door they go through, an index into [`Lives::doors`].
+    pub street: Option<u32>,
 }
 
 /// A lot's footprint: its centre, the way it faces, and its size.
@@ -311,7 +313,7 @@ impl Lives {
                         match drawn_here {
                             Some(d) => {
                                 let out = d.middle + Vec2::new(0.0, d.out);
-                                way_from(&solids, out, own).map(|w| Access {
+                                way_from(&solids, out, own, &[]).map(|w| Access {
                                     door: out,
                                     node: w.node,
                                     yard: w.yard,
@@ -370,6 +372,7 @@ impl Lives {
                 facade: c.facade,
                 yard: access.yard,
                 drawn: access.drawn,
+                street: None,
             });
         }
         for (i, p) in places.iter_mut().enumerate() {
@@ -382,7 +385,18 @@ impl Lives {
             units.extend(std::iter::repeat_n(p.id, p.units.max(1)));
         }
         let seed = towns.iter().fold(0u32, |s, t| s ^ t.seed.rotate_left(13));
-        let doors = crate::entrances::city_doors(&solids, &towns, &places);
+        let doors = crate::entrances::city_doors(&solids, &towns, &reach, &places);
+        // A home's door is its street door: its way and pavement node are the door's.
+        for (i, e) in doors.iter().enumerate() {
+            for &h in &e.homes {
+                let p = &mut places[h as usize];
+                p.door = e.outside();
+                p.node = e.node;
+                p.yard = e.yard.clone();
+                p.drawn = false;
+                p.street = Some(i as u32);
+            }
+        }
         let mut lives = Lives { seed, towns, places, units, unit_start, lists: Vec::new(), dropped, doors };
         lives.lists = (0..lives.places.len()).map(|i| lives.lists_for(i)).collect();
         Ok(lives)
@@ -640,15 +654,16 @@ fn cut_edges(edges: &[Raw], index: &HashMap<usize, usize>) -> Vec<Raw> {
 }
 
 /// A door, the pavement node its way ends at, the corner the way turns at, and the way's length.
-struct Way {
-    node: usize,
-    yard: Vec<Vec2>,
-    len: f32,
+pub(crate) struct Way {
+    pub(crate) node: usize,
+    pub(crate) yard: Vec<Vec2>,
+    pub(crate) len: f32,
 }
 
 /// The way from a door to the pavement: the straight walk to a pavement node, or one with a single corner, the shortest of them,
 /// within [`WAY_MAX`]. Every quarter metre of it is clear of buildings, walls, fences and water, by the solids the walkers use.
-fn way_from(solids: &Solids, out: Vec2, own: &[Vec2]) -> Option<Way> {
+/// `reach` says which of the town's nodes may be the end of a way (empty: all of them).
+pub(crate) fn way_from(solids: &Solids, out: Vec2, own: &[Vec2], reach: &[bool]) -> Option<Way> {
     let clear = |a: Vec2, b: Vec2| {
         let steps = (a.distance(b) / 0.25).ceil().max(1.0) as usize;
         (0..=steps).all(|i| {
@@ -661,7 +676,7 @@ fn way_from(solids: &Solids, out: Vec2, own: &[Vec2]) -> Option<Way> {
     }
     let mut best: Option<Way> = None;
     for (node, &n) in own.iter().enumerate() {
-        if out.distance(n) > WAY_MAX {
+        if out.distance(n) > WAY_MAX || !reach.get(node).copied().unwrap_or(true) {
             continue;
         }
         let mut options = Vec::new();
@@ -692,7 +707,7 @@ fn wall_way(solids: &Solids, own: &[Vec2], plot: Plot) -> Option<Access> {
     let mut best: Option<Access> = None;
     for (normal, half) in [(right, hw), (-right, hw), (forward, hd), (-forward, hd)] {
         let out = plot.centre + normal * (half + 0.5);
-        let Some(w) = way_from(solids, out, own) else { continue };
+        let Some(w) = way_from(solids, out, own, &[]) else { continue };
         if best.as_ref().is_none_or(|b| w.len < b.gap) {
             best = Some(Access { door: out, node: w.node, yard: w.yard, drawn: false, gap: w.len });
         }

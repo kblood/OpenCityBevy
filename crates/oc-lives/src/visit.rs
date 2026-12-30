@@ -69,6 +69,10 @@ pub struct Arrival {
 fn door_at(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32) -> Option<(Vec2, Vec2)> {
     doors.get(&id).copied().or_else(|| {
         let p = lives.place(id);
+        // A home's street door (see `oc_lives::entrances`): the walk ends outside it, and they go in through it.
+        if let Some(e) = p.street.and_then(|i| lives.doors.get(i as usize)) {
+            return Some((e.outside(), e.inside()));
+        }
         // Every home has its door on the wall where the way ends; the drawn ones are in the map above.
         (p.facade.is_some() || p.kind == Kind::Home).then_some((p.door, p.door))
     })
@@ -98,7 +102,18 @@ pub struct Residents {
 
 impl Residents {
     pub fn new(lives: Lives) -> Residents {
-        Residents { lives, near: Near::new(), doors: HashMap::new(), last: None, off: false, shifts: HashMap::new(), arrival: HashMap::new(), birth_nodes: HashMap::new(), met: HashSet::new(), last_event: None }
+        Residents {
+            lives,
+            near: Near::new(),
+            doors: HashMap::new(),
+            last: None,
+            off: false,
+            shifts: HashMap::new(),
+            arrival: HashMap::new(),
+            birth_nodes: HashMap::new(),
+            met: HashSet::new(),
+            last_event: None,
+        }
     }
 
     /// The residents out of doors near `centre`, not standing at a door: (number, where, walking from, walking to, metres along).
@@ -129,9 +144,8 @@ impl Residents {
         }
         let share = if rush(h) { 2 } else { 3 };
         let (lives, doors, seed) = (&self.lives, &self.doors, self.lives.seed);
-        let near_door = |id: u32| {
-            lives.place(id).town == town && door_at(doors, lives, id).is_some_and(|(out, _)| out.distance(centre) <= DOOR_NEAR)
-        };
+        let near_door =
+            |id: u32| lives.place(id).town == town && door_at(doors, lives, id).is_some_and(|(out, _)| out.distance(centre) <= DOOR_NEAR);
         let mut pick: Option<(u32, f32, Option<Arrival>)> = None;
         let plans = self.near.plans_for(lives, day);
         for (n, it) in plans {
@@ -166,9 +180,10 @@ impl Residents {
             let dest = lives.place(leg.end);
             let Some(door) = door_at(doors, lives, leg.end) else { continue };
             let t = lives.town(leg.end);
-            let spots = self.birth_nodes.entry((dest.town, dest.node)).or_insert_with(|| {
-                (0..t.node_count()).filter(|&i| (ARRIVE_MIN..=ARRIVE_MAX).contains(&t.metres(i, dest.node))).collect()
-            });
+            let spots = self
+                .birth_nodes
+                .entry((dest.town, dest.node))
+                .or_insert_with(|| (0..t.node_count()).filter(|&i| (ARRIVE_MIN..=ARRIVE_MAX).contains(&t.metres(i, dest.node))).collect());
             let spots: Vec<usize> = spots.iter().copied().filter(|&i| t.node_at(i).distance(centre) >= BORN_FROM).collect();
             if spots.is_empty() {
                 continue;
@@ -243,8 +258,10 @@ impl oc_people::population::Feed for Residents {
         let numbers: HashSet<u32> = walking.iter().map(|w| w.0).collect();
         self.met.extend(numbers.iter().copied());
         // The crowd takes its new residents from the front of the list: those due out of a door, then the newcomers, then the walkers.
-        let (events, rest): (Vec<_>, Vec<_>) = walking.into_iter().partition(|(_, _, from, _, along)| *along <= OUT && self.door(*from).is_some());
-        let mut out: Vec<Visitor> = events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect();
+        let (events, rest): (Vec<_>, Vec<_>) =
+            walking.into_iter().partition(|(_, _, from, _, along)| *along <= OUT && self.door(*from).is_some());
+        let mut out: Vec<Visitor> =
+            events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect();
         out.extend(self.arrivals(h, &numbers));
         out.extend(rest.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
         if out.iter().any(|v| v.door.is_some_and(|(d, _)| d.distance(centre) <= DOOR_NEAR)) {

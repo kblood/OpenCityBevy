@@ -534,7 +534,8 @@ fn door_events_at_the_rush_hours() {
     let Some((corners_feed, streets)) = fresh_feed() else { return };
     let mut failures = Vec::new();
     for town in [0usize, 1] {
-        let homes: Vec<Vec2> = corners_feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
+        let homes: Vec<Vec2> =
+            corners_feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
         for k in 0..4 {
             let at = homes[homes.len() * (2 * k + 1) / 8];
             let corner = streets.nearest(at).map_or(at, |(_, on, _)| on);
