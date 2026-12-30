@@ -619,6 +619,20 @@ fn home_buildings_get_street_doors_on_their_own_wall() {
         refused.len(),
         refused.iter().take(12).collect::<Vec<_>>()
     ));
+    // A few doors of each town, for the play scripts: the building's name, its door and the point outside it.
+    for town in 0..2 {
+        let listed: Vec<String> = city
+            .doors
+            .iter()
+            .filter(|e| city.place(e.building).town == town)
+            .step_by(7)
+            .take(12)
+            .map(|e| {
+                format!("{} at ({:.1},{:.1}) out ({:.1},{:.1})", city.place(e.building).name, e.at.x, e.at.y, e.outside().x, e.outside().y)
+            })
+            .collect();
+        note(format!("town {town} doors: {listed:?}"));
+    }
     assert!(share >= 0.9, "only {:.1} % of the homes have a street door", 100.0 * share);
 }
 

@@ -385,3 +385,4 @@ play/slack-water.txt 480
 play/save-far.txt 120
 play/feel.txt 180
 play/films-seek.txt 300
+play/home-doors.txt 1200
