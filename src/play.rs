@@ -504,6 +504,8 @@ struct Hands {
 #[derive(Resource)]
 pub(crate) struct Play {
     steps: VecDeque<String>,
+    /// What `mark` recorded: cash, account, dirty money and stars; `expect cash|account|dirty|stars up|down|same N` compares with it.
+    mark: Option<[i64; 4]>,
     t: f32,
     first: bool,
     /// How high the feet have to be beside an animal in the water.
@@ -1746,6 +1748,12 @@ struct Look<'w, 's> {
     /// Couriers of the laundry, with their bags; and the strangers who take bags off the ground (for `watch`).
     carriers: Query<'w, 's, Entity, With<oc_figures::figure::Duffel>>,
     thieves: Query<'w, 's, Entity, With<crate::join::laundry_bag::Snatcher>>,
+    /// Those knocked down and lying (not dead).
+    lying: Query<'w, 's, Entity, With<oc_figures::wants::Lies>>,
+    /// The laundry's bags on the ground or in hand (for `watch victim`).
+    bags: Query<'w, 's, &'static Transform, With<crate::join::laundry_bag::LaundryBag>>,
+    /// The officers of a laundry raid.
+    raiders: Query<'w, 's, Entity, With<crate::join::laundry_runs::RaidOfficer>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
     kennel: Res<'w, oc_animals::kennel::Kennel>,
@@ -2207,6 +2215,23 @@ fn act(
                 play.look(&w, &mut hands, to);
             }
             done = (t > number(4, 1.0)).then_some(true);
+        }
+        "expect" if matches!(word(1), "cash" | "account" | "dirty" | "stars") => {
+            // `expect dirty down 200 [seconds]`: the dirty money is 200 less than at the last `mark`, within the seconds (60 by default).
+            // The same for cash, account and stars (up, down, same). Nothing marked, or not so by then: the step fails with the numbers.
+            let now = [look.wallet.cash, look.wallet.account, look.wallet.dirty, i64::from(w.wanted.stars)];
+            let index = ["cash", "account", "dirty", "stars"].iter().position(|k| *k == word(1)).unwrap_or(0);
+            let (rel, by) = (word(2), number(3, 0.0) as i64);
+            let was = play.mark.map_or(now[index], |m| m[index]);
+            let so = match rel {
+                "up" => now[index] >= was + by,
+                "down" => now[index] <= was - by,
+                _ => now[index] == was,
+            };
+            done = if so { Some(true) } else { (t > number(4, 60.0)).then_some(false) };
+            if done == Some(false) {
+                println!("expect {} {rel} {by}: was {was}, now {}", word(1), now[index]);
+            }
         }
         "expect" => {
             if first {
@@ -3597,28 +3622,44 @@ fn act(
             }
             done = Some(true);
         }
+        "mark" => {
+            play.mark = Some([look.wallet.cash, look.wallet.account, look.wallet.dirty, i64::from(w.wanted.stars)]);
+            println!("mark: cash {} account {} dirty {} stars {}", look.wallet.cash, look.wallet.account, look.wallet.dirty, w.wanted.stars);
+            done = Some(true);
+        }
         "watch" => {
-            // `watch courier|victim|robber|officer|raid [seconds] [metres]`: the player stands 5 m from the nearest one, on free ground,
-            // facing it. It is waited for up to the seconds (3 by default), and taken only once it is within the metres (any distance by
-            // default). Nobody of that kind in time: the step fails, and so does the script.
+            // `watch courier|victim|robber|officer|raid [seconds] [within] [metres]`: the player stands `metres` from the nearest one (5 by
+            // default), on ground that is not inside anything, facing it. `victim` is the nearest bag on the ground (where a courier fell).
+            // Waited for up to the seconds (3 by default), and taken only once it is within `within` metres (any distance by default). Nobody
+            // of that kind in time, or no ground to stand on: the step fails, and so does the script.
             let fits = |m: &&Man| match word(1) {
                 "courier" => look.carriers.contains(m.id) && !m.dead,
-                "victim" => look.carriers.contains(m.id) && m.dead,
                 "robber" => look.thieves.contains(m.id) && !m.dead,
-                "officer" | "raid" => m.role == Role::Officer && !m.dead && m.seated.is_none(),
+                "officer" => m.role == Role::Officer && !m.dead && m.seated.is_none(),
+                "raid" => look.raiders.contains(m.id) && !m.dead,
                 _ => false,
             };
-            let target = w.people.iter().filter(fits).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            let mut target = w.people.iter().filter(fits).map(|m| m.at).min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at)));
+            if word(1) == "victim" {
+                target = look.bags.iter().map(|t| t.translation).min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at)));
+            }
             let within = number(3, f32::MAX);
             match target {
-                Some(m) if flat(m.at).distance(flat(w.me.at)) <= within => {
-                    let off = flat(w.me.at - m.at);
-                    let body = Body { at: m.at, yaw: off.x.atan2(off.y), half: Vec3::splat(0.3), ..default() };
-                    place = watch::place_near(&w.game.solids, &body, 5.0);
+                Some(at) if flat(at).distance(flat(w.me.at)) <= within => {
+                    let metres = number(4, 5.0);
+                    let spot = [metres, 8.0, 12.0, 20.0, 30.0].into_iter().find_map(|d| {
+                        (0..12).map(|k| flat(at) + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 12.0) * d).find(|p| {
+                            !oc_people::streets::in_solid(&w.game.solids, *p, at.y)
+                        })
+                    });
+                    place = spot.map(|p| {
+                        let face = flat(at) - p;
+                        (p, face.x.atan2(face.y))
+                    });
                     if place.is_none() {
-                        println!("watch {}: no free ground 5 m from it at {:?}", word(1), m.at);
+                        println!("watch {}: no ground to stand on {metres} m from it at {at:?}", word(1));
                     }
-                    done = place.is_some().then_some(true).or((t > 1.0).then_some(false));
+                    done = place.is_some().then_some(true).or((t > number(2, 3.0)).then_some(false));
                 }
                 _ => done = (t > number(2, 3.0)).then_some(false),
             }
@@ -4090,6 +4131,7 @@ impl Plugin for PlayPlugin {
             .insert_resource(TimeUpdateStrategy::ManualDuration(step))
             .insert_resource(Play {
                 steps: steps(&script, &|name| fs::read_to_string(self.script.with_file_name(format!("{name}.txt"))).unwrap_or_default()),
+                mark: None,
                 t: 0.0,
                 first: true,
                 depth: None,

@@ -108,6 +108,10 @@ enum CarPart {
     Leaving,
 }
 
+/// An officer of a laundry raid (for the play's `watch raid`; nothing else reads it).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct RaidOfficer;
+
 /// One police car of a raid, and its two officers.
 #[derive(Clone, Debug)]
 struct Patrol {
@@ -458,6 +462,7 @@ fn raid(
                     let crew = [commands.spawn_empty().id(), commands.spawn_empty().id()];
                     let side = Vec2::new(-p.yaw.cos(), p.yaw.sin()) * 1.2;
                     for (k, &who) in crew.iter().enumerate() {
+                        commands.entity(who).try_insert(RaidOfficer);
                         *made_count += 1;
                         let at = if k == 0 { p.spot + side } else { p.spot - side };
                         people.write(MakePerson {

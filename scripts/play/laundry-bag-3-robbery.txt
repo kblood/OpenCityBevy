@@ -1,5 +1,7 @@
-# The robbery: the courier comes to the front the next day, is knocked down, the bag falls on the ground, and the player picks it up with E.
-# Under 200 s. Run muted: OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/laundry-bag-3-robbery.txt --limit 190 --out test-results/laundry-bag-3-robbery
+# The robbery: the courier leaves the Lock-ups at 10:00 with the bag. The player waits 23 m south of the Lock-ups, facing away from it,
+# so that he is made out of sight; then the player is set beside him as he walks to his car, and the bag is taken on the ground.
+# Judged by game time. The money is marked before and expected after.
+hurry
 wait 2
 tap backspace 3
 title off
@@ -54,6 +56,11 @@ wait 2
 shot 02-lock-ups-taken-over
 tap backspace 2
 
+# ---- the day turns over first: a courier's route cannot be planned on the day he is hired ("starts tomorrow")
+place 88.97 97 0
+turn 0 0.1
+hour 23.9
+wait 12
 # ---- the route from the Lock-ups to the front is planned from The Books (phone closed first)
 tap backspace 3
 wait 1
@@ -72,27 +79,33 @@ wait 1
 shot 03-route-planned
 tap backspace 2
 
-# ---- back outside the front, phone closed, watching the door and the road
-# (outside, on the pavement, facing the door; phone closed first)
-tap backspace 3
-wait 1
-wait 2
-place 88.97 97 0
+# out of sight of the Lock-ups, facing away from them
+place -168 -75 0
 turn 0 0.1
-
-# ---- the route starts tomorrow: the day turns over, then at 10:00 the courier comes to the front
-hour 23.9
-wait 12
+mark
 hour 10
-wait 60
-shot 04-courier-coming
-# the nearest civilian in reach is knocked down: the bag drops where they fall
-strike civilian 1 60
-wait 3
-shot 05-courier-down
-wait 4
-shot 06-bag-on-the-ground
-# E picks the bag up
+wait 5
+# taken when he is within 60 m: set 5 m from him, facing him
+watch courier 240 60
+shot 04-courier-taken
+shot 05-courier-with-the-bag-0-5s
+wait 0.5
+shot 06-courier-with-the-bag-1s
+wait 0.5
+shot 07-courier-with-the-bag-1-5s
+wait 0.5
+# the robbery: the nearest civilian, which is him, is knocked down (the bag falls where he lies)
+strike civilian 1 10
+shot 08-courier-down
+wait 0.5
+shot 09-after-the-fall
+wait 0.5
+# set beside the bag, and E takes it
+watch victim 20 400 2
+shot 10-beside-the-bag
+wait 0.5
 tap e
-wait 2
-shot 07-picked-up
+wait 0.5
+shot 11-bag-picked-up
+wait 1
+expect dirty up 1 30

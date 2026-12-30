@@ -1,6 +1,5 @@
-# One star with dirty money: an officer comes to the player outside the front; the bribe is offered within reach and paid with E.
-# Under 200 s. Run muted: OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/laundry-bag-4-bribe.txt --limit 120 --out test-results/laundry-bag-4-bribe
-wait 2
+# One star with dirty money at the barber front: an officer is set 2 m from the player, and E pays the patrol officer ($200 of dirty money).
+# get out and go in. The player is set 3 m from the nearest officer (watch raid), and the pictures follow every half second.
 tap backspace 3
 title off
 weather clear
@@ -12,6 +11,7 @@ wait 1
 
 # ---- the barbers, bought as the first front; the player stands outside it, facing the door and the road
 place 88.97 93 0
+hurry
 wait 2
 walk 88.97 103.0
 turn 0 0.1
@@ -24,21 +24,15 @@ tap enter
 reads 3 YOURS
 shot 01-front-bought
 wait 1
-# ---- out through the door onto the pavement, facing the door (set down there)
-place 88.97 97 0
-turn 0 0.1
-tap backspace
-wait 1
-
-# ---- one star: the patrol comes down the road to the player
+# the nearest officer on foot, however far, is waited for up to 120 s and set 2 m from the player, facing them
 stars 1
-wait 5
-shot 10-one-star
-officers here 90
-wait 3
-shot 11-officer-here
-wait 4
-shot 12-bribe-prompt
+wait 1
+watch officer 120 400 2
+shot 01-officer-beside
+mark
 tap e
-wait 3
-shot 13-after-the-bribe
+wait 1
+shot 02-after-the-payment
+expect dirty down 1 20
+wait 1
+shot 03-stars-after

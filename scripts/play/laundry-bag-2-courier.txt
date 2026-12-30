@@ -1,5 +1,6 @@
-# The courier: hired, route planned, the day turns over, then at 10:00 he leaves with the bag; the player waits outside, phone closed.
-# Under 200 s (courier diagnostics: watch step and a series of pictures). Run muted: OPENCITY_MUTE=1 OPENCITY_EARLY=1 node scripts/smoke.mjs --play scripts/play/laundry-bag-2-courier.txt --limit 190 --out test-results/laundry-bag-2-courier
+# The whole courier trip, one script: hired, the Lock-ups taken over, the route planned, the courier leaves the Lock-ups at 10:00 with the bag,
+# drives to the barber, walks in; the money is marked before and expected after. Judged by game time (the day and the hour in the log).
+hurry
 wait 2
 tap backspace 3
 title off
@@ -85,12 +86,15 @@ wait 2
 place 88.97 97 0
 turn 0 0.1
 
+# the money before the courier comes
+mark
 hour 10
 wait 30
 shot 04-courier-at-10-oclock
-# the courier is taken when his car is within 100 m: the player stands 5 m from him, facing him; the step fails when nobody comes
-watch courier 150 100
-# a picture every half second while he gets out and walks in
+# taken when he is within 60 m of the player, who stands at the front: the player is set 5 m from him, facing him
+watch courier 240 60
+shot 05-courier-taken
+# a picture every half second while he parks, gets out and walks in
 shot c01
 wait 0.5
 shot c02
@@ -171,3 +175,6 @@ shot c39
 wait 0.5
 shot c40
 wait 0.5
+# the bag is washed at the front: the account rises, and the dirty purse does not
+expect account up 1 90
+expect dirty same 0 1
