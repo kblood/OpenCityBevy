@@ -1,9 +1,6 @@
 //! Driving for story cars, race rivals, cabs and the fire truck: follow a line of points with the pedals a player has.
 
-use crate::{
-    map::{forward, heading, left, turn},
-    wants::StopLine,
-};
+use crate::map::{forward, heading, left, turn};
 use glam::Vec2;
 
 /// What a driver does with the pedals. `steer` 1 is left.
@@ -92,6 +89,17 @@ const LOCK: f32 = 0.6;
 const BEND: f32 = 3.4;
 const BRAKE: f32 = 4.5;
 const WHEELBASE: f32 = 2.6;
+/// A line at the traffic lights and what they show now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StopLine {
+    /// The middle of the lane at its line, and the way its cars drive.
+    pub at: Vec2,
+    pub way: Vec2,
+    /// May a car go straight on or to the right now, and to the left?
+    pub green: bool,
+    pub left: bool,
+}
+
 /// Seconds until the front wheels are where the driver wants them.
 const LATE: f32 = 0.25;
 pub const ARRIVED: f32 = 4.0;

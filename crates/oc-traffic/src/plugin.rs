@@ -21,6 +21,7 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use glam::Vec2;
 use oc_city::collide::Obb;
+use oc_contract::Pitch;
 use oc_contract::*;
 use oc_platform::time::Instant;
 use std::{collections::BTreeMap, time::Duration};
@@ -269,7 +270,10 @@ impl Traffic {
         if now < self.deaf_until || vehicle.seats[0].is_none() || ours() {
             return None;
         }
-        let id = self.street.before(flat(body.at), Vec2::new(body.yaw.sin(), body.yaw.cos()))?;
+        // The horn is heard on the road that the car is on, which is not always the one it is over.
+        let at = flat(body.at);
+        let road = self.street.graph.road_height(at, body.at.y, 9.0);
+        let id = self.street.before(at, Vec2::new(body.yaw.sin(), body.yaw.cos()), road)?;
         let calm = |a: &Auto| matches!(a.state, State::Lane(l) if l == id) && a.fright.is_none() && a.driver.is_some();
         let i = self.autos.iter().position(calm)?;
         let at_light = self.street.car(id).is_some_and(|c| c.speed.abs() < 0.3 && c.held_up <= 0.0);
@@ -396,7 +400,8 @@ fn junk(key: u64, solid: &Obb, street: &Street, town: &Town) -> Option<Thing> {
         return None;
     }
     let beside = [1.0, -1.0].map(|s| town.solids.ground(at + forward * s * (half.y + 0.4), solid.bottom() + 0.4, 0.0));
-    let ground = beside[0].min(beside[1]);
+    // On a bridge or a slope the road is the floor, and not the ground below it.
+    let ground = road_floor(street.graph.road_height(at, solid.bottom(), wide), beside[0].min(beside[1]));
     let in_way = solid.top() > ground + 0.3 && solid.bottom() < ground + 1.3;
     in_way.then_some(Thing {
         id: key | 1 << 63,
@@ -409,6 +414,7 @@ fn junk(key: u64, solid: &Obb, street: &Street, town: &Town) -> Option<Thing> {
         on_road: true,
         light: solid.half.element_product() * 8.0 < LIGHT,
         empty: false,
+        y: solid.bottom(),
     })
 }
 
@@ -443,8 +449,8 @@ fn see(
         if at.distance_squared(centre) > 220.0 * 220.0 || (person.is_some() && seated.is_some()) {
             continue;
         }
-        // The streets lie at 0: a helicopter over one is in nobody's way.
-        if vehicle.is_some() && body.at.y > OVERHEAD {
+        // A helicopter over a street is in nobody's way: a car more than this above the road it is on is not on the road.
+        if vehicle.is_some() && body.at.y - t.street.graph.road_height(at, body.at.y, 9.0) > OVERHEAD {
             continue;
         }
         if t.autos.iter().any(|a| a.car == entity && matches!(a.state, State::Lane(_))) {
@@ -493,6 +499,7 @@ fn see(
                 (motion != Some(&Motion::Guided) || v.keeper == Keeper::Police)
                     && v.seats[0].is_none_or(|who| bodies.get(who).is_ok_and(|b| b.6))
             }),
+            y: body.at.y,
         });
         if person && !dead && body.velocity.length_squared() < 0.25 && body.at.y > 0.1 {
             let near = t.kerbs.iter().filter(|k| k.0.distance_squared(at) < 2.2 * 2.2);
@@ -1334,7 +1341,7 @@ fn fill(
         if let Some((lot, model, trip)) = come_out(t, near, &hidden, &town) {
             t.out_at = clock.seconds + f64::from(t.lot_dice.between(COMES_OUT.0, COMES_OUT.1));
             let paint = fleet::paint(model, t.lot_dice.below(PAINTS.len()));
-            let new = make(&mut commands, &town, (&mut make_car, &mut make_person), model, paint, t.lot_dice.roll(), trip.pose());
+            let new = make(&mut commands, &town, (&mut make_car, &mut make_person), model, paint, t.lot_dice.roll(), trip.pose(), 0.0);
             t.autos.push(Auto { y: new.2, idles: true, lot, trip: Some(trip), ..auto(new.0, Some(new.1), model, State::Lot) });
             away += 1;
         }
@@ -1345,7 +1352,7 @@ fn fill(
         let Some(c) = t.street.car(id) else { continue };
         let (model, pose) = (c.model, (c.at, c.forward));
         let paint = fleet::paint(model, t.dice.below(PAINTS.len()));
-        let (car, driver, y) = make(&mut commands, &town, (&mut make_car, &mut make_person), model, paint, t.dice.roll(), pose);
+        let (car, driver, y) = make(&mut commands, &town, (&mut make_car, &mut make_person), model, paint, t.dice.roll(), pose, c.y);
         t.autos.push(Auto { y, idles: true, ..auto(car, Some(driver), model, State::Lane(id)) });
     }
     t.taking += began.elapsed();
@@ -1360,9 +1367,10 @@ fn make(
     paint: u32,
     seed: u32,
     (at, forward): (Vec2, Vec2),
+    road: f32,
 ) -> (Entity, Entity, f32) {
     let (car, driver) = (commands.spawn_empty().id(), commands.spawn_empty().id());
-    let y = town.solids.ground(at, 1.0, 0.2);
+    let y = road_floor(road, town.solids.ground(at, 1.0, 0.2));
     let (at, yaw) = (Vec3::new(at.x, y, at.y), forward.x.atan2(forward.y));
     make_car.write(MakeCar {
         entity: car,
@@ -1422,7 +1430,12 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
 }
 
 /// Writes where the guided cars are.
-fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut cars: Query<(&mut Body, &Motion), With<Vehicle>>) {
+fn place(
+    mut traffic: ResMut<Traffic>,
+    clock: Res<Clock>,
+    town: Res<Town>,
+    mut cars: Query<(&mut Body, &Motion, Option<&mut Pitch>), With<Vehicle>>,
+) {
     if clock.dt <= 0.0 {
         return;
     }
@@ -1432,7 +1445,7 @@ fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut c
         if let State::Stands { since } = a.state {
             // It has just come to a stop.
             if since == clock.seconds
-                && let Ok((mut body, _)) = cars.get_mut(a.car)
+                && let Ok((mut body, _, _)) = cars.get_mut(a.car)
             {
                 body.velocity = Vec3::ZERO;
             }
@@ -1440,7 +1453,7 @@ fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut c
         }
         if let (State::Lot, Some(trip)) = (a.state, &a.trip) {
             let ((at, forward), velocity) = (trip.pose(), trip.velocity());
-            if let Ok((mut body, Motion::Guided)) = cars.get_mut(a.car) {
+            if let Ok((mut body, Motion::Guided, _)) = cars.get_mut(a.car) {
                 // It climbs the kerb with one axle after the other.
                 let axle = |by: f32| town.solids.ground(at + forward * by, a.y + 0.6, 0.2);
                 let up = (axle(1.3) + axle(-1.3)) / 2.0 - a.y;
@@ -1452,14 +1465,24 @@ fn place(mut traffic: ResMut<Traffic>, clock: Res<Clock>, town: Res<Town>, mut c
             continue;
         }
         let State::Lane(id) = a.state else { continue };
-        if let (Some(c), Ok((mut body, Motion::Guided))) = (street.car(id), cars.get_mut(a.car)) {
-            a.y = town.solids.ground(c.at, a.y + 0.6, 0.2);
+        if let (Some(c), Ok((mut body, Motion::Guided, pitch))) = (street.car(id), cars.get_mut(a.car)) {
+            if let Some(mut pitch) = pitch {
+                pitch.0 = c.pitch;
+            }
+            a.y = road_floor(c.y, town.solids.ground(c.at, a.y + 0.6, 0.2));
             body.at = Vec3::new(c.at.x, a.y, c.at.y);
             body.yaw = c.forward.x.atan2(c.forward.y);
-            body.velocity = Vec3::new(c.forward.x, 0.0, c.forward.y) * c.speed;
+            let (sin, cos) = c.pitch.sin_cos();
+            body.velocity = Vec3::new(c.forward.x * cos, sin, c.forward.y * cos) * c.speed;
         }
     }
     *taking += began.elapsed();
+}
+
+/// The height a car stands at: on a road at ground level, the ground as it always was; on a raised road (a slope or a
+/// bridge) the road's own height, or the top of what lies under the car when that is higher.
+fn road_floor(road: f32, ground: f32) -> f32 {
+    if road == 0.0 { ground } else { road.max(ground) }
 }
 
 /// Shots, horns, thefts and cars that change hands.
@@ -2506,5 +2529,17 @@ mod tests {
             }
             assert_eq!(told, vec![(car, crate::wants::Fault::WrongWay); faults], "seat {seat}, boat {boat}, {model}");
         }
+    }
+
+    #[test]
+    fn a_car_on_a_bridge_stands_on_the_bridge_and_a_flat_road_on_the_ground() {
+        // Flat roads are what they always were: the ground, even where it lies under the water.
+        assert_eq!(road_floor(0.0, -2.0), -2.0);
+        assert_eq!(road_floor(0.0, 0.0), 0.0);
+        // A raised road is the floor: over water or over another road, the top of what lies under it is not in the way.
+        assert_eq!(road_floor(6.0, -3.0), 6.0);
+        assert_eq!(road_floor(6.0, 0.0), 6.0);
+        assert_eq!(road_floor(0.4, 0.2), 0.4);
+        assert_eq!(road_floor(0.4, 1.0), 1.0);
     }
 }

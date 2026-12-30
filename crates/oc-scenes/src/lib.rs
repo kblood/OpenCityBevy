@@ -5,6 +5,7 @@
 
 pub mod crowd;
 pub mod film;
+pub mod live;
 pub mod reel;
 pub mod scene;
 pub mod track;

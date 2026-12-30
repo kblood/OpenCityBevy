@@ -113,6 +113,7 @@ play/larkhaven.txt 600
 play/larkhaven-chase.txt 260
 play/larkhaven-shops.txt 420
 play/larkhaven-hospital.txt 420
+play/larkhaven-work.txt 600
 play/story-11.txt 420
 play/story-14.txt 600
 play/story-20.txt 600
@@ -372,3 +373,9 @@ play/end-a-pinch-of-salt.txt 600
 play/end-dead-centre.txt 600
 play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
+play/over-the-bay.txt 780
+play/harrow-row-run.txt 600
+play/quiet-hands.txt 360
+play/slack-water.txt 480
+play/save-far.txt 120
+play/films-seek.txt 300

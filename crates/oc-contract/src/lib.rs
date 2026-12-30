@@ -4,7 +4,7 @@
 //! "Core" is the lane that moves walkers and cars and joins the plugins.
 
 use bevy_ecs::{lifecycle::HookContext, prelude::*, world::DeferredWorld};
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
@@ -502,6 +502,36 @@ pub struct Body {
     pub velocity: Vec3,
     /// Half width, half height, half length.
     pub half: Vec3,
+}
+
+/// The nose-up angle of a car on a slope, in radians: uphill positive. Whoever guides a car (traffic, police) keeps it
+/// up to date; the drawing tilts the car by it when it is there, and draws the car level when it is not.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pitch(pub f32);
+
+impl Pitch {
+    /// The rotation of a car that faces `yaw` and is tilted nose-up by `pitch`. With no pitch it is the flat rotation.
+    pub fn rotation(yaw: f32, pitch: f32) -> Quat {
+        let flat = Quat::from_rotation_y(yaw);
+        if pitch == 0.0 { flat } else { flat * Quat::from_rotation_x(-pitch) }
+    }
+}
+
+#[cfg(test)]
+mod pitch_tests {
+    use super::Pitch;
+    use glam::{Quat, Vec3};
+
+    #[test]
+    fn a_climbing_car_points_its_nose_up_and_a_flat_one_is_drawn_as_before() {
+        let yaw = 0.7;
+        assert_eq!(Pitch::rotation(yaw, 0.0), Quat::from_rotation_y(yaw));
+        let nose = Pitch::rotation(yaw, 0.08) * Vec3::Z;
+        assert!((nose.y - 0.08f32.sin()).abs() < 1e-5, "{nose}");
+        let level = Vec3::new(nose.x, 0.0, nose.z).normalize();
+        assert!((level - Quat::from_rotation_y(yaw) * Vec3::Z).length() < 1e-5);
+        assert!((Pitch::rotation(yaw, -0.08) * Vec3::Z).y < 0.0, "downhill the nose goes down");
+    }
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

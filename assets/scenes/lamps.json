@@ -10,7 +10,7 @@
   },
   "shots": [
     {
-      "seconds": 8, "fade": [1, 0],
+      "seconds": 8.3, "fade": [1, 0],
       "camera": { "from": [109, 1.5, 131.4], "to": [97, 1.5, 131.4], "look": [106, 1.4, 138.6], "look_to": [94, 1.4, 138.6], "lens": 40, "ease": "both" },
       "act": [
         { "who": "ada", "at": [105.4, 137.6], "face": 180, "does": "film" },

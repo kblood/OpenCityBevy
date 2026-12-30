@@ -136,3 +136,120 @@ pub fn raw() -> Raw {
     }
     raw
 }
+
+/// A town with heights, for the tests of slopes and bridges. Three rings of one-way lanes, none of them joined to another:
+/// `road` on the ground, `bridge` six metres up over the road in four places, and `hill`, a loop that climbs 8 % and comes down
+/// again. The lanes are named by their ring, so a test can tell which level a car is on from its lane.
+pub fn hills() -> Graph {
+    Graph::new(&hills_raw()).expect("the hill town is sound")
+}
+
+/// The made-up town of the tests, as `graph.json`: the one file that the traffic and the police tests both read.
+/// `tests/data/hill-town/graph.json` is written from `hills_generated` by the ignored test
+/// `write_the_hill_town_file`, and `the_shared_hill_town_file_is_what_its_generator_makes` keeps them the same.
+const HILLS_JSON: &str = include_str!("../../../tests/data/hill-town/graph.json");
+
+pub fn hills_raw() -> Raw {
+    serde_json::from_str(HILLS_JSON).expect("the hill town file is sound")
+}
+
+#[test]
+fn the_shared_hill_town_file_is_what_its_generator_makes() {
+    assert_eq!(serde_json::to_string_pretty(&hills_generated()).unwrap(), HILLS_JSON.trim_end());
+}
+
+/// Writes the shared file from its generator: `cargo test -p oc-traffic write_the_hill_town_file -- --ignored`.
+#[test]
+#[ignore]
+fn write_the_hill_town_file() {
+    let text = serde_json::to_string_pretty(&hills_generated()).unwrap() + "\n";
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/data/hill-town/graph.json"), text).unwrap();
+}
+
+fn hills_generated() -> Raw {
+    let mut raw = Raw::default();
+    ring(
+        &mut raw,
+        "road",
+        &[
+            (Vec2::new(-200.0, -200.0), 0.0),
+            (Vec2::new(200.0, -200.0), 0.0),
+            (Vec2::new(200.0, 200.0), 0.0),
+            (Vec2::new(-200.0, 200.0), 0.0),
+        ],
+    );
+    ring(
+        &mut raw,
+        "bridge",
+        &[
+            (Vec2::new(-300.0, -100.0), 6.0),
+            (Vec2::new(300.0, -100.0), 6.0),
+            (Vec2::new(300.0, 100.0), 6.0),
+            (Vec2::new(-300.0, 100.0), 6.0),
+        ],
+    );
+    // 16 m up over 200 m, flat, 16 m down over 200 m, flat: 8 % both ways.
+    ring(
+        &mut raw,
+        "hill",
+        &[
+            (Vec2::new(-600.0, -100.0), 0.0),
+            (Vec2::new(-400.0, -100.0), 16.0),
+            (Vec2::new(-400.0, 100.0), 16.0),
+            (Vec2::new(-600.0, 100.0), 0.0),
+        ],
+    );
+    // A bridge over water: a loop 6 m up with no road beneath it.
+    ring(
+        &mut raw,
+        "lake",
+        &[(Vec2::new(400.0, -100.0), 6.0), (Vec2::new(600.0, -100.0), 6.0), (Vec2::new(600.0, 100.0), 6.0), (Vec2::new(400.0, 100.0), 6.0)],
+    );
+    raw
+}
+
+/// One way round a ring of corners, with heights: each side is one lane, and each corner joins one lane to the next with a
+/// straight connector, where the junction gives way to nobody.
+fn ring(raw: &mut Raw, name: &str, corners: &[(Vec2, f32)]) {
+    let n = corners.len();
+    // The id, the start and its height, the end and its height, of every side.
+    let mut sides: Vec<(String, Vec2, f32, Vec2, f32)> = vec![];
+    for i in 0..n {
+        let ((p, hp), (q, hq)) = (corners[i], corners[(i + 1) % n]);
+        let len = p.distance(q);
+        // The lane starts and ends a little short of each corner, as the city's lanes do; the heights follow the side.
+        let at = |along: f32| (p.lerp(q, along / len), hp + (hq - hp) * along / len);
+        let ((a, ya), (b, yb)) = (at(LINE), at(len - LINE));
+        let id = format!("{name}:{i}");
+        raw.lanes.push(RawLane {
+            kind: "lane".into(),
+            from: format!("{id}:start"),
+            to: format!("{id}:end"),
+            path: vec![RawPoint::Named { x: a.x, z: a.y, y: ya }, RawPoint::Named { x: b.x, z: b.y, y: yb }],
+            speed_limit: 11.2,
+            class: "local".into(),
+            id: id.clone(),
+            ..RawLane::default()
+        });
+        sides.push((id, a, ya, b, yb));
+    }
+    for i in 0..n {
+        let (prev, next) = (&sides[(i + n - 1) % n], &sides[i]);
+        raw.lanes.push(RawLane {
+            kind: "connector".into(),
+            id: format!("{name}:turn:{i}"),
+            from: format!("{}:end", prev.0),
+            to: format!("{}:start", next.0),
+            turn: "straight".into(),
+            speed_limit: 11.2,
+            ..RawLane::default()
+        });
+        raw.intersections.push(RawJunction {
+            id: format!("{name}:j:{i}"),
+            x: corners[i].0.x,
+            z: corners[i].0.y,
+            incoming: vec![prev.0.clone()],
+            mode: "yield".into(),
+        });
+    }
+}

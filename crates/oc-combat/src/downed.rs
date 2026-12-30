@@ -9,7 +9,7 @@ const HOSPITALS: [(Vec3, f32); 5] = [
     (Vec3::new(-567.28, 0.16, 13.65), FRAC_PI_2),
     (Vec3::new(-567.28, 0.16, -13.65), FRAC_PI_2),
     (Vec3::new(25.0, 0.16, -13.65), FRAC_PI_2),
-    (Vec3::new(2151.72, 0.16, -171.3), 0.0),
+    (Vec3::new(2151.72, 0.16, -171.9), 0.0),
 ];
 /// In front of the police station downtown, and of that of Larkhaven.
 const STATIONS: [(Vec3, f32); 2] = [(Vec3::new(227.719, 0.16, 137.641), PI), (Vec3::new(2543.25, 0.16, 129.3), PI)];

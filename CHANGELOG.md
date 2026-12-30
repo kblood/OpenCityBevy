@@ -4,6 +4,28 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.84 · 30 December 2026
+
+Work, property and four stories in Larkhaven.
+
+- Fixed: the game could not be saved in most of Larkhaven, neither by hand nor by itself. It said "Save failed".
+- Four new missions: *Over the Bay*, *Harrow Row Run*, *Quiet Hands* and *Slack Water*.
+- Work in Larkhaven: taxi, ambulance and fire engine, from the hospital and the streets there.
+- Three races: Gannet Mile, Larkfield Sprint and Larkfield Scooter Dash.
+- Three shops and three flats to buy in Larkhaven. What your businesses and tenants pay goes into your bank account each morning; nobody has to go round and collect it any more.
+- Fifteen tin crickets are hidden across the bay, with a reward for whoever finds all fifty-five.
+- The small events of the street happen in Larkhaven too.
+
+## 0.5.83 · 29 December 2026
+
+Larkhaven opens its doors.
+
+- Harrow Row has seven places to go in: Tin Oven Pizza, the gun shop Breech & Bolt, Second Tide Pawn, Dry Dock Liquor, Harrow Savings Bank, Gannet Diner and Low Road Burger. There is a grocer in Saltmarket.
+- Two filling stations with pumps and shops, and cash machines on the walls.
+- A hospital and a police station. Whoever goes down or is arrested in Larkhaven wakes up in Larkhaven, and the ambulances and police cars there drive to their own.
+- Flats and office towers with lifts to the roof, and names over more than a hundred doors.
+- Fixed: somebody arrested on foot in Larkhaven could be led off towards the station in Port Wren, across the bay.
+
 ## 0.5.82 · 29 December 2026
 
 Larkhaven, a second town across the bay.

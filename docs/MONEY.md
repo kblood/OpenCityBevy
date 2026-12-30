@@ -171,16 +171,19 @@ How to read it:
 | Old friends say thanks, or want something back | `plays/old.rs` | 45–120, curtain money 40–80; lying on the ground 25–60 | 0.5 |  | by chance |  |
 | Mugging stopped, car watched | `oc-people/src/crowd.rs` | half the purse, at least 10; 25 | 0.5 | 30–50 | by chance |  |
 | **Earned: property** | | | | | | |
-| Barber | `oc-economy/src/estate.rs` BUSINESSES | −900; then 300 a day, a quarter more after the fire | a day is 48 minutes | 6 | once; the till keeps three days | back in 3.0 days |
-| Kettle Corner Shop | `oc-economy/src/estate.rs` BUSINESSES | −1,500; then 460 a day, a quarter more after the fire | a day is 48 minutes | 10 | once; the till keeps three days | back in 3.3 days |
-| Slice Cellar | `oc-economy/src/estate.rs` BUSINESSES | −2,400; then 680 a day, a quarter more after the fire | a day is 48 minutes | 14 | once; the till keeps three days | back in 3.5 days |
-| Cask & Crown Liquor | `oc-economy/src/estate.rs` BUSINESSES | −3,500; then 900 a day, a quarter more after the fire | a day is 48 minutes | 19 | once; the till keeps three days | back in 3.9 days |
-| Volt & Wire | `oc-economy/src/estate.rs` BUSINESSES | −5,000; then 1,200 a day, a quarter more after the fire | a day is 48 minutes | 25 | once; the till keeps three days | back in 4.2 days |
-| Thread & Tack | `oc-economy/src/estate.rs` BUSINESSES | −7,500; then 1,600 a day, a quarter more after the fire | a day is 48 minutes | 33 | once; the till keeps three days | back in 4.7 days |
-| Gullet Burger | `oc-economy/src/estate.rs` BUSINESSES | −11,000; then 2,100 a day, a quarter more after the fire | a day is 48 minutes | 44 | once; the till keeps three days | back in 5.2 days |
-| Latch & Lead | `oc-economy/src/estate.rs` BUSINESSES | −17,000; then 2,900 a day, a quarter more after the fire | a day is 48 minutes | 60 | once; the till keeps three days | back in 5.9 days |
-| Brindle Fuel | `oc-economy/src/estate.rs` BUSINESSES | −25,000; then 3,800 a day, a quarter more after the fire | a day is 48 minutes | 79 | once; the till keeps three days | back in 6.6 days |
-| Rent, after signing | `estate.rs` RENT | 4,120 a day | the same | 86 | every day, three days are kept | the end of the story |
+| Barber | `oc-economy/src/estate.rs` BUSINESSES | −900; then 300 a day, a quarter more after the fire | a day is 48 minutes | 6 | once; the takings go in each morning | back in 3.0 days |
+| Kettle Corner Shop | `oc-economy/src/estate.rs` BUSINESSES | −1,500; then 460 a day, a quarter more after the fire | a day is 48 minutes | 10 | once; the takings go in each morning | back in 3.3 days |
+| Saltmarsh Market | `oc-economy/src/estate.rs` BUSINESSES | −1,700; then 500 a day, a quarter more after the fire | a day is 48 minutes | 10 | once; the takings go in each morning | back in 3.4 days |
+| Slice Cellar | `oc-economy/src/estate.rs` BUSINESSES | −2,400; then 680 a day, a quarter more after the fire | a day is 48 minutes | 14 | once; the takings go in each morning | back in 3.5 days |
+| Tin Oven Pizza | `oc-economy/src/estate.rs` BUSINESSES | −2,600; then 700 a day, a quarter more after the fire | a day is 48 minutes | 15 | once; the takings go in each morning | back in 3.7 days |
+| Cask & Crown Liquor | `oc-economy/src/estate.rs` BUSINESSES | −3,500; then 900 a day, a quarter more after the fire | a day is 48 minutes | 19 | once; the takings go in each morning | back in 3.9 days |
+| Dry Dock Liquor | `oc-economy/src/estate.rs` BUSINESSES | −3,800; then 950 a day, a quarter more after the fire | a day is 48 minutes | 20 | once; the takings go in each morning | back in 4.0 days |
+| Volt & Wire | `oc-economy/src/estate.rs` BUSINESSES | −5,000; then 1,200 a day, a quarter more after the fire | a day is 48 minutes | 25 | once; the takings go in each morning | back in 4.2 days |
+| Thread & Tack | `oc-economy/src/estate.rs` BUSINESSES | −7,500; then 1,600 a day, a quarter more after the fire | a day is 48 minutes | 33 | once; the takings go in each morning | back in 4.7 days |
+| Gullet Burger | `oc-economy/src/estate.rs` BUSINESSES | −11,000; then 2,100 a day, a quarter more after the fire | a day is 48 minutes | 44 | once; the takings go in each morning | back in 5.2 days |
+| Latch & Lead | `oc-economy/src/estate.rs` BUSINESSES | −17,000; then 2,900 a day, a quarter more after the fire | a day is 48 minutes | 60 | once; the takings go in each morning | back in 5.9 days |
+| Brindle Fuel | `oc-economy/src/estate.rs` BUSINESSES | −25,000; then 3,800 a day, a quarter more after the fire | a day is 48 minutes | 79 | once; the takings go in each morning | back in 6.6 days |
+| Rent, after signing | `estate.rs` RENT | 4,120 a day | the same | 86 | every morning, into the account, the day before | the end of the story |
 | **Paid: mishaps and the law** | | | | | | |
 | Hospital | `oc-combat/src/downed.rs` HOSPITAL_FEE | −75, at most what is in the pocket |  |  | each time |  |
 | Bail | `downed.rs` BAIL | −150, half for giving up, at most what is in the pocket |  |  | each time | money in the bank is safe, see suggestion 3 |
@@ -221,7 +224,7 @@ How to read it:
 | Horse for a day; to keep | `oc-horses/src/breed.rs` | −25, −35, −40; −1,800, −2,900, −3,400, half of it back in exchange |  |  | always |  |
 | Gift to the shelter | `oc-animals/src/shelter.rs` GIFT | −40, or what there is |  |  | for each dog | nobody is turned away for having nothing |
 | **Paid: large things** | | | | | | |
-| Homes | `estate.rs` HOMES | −600, −4,500, −12,000, −38,000 |  |  | once |  |
+| Homes | `estate.rs` HOMES | −600, −4,500, −12,000, −38,000; in Larkhaven −8,500, −10,500, −13,000 |  |  | once |  |
 | Boats | `oc-economy/src/craft.rs` | −900, −1,900, −2,600, −4,200, −7,500, −9,500, −24,000 |  |  | always |  |
 | Aircraft | `craft.rs` AIRCRAFT | −4,800, −14,000, −26,000, −45,000, −60,000 |  |  | once each | the last costs as much as all missions together bring, without the signing |
 | Cash machines | `oc-cash/src/account.rs` AMOUNTS | ±100, ±500, all; no fee, no interest |  |  | always | moves money, makes none |
