@@ -173,7 +173,9 @@ impl Plugin for JoinPlugin {
                         talk::pad,
                     ),
                     talk::keepers.run_if(resource_exists::<Town>),
-                    (saves::new_game, saves::load_slot, saves::set_clock).chain().run_if(resource_exists::<Town>),
+                    (saves::new_game.run_if(not(oc_net::seam::guest)), saves::load_slot.run_if(not(oc_net::seam::guest)), saves::set_clock)
+                        .chain()
+                        .run_if(resource_exists::<Town>),
                     saves::book,
                 )
                     .in_set(Between::Begin),

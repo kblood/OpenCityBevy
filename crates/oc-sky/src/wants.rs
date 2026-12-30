@@ -22,6 +22,12 @@ use glam::{Vec2, Vec3, Vec4};
 use oc_city::collide::Obb;
 use std::collections::HashMap;
 
+/// The sky is somebody else's: whoever said so writes the hour and the [`Weather`](oc_contract::Weather) each frame, as for a guest
+/// in a friend's city. This crate then plans no weather and lets no time pass, and still moves clouds and rain.
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Told(pub bool);
+
 /// How many spots of light the shaders add up.
 pub const SPOTS: usize = 4;
 

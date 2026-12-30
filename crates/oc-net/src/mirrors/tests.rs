@@ -1,0 +1,543 @@
+//! Two and three games in one process. A stand-in for the wire carries words and copies mirrors, and one for the puppets part makes a
+//! puppet for each copy and enters it in [`Known`].
+
+use super::*;
+use crate::{
+    protocol::{Friend, Word},
+    seam::{HeardWord, Leave, SendWord},
+};
+use bevy::ecs::message::MessageCursor;
+use oc_contract::{Pedals, Stalled, Unstarted};
+use std::{collections::BTreeMap, time::Duration};
+
+const FRAME: Duration = Duration::from_micros(16_667);
+
+struct Machine {
+    app: App,
+    me: Entity,
+    said: MessageCursor<SendWord>,
+    /// The copies here, by who sent them and the number.
+    copies: BTreeMap<(u8, NetId), Entity>,
+}
+
+struct Net(Vec<Machine>);
+
+fn game(number: u8) -> App {
+    let mut app = App::new();
+    app.add_plugins(MirrorsPlugin).init_resource::<Time<Real>>();
+    app.insert_resource(if number == 0 { Side::Host } else { Side::Guest(number) });
+    app
+}
+
+fn person(app: &mut App, at: Vec3) -> Entity {
+    let body = Body { at, ..Body::default() };
+    app.world_mut().spawn((Person { role: Role::Civilian, seed: 7 }, body, Owner("people"), Motion::Free, Act::Move)).id()
+}
+
+fn car(app: &mut App, at: Vec3) -> Entity {
+    let body = Body { at, ..Body::default() };
+    let vehicle = Vehicle { model: "mote_hatch".into(), shape: 1.0, ..Vehicle::default() };
+    app.world_mut().spawn((vehicle, body, Owner("core"), Motion::Still, Pedals::default())).id()
+}
+
+fn sit(app: &mut App, who: Entity, car: Entity, seat: u8) {
+    app.world_mut().entity_mut(who).insert((Seated { car, seat }, Act::Sit));
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[seat as usize] = Some(who);
+}
+
+fn put(app: &mut App, what: Entity, at: Vec3) {
+    app.world_mut().get_mut::<Body>(what).unwrap().at = at;
+}
+
+fn x(x: f32) -> Vec3 {
+    Vec3::new(x, 0.0, 0.0)
+}
+
+use oc_contract::Role;
+
+impl Net {
+    /// One game for each place: the host and the guests, with their own players there.
+    fn new(players: &[Vec3]) -> Net {
+        let mut net = Net(Vec::new());
+        for (n, &at) in players.iter().enumerate() {
+            let mut app = game(n as u8);
+            let me = person(&mut app, at);
+            app.world_mut().entity_mut(me).insert((Player, Owner("core")));
+            net.0.push(Machine { app, me, said: MessageCursor::default(), copies: BTreeMap::new() });
+        }
+        net
+    }
+    fn app(&mut self, n: usize) -> &mut App {
+        &mut self.0[n].app
+    }
+    fn friends(&mut self) {
+        let all: Vec<Friend> = (self.0.iter())
+            .enumerate()
+            .map(|(n, m)| {
+                let at = m.app.world().get::<Body>(m.me).unwrap().at;
+                Friend { number: n as u8, name: String::new(), ping: 0, at, yaw: 0.0 }
+            })
+            .collect();
+        for m in &mut self.0 {
+            m.app.world_mut().resource_mut::<Friends>().0.clone_from(&all);
+        }
+    }
+    fn tick(&mut self) {
+        self.friends();
+        for m in &mut self.0 {
+            m.app.world_mut().resource_mut::<Time<Real>>().advance_by(FRAME);
+            m.app.update();
+        }
+        self.carry();
+    }
+    fn run(&mut self, frames: usize) {
+        (0..frames).for_each(|_| self.tick());
+    }
+    fn carry(&mut self) {
+        for from in 0..self.0.len() {
+            let m = &mut self.0[from];
+            let words: Vec<SendWord> = m.said.read(m.app.world().resource::<Messages<SendWord>>()).cloned().collect();
+            let mut query = m.app.world_mut().query::<(&NetId, &Kept, &Place, Option<&ShownPerson>, Option<&ShownVehicle>, &SeenBy)>();
+            let mirrors: Vec<_> = (query.iter(m.app.world()))
+                .map(|(id, kept, place, p, v, seen)| (*id, *kept, *place, p.cloned(), v.cloned(), *seen))
+                .collect();
+            for word in words {
+                for to in 0..self.0.len() {
+                    if to != from && word.to.is_none_or(|t| t as usize == to) {
+                        self.0[to].app.world_mut().write_message(HeardWord { from: from as u8, what: word.what.clone() });
+                    }
+                }
+            }
+            for (to, there) in self.0.iter_mut().enumerate() {
+                if to == from {
+                    continue;
+                }
+                let mut left: Vec<(u8, NetId)> = there.copies.keys().filter(|k| k.0 == from as u8).copied().collect();
+                for (id, kept, place, p, v, seen) in &mirrors {
+                    if seen.0 & (1 << to) == 0 {
+                        continue;
+                    }
+                    let key = (from as u8, *id);
+                    left.retain(|k| *k != key);
+                    let world = there.app.world_mut();
+                    let copy = *there.copies.entry(key).or_insert_with(|| world.spawn_empty().id());
+                    let mut e = world.entity_mut(copy);
+                    e.insert((*id, *kept, *place));
+                    if let Some(p) = p {
+                        e.insert(p.clone());
+                    }
+                    if let Some(v) = v {
+                        e.insert(v.clone());
+                    }
+                    if world.resource::<Known>().entity(*id).is_none() {
+                        let puppet = if v.is_some() { car(&mut there.app, place.at) } else { person(&mut there.app, place.at) };
+                        let world = there.app.world_mut();
+                        world.entity_mut(puppet).insert((Owner(NET), Motion::Guided));
+                        world.resource_mut::<Known>().enter(*id, puppet);
+                    }
+                }
+                for key in left {
+                    let copy = there.copies.remove(&key).unwrap();
+                    there.app.world_mut().despawn(copy);
+                }
+            }
+        }
+    }
+    fn id(&mut self, n: usize, entity: Entity) -> NetId {
+        self.app(n).world().resource::<Known>().id(entity).expect("no number")
+    }
+    /// The other's puppet of it.
+    fn puppet(&mut self, n: usize, id: NetId) -> Entity {
+        self.app(n).world().resource::<Known>().entity(id).expect("no puppet")
+    }
+    fn say(&mut self, from: usize, to: u8, what: Word) {
+        self.app(from).world_mut().write_message(SendWord { to: Some(to), what });
+    }
+    /// Everything `n` has heard from now on.
+    fn refused(&mut self, n: usize) -> Vec<String> {
+        let world = self.app(n).world();
+        let messages = world.resource::<Messages<HeardWord>>();
+        (messages.get_cursor().read(messages))
+            .filter_map(|h| match &h.what {
+                Word::Refused { why, .. } => Some(why.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// The mirror this game has made of an entity.
+fn mirror_of(app: &mut App, entity: Entity) -> Option<Entity> {
+    let id = app.world().resource::<Known>().id(entity)?;
+    let mut all = app.world_mut().query_filtered::<(Entity, &NetId), With<SeenBy>>();
+    all.iter(app.world()).find(|m| *m.1 == id).map(|m| m.0)
+}
+fn part<T: Component + Clone>(app: &mut App, entity: Entity) -> T {
+    let mirror = mirror_of(app, entity).expect("no mirror");
+    app.world().get::<T>(mirror).unwrap().clone()
+}
+fn seen(app: &mut App, entity: Entity) -> Option<u8> {
+    mirror_of(app, entity).map(|m| app.world().get::<SeenBy>(m).unwrap().0)
+}
+fn of<T: Component + Clone>(app: &App, entity: Entity) -> T {
+    app.world().get::<T>(entity).unwrap().clone()
+}
+
+#[test]
+fn mirrors_are_made_for_who_is_near_enough_and_do_not_flicker() {
+    let mut net = Net::new(&[x(0.0), x(-1000.0)]);
+    let me = net.0[0].me;
+    let walker = person(net.app(0), x(10.0));
+    let parked = car(net.app(0), x(20.0));
+    net.run(3);
+    // The own player always has one, the others only when somebody needs them.
+    assert_eq!(seen(net.app(0), me), Some(0));
+    assert_eq!(part::<ShownPerson>(net.app(0), me).player, Some(0));
+    assert_eq!((seen(net.app(0), walker), seen(net.app(0), parked)), (None, None));
+
+    let guest = net.0[1].me;
+    put(net.app(1), guest, x(10.0 - 165.0));
+    net.run(3);
+    assert_eq!((seen(net.app(0), walker), seen(net.app(0), parked)), (None, Some(0b10)), "165 m and 175 m");
+    put(net.app(1), guest, x(10.0 - 159.0));
+    net.run(3);
+    assert_eq!((seen(net.app(0), walker), seen(net.app(0), me)), (Some(0b10), Some(0b10)));
+    assert_eq!(part::<ShownPerson>(net.app(0), walker).player, None);
+    put(net.app(1), guest, x(10.0 - 170.0));
+    net.run(3);
+    assert_eq!(seen(net.app(0), walker), Some(0b10), "stays a little farther");
+    put(net.app(1), guest, x(10.0 - 180.0));
+    net.run(3);
+    assert_eq!(seen(net.app(0), walker), None);
+    assert!(net.0[1].copies.keys().all(|k| k.1 != net.0[0].app.world().resource::<Known>().id(walker).unwrap()));
+    put(net.app(1), guest, x(20.0 - 372.0));
+    net.run(3);
+    assert_eq!(seen(net.app(0), parked), Some(0b10), "was near, so it stays to 375 m");
+    put(net.app(1), guest, x(20.0 - 380.0));
+    net.run(3);
+    assert_eq!(seen(net.app(0), parked), None);
+}
+
+#[test]
+fn whoever_sits_in_a_car_goes_with_it() {
+    let mut net = Net::new(&[x(0.0), x(300.0)]);
+    let me = net.0[0].me;
+    let parked = car(net.app(0), x(0.0));
+    let driver = person(net.app(0), x(0.0));
+    sit(net.app(0), driver, parked, 1);
+    sit(net.app(0), me, parked, 0);
+    net.run(3);
+    let id = net.id(0, parked);
+    for who in [me, driver] {
+        assert_eq!(seen(net.app(0), who), Some(0b10), "as far as the car");
+    }
+    assert_eq!(part::<ShownPerson>(net.app(0), me).seat, Some((id, 0)));
+    assert_eq!(part::<ShownPerson>(net.app(0), driver).seat, Some((id, 1)));
+}
+
+#[test]
+fn three_players_each_see_what_is_near_them() {
+    let mut net = Net::new(&[x(0.0), x(100.0), x(-100.0)]);
+    let walker = person(net.app(0), x(90.0));
+    let guests_own = person(net.app(1), x(0.0));
+    net.run(3);
+    assert_eq!(seen(net.app(0), walker), Some(0b010), "not to the one 190 m off");
+    assert_eq!(seen(net.app(1), guests_own), Some(0b101));
+    let (a, b) = (net.id(0, walker), net.id(1, guests_own));
+    assert_eq!((a.maker, b.maker), (0, 1));
+    // Puppets are known by number on the others' machines, and get no mirror of their own there.
+    let puppet = net.puppet(1, a);
+    assert_eq!(seen(net.app(1), puppet), None);
+    assert_eq!(net.app(1).world().resource::<Known>().id(puppet), Some(a));
+    assert!(net.app(2).world().resource::<Known>().entity(a).is_none());
+    assert!(net.app(2).world().resource::<Known>().entity(b).is_some());
+    // What is gone is forgotten on both sides.
+    net.app(0).world_mut().despawn(walker);
+    net.run(3);
+    assert!(net.app(0).world().resource::<Known>().entity(a).is_none());
+    assert!(net.0[1].copies.keys().all(|k| k.1 != a));
+}
+
+/// How often a mirror's place changes while its person walks for a second.
+fn written(net: &mut Net, who: Entity, walking: bool) -> usize {
+    let mut last = part::<Place>(net.app(0), who);
+    let mut count = 0;
+    for _ in 0..60 {
+        if walking {
+            net.app(0).world_mut().get_mut::<Body>(who).unwrap().at.z += 0.02;
+        }
+        net.tick();
+        let now = part::<Place>(net.app(0), who);
+        count += usize::from(now != last);
+        last = now;
+    }
+    count
+}
+
+#[test]
+fn places_are_written_when_they_change_and_less_often_far_away() {
+    for (far, rate) in [(30.0, 20), (100.0, 10), (155.0, 4)] {
+        let mut net = Net::new(&[x(0.0), x(far)]);
+        let walker = person(net.app(0), x(0.0));
+        net.run(30);
+        assert_eq!(written(&mut net, walker, false), 0, "standing is sent once");
+        let count = written(&mut net, walker, true);
+        assert!((rate - 1..=rate + 1).contains(&count), "{count} a second at {far} m");
+    }
+}
+
+#[test]
+fn small_changes_wait_and_the_clock_is_written() {
+    let mut net = Net::new(&[x(0.0), x(30.0)]);
+    let walker = person(net.app(0), x(0.0));
+    net.run(30);
+    let was = part::<Place>(net.app(0), walker);
+    let body = |net: &mut Net, f: fn(&mut Body)| {
+        f(&mut net.app(0).world_mut().get_mut::<Body>(walker).unwrap());
+        net.run(30);
+        part::<Place>(net.app(0), walker)
+    };
+    assert_eq!(body(&mut net, |b| (b.at.x, b.yaw) = (0.005, 0.005)), was);
+    let turned = body(&mut net, |b| b.yaw = 0.02);
+    assert!(turned.yaw == 0.02 && turned.when > was.when);
+    let fast = body(&mut net, |b| b.velocity.x = 1.0);
+    assert_eq!(fast.velocity.x, 1.0);
+    assert_eq!(body(&mut net, |b| b.velocity.x = 0.0).velocity, Vec3::ZERO);
+    let aim = |net: &mut Net, pitch| {
+        net.app(0).world_mut().entity_mut(walker).insert(Act::Aim(pitch));
+        net.tick();
+        part::<ShownPerson>(net.app(0), walker).act
+    };
+    assert_eq!((aim(&mut net, 0.5), aim(&mut net, 0.51), aim(&mut net, 0.6)), (Act::Aim(0.5), Act::Aim(0.5), Act::Aim(0.6)));
+}
+
+/// A host with a car, and a guest beside it who has a puppet of it.
+fn two_and_a_car() -> (Net, Entity, NetId, Entity) {
+    let mut net = Net::new(&[x(0.0), x(4.0)]);
+    let parked = car(net.app(0), x(8.0));
+    net.run(3);
+    let id = net.id(0, parked);
+    let theirs = net.puppet(1, id);
+    (net, parked, id, theirs)
+}
+
+fn dented(app: &mut App) {
+    #[derive(Component)]
+    struct Dents(u64);
+    app.world_mut().resource_mut::<Baggage>().add(
+        "dents",
+        |world, e| world.get::<Dents>(e).map(|d| d.0.into()),
+        |world, e, value| {
+            if let Some(n) = value.and_then(|v| v.as_u64()) {
+                world.entity_mut(e).insert(Dents(n));
+            }
+        },
+    );
+}
+
+#[test]
+fn a_wanted_car_changes_hands_with_all_that_belongs_to_it() {
+    let (mut net, parked, id, theirs) = two_and_a_car();
+    dented(net.app(0));
+    dented(net.app(1));
+    let rider = person(net.app(0), x(8.0));
+    sit(net.app(0), rider, parked, 2);
+    net.run(3);
+    let rider_id = net.id(0, rider);
+    let their_rider = net.puppet(1, rider_id);
+    net.app(0).world_mut().entity_mut(parked).insert((Stalled, Unstarted));
+    net.app(1).world_mut().entity_mut(theirs).insert(Spared);
+    net.say(1, 0, Word::Want { what: id });
+    net.run(4);
+    let host = net.0[0].app.world();
+    assert_eq!((host.get::<Owner>(parked).unwrap().0, *host.get::<Motion>(parked).unwrap()), (NET, Motion::Guided));
+    assert_eq!(host.get::<Owner>(rider).unwrap().0, NET, "the passenger goes along");
+    assert_eq!(host.resource::<Known>().entity(id), Some(parked), "the same entity, now a puppet");
+    assert_eq!((of::<Owner>(net.app(1), theirs).0, of::<Motion>(net.app(1), theirs)), ("core", Motion::Free));
+    assert!(guest_has::<Stalled>(&mut net, theirs) && guest_has::<Unstarted>(&mut net, theirs));
+    assert!(!guest_has::<Spared>(&mut net, theirs), "it was not on the host's");
+    assert_eq!(of::<Owner>(net.app(1), their_rider).0, "core");
+    assert_eq!(part::<Kept>(net.app(1), theirs), Kept(1));
+    assert_eq!(part::<NetId>(net.app(1), theirs), id, "the number stays");
+    assert_eq!(mirror_of(net.app(0), parked), None);
+}
+
+fn guest_has<T: Component>(net: &mut Net, entity: Entity) -> bool {
+    net.app(1).world().get::<T>(entity).is_some()
+}
+
+#[test]
+fn registered_extras_travel() {
+    #[derive(Component)]
+    struct Litres;
+    let (mut net, parked, id, theirs) = two_and_a_car();
+    for n in 0..2 {
+        net.app(n).world_mut().resource_mut::<Baggage>().add(
+            "litres",
+            |world, e| world.get::<Litres>(e).map(|_| true.into()),
+            |world, e, value| {
+                if value.is_some() {
+                    world.entity_mut(e).insert(Litres);
+                }
+            },
+        );
+    }
+    net.app(0).world_mut().entity_mut(parked).insert(Litres);
+    net.say(1, 0, Word::Want { what: id });
+    net.run(4);
+    assert!(guest_has::<Litres>(&mut net, theirs));
+}
+
+#[test]
+fn a_car_with_somebody_else_at_the_wheel_is_refused() {
+    let (mut net, parked, id, _) = two_and_a_car();
+    let me = net.0[0].me;
+    sit(net.app(0), me, parked, 0);
+    net.say(1, 0, Word::Want { what: id });
+    net.run(3);
+    assert_eq!(net.refused(1), ["Somebody else is at the wheel."]);
+    assert_eq!(of::<Owner>(net.app(0), parked).0, "core");
+
+    // The guest's own person has pulled the host out and sits there: now it is theirs.
+    let guest = net.0[1].me;
+    let guest_id = net.id(1, guest);
+    let puppet = net.puppet(0, guest_id);
+    net.app(0).world_mut().entity_mut(me).remove::<Seated>();
+    sit(net.app(0), puppet, parked, 0);
+    net.say(1, 0, Word::Want { what: id });
+    net.run(3);
+    assert_eq!(of::<Owner>(net.app(0), parked).0, NET);
+    assert_eq!(of::<Owner>(net.app(0), me).0, "core", "a player never changes hands");
+}
+
+#[test]
+fn what_is_not_ours_or_not_a_car_is_refused_and_two_cannot_both_have_it() {
+    let mut net = Net::new(&[x(0.0), x(4.0), x(-4.0)]);
+    let parked = car(net.app(0), x(8.0));
+    let walker = person(net.app(0), x(9.0));
+    net.run(3);
+    let (car_id, walker_id) = (net.id(0, parked), net.id(0, walker));
+    net.say(1, 0, Word::Want { what: walker_id });
+    net.say(1, 0, Word::Want { what: NetId { maker: 0, count: 999 } });
+    net.run(3);
+    assert_eq!(net.refused(1).len(), 2);
+    net.say(1, 0, Word::Want { what: car_id });
+    net.say(2, 0, Word::Want { what: car_id });
+    net.run(3);
+    assert_eq!((net.refused(1).len(), net.refused(2)), (0, vec!["It is not here to be had.".to_string()]));
+}
+
+#[test]
+fn what_is_left_behind_goes_to_the_one_who_still_looks() {
+    let mut net = Net::new(&[x(0.0), x(100.0)]);
+    let parked = car(net.app(0), x(20.0));
+    let traffic = car(net.app(0), x(21.0));
+    net.app(0).world_mut().entity_mut(traffic).insert(Motion::Guided);
+    let lent = car(net.app(0), x(22.0));
+    net.app(0).world_mut().get_mut::<Vehicle>(lent).unwrap().keeper = Keeper::Story;
+    net.run(3);
+    let id = net.id(0, parked);
+    let theirs = net.puppet(1, id);
+    let me = net.0[0].me;
+    put(net.app(0), me, x(-120.0));
+    net.run(5);
+    assert_eq!(of::<Owner>(net.app(0), parked).0, "core", "140 m is still ours");
+    put(net.app(0), me, x(-140.0));
+    net.run(5);
+    assert_eq!(of::<Owner>(net.app(0), parked).0, NET);
+    assert_eq!((of::<Owner>(net.app(1), theirs).0, part::<Kept>(net.app(1), theirs)), ("core", Kept(1)));
+    for stays in [traffic, lent] {
+        assert_eq!(of::<Owner>(net.app(0), stays).0, "core");
+    }
+}
+
+#[test]
+fn a_guest_who_leaves_hands_over_the_empty_cars_that_are_seen() {
+    let mut net = Net::new(&[x(0.0), x(200.0)]);
+    let parked = car(net.app(1), x(100.0));
+    let driven = car(net.app(1), x(110.0));
+    let me = net.0[1].me;
+    sit(net.app(1), me, driven, 0);
+    let unseen = car(net.app(1), x(600.0));
+    net.run(3);
+    let (id, driven_id) = (net.id(1, parked), net.id(1, driven));
+    net.app(1).world_mut().write_message(Leave);
+    net.run(4);
+    let theirs = net.puppet(0, id);
+    assert_eq!(of::<Owner>(net.app(0), theirs).0, "core");
+    assert_eq!(of::<Owner>(net.app(1), parked).0, NET);
+    assert_eq!(of::<Owner>(net.app(1), driven).0, "core");
+    assert_eq!(of::<Owner>(net.app(1), unseen).0, "core");
+    let puppet = net.puppet(0, driven_id);
+    assert_eq!(of::<Owner>(net.app(0), puppet).0, NET);
+}
+
+#[test]
+fn yours_waits_for_a_puppet_that_is_still_to_come() {
+    let mut app = game(1);
+    let id = NetId { maker: 0, count: 5 };
+    app.world_mut().write_message(HeardWord { from: 0, what: Word::Yours { what: id, more: None } });
+    app.update();
+    let late = car(&mut app, x(0.0));
+    app.world_mut().entity_mut(late).insert(Owner(NET));
+    app.world_mut().resource_mut::<Known>().enter(id, late);
+    app.update();
+    assert_eq!(of::<Owner>(&app, late).0, "core");
+}
+
+#[test]
+fn alone_nothing_is_made_and_after_the_game_with_friends_nothing_stays() {
+    let mut app = game(0);
+    app.insert_resource(Side::Alone);
+    let parked = car(&mut app, x(0.0));
+    let me = person(&mut app, x(0.0));
+    app.world_mut().entity_mut(me).insert(Player);
+    let mirrors = |app: &mut App| app.world_mut().query::<&NetId>().iter(app.world()).count();
+    app.update();
+    assert_eq!(mirrors(&mut app), 0);
+    assert!(app.world().resource::<Known>().is_empty());
+    app.insert_resource(Side::Host);
+    app.update();
+    assert_eq!(mirrors(&mut app), 1);
+    app.insert_resource(Side::Alone);
+    app.update();
+    assert_eq!(mirrors(&mut app), 0);
+    assert!(app.world().resource::<Known>().is_empty());
+    assert_eq!(of::<Owner>(&app, parked).0, "core");
+}
+
+/// The frame of a host with 200 walking people and 150 driving cars round three guests, with and without this part.
+#[test]
+fn two_hundred_people_and_a_hundred_and_fifty_cars_cost_little() {
+    let measure = |side: Side| {
+        let mut app = game(0);
+        app.insert_resource(side);
+        let at = |n: usize| Vec3::new((n % 20) as f32 * 7.0, 0.0, (n / 20) as f32 * 7.0);
+        let mut all: Vec<Entity> = (0..200).map(|n| person(&mut app, at(n))).collect();
+        all.extend((0..150).map(|n| car(&mut app, at(n) + x(2.0))));
+        app.world_mut().resource_mut::<Friends>().0 =
+            (1..4).map(|n| Friend { number: n, name: String::new(), ping: 0, at: x(f32::from(n) * 30.0), yaw: 0.0 }).collect();
+        let mut times = Vec::new();
+        for frame in 0..400 {
+            for &e in &all {
+                let mut body = app.world_mut().get_mut::<Body>(e).unwrap();
+                body.at.z += 0.05;
+                body.velocity = Vec3::new(0.0, 0.0, 3.0);
+            }
+            app.world_mut().resource_mut::<Time<Real>>().advance_by(FRAME);
+            let begin = std::time::Instant::now();
+            app.update();
+            if frame >= 100 {
+                times.push(begin.elapsed());
+            }
+        }
+        times.sort();
+        (times[times.len() / 2], app.world_mut().query::<&SeenBy>().iter(app.world()).count())
+    };
+    let (without, none) = measure(Side::Alone);
+    let (with, made) = measure(Side::Host);
+    assert_eq!((none, made), (0, 350));
+    let cost = with.saturating_sub(without);
+    println!("mirrors: {cost:?} a frame (whole update {with:?}, without {without:?}), median of 300");
+    assert!(cost < Duration::from_micros(300), "{cost:?}");
+}

@@ -12,7 +12,13 @@ const SAME_CAR: f64 = 1.0;
 /// Somebody who was hit first may hit back this long without it being assault.
 const DEFENCE: f64 = 30.0;
 
-/// Cars that hit people, crashes, jumps out of a moving car and long drops. The water does its own harm.
+/// Another player's machine keeps it: see [`AFAR`].
+fn afar(owners: &Query<&Owner>, who: Entity) -> bool {
+    owners.get(who).is_ok_and(|o| o.0 == AFAR)
+}
+
+/// Cars that hit people, crashes, jumps out of a moving car and long drops. The water does its own harm. With friends, what a car does
+/// to somebody is for the machine that keeps the car to say, and a fall is for the one that keeps whoever falls.
 pub fn accidents(
     clock: Res<Clock>,
     mut struck: MessageReader<Struck>,
@@ -21,12 +27,13 @@ pub fn accidents(
     mut moved: MessageReader<Teleport>,
     mut folk: Folk,
     cars: Cars,
+    owners: Query<&Owner>,
     mut out: Out,
 ) {
     let now = clock.seconds;
     for hit in struck.read() {
         let Ok(mut p) = folk.get_mut(hit.who) else { continue };
-        if p.dead.is_some() || p.seated.is_some() {
+        if p.dead.is_some() || p.seated.is_some() || afar(&owners, hit.car) {
             continue;
         }
         let Some((amount, push, lie)) = health::run_over(hit.speed) else { continue };
@@ -50,7 +57,7 @@ pub fn accidents(
     for crash in crashes.read() {
         let amount = health::crash(crash.speed);
         let Ok((_, _, vehicle, _)) = cars.get(crash.car) else { continue };
-        if amount <= 0.0 {
+        if amount <= 0.0 || afar(&owners, crash.car) {
             continue;
         }
         for who in vehicle.seats.iter().flatten() {
@@ -64,7 +71,7 @@ pub fn accidents(
     }
     for exit in left.read() {
         let Ok(mut p) = folk.get_mut(exit.who) else { continue };
-        if p.dead.is_some() {
+        if p.dead.is_some() || afar(&owners, exit.who) {
             continue;
         }
         let Some((amount, lie)) = health::bail_out(exit.speed) else { continue };
@@ -80,7 +87,7 @@ pub fn accidents(
         }
     }
     for mut p in &mut folk {
-        if p.dead.is_some() {
+        if p.dead.is_some() || afar(&owners, p.id) {
             continue;
         }
         let (at, velocity) = (p.body.at, p.body.velocity);
@@ -109,6 +116,8 @@ pub fn suffer(
     mut folk: Folk,
     mut alarms: MessageWriter<Alarm>,
     mut crimes: MessageWriter<Crime>,
+    owners: Query<&Owner>,
+    shielded: Query<(), With<Shielded>>,
 ) {
     let now = clock.seconds;
     let mut gone: Vec<Entity> = vec![];
@@ -121,6 +130,17 @@ pub fn suffer(
         let role = p.person.role;
         let at = p.body.at;
         let f = &mut *p.fight;
+        // Another machine keeps them and takes their health off; the blow is still a crime of whoever struck it here.
+        if afar(&owners, h.who) {
+            if let Some((b, by_role, _)) = by.filter(|b| !afar(&owners, b.0))
+                && !shielded.contains(h.who)
+                && Combatant::once(&mut f.accused, b, now, 10.0)
+                && let Some(kind) = crime_of(by_role, role, false, h.how, false)
+            {
+                crimes.write(Crime { kind, by: b, victim: Some(h.who), at });
+            }
+            continue;
+        }
         let mut amount = h.amount;
         if let (Some((wall, share)), Some((_, _, from)), Harm::Shot) = (f.shield, by, h.how)
             && flat(from - at).normalize_or_zero().dot(-wall) > 0.2
@@ -188,8 +208,10 @@ pub fn suffer(
         let new = Combatant::once(&mut f.accused, b, now, 10.0);
         // The victim struck this one first: that is defence.
         let defended = folk.get(b).is_ok_and(|a| a.fight.foes.iter().any(|(e, at)| *e == h.who && now - at < DEFENCE));
+        // Another player's crimes are for their own police.
         if let Some(kind) = crime_of(by_role, role, dead, h.how, defended)
             && (new || dead)
+            && !afar(&owners, b)
         {
             crimes.write(Crime { kind, by: b, victim: Some(h.who), at });
         }

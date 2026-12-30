@@ -2,7 +2,8 @@
 //! OpenCityBevy. Without arguments it opens a window; `--smoke [--out <dir>] [--size <w>x<h>] [--limit <seconds>]` plays a fixed
 //! route with no window at all. `--headless --seconds <n> [--seed <n>] [--bot] [--fps <n>] [--threads <n>] [--limit <seconds>]
 //! [--at <x>,<z>] [--out <file>]` plays without drawing and prints a JSON summary. `--play <script> [--draw] [--hurry] [--out <dir>]` plays a
-//! written script. `--bot` lets the wandering bot play, also in a window.
+//! written script. `--bot` lets the wandering bot play, also in a window. `--host [port]` opens the game for friends, `--join
+//! <address>` joins one, and `--name <name>` is what they see.
 
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -12,8 +13,8 @@ use bevy::{
 };
 use oc_hud::wants::SettingsFile;
 use opencity_bevy::{
-    bot, copies, face, farewell, faults, game, headless, lights, limit, long, moving, order, play, smoke, stage, start, threads, timetable,
-    window_check,
+    bot, copies, face, farewell, faults, game, headless, lights, limit, long, moving, net, order, play, smoke, stage, start, threads,
+    timetable, window_check,
 };
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -110,6 +111,8 @@ fn main() -> ExitCode {
         app.add_plugins(limit::LimitPlugin);
     }
     farewell::listen();
+    let host = flag("--host").then(|| value("--host").and_then(|s| s.parse().ok()).unwrap_or(net::PORT));
+    app.insert_resource(net::NetAsk { host, join: value("--join").cloned(), name: value("--name").cloned() });
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
         timetable::claim(&mut app, "stage");
@@ -133,6 +136,7 @@ fn main() -> ExitCode {
     }
     if let Some(script) = script {
         let (dir, limit) = (out("test-results/play"), number("--limit", 600.0));
+        play::log_to(&dir);
         app.add_plugins(play::PlayPlugin { script, dir, limit, haste: number("--haste", 1.0), hurry: flag("--hurry") });
     } else if bare {
         let seconds = number("--seconds", 60.0);

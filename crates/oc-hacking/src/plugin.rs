@@ -8,10 +8,10 @@
 use crate::{
     cameras::{Camera, Notice as CameraNotice, next_in},
     city,
-    gear::{Device, Kit, PLANT_PRICE, Short, Tool},
+    gear::{Device, Kit, PLANT_PRICE, Refusal, Short, Tool},
     puzzle::Arrow,
     session::{Breach, Outcome, Session, Told},
-    target::{Act, Axis, Kind, Target},
+    target::{Act, Axis, Target},
     view,
     world::{self, What, World},
 };
@@ -27,6 +27,20 @@ const WATCH: f32 = 180.0;
 const TURN: f32 = 0.35;
 /// Metres from a plant's place within which a plant can be bought.
 const PLANT_NEAR: f32 = 15.0;
+/// How near a target must be for its greyed row to show in the menu, with the reason it cannot be used yet.
+const LOCKED_NEAR: f32 = 40.0;
+
+/// Why a hack cannot be done yet, in the words of the menu.
+pub fn why_text(why: Refusal) -> String {
+    match why {
+        Refusal::TooHard => "needs a better device".into(),
+        Refusal::NoSoftware(need) => {
+            let tool = [Tool::Doors, Tool::Cars, Tool::City].into_iter().find(|t| t.software() == need);
+            tool.map_or_else(|| "needs software".into(), |t| format!("needs {}", item_label(Item::Tool(t)).0))
+        }
+        Refusal::TooFar => "stand nearer".into(),
+    }
+}
 
 pub struct HackingPlugin;
 impl Plugin for HackingPlugin {
@@ -36,10 +50,9 @@ impl Plugin for HackingPlugin {
             .init_resource::<Installed>()
             .add_message::<Open>()
             .add_message::<Summon>()
-            .add_message::<HackDone>()
-            .add_message::<Dirty>()
             .add_systems(Update, serve.after(Phase::Think).before(Phase::Move).run_if(town))
             .init_resource::<view::WatchView>()
+            .init_resource::<view::Screen>()
             .add_message::<Hacked>()
             .add_systems(Update, announce.after(serve).run_if(town))
             .add_systems(Update, view::watch_view.after(serve).run_if(town))
@@ -57,16 +70,6 @@ pub struct Summon {
     pub told: Told,
     pub at: Vec3,
     pub target: u32,
-}
-
-/// A hack went in, and what it did to what. The root crate carries out what the world needs for a car, a crossing or a block of lamps
-/// (`target` is the id of the target; for a car the root finds the car in [`Hacks::cars`]).
-#[derive(Message, Clone, Copy, Debug)]
-pub struct HackDone {
-    pub target: u32,
-    pub kind: Kind,
-    pub act: Act,
-    pub at: Vec3,
 }
 
 /// One thing installed in the city that can be hacked, with its name on the phone. A camera target carries its camera.
@@ -99,11 +102,6 @@ pub struct Hacks {
     pub rows: Vec<Row>,
     /// Counts the connections, for their seeds.
     pub seeds: u64,
-    /// The things in reach that are not installed, and change: cars, crossings and cash machines near the player and the lamps of a
-    /// block. **The root crate writes them** while the app is open or a connection runs; nothing is kept otherwise.
-    pub street: Vec<Installation>,
-    /// The cars in `street`, by target id, with the entity of each.
-    pub cars: Vec<(u32, Entity)>,
     /// The places whose footage was wiped since the last picture taken there: nothing of it is told to anybody.
     pub wiped: Vec<u32>,
     /// The hacks that went in since the last frame; `announce` writes them as `Hacked`.
@@ -113,7 +111,16 @@ pub struct Hacks {
 /// What a row of the menu does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
-    Hack { target: u32, act: Act },
+    Hack {
+        installed: usize,
+        act: Act,
+    },
+    /// A hack the phone cannot reach yet: shown greyed, with why.
+    Locked {
+        installed: usize,
+        act: Act,
+        why: Refusal,
+    },
     Buy(Item),
     Close,
 }
@@ -159,23 +166,19 @@ fn item_label(item: Item) -> (&'static str, i64) {
     }
 }
 
-/// The installed things and the ones in reach, as one list.
-fn all<'a>(hacks: &'a Hacks, installed: &'a Installed) -> impl Iterator<Item = &'a Installation> {
-    installed.0.iter().chain(hacks.street.iter())
-}
-
-/// The thing with this target id, installed or in reach.
-pub fn find<'a>(hacks: &'a Hacks, installed: &'a Installed, id: u32) -> Option<&'a Installation> {
-    all(hacks, installed).find(|i| i.target.id == id)
-}
-
 /// The rows in reach from `at`, the gear still to buy, and a plant for each place near by.
 pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
     let here = Vec2::new(at.x, at.z);
     let mut out = Vec::new();
-    for inst in all(hacks, installed) {
-        if hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))).is_ok() {
-            out.extend(inst.target.kind.acts().iter().map(|&act| Row::Hack { target: inst.target.id, act }));
+    for (i, inst) in installed.0.iter().enumerate() {
+        let distance = here.distance(Vec2::from(inst.target.at));
+        match hacks.kit.reaches(&inst.target, distance) {
+            Ok(()) => out.extend(inst.target.kind.acts().iter().map(|&act| Row::Hack { installed: i, act })),
+            // Only what is near enough to be a choice: the rest of the city is not listed.
+            Err(why) if distance <= LOCKED_NEAR => {
+                out.extend(inst.target.kind.acts().iter().map(|&act| Row::Locked { installed: i, act, why }))
+            }
+            Err(_) => {}
         }
     }
     for device in [Device::Handset, Device::Rig] {
@@ -204,16 +207,17 @@ pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
 
 fn row_text(row: &Row, hacks: &Hacks, installed: &Installed) -> MenuRow {
     match *row {
-        Row::Hack { target, act } => {
-            let Some(inst) = find(hacks, installed, target) else {
-                return MenuRow { text: String::new(), right: String::new(), greyed: true };
-            };
-            let cooling = !hacks.world.ready(&inst.target, act);
+        Row::Hack { installed: i, act } => {
+            let inst = &installed.0[i];
+            let cooling = !hacks.world.ready(&inst.target);
             MenuRow {
                 text: format!("{}: {}", inst.label, act_label(act)),
                 right: if cooling { "cooling".into() } else { String::new() },
                 greyed: cooling,
             }
+        }
+        Row::Locked { installed: i, act, why } => {
+            MenuRow { text: format!("{}: {}", installed.0[i].label, act_label(act)), right: why_text(why), greyed: true }
         }
         Row::Buy(item) => {
             let (name, price) = item_label(item);
@@ -263,9 +267,7 @@ fn arrow_word(arrow: Arrow) -> &'static str {
     }
 }
 
-/// Serves the phone's app and the connections. Ordered after the root crate's `nearby` pass, which fills [`Hacks::street`].
-#[allow(clippy::too_many_arguments)]
-pub fn serve(
+fn serve(
     time: Res<Clock>,
     mut hacks: ResMut<Hacks>,
     installed: Res<Installed>,
@@ -278,7 +280,6 @@ pub fn serve(
     mut alarms: MessageWriter<Alarm>,
     mut summons: MessageWriter<Summon>,
     mut notice: MessageWriter<Notice>,
-    (mut dirty, mut done): (MessageWriter<Dirty>, MessageWriter<HackDone>),
 ) {
     let opened = opens.read().count() > 0;
     let Ok((who, body, act, seated, dead)) = player.single() else { return };
@@ -290,7 +291,7 @@ pub fn serve(
     if !opened && !hacks.open && hacks.session.is_none() && hacks.watching.is_none() && hacks.world.live.is_empty() {
         return;
     }
-    if opened && able && pressed.focus == Focus::Game && menu.owner.is_empty() {
+    if opened && able && !hacks.open && pressed.focus == Focus::Game && menu.owner.is_empty() {
         open_app(&mut hacks, &installed, at, &mut menu, &mut pressed);
         return;
     }
@@ -301,7 +302,7 @@ pub fn serve(
         if let Some(mut session) = hacks.session.take() {
             let _ = session.leave();
             if let Some(report) = session.report() {
-                carry_out(&report, &mut hacks, who, at, &mut crimes, &mut alarms, &mut summons, &mut notice, &mut dirty, &mut done);
+                carry_out(&report, &mut hacks, who, at, &mut wallet, &mut crimes, &mut alarms, &mut summons, &mut notice);
             }
         }
         if hacks.open {
@@ -319,12 +320,11 @@ pub fn serve(
             &mut hacks,
             who,
             at,
+            &mut wallet,
             &mut crimes,
             &mut alarms,
             &mut summons,
             &mut notice,
-            &mut dirty,
-            &mut done,
         );
         if !finished {
             hacks.session = Some(session);
@@ -337,7 +337,6 @@ pub fn serve(
     }
     if !hacks.open || menu.owner != KEY {
         hacks.open = false;
-        hacks.chosen = 0;
         return;
     }
     menu_keys(&mut hacks, &installed, at, &mut menu, &mut pressed, &mut wallet, &mut notice);
@@ -353,12 +352,11 @@ fn connection(
     hacks: &mut Hacks,
     who: Entity,
     at: Vec3,
+    wallet: &mut Wallet,
     crimes: &mut MessageWriter<Crime>,
     alarms: &mut MessageWriter<Alarm>,
     summons: &mut MessageWriter<Summon>,
     notice: &mut MessageWriter<Notice>,
-    dirty: &mut MessageWriter<Dirty>,
-    done: &mut MessageWriter<HackDone>,
 ) -> bool {
     let mut out = session.tick(time.dt);
     for (key, arrow) in [(Action::Up, Arrow::Up), (Action::Down, Arrow::Down), (Action::Left, Arrow::Left), (Action::Right, Arrow::Right)] {
@@ -372,7 +370,7 @@ fn connection(
     if out.is_some() {
         let report = session.report();
         if let Some(report) = report {
-            carry_out(&report, hacks, who, at, crimes, alarms, summons, notice, dirty, done);
+            carry_out(&report, hacks, who, at, wallet, crimes, alarms, summons, notice);
         }
         pressed.focus = if hacks.open { Focus::Menu } else { Focus::Game };
         if !hacks.open {
@@ -428,7 +426,6 @@ fn watch(
         hacks.watching = None;
         if hacks.open {
             hacks.open = false;
-            hacks.chosen = 0;
         }
         *menu = Menu::default();
         pressed.focus = Focus::Game;
@@ -504,9 +501,12 @@ fn menu_keys(
                 buy(hacks, item, wallet, notice);
                 draw(hacks, installed, at, menu, String::new());
             }
-            Row::Hack { target: id, act } => {
-                let Some(target) = find(hacks, installed, id).map(|i| i.target) else { return };
-                if !hacks.world.ready(&target, act) {
+            Row::Locked { why, .. } => {
+                notice.write(Notice { text: format!("Not yet: {}.", why_text(why)), big: false, answer: true });
+            }
+            Row::Hack { installed: i, act } => {
+                let target = installed.0[i].target;
+                if !hacks.world.ready(&target) {
                     notice.write(Notice { text: "That is still cooling down.".into(), big: false, answer: true });
                     return;
                 }
@@ -530,7 +530,6 @@ fn open_app(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu,
 
 fn close(hacks: &mut Hacks, menu: &mut Menu, pressed: &mut Pressed) {
     hacks.open = false;
-    hacks.chosen = 0;
     *menu = Menu::default();
     pressed.focus = Focus::Game;
     pressed.just.clear();
@@ -558,7 +557,7 @@ fn camera_act(
     let id = hacks.cameras[index].id;
     let Some(inst) = installed.0.iter().find(|i| i.camera.as_ref().is_some_and(|c| c.id == id)) else { return };
     let target = inst.target;
-    if !hacks.world.ready(&target, Act::Watch) {
+    if !hacks.world.ready(&target) {
         notice.write(Notice { text: "That camera is still cooling down.".into(), big: false, answer: true });
         return;
     }
@@ -596,12 +595,11 @@ fn carry_out(
     hacks: &mut Hacks,
     who: Entity,
     at: Vec3,
+    wallet: &mut Wallet,
     crimes: &mut MessageWriter<Crime>,
     alarms: &mut MessageWriter<Alarm>,
     summons: &mut MessageWriter<Summon>,
     notice: &mut MessageWriter<Notice>,
-    dirty: &mut MessageWriter<Dirty>,
-    done: &mut MessageWriter<HackDone>,
 ) {
     let target = report.target;
     let spot = Vec3::new(target.at[0], at.y, target.at[1]);
@@ -612,7 +610,7 @@ fn carry_out(
     };
     notice.write(Notice { text: text.into(), big: false, answer: true });
     if report.outcome == Outcome::In {
-        apply(hacks, &target, report.act, dirty);
+        apply(hacks, &target, report.act, wallet);
         hacks.landed.push(Hacked { target: target.id, act: act_name(report.act) });
         // An alarm set off on purpose draws the police to the box, as a tripped one would.
         if report.act == Act::Divert {
@@ -621,18 +619,12 @@ fn carry_out(
         if report.act == Act::Watch {
             hacks.watching = hacks.cameras.iter().position(|c| c.id == target.id).map(|i| (i, WATCH));
         }
-        // Lamps of a block are a change of their own: the street, not a building, and it lasts longer.
-        let what = match (target.kind, report.act) {
-            (Kind::Lamps, Act::LightsOut) => Some(What::DarkBlock),
-            _ => world::effect(report.act),
-        };
-        if let Some(what) = what {
+        if let Some(what) = world::effect(report.act) {
             hacks.world.begin(&target, what);
         }
         if world::effect(report.act).is_some() || matches!(report.act, Act::Payout | Act::Lock) {
-            hacks.world.cool(&target, report.act);
+            hacks.world.cool(&target);
         }
-        done.write(HackDone { target: target.id, kind: target.kind, act: report.act, at: spot });
     }
     match report.breach {
         Breach::None => {}
@@ -658,6 +650,7 @@ fn carry_out(
     }
 }
 
+/// What a finished act does to the player's own things: the cameras' footage, a door that locks again, the cash machine's money.
 /// The act's name, as the missions write it (`oc_contract::HACK_ACTS`).
 pub fn act_name(act: Act) -> &'static str {
     match act {
@@ -686,9 +679,7 @@ fn announce(mut hacks: ResMut<Hacks>, mut hacked: MessageWriter<Hacked>) {
     }
 }
 
-/// What a finished act does to the player's own things: the cameras' footage, a door that locks again, and the cash machine's money,
-/// which is crime money: it goes to the dirty purse, where the laundry takes it.
-fn apply(hacks: &mut Hacks, target: &Target, act: Act, dirty: &mut MessageWriter<Dirty>) {
+fn apply(hacks: &mut Hacks, target: &Target, act: Act, wallet: &mut Wallet) {
     match act {
         Act::Loop => {
             if let Some(c) = hacks.cameras.iter_mut().find(|c| c.id == target.id) {
@@ -705,7 +696,7 @@ fn apply(hacks: &mut Hacks, target: &Target, act: Act, dirty: &mut MessageWriter
                 hacks.wiped.push(place);
             }
         }
-        Act::Payout => _ = dirty.write(Dirty { amount: city::payout(), why: "Cash machine".into() }),
+        Act::Payout => wallet.cash += city::payout(),
         Act::Lock => hacks.world.shut(target.id, What::Unlocked),
         _ => {}
     }
@@ -724,43 +715,5 @@ fn saves(
     }
     if restored.read().count() > 0 {
         hacks.kit = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-    }
-}
-
-#[cfg(test)]
-mod reopen_tests {
-    use super::*;
-
-    fn two_rows() -> Hacks {
-        Hacks {
-            rows: vec![Row::Close; 3],
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn reopening_the_app_starts_at_the_first_row() {
-        let installed = Installed::default();
-        let (mut hacks, mut menu, mut pressed) = (two_rows(), Menu::default(), Pressed::default());
-        open_app(&mut hacks, &installed, Vec3::ZERO, &mut menu, &mut pressed);
-        hacks.chosen = 2;
-        draw(&mut hacks, &installed, Vec3::ZERO, &mut menu, String::new());
-        assert_eq!(menu.chosen, 2);
-
-        // Opened again while the last visit never closed: the cursor is at the top.
-        open_app(&mut hacks, &installed, Vec3::ZERO, &mut menu, &mut pressed);
-        assert_eq!(hacks.chosen, 0);
-        assert_eq!(menu.chosen, 0);
-    }
-
-    #[test]
-    fn closing_the_app_forgets_the_cursor() {
-        let installed = Installed::default();
-        let (mut hacks, mut menu, mut pressed) = (two_rows(), Menu::default(), Pressed::default());
-        open_app(&mut hacks, &installed, Vec3::ZERO, &mut menu, &mut pressed);
-        hacks.chosen = 1;
-        close(&mut hacks, &mut menu, &mut pressed);
-        assert_eq!(hacks.chosen, 0);
-        assert!(!hacks.open);
     }
 }

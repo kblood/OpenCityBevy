@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
 
-/// Whether what is not ready for players yet is in the game: the building plots and the laundry. In every debug build and test, and in a
+/// Whether what is not ready for players yet is in the game: the building plots, the hacking and the laundry. In every debug build and test, and in a
 /// release build started with `OPENCITY_EARLY=1`, as the plays of those lanes are. Take a plugin out of here when it is ready.
 pub fn early() -> bool {
     cfg!(debug_assertions) || oc_platform::env::var("OPENCITY_EARLY").is_ok_and(|v| v == "1")
@@ -62,11 +62,11 @@ impl Plugin for SystemsPlugin {
         add!((oc_birds::plugin::BirdsPlugin,));
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
+        // The hacking is switched on by `OPENCITY_EARLY=1` until it has been looked at; until then the robbery reads its default state.
         if early() {
             add!(oc_hacking::plugin::HackingPlugin);
             add!(crate::hacking::HackingGlue);
         } else {
-            // The phone's app is not in the game yet. The robbery still reads the hacks, and finds none.
             app.init_resource::<oc_hacking::plugin::Hacks>();
         }
         add!(oc_workshop::plugin::WorkshopPlugin);
@@ -92,5 +92,7 @@ impl Plugin for SystemsPlugin {
             app.add_message::<oc_contract::Dirty>().add_message::<oc_contract::Heat>().add_message::<oc_contract::BagAction>();
         }
         add!(oc_rewatch::plugin::RewatchPlugin);
+        // Playing together comes last, so that it changes nothing in the order of the others.
+        add!(crate::net::NetPlugin);
     }
 }

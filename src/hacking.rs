@@ -40,7 +40,11 @@ const GETS_OUT: f64 = 4.0;
 const LOOKS_AT_ENGINE: f64 = 6.0;
 const GETS_IN: f64 = 8.0;
 /// The horn that a hacked car sounds to draw its owner out.
-const HORN: &str = "horn_high";
+const HORN: &str = "horn_short";
+/// The horn sounds for this long, one short blast after another: the sample is a second or so, and nothing stops it early.
+const HORN_FOR: f64 = 8.0;
+/// From one blast to the next.
+const HORN_EVERY: f64 = 1.2;
 /// Seconds a passer-by looks at what a hack has shown them, and how far from a lamp that has gone out they look up at it, and how high
 /// the lamp is.
 const LOOK: f64 = 4.0;
@@ -180,6 +184,7 @@ impl Plugin for HackingGlue {
         app.init_resource::<Blackout>()
             .add_message::<Honk>()
             .add_message::<CarStopped>()
+            .init_resource::<HornPlay>()
             .init_resource::<Honking>()
             .init_resource::<Stopping>()
             .add_systems(
@@ -194,6 +199,8 @@ impl Plugin for HackingGlue {
                 look_up.after(effects),
                 honk.after(effects),
                 driver_out.after(effects),
+                horn.after(effects),
+                screen,
             ),
         )
         .init_resource::<Glances>()
@@ -370,7 +377,6 @@ fn effects(
                 commands.entity(car).remove::<Unstarted>();
             }
             (Kind::CarLure, Act::Lure) => {
-                sounds.write(PlaySound { name: HORN.into(), at: Some(d.at), volume: 0.9, pitch: 1.0 });
                 if let Some(car) = car {
                     honks.write(Honk { car, at: d.at });
                 }
@@ -424,6 +430,26 @@ fn look_up(
         }
     }
     glances.seen = blackout.0.len();
+}
+
+/// The horn of a hacked car that is sounding: where, until when, and when the next blast is due.
+#[derive(Resource, Default)]
+pub struct HornPlay(Option<(Vec3, f64, f64)>);
+
+/// A hacked car's horn sounds its blasts for `HORN_FOR` seconds, from the lure on.
+fn horn(mut honks: MessageReader<Honk>, mut play: ResMut<HornPlay>, clock: Res<Clock>, mut sounds: MessageWriter<PlaySound>) {
+    let now = clock.seconds;
+    for h in honks.read() {
+        play.0 = Some((h.at, now + HORN_FOR, now));
+    }
+    if let Some((at, until, next)) = play.0 {
+        if now >= until {
+            play.0 = None;
+        } else if now >= next {
+            sounds.write(PlaySound { name: HORN.into(), at: Some(at), volume: 0.9, pitch: 1.0 });
+            play.0 = Some((at, until, now + HORN_EVERY));
+        }
+    }
 }
 
 /// A hacked car's horn: passers-by turn to the car, and its owner, if one is near, walks out to it, looks, and walks back.
@@ -600,7 +626,8 @@ fn lamps_out(hacks: Res<Hacks>, mut blackout: ResMut<Blackout>) {
 pub fn places(rooms: &Rooms) -> Vec<Installation> {
     let mut out = Vec::new();
     for (k, back) in BACKS.iter().enumerate() {
-        let Some(room) = rooms.0.get(k) else { break };
+        // By name: the rooms are the street's shops in the street's order, not in the order of `BACKS`.
+        let Some(room) = rooms.0.iter().find(|r| r.name == back.shop) else { continue };
         let place = k as u32 + 1;
         let base = place * 10;
         // The room's own frame: across, height above the floor, and deep. The floor is the room's.
@@ -609,7 +636,8 @@ pub fn places(rooms: &Rooms) -> Vec<Installation> {
             Vec3::new(g.x, room.floor + height, g.y)
         };
         let cam = world(back.camera.x, back.camera.y, back.camera.z);
-        let label = back.shop.to_string();
+        // The name the player reads on the shop's sign, not its id.
+        let label = oc_economy::shops::SHOPS.iter().find(|s| s.id == back.shop).map_or(back.shop, |s| s.name).to_string();
         out.push(Installation {
             target: Target::new(base, Kind::Camera, 2, Some(place), [cam.x, cam.z]),
             label: format!("{label} camera"),
@@ -719,10 +747,12 @@ mod tests {
             .add_message::<Open>()
             .add_message::<Honk>()
             .add_message::<CarStopped>()
+            .init_resource::<HornPlay>()
+            .init_resource::<Clock>()
             .init_resource::<Hacks>()
             .init_resource::<Blackout>()
             .init_resource::<Seen>()
-            .add_systems(Update, (effects, lamps_out.after(effects), tally.after(effects)));
+            .add_systems(Update, (effects, lamps_out.after(effects), horn.after(effects), tally.after(effects)));
         app
     }
 
@@ -805,6 +835,16 @@ mod tests {
         let sounds = app.world().resource::<Seen>().sounds.clone();
         assert_eq!(sounds.len(), 1);
         assert_eq!(sounds[0].name, HORN);
+        // It sounds on for HORN_FOR seconds, a blast each HORN_EVERY, and then is quiet.
+        let mut blasts = 0;
+        let mut t = 0.0;
+        while t < HORN_FOR + 2.0 {
+            t += 0.1;
+            app.world_mut().resource_mut::<Clock>().seconds = t;
+            app.update();
+            blasts = app.world().resource::<Seen>().sounds.len();
+        }
+        assert_eq!(blasts, (HORN_FOR / HORN_EVERY).ceil() as usize, "one blast each {HORN_EVERY} s for {HORN_FOR} s");
     }
 
     #[test]
@@ -923,5 +963,44 @@ mod summons {
         app.update();
         let heard = &app.world().resource::<Heard>().0;
         assert_eq!(heard, &vec![at], "the police are called to the place; a patrol is not answered yet");
+    }
+}
+
+/// The output's size for the picture of a watched camera: the window, or the picture a play draws.
+fn screen(output: Option<Res<crate::stage::Output>>, mut screen: ResMut<oc_hacking::view::Screen>) {
+    if let Some(output) = output
+        && screen.0 != output.size
+    {
+        screen.0 = output.size;
+    }
+}
+
+/// The places on the real city's rooms: every back room with a safe is one of the street's rooms, and its camera hangs inside it.
+#[cfg(test)]
+mod city_places {
+    use super::*;
+
+    #[test]
+    fn each_back_room_is_found_by_name_and_its_camera_is_inside_it() {
+        let rooms = Rooms(oc_interiors::rooms());
+        let placed = places(&rooms);
+        for back in BACKS.iter() {
+            let room = rooms.0.iter().find(|r| r.name == back.shop).unwrap_or_else(|| panic!("no room called {}", back.shop));
+            let camera = placed
+                .iter()
+                .find(|i| {
+                    i.target.place == Some(BACKS.iter().position(|b| b.shop == back.shop).unwrap() as u32 + 1)
+                        && i.target.kind == oc_hacking::target::Kind::Camera
+                })
+                .unwrap_or_else(|| panic!("no camera in {}", back.shop));
+            let [x, z] = camera.target.at;
+            assert!(
+                x >= room.low.x - 0.5 && x <= room.high.x + 0.5 && z >= room.low.y - 0.5 && z <= room.high.y + 0.5,
+                "{}: camera at {x}, {z} is not in its room {:?} {:?}",
+                back.shop,
+                room.low,
+                room.high
+            );
+        }
     }
 }

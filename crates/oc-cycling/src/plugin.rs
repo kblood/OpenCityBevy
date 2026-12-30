@@ -52,6 +52,7 @@ fn stand_there(
     owners: Query<&Owner>,
     mut blips: ResMut<Blips>,
     (mut build, mut make, mut hint): (MessageWriter<Blocks>, MessageWriter<MakeCar>, MessageWriter<Hint>),
+    turf: Option<Res<Turf>>,
 ) {
     let ground = |p: Vec2| town.solids.ground(p, 1.0, 0.0);
     if !cycling.built {
@@ -80,7 +81,7 @@ fn stand_there(
                     commands.entity(e).try_despawn();
                 }
             }
-        } else if d < NEAR && cycling.out[i].is_none() {
+        } else if d < NEAR && cycling.out[i].is_none() && Turf::fills_flat(turf.as_deref(), s.at.into()) {
             let day = filled(i, clock.day);
             cycling.out[i] = Some(std::array::from_fn(|slot| {
                 let b = day[slot]?;

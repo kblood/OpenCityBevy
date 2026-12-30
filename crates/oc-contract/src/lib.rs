@@ -504,6 +504,45 @@ pub struct MenuRow {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct SaveParts(pub BTreeMap<String, serde_json::Value>);
 
+/// On another player's person while friends cannot hurt each other: a blow at them is no crime, as it does nothing. Written by the net.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Shielded;
+
+/// What the mission says on the screen, for friends who are near: written beside its [`Notice`], as text and whether it is big.
+/// Only the net adds it and empties it; without it nothing is collected.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Aloud(pub Vec<(String, bool)>);
+
+/// Which part of the city this machine fills with new people and cars, when friends play together. Alone it is all of it. Written by
+/// the net; whoever makes somebody out of nothing asks [`Turf::mine`] for the place first.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Turf {
+    /// This machine's own player.
+    pub me: Vec3,
+    /// The other players, with how much nearer (metres) they count: whoever has a place keeps it a little longer.
+    pub others: Vec<(Vec3, f32)>,
+}
+impl Turf {
+    /// The nearest player's machine fills a place.
+    pub fn mine(&self, at: Vec3) -> bool {
+        let far = |p: Vec3| Vec2::new(p.x - at.x, p.z - at.z).length();
+        self.others.iter().all(|&(other, bonus)| far(self.me) <= far(other) - bonus)
+    }
+    /// [`Turf::mine`] for those who run without the net: where there is no turf, it is all theirs.
+    pub fn fills(turf: Option<&Turf>, at: Vec3) -> bool {
+        turf.is_none_or(|t| t.mine(at))
+    }
+    /// The same for a place on the ground.
+    pub fn fills_flat(turf: Option<&Turf>, at: Vec2) -> bool {
+        Self::fills(turf, Vec3::new(at.x, 0.0, at.y))
+    }
+}
+
+/// On somebody at a fixed post (a shopkeeper, a ranger) whom every machine makes for itself, so that its own counter and jobs work
+/// when a friend stands nearer. The net makes no mirror of such a person.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Fixture;
+
 // ---- components ---------------------------------------------------------------------------------------------------------
 
 /// The truth about where something is. Core moves it and copies it to the drawing transform. Systems that guide something
@@ -593,7 +632,7 @@ pub struct Walk {
 }
 
 /// What a person's body does, for the figure. `Move` lets the legs follow the speed.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Act {
     #[default]
     Move,
@@ -623,7 +662,7 @@ pub enum Act {
 /// What somebody passes the time with, on a person beside their [`Act`]. Anyone adds it, and takes it away again. It shows while
 /// the act is `Move`, `Talk` or `CallPhone`, a `Meal` while it is `Sit`; any other act hides it with all its things. The figures
 /// system draws it.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pastime {
     /// Films what is ahead of the body with a raised phone, in both hands or in one.
     Film { both: bool },
@@ -710,7 +749,7 @@ impl Vehicle {
     }
 }
 /// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OffRoad {
     Boat,
     Aircraft,
@@ -759,6 +798,9 @@ pub struct Seated {
 /// Which system made this entity and may remove it. A system never despawns another system's entity: it sends [`Release`].
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Owner(pub &'static str);
+/// The [`Owner`] of the people and vehicles that another player's machine keeps, when friends play together. This machine only shows
+/// them: it takes nothing off their health, and at the wheel of such a car nobody sits down before it has changed hands.
+pub const AFAR: &str = "net";
 
 // ---- requests: anyone writes, one system answers ------------------------------------------------------------------------
 
@@ -847,7 +889,7 @@ pub struct Hurt {
     pub at: Vec3,
     pub push: Vec3,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Harm {
     Shot,
     Fist,
@@ -973,7 +1015,7 @@ pub struct Effect {
     pub way: Vec3,
     pub size: f32,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Fx {
     Muzzle,
     Tracer,

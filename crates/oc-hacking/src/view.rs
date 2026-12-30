@@ -9,7 +9,6 @@ use bevy::{
     image::ImageSampler,
     prelude::*,
     render::render_resource::TextureFormat,
-    window::PrimaryWindow,
 };
 use oc_contract::Clock;
 
@@ -41,14 +40,34 @@ pub struct WatchView {
     pub of: Option<u32>,
 }
 
+/// The output the picture is laid on, in pixels: the window, or the picture a play draws. The root crate keeps it up to date.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Screen(pub UVec2);
+
+impl Default for Screen {
+    fn default() -> Self {
+        Screen(UVec2::new(1920, 1080))
+    }
+}
+
+/// The sprite's size and its centre, on an output of `screen` pixels: a whole number of times the picture, in the bottom right corner.
+/// The same convention as the stage's own pictures: the centre of the output is the origin.
+pub fn layout(screen: UVec2) -> (Vec2, Vec3) {
+    let size = screen.as_vec2();
+    let scale = (size.y / 3.0 / SIZE.y as f32).round().max(1.0);
+    let shown = SIZE.as_vec2() * scale;
+    let at = Vec3::new(size.x / 2.0 - shown.x / 2.0 - MARGIN, -size.y / 2.0 + shown.y / 2.0 + MARGIN, Z);
+    (shown, at)
+}
+
 /// Keeps the watched camera's view up to date, and removes it when nothing is watched.
 pub fn watch_view(
     mut commands: Commands,
     hacks: Res<Hacks>,
     clock: Res<Clock>,
     mut view: ResMut<WatchView>,
+    screen: Res<Screen>,
     mut images: ResMut<Assets<Image>>,
-    window: Option<Single<&Window, With<PrimaryWindow>>>,
     mut cameras: Query<(Entity, &mut Transform, &mut bevy::camera::Camera), With<WatchCamera>>,
     mut sprites: Query<(Entity, &mut Sprite, &mut Transform), (With<WatchPicture>, Without<WatchCamera>)>,
 ) {
@@ -101,12 +120,8 @@ pub fn watch_view(
     }
     view.of = Some(camera.id);
 
-    // Sized and placed on the window bottom right, a whole number of times the picture's size.
-    let Some(window) = window else { return };
-    let size = window.physical_size().as_vec2();
-    let scale = (size.y / 3.0 / SIZE.y as f32).round().max(1.0);
-    let shown = SIZE.as_vec2() * scale;
-    let at = Vec3::new(size.x / 2.0 - shown.x / 2.0 - MARGIN, -size.y / 2.0 + shown.y / 2.0 + MARGIN, Z);
+    // Sized and placed on the output, as the stage places its own pictures: the output is the window, or the picture a play draws.
+    let (shown, at) = layout(screen.0);
     for (_, mut sprite, mut transform) in sprites.iter_mut() {
         if sprite.image != image {
             sprite.image = image.clone();
@@ -121,4 +136,33 @@ fn picture(size: UVec2) -> Image {
     let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     image.sampler = ImageSampler::nearest();
     image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without a window the sprite still has a size, and it lies inside the output: no window, a picture drawn by a play, or a window
+    /// with a scale other than one all take the same numbers.
+    #[test]
+    fn the_picture_lies_inside_any_output() {
+        for screen in [UVec2::new(960, 540), UVec2::new(1920, 1080), UVec2::new(1280, 720), UVec2::new(640, 360), UVec2::new(2560, 1440)] {
+            let (shown, at) = layout(screen);
+            assert!(shown.x > 0.0 && shown.y > 0.0, "{screen}: no size");
+            let half = screen.as_vec2() / 2.0;
+            assert!(at.x - shown.x / 2.0 >= -half.x && at.x + shown.x / 2.0 <= half.x, "{screen}: off the side: {at} {shown}");
+            assert!(at.y - shown.y / 2.0 >= -half.y && at.y + shown.y / 2.0 <= half.y, "{screen}: off the top or bottom: {at} {shown}");
+            assert!(at.x > 0.0 && at.y < 0.0, "{screen}: not bottom right: {at}");
+        }
+    }
+
+    /// The picture is a whole number of times its own size, so that its pixels are not blurred.
+    #[test]
+    fn the_picture_is_a_whole_number_times_its_size() {
+        for screen in [UVec2::new(960, 540), UVec2::new(1920, 1080), UVec2::new(2560, 1440)] {
+            let (shown, _) = layout(screen);
+            assert_eq!(shown.x % SIZE.x as f32, 0.0, "{screen}");
+            assert_eq!(shown.y % SIZE.y as f32, 0.0, "{screen}");
+        }
+    }
 }
