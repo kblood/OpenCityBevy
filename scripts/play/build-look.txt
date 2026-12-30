@@ -42,23 +42,20 @@ shot 02-the-plot-cleared
 tap e
 wait 0.3
 choose A small shell
-tap enter
 wait 0.3
 choose Another floor
-tap enter
+wait 0.3
+choose Another floor
 wait 0.3
 choose A garage place
-tap enter
 wait 0.3
 choose A pitched roof
-tap enter
 wait 0.3
 choose Use it as a home
-tap enter
 wait 0.3
+# The build must be what the picture is of: two extra floors, a garage, the home's fittings upstairs. A missing one fails here.
 choose Start the work
 reads 2 The work starts
-tap enter
 reads 3 The work starts on Cellar Street plot
 tap backspace
 
@@ -131,6 +128,9 @@ wait 60
 # ---- the finished house by day, from the front and from the side
 hour 12.5
 wait 2
+# The build must be what the picture is of: a second floor, a garage, the home's fittings upstairs. A missing one fails here.
+plot dining 1
+plot garage 1
 shot 07-finished-front-by-day
 place 54 248 225
 wait 1

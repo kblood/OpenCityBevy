@@ -172,8 +172,19 @@ impl Asked<'_, '_> {
 }
 
 /// Whether a key's boxes change during the game. The rest comes once and joins the city, where it costs nothing to look past.
+/// The houses that the players build change at every stage and when they are pulled down, so they are always replaced.
 fn changes(key: &str) -> bool {
-    ["/shutter/", "/leaf/", "/safe", "/loot"].iter().any(|part| key.contains(part))
+    key.starts_with("build/") || ["/shutter/", "/leaf/", "/safe", "/loot"].iter().any(|part| key.contains(part))
+}
+
+/// Puts the boxes of a key in place of the ones it had: the old ones are taken out first, so an empty list clears the key.
+fn replace(world: &mut World, standing: &mut HashMap<String, usize>, name: &str, boxes: Vec<Obb>) {
+    for i in 0..standing.insert(name.to_string(), boxes.len()).unwrap_or(0) {
+        world.remove(key(name, i));
+    }
+    for (i, solid) in boxes.into_iter().enumerate() {
+        world.put(key(name, i), solid);
+    }
 }
 
 /// The walls and shutters of the garages and the hideouts. They are drawn in `shapes`.
@@ -192,12 +203,7 @@ pub fn blocks(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut asked:
                 walls.extend(boxes);
                 continue;
             }
-            for i in 0..standing.insert(name.clone(), boxes.len()).unwrap_or(0) {
-                world.remove(key(&name, i));
-            }
-            for (i, solid) in boxes.into_iter().enumerate() {
-                world.put(key(&name, i), solid);
-            }
+            replace(world, &mut standing, &name, boxes);
         }
         if !walls.is_empty() {
             world.add(walls);
@@ -221,6 +227,32 @@ pub fn posts(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A walk along the street meets a house's wall at each stage, and nothing once the house is pulled down: an old wall of a
+    /// stage stays in the way for nobody.
+    #[test]
+    fn a_house_that_is_rebuilt_leaves_no_old_wall() {
+        let wall = |x: f32| Obb::new(Vec3::new(x, 1.0, 0.0), Vec3::new(0.2, 2.0, 4.0), 0.0, 0.0, Kind::Solid);
+        let walk = |world: &World| world.sweep(Vec3::new(-5.0, 1.0, 0.0), Vec3::X, 10.0, 0.26);
+        let (mut world, mut standing) = (World::default(), HashMap::new());
+        let name = "build/fuel-row";
+        replace(&mut world, &mut standing, name, vec![wall(0.0)]);
+        assert!(walk(&world) < 5.0, "the first stage stops the walk: {}", walk(&world));
+        replace(&mut world, &mut standing, name, vec![wall(3.0)]);
+        assert!((6.0..9.0).contains(&walk(&world)), "the second stage stops it farther on, and not at the first: {}", walk(&world));
+        replace(&mut world, &mut standing, name, Vec::new());
+        assert!(walk(&world) >= 9.99, "pulled down, the walk is free: {}", walk(&world));
+        assert_eq!(world.extras().len(), 0, "no box is left behind");
+    }
+
+    /// A key that changes during the game is replaced, one that does not is only added to the city.
+    #[test]
+    fn houses_are_replaced_and_the_rest_added() {
+        assert!(changes("build/fuel-row"));
+        assert!(!changes("economy/house/fuel-row"));
+    }
+
     /// The leaf of a front door is solid only while it is shut, so it must not join the walls for good.
     #[test]
     fn doors_and_shutters_can_be_opened() {

@@ -33,17 +33,16 @@ wait 2
 tap e
 wait 0.3
 choose A small shell
-tap enter
+wait 0.3
+choose Another floor
 wait 0.3
 choose A flat roof
-tap enter
 wait 0.3
 choose Use it as a shop
-tap enter
 wait 0.3
+# The shop must have its counter on the ground and its stock room upstairs before the work starts.
 choose Start the work
 reads 2 The work starts
-tap enter
 reads 3 The work starts on Cellar Street plot
 tap backspace
 
@@ -127,6 +126,9 @@ place 36 246 0
 wait 1
 turn 180 0.1
 wait 2
+# The shop must have its counter on the ground and its stock room upstairs once it is built. A missing one fails here.
+plot counter
+plot stock 1
 shot 03-shop-finished-front
 place 36 234 0
 wait 1
