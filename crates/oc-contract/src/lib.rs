@@ -37,6 +37,17 @@ pub struct Town {
     pub folder: PathBuf,
 }
 
+/// The grounds `[min x, min z, max x, max z]` whose filling is taken out of the town, because a plot there is built. Build writes it
+/// when it clears a plot and when it puts one back. Whoever picks a place to park or to stand keeps off it: see [`Cleared::holds`].
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Cleared(pub Vec<[f32; 4]>);
+impl Cleared {
+    /// Whether a place (`x`, `z` on the ground) lies on one of the cleared grounds.
+    pub fn holds(&self, place: Vec2) -> bool {
+        self.0.iter().any(|g| (g[0]..=g[2]).contains(&place.x) && (g[1]..=g[3]).contains(&place.y))
+    }
+}
+
 /// Game time. Core counts `seconds` and `dt`; the day-and-weather system owns `day` and `hour`.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Clock {
@@ -1431,5 +1442,21 @@ mod tests {
         // Against the wind, across it, and too far off.
         assert_eq!([smells(0.0, -5.0), smells(20.0, 0.0), smells(0.0, 61.0)], [0.0; 3]);
         assert_eq!(Hunt::default().smells(Vec2::ZERO, Vec2::Y), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod cleared_tests {
+    use super::*;
+
+    #[test]
+    fn a_place_on_a_cleared_ground_is_held_and_one_off_it_is_not() {
+        let none = Cleared::default();
+        assert!(!none.holds(Vec2::new(30.0, 220.0)), "nothing is held without a cleared ground");
+        let held = Cleared(vec![[16.0, 206.0, 56.0, 236.0]]);
+        assert!(held.holds(Vec2::new(30.0, 220.0)), "inside");
+        assert!(held.holds(Vec2::new(16.0, 236.0)), "on the edge counts as on it");
+        assert!(!held.holds(Vec2::new(60.0, 220.0)), "off the east side");
+        assert!(!held.holds(Vec2::new(30.0, 205.0)), "off the south side");
     }
 }

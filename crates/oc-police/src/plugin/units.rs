@@ -683,7 +683,8 @@ pub fn place_on(
     let near = |c: &park::Stands| c.car.at.distance(end) < FURTHER_OUT + 40.0;
     let standing: Vec<park::Stands> = standing.chain(promised).filter(near).collect();
     let usable = |car: &Plan| {
-        p.fronts.iter().all(|(c, r)| c.distance(car.at) > r + 4.0)
+        !p.held.holds(car.at)
+            && p.fronts.iter().all(|(c, r)| c.distance(car.at) > r + 4.0)
             && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.95, body.at.y + 0.35, body.at.y + 1.4).is_none()
             && fine(car)
     };

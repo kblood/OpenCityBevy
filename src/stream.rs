@@ -16,7 +16,7 @@ use crate::{
     stage::{Patch, Stage},
 };
 use bevy::{camera::visibility::NoAutoAabb, math::Vec3Swizzles, mesh::MeshTag, prelude::*};
-use oc_build::wants::Cleared;
+use oc_build::wants::Changed;
 use oc_city::export::City;
 use oc_contract::Town;
 use oc_platform::{thread, time};
@@ -212,20 +212,20 @@ impl Stream {
 #[derive(Component)]
 pub struct Piece(usize);
 
-/// Rebuilds the tiles that a plot's clearing has changed. Meshes come and go as the camera moves, so the next [`stream`] builds them
+/// Rebuilds the tiles that a plot's clearing, or the putting back of its filling, has changed. Meshes come and go as the camera moves, so the next [`stream`] builds them
 /// when they are seen; but a city that is all loaded at once has no such pass, so there they are built here, in this frame.
 #[allow(clippy::too_many_arguments)]
 pub fn forget_cleared(
     mut commands: Commands,
     mut stream: ResMut<Stream>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut cleared: MessageReader<Cleared>,
+    mut changed: MessageReader<Changed>,
     town: Option<Res<Town>>,
     stage: Res<Stage>,
     pieces: Query<&Piece>,
 ) {
     let Some(town) = town else { return };
-    let grounds: Vec<[f32; 4]> = cleared.read().map(|c| c.ground).collect();
+    let grounds: Vec<[f32; 4]> = changed.read().map(|c| c.ground).collect();
     if grounds.is_empty() {
         return;
     }

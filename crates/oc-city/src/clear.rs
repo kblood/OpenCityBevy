@@ -64,9 +64,11 @@ fn take<T>(items: &mut Vec<T>, out: impl Fn(&T) -> bool) -> Vec<(usize, T)> {
 }
 
 /// Puts back pieces that [`take`] took, in the order it took them, so that each goes back to the place it had.
+/// Gives the items back at their places. A place that has moved, because another plot was taken out or put back since, is
+/// clamped to the end: the same items come back, in case of a different order within their tile.
 fn give<T>(items: &mut Vec<T>, taken: Vec<(usize, T)>) {
     for (at, item) in taken {
-        items.insert(at, item);
+        items.insert(at.min(items.len()), item);
     }
 }
 

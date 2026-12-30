@@ -62,6 +62,11 @@ pub fn change(
     mut dark: ResMut<Dark>,
 ) {
     let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    // A plot cleared in the town changes its solids without a change here: the game's copy follows the town's, which is the one
+    // that was changed. Nothing is copied while the town stays as it was.
+    if town.is_changed() {
+        game.solids = town.solids.clone();
+    }
     if changes.is_empty() {
         return;
     }

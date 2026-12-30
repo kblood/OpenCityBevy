@@ -100,17 +100,24 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
   game `clear::take_out(city, ground)` takes out everything whose middle is in the plot's ground (boxes, trees, props, lamps, signal
   poles, flat paving and kerb runs); pavement and roads stay. `clear::put_back` restores it exactly. `collide::World::lift(ground)`
   and `unlift` do the same for the collision, by the world's own bit mask, so nothing is rebuilt. Tested against the real city.
-- **When it happens** (`plugin.rs`, `clear_plots`): a bought plot is cleared once nobody's feet are on its ground and none of it is in
-  the view's cone (the traffic's 70° rule, sampled on a grid). It is looked at every half second, and only while something is pending.
-  `Town`'s city and solids are edited in place; if some system still shares the city, it is copied once, at that moment. `wants::Cleared` says so, and
-  `stream::forget_cleared` releases the tiles' meshes: they are built again from the edited city when seen, or at once in a city that
-  is all loaded. Meshes that were being built from the old city are dropped when they arrive.
-- **Still holding the filling until a restart**: every system that kept its own copy of the city or of the solids from when it started.
-  That is the `Arc`s taken from `Town` (`oc-animals`, `oc-birds`, `oc-wildlife`, the `stands` of `oc-missions`, `src/join/solids.rs`),
-  the worlds and cities read from disk at start (`src/join/cash.rs`, `cycling.rs`, `farm.rs`, `fill.rs`, `fuel.rs`, `hunting.rs`,
-  `signs.rs`, `wildlife.rs`, `wilds.rs`, `zoo.rs`, `birds.rs`, `lamplight.rs`, `tactics.rs`), `oc-army`, and the parking copied out at
-  start (`oc-police`, `oc-rescue`, the economy's `plan_parking` slots in `src/core.rs`). Each needs the same `lift` and a re-read of
-  `City::parking`. Until then they treat the plot as it was: filled and solid.
+- **When it happens** (`plugin.rs`, `clear_plots`): a plot is cleared once nobody's feet are on its ground and none of it is in the
+  view's cone (the traffic's 70° rule, sampled on a grid). It is looked at every half second, and only while something is pending.
+  The plots are kept in `Clearing`, with what each took out (`clear::Gap` and the lifted solids), so that a plot the yard no longer
+  owns is put back the same way: a save loaded into a running game does both, in either direction (`plan_clears` runs when the
+  yard changes). `Town`'s city and solids are edited in place; if some system still shares the city, it is copied once, at that
+  moment. `wants::Changed` says so, and `stream::forget_cleared` releases the tiles' meshes: they are built again from the edited
+  city when seen, or at once in a city that is all loaded. Meshes that were being built from the old city are dropped when they arrive.
+- **Where nobody parks**: `oc_contract::Cleared` holds the grounds that are taken out. Core's `plan_parking` (at the town's start),
+  `oc-police` and `oc-rescue` (their `usable` places) keep off them, and `src/join/solids.rs` copies the town's solids to the game again
+  whenever the town changes. A car that is already parked on a plot is a body there, so it holds the clearing back until it drives
+  away; nothing moves a parked car away.
+- **Still holding the filling until a restart**: systems that kept their own copy of the city or of the solids from when they started.
+  That is the `Arc`s taken from `Town` (`oc-animals`, `oc-birds`, `oc-wildlife`, the `stands` of `oc-missions`), the worlds and cities
+  read from disk at start (`src/join/cash.rs`, `cycling.rs`, `farm.rs`, `fill.rs`, `fuel.rs`, `hunting.rs`, `signs.rs`, `wildlife.rs`,
+  `wilds.rs`, `zoo.rs`, `birds.rs`, `lamplight.rs`, `tactics.rs`), `oc-army`. Animals, birds and wildlife never pick a parking place,
+  so they need only the `lift` and `unlift` of the town's solids. The parking runs of `src/game.rs` (`places.parking`, used for the
+  nearest kerb) are copied out at start and do not follow the clearing yet; the economy's `cars.rs` reads `City::parking` live.
+  Until these are done they treat the plot as it was: filled and solid.
 - **Blocks**: when a build changes, the collision world needs its boxes: a message `BuildChanged { plot, boxes }` (or
   `collide::World::add_boxes`) that replaces the plot's boxes. Until then, the world only has the export.
 - **Streaming**: a plot's boxes must stream with its tile, like the export's boxes.
@@ -123,9 +130,10 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
 
 - The stages are not shown in the game. Workers and the van are placed, but no one has watched them.
 - The plugin is tested headless but has not been run in the game. Its wiring is `src/join/build.rs`. How the van, crane and workers look, and how fast they move (van 8 m/s, walking 1.4 m/s, 1 work-minute per game second), are guesses.
-- Bought plots are cleared in the running town, and the view that matters is checked by a cone, not by the game's renderer. The
-  clear is not seen in the game yet, and the private copies listed under `oc-city` still hold the plot's old filling until a restart.
-- A save that is loaded into a running game does not put back a plot that was cleared earlier in the same run; a restart does.
+- Plots are cleared and put back in the running town, and the view that matters is checked by a cone, not by the game's renderer.
+  The clear is not seen in the game yet. The private copies listed under `oc-city` still hold the old filling until a restart.
+- Putting a plot back gives its items back at their old places, clamped to the end of their list if another plot has since changed
+  that list. The same items come back; their order within a tile may differ. Not checked in the game.
 - The crew's looks, the van's paint, the crane's shape, the walking pace and the work pace (1 work-minute per game second) are guesses.
 - The stage notice and the clock-jump credit are tested headless only, not seen in the game.
 - Jetty is never allowed because no plot has water.

@@ -23,9 +23,20 @@ tap e
 wait 0.3
 choose Buy the plot
 reads 2 Yours after you pay
-shot 02-the-plot-bought
 tap enter
 reads 3 Yours: Cellar Street plot
+# Off the plot, so that it can be cleared (nobody may stand on it or see it): the menu closes, the player walks 6.7 m east of the sign,
+# turns away for two seconds, turns back and shoots the plot. Then back to the sign to build from it.
+tap backspace
+walk 61.5 234.8
+turn 90
+wait 2
+turn -90
+shot 02-the-plot-bought
+walk 54.8 234.8
+turn 0 0.1
+tap e
+wait 0.3
 
 # ---- the build: a small shell and a flat roof
 choose A small shell

@@ -335,7 +335,7 @@ pub struct Lot {
 }
 
 /// One car of each of the first six models round the spawn, and between them the bikes, which are the last models.
-pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], solids: &Solids) -> Vec<Slot> {
+pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], solids: &Solids, cleared: &Cleared) -> Vec<Slot> {
     let mut runs: Vec<(f32, f32, Vec2, Vec2)> = parking
         .iter()
         .map(|&(a, b)| {
@@ -353,6 +353,10 @@ pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], sol
             return;
         }
         let (p, yaw) = (a + along * s, along.x.atan2(along.y));
+        // A plot that is built has no parking on it.
+        if cleared.holds(p) {
+            return;
+        }
         let car = Car::new(Vec3::new(p.x, 0.0, p.y), yaw);
         let (centre, side, f, half) = car.plan(&models[model]);
         let taken = |v: &Slot| {
@@ -379,6 +383,7 @@ pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], sol
 fn open_town(
     mut commands: Commands,
     town: Res<Town>,
+    cleared: Res<Cleared>,
     fleet: Res<Fleet>,
     mut game: ResMut<Game>,
     mut lot: ResMut<Lot>,
@@ -391,7 +396,7 @@ fn open_town(
     let at = game.walker.position;
     centre.0 = at;
     game.me = commands.spawn((Player, person(Role::Player, 1, CORE, at, yaw), person_defaults())).id();
-    lot.slots = plan_parking(&game.places.parking, flat(spawn), &fleet.models, &town.solids);
+    lot.slots = plan_parking(&game.places.parking, flat(spawn), &fleet.models, &town.solids, &cleared);
     for slot in &mut lot.slots {
         // The smoke route counts on these being the first ones, in this order.
         let car = Car::new(slot.at, slot.yaw);
@@ -1099,6 +1104,8 @@ impl Plugin for CorePlugin {
         }
         contract_messages!(add);
         add!(Shove, TurnView, WaitThere);
+        // Build keeps it up to date; the parking of the town is planned with it.
+        app.init_resource::<Cleared>();
         app.init_resource::<VehiclesMade>()
             .init_resource::<Clock>()
             .init_resource::<Weather>()
@@ -2392,5 +2399,24 @@ mod tests {
         send(&mut app, Release { entity: far, to: CORE });
         run(&mut app, 2.5);
         assert!(app.world().get_entity(far).is_err() && app.world().get_entity(near).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod parking_tests {
+    use super::*;
+    use crate::game::CARS;
+    use std::path::Path;
+
+    #[test]
+    fn no_car_is_parked_on_a_built_plot() {
+        let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
+        let models = vec![read(CARS[0]), read(CARS[3]), read(CARS[5])];
+        let solids = Solids::from_boxes(vec![]);
+        let kerb = [(Vec2::new(0.0, 0.0), Vec2::new(60.0, 0.0))];
+        let spawn = Vec2::new(30.0, 10.0);
+        assert!(!plan_parking(&kerb, spawn, &models, &solids, &Cleared::default()).is_empty(), "the kerb takes cars when nothing is built");
+        let built = Cleared(vec![[-5.0, -5.0, 65.0, 5.0]]);
+        assert!(plan_parking(&kerb, spawn, &models, &solids, &built).is_empty(), "the kerb of a built plot takes none");
     }
 }

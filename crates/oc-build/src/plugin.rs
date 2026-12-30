@@ -55,12 +55,19 @@ pub fn working_between(from: f64, to: f64) -> f64 {
 /// How often a bought plot is looked at again while it cannot be cleared yet: the ground must be out of sight and empty.
 const LOOK_EVERY: f32 = 0.5;
 
-/// The plots whose ground is still to be cleared in the town, and when to look again. Nothing is looked at while nothing is pending.
+/// What a plot took out of the town when it was cleared: the filling and the collision it lost, so that it can be put back.
+struct Taken {
+    gap: clear::Gap,
+    lifted: Vec<u32>,
+}
+
+/// The plots whose town must change: a bought plot is to be cleared, and a plot that the save no longer owns is to be put back. When
+/// to look again is kept too. Nothing is looked at while nothing is pending.
 #[derive(Resource, Default)]
 pub struct Clearing {
     pending: Vec<usize>,
-    /// The plots cleared in the town as it is now.
-    cleared: BTreeSet<usize>,
+    /// The plots cleared in the town as it is now, with what each took out.
+    cleared: BTreeMap<usize, Taken>,
     /// Game seconds to wait before the next look.
     wait: f32,
 }
@@ -74,7 +81,8 @@ const VAN_OUT: f32 = 40.0;
 pub struct BuildPlugin;
 impl Plugin for BuildPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<wants::Blocks>().add_message::<wants::Cleared>().init_resource::<Yard>().init_resource::<Clearing>();
+        app.add_message::<wants::Blocks>().add_message::<wants::Changed>().init_resource::<Yard>().init_resource::<Clearing>();
+        app.init_resource::<Cleared>();
         app.add_systems(
             Update,
             (signs, sign_and_menu, work, boxes, stage_notes, crew, saves, plan_clears, clear_plots)
@@ -436,8 +444,9 @@ fn door(park: Vec3, yaw: f32, seat: usize) -> Vec3 {
     Vec3::new(p.x, 0.0, p.y)
 }
 
-/// Plans what is to be cleared: every plot that is owned and not yet clear in the town. It runs only when the yard or the town changes,
-/// which is when a plot is bought or a town is loaded.
+/// Plans what is to be changed: every plot whose state in the town differs from what the yard says, that is owned and not cleared, or
+/// cleared and no longer owned. It runs only when the yard or the town changes, which is when a plot is bought, a save is loaded or
+/// a town is loaded.
 fn plan_clears(yard: Res<Yard>, town: Option<Res<Town>>, mut clearing: ResMut<Clearing>) {
     let Some(town) = town else { return };
     if town.is_added() {
@@ -448,22 +457,26 @@ fn plan_clears(yard: Res<Yard>, town: Option<Res<Town>>, mut clearing: ResMut<Cl
         return;
     }
     for (k, plot) in PLOTS.iter().enumerate() {
-        if yard.save.owned(plot) && !clearing.cleared.contains(&k) && !clearing.pending.contains(&k) {
+        let differs = yard.save.owned(plot) != clearing.cleared.contains_key(&k);
+        if differs && !clearing.pending.contains(&k) {
             clearing.pending.push(k);
         }
     }
 }
 
-/// Takes the ground of the pending plots out of the town once nobody stands on it and none of it is in sight. Each takes the city's
-/// filling and its collision, and says so with `wants::Cleared`. A look is made only every `LOOK_EVERY` seconds, and only while
-/// something is pending.
+/// Changes the pending plots in the town once nobody stands on their ground and none of it is in sight. A bought plot takes its
+/// filling and collision out, and keeps what it took; a plot no longer owned gets that back. Each says so with `wants::Changed`, and
+/// `Cleared` keeps the grounds that are taken out, for whoever picks a place. A look is made only every `LOOK_EVERY` seconds, and
+/// only while something is pending.
 fn clear_plots(
     time: Res<Time>,
+    yard: Res<Yard>,
     mut clearing: ResMut<Clearing>,
     town: Option<ResMut<Town>>,
+    mut held: ResMut<Cleared>,
     view: Option<Res<View>>,
     bodies: Query<&Body>,
-    mut cleared: MessageWriter<wants::Cleared>,
+    mut changed: MessageWriter<wants::Changed>,
 ) {
     if clearing.pending.is_empty() {
         return;
@@ -478,16 +491,28 @@ fn clear_plots(
     for k in std::mem::take(&mut clearing.pending) {
         let plot = &PLOTS[k];
         let ground = footprint(plot.x, plot.z, plot.wide, plot.deep, plot.turn);
+        let owned = yard.save.owned(plot);
+        if clearing.cleared.contains_key(&k) == owned {
+            // Already as the yard says now.
+            continue;
+        }
         if !out_of_sight(ground, view.as_deref(), bodies.iter().map(|b| b.at)) {
             clearing.pending.push(k);
             continue;
         }
         // Some systems keep their own copy of the city from when they started; they keep it. The town's copy is changed, and copied
         // first if it is shared: once, and only now, when nobody is looking.
-        clear::take_out(Arc::make_mut(&mut town.city), ground);
-        Arc::make_mut(&mut town.solids).lift(ground);
-        cleared.write(wants::Cleared { ground });
-        clearing.cleared.insert(k);
+        if owned {
+            let gap = clear::take_out(Arc::make_mut(&mut town.city), ground);
+            let lifted = Arc::make_mut(&mut town.solids).lift(ground);
+            clearing.cleared.insert(k, Taken { gap, lifted });
+            held.0.push(ground);
+        } else if let Some(taken) = clearing.cleared.remove(&k) {
+            clear::put_back(Arc::make_mut(&mut town.city), taken.gap);
+            Arc::make_mut(&mut town.solids).unlift(&taken.lifted);
+            held.0.retain(|g| *g != ground);
+        }
+        changed.write(wants::Changed { ground });
     }
 }
 
@@ -1134,8 +1159,8 @@ mod tests {
     #[derive(Resource, Default)]
     struct Cut(Vec<[f32; 4]>);
 
-    fn note_cut(mut cleared: MessageReader<wants::Cleared>, mut cut: ResMut<Cut>) {
-        cut.0.extend(cleared.read().map(|c| c.ground));
+    fn note_cut(mut changed: MessageReader<wants::Changed>, mut cut: ResMut<Cut>) {
+        cut.0.extend(changed.read().map(|c| c.ground));
     }
 
     fn plot_ground(plot: &Plot) -> [f32; 4] {
@@ -1184,6 +1209,50 @@ mod tests {
         let town = app.world().resource::<Town>();
         assert_eq!(filling_in(&town.city, ground), 0, "no filling is left in the city");
         assert_eq!(solids_left_in(&town.solids, ground), 0, "no solid of the plot is left in the collision");
+    }
+
+    #[test]
+    fn a_loaded_save_that_does_not_own_the_plot_puts_its_filling_back() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        let (filling, solids) = {
+            let town = app.world().resource::<Town>();
+            (filling_in(&town.city, ground), solids_left_in(&town.solids, ground))
+        };
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(filling_in(&app.world().resource::<Town>().city, ground), 0, "the bought plot is cleared");
+        assert_eq!(app.world().resource::<Cleared>().0, vec![ground], "and held");
+
+        // The save that is loaded into the running game has no plot in it.
+        app.world_mut().resource_mut::<SaveParts>().0.clear();
+        app.world_mut().write_message(Restored);
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        let town = app.world().resource::<Town>();
+        assert_eq!(filling_in(&town.city, ground), filling, "the filling is back in the city");
+        assert_eq!(solids_left_in(&town.solids, ground), solids, "and its solids in the collision");
+        assert!(app.world().resource::<Cleared>().0.is_empty(), "nothing is held any more");
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground, ground], "the town is told twice: out, then back");
+    }
+
+    #[test]
+    fn a_loaded_save_that_owns_the_plot_clears_it_in_the_running_town() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        let saved = serde_json::to_value(&app.world().resource::<Yard>().save).unwrap();
+        app.world_mut().resource_mut::<SaveParts>().0.insert(KEY.into(), saved);
+        app.world_mut().resource_mut::<Yard>().save = Default::default();
+        app.world_mut().write_message(Restored);
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground], "the plot the save owns is cleared");
+        assert_eq!(filling_in(&app.world().resource::<Town>().city, ground), 0);
+        assert_eq!(app.world().resource::<Cleared>().0, vec![ground]);
     }
 
     #[test]
