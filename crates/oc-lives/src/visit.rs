@@ -8,7 +8,7 @@ use crate::{
     day::{Where, locate, where_is},
     near::{Near, hour_for},
     people::{roll, salt},
-    world::{Lives, Place},
+    world::{Kind, Lives, Place},
 };
 use glam::Vec2;
 use oc_people::{population::Visitor, streets::Streets};
@@ -50,7 +50,8 @@ pub fn drawn_doors(lives: &Lives) -> HashMap<u32, (Vec2, Vec2)> {
 fn door_at(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32) -> Option<(Vec2, Vec2)> {
     doors.get(&id).copied().or_else(|| {
         let p = lives.place(id);
-        p.facade.is_some().then_some((p.door, p.door))
+        // Every home has its door on the wall where the way ends; the drawn ones are in the map above.
+        (p.facade.is_some() || p.kind == Kind::Home).then_some((p.door, p.door))
     })
 }
 

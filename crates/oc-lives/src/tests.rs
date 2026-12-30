@@ -528,7 +528,7 @@ fn fresh_feed() -> Option<(crate::Residents, oc_people::streets::Streets)> {
 /// The rule for the crowd at the rush hours: at four ordinary street corners in each town, over three minutes at 07:30 and at 17:30,
 /// at least two residents come out of, or go in at, a door within 60 m. Counted from the feed's own visitors: any with a door.
 #[test]
-#[ignore = "Port Wren has 14 door places and its houses have none; Larkhaven has 51 wall doors and sparse evening arrivals: see the lane note"]
+#[ignore = "13 of 16 windows below two: evening arrivals not picked yet, and no door leaves drawn on the houses"]
 fn door_events_at_the_rush_hours() {
     use oc_people::population::Feed;
     let Some((mut feed, streets)) = fresh_feed() else { return };
