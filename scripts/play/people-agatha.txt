@@ -1,5 +1,6 @@
 # Agatha Crewe: Find Mr Dunstable under the hospital hedge, then The Council's Letter: the form, Dorrit, and a signature in green.
-# On foot only where the goal is near (the hedge, the bench). The harbour office is 424 m off, so `set car` gives the player a car for each leg (as larkhaven-work does, stars cleared after boarding).
+# The hedge is by the bench, on foot. The harbour office is 424 m off: the two vans of the letter are lent (`lent: true`, not stolen),
+# so each leg boards the van nearest the player (`board carter_van`), the bench one first, then the one on the quay.
 wait 2
 tap backspace 3
 weather clear
@@ -14,16 +15,13 @@ wait 2
 shot agatha-bench
 tap e
 reach 6 look under the hedge
-# The hedge is behind the hospital wall: a walk from the bench stops at the glass (run 1). The play puts the player on the hedge's spot.
-place 2392 40 0
-face 2392 0.3 44 3
+walk 2378 16 12
+face 2378 0.3 18 3
 shot agatha-hedge
 reach 6 take mr dunstable
-walk 2392 42 20
+walk 2378 14 12
 wait 4
 shot agatha-tortoise
-# Run 2: the walk back from the hedge stalled at the hospital wall (2385,33) for 60 s. The play puts the player by the bench.
-place 2378 15 90
 shot agatha-home-walk
 tap e
 won 60
@@ -35,9 +33,7 @@ wait 2
 shot agatha-form
 tap e
 reach 6 take the form to the harbour office
-set car 2386 14 90 skarv_gt
-board skarv_gt 20
-stars 0
+board carter_van 30
 drive 1956 9 12 150
 out
 walk 1956 9 40
@@ -48,9 +44,7 @@ until menu 30
 shot agatha-choice
 choose sign it
 tap e
-set car 1952 14 -90 skarv_gt
-board skarv_gt 20
-stars 0
+board carter_van 30
 drive 2377 13 12 150
 out
 walk 2377 13 30

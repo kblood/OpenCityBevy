@@ -374,7 +374,7 @@ fn every_car_is_known_to_be_lent_or_stolen() {
         keys/suv last-address/halden left-luggage/bobbin lesson-one/hatch light-fingers/bobbin low-season/truck \
         night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch partly-true/linden penmanship/roadster reserve-duty/van \
         return-to-sender/moped second-chair/hatch the-last-loaf/van the-ledger/linden the-way-home/skarv three-tiers/pip \
-        time-served/halden harrow-row-run/cashvan slack-water/saloon twelve-deckchairs/van";
+        time-served/halden harrow-row-run/cashvan slack-water/saloon twelve-deckchairs/van council-letter/bench council-letter/harbour";
     let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe dead-weight/van final-notice/mote \
         flight-plan/wages getaway-arithmetic/coupe getaway-arithmetic/hatch glass-invoice/vireo heavy-goods/truck \
         night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/hatch quay-credit-job/skarv quay-credit-job/truck \
@@ -1274,6 +1274,50 @@ fn every_place_exists_and_can_be_reached() {
     }
     for f in &fares {
         check(format!("a fare waits at {}", f.hailer), map.on_foot(&solids, f.hailer));
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Every place a mission sends the player to on foot is reached on foot from the place before it, in the order the mission gives them:
+/// round the walls of the real city, with no more than 30% more way than the straight line and 4 m over. A place on the other side of the
+/// bay, or 40 m or more away, is not walked to from here, and a place by water or air resets the chain.
+#[test]
+fn every_place_on_foot_is_reached_on_foot_from_the_one_before() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p) && !out_there(p);
+    let mut wrong = Vec::new();
+    for (id, m) in missions() {
+        let mut at = m.start.at(&map);
+        for (what, place, on) in m.places() {
+            if matches!(place, Place::Named(n) if n.starts_with("hideout/")) {
+                at = None;
+                continue;
+            }
+            let Some(p) = place.at(&map) else {
+                at = None;
+                continue;
+            };
+            let previous = at.take();
+            // Only the places on foot, or in a car one gets out of, are walked to; the rest reset the chain.
+            if !matches!(on, Ground::Foot | Ground::Car) {
+                continue;
+            }
+            at = Some(p);
+            if !matches!(on, Ground::Foot) {
+                continue;
+            }
+            let Some(from) = previous else { continue };
+            let off = from.distance(p);
+            if off < 6.0 || off >= 40.0 || !ashore(from) || !ashore(p) || east_of_bay(from) != east_of_bay(p) {
+                continue;
+            }
+            if map::way_round(&solids, from, solids.ground(from, 1.0, 0.0), p, off * 1.3 + 4.0).is_none() {
+                wrong.push(format!("{id}, {what}: {p} is not reached on foot from {from} ({off:.0} m)"));
+            }
+        }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }

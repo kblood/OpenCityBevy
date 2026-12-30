@@ -35,7 +35,7 @@ Morning from 6, noon from 11, evening from 17, night from 22. They never walk ab
 | **Emeric Stout**, pigeon keeper | Midrise | before his house | in the yard | by the loft | calling one in |
 | **Hattie Quince**, corner shop | Corridor | before the shop | round the corner | down the pavement | waiting for the oven |
 | **Ambrose Tulley**, deckchairs (Larkhaven) | Larkhaven front | on the front, by his stand | outside the Gannet Diner, with a bun | on the harbour steps, on the phone to the council | by his lock-up on the quay road |
-| **Agatha Crewe**, retired teacher, and Mr Dunstable the tortoise (Larkhaven) | Second Tide and the hospital hedge | on the bench across from Second Tide | by the hospital hedge | under an umbrella by the pawn shop lane | on the telephone at her window |
+| **Agatha Crewe**, retired teacher, and Mr Dunstable the tortoise (Larkhaven) | Second Tide and the hedge by the bench | on the bench across from Second Tide | by the hedge by the bench | under an umbrella by the pawn shop lane | on the telephone at her window |
 
 A choice may move somebody: Mina to the taxiway once she flies, Sunniva to a card table on the quay once a machine turns the light.
 

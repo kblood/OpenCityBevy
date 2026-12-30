@@ -29,9 +29,9 @@
       ] },
     { "goal": "choice", "ask": "What do you tell Ruddle?", "text": "Decide with Ambrose.",
       "picks": [
-        { "text": "The front isn't for sale. Tell him to park his cars in the sea", "tag": "refused", "note": "The chairs stay out, and a bunting of gulls' feathers goes up over the stand.",
+        { "text": "The front isn't for sale. Park in the sea.", "tag": "refused", "note": "The chairs stay out, and a bunting of gulls' feathers goes up over the stand.",
           "news": { "low-tide": "A stand on the Larkhaven front has refused a car park. Its owner says the sea is free, and the cars can use it." } },
-        { "text": "Sell it, and buy the boat you've been looking at", "tag": "sold", "pays": 60, "note": "The stand is shut, and there's a card in the window with a picture of a bucket.",
+        { "text": "Sell it, and buy the boat.", "tag": "sold", "pays": 60, "note": "The stand is shut, and there's a card in the window with a picture of a bucket.",
           "news": { "low-tide": "The deckchair stand on the Larkhaven front has been sold. Its owner has bought a boat, and has been seen in it, looking at the stand." } }
       ] },
     { "goal": "talk", "when": "refused", "with": ["ambrose"], "radius": 7.0, "text": "Talk to Ambrose.",

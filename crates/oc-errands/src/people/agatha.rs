@@ -48,7 +48,7 @@ pub static AGATHA: Person = Person {
         Quest {
             id: "mr-dunstable",
             name: "Find Mr Dunstable",
-            offer: "He's gone under the hedge in front of the hospital, and he won't come out for lettuce. Find him and carry him home before the council does.",
+            offer: "He's gone under the hedge by the bench, and he won't come out for lettuce. Find him and carry him home before the council does.",
             ends: &[("mr-dunstable", "Mr Dunstable is home, with lettuce, and a letter from the council he has chosen not to read.")],
         },
         Quest {
@@ -70,7 +70,7 @@ pub static AGATHA: Person = Person {
     gone: "Agatha Crewe is dead. Mr Dunstable sat by the bench all that morning, and nobody could make him move.",
     day: [
         spot(2380.0, 13.0, EAST, Stand, "on the bench across from Second Tide, with Mr Dunstable at her feet"),
-        spot(2392.0, 40.0, NORTH, Stand, "by the hedge in front of the hospital, watching it closely"),
+        spot(2378.0, 18.0, NORTH, Stand, "by the hedge on the hospital side of the street, watching it closely"),
         spot(2352.0, 14.0, EAST, Umbrella, "under an umbrella, by the railings of the pawn shop lane"),
         spot(2366.0, 8.0, SOUTH, Call, "on the telephone at her window, rehearsing the council"),
     ],
