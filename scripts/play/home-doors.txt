@@ -1,80 +1,86 @@
 # Home street doors in both towns. Each home has a door on its street wall: residents walk to it, the leaf opens, they go through, it shuts.
-# Day: 07:30 and 17:30. Night: 02:00. Each stop stands on the pavement in front of a door (4 m out), looks at it, takes a picture.
-# Positions are the door points from the city's entrance list (`door at`, outside point in front of the leaf).
-# Run muted from bevy-bonnet with the lane's binary:
-#   OPENCITY_MUTE=1 test-results/bin-doors/OpenCityBevy.exe --play ../bevy-lift/scripts/play/home-doors.txt --draw --size 960x540 --out test-results/home-doors --limit 900
+# `street x z metres` finds the nearest street door to (x, z) from the city's own door list and puts the player `metres` out in front of
+# it, facing the wall: 6 m for the front, 2.5 m for the close-up. `resident out 5` stands 5 m from a door where a resident is coming
+# out; the shots every half second follow the leaf while it moves.
+# Run from bevy-lift (it has towns/larkhaven, the Larkhaven data; bevy-bonnet has none, so there the lives never load):
+#   OPENCITY_MUTE=1 <exe> --play scripts/play/home-doors.txt --draw --size 960x540 --out test-results/home-doors --limit 1500
 films off
 new-game
 wait 2
 weather clear
 
-# Port Wren, 07:30: Key Lime Apartments (front door, outside -166.2,14.7)
+# Port Wren, 07:30
 hour 7.5
-put -166.2 0 10.7 0
-face -166.2 1.5 14.7 1.5
+street -166.2 15.2 6
 wait 2
-shot home-doors-pw-0730-keylime
-resident out 6
+shot pw-0730-keylime-front
+street -166.2 15.2 2.5
 wait 2
-shot home-doors-pw-0730-keylime-out
-walk -166.2 14.7 20
+shot pw-0730-keylime-close
+street -244.4 118.2 6
 wait 2
-shot home-doors-pw-0730-keylime-in
+shot pw-0730-sunray-flats-front
+street 62.3 -186.6 6
+wait 2
+shot pw-0730-suburb-b0_4.1-front
 
-# Port Wren, 07:30: Sunray Flats (outside -244.4,117.7)
-put -244.4 0 113.7 0
-face -244.4 1.5 117.7 1.5
-wait 2
-shot home-doors-pw-0730-sunray-flats
-
-# Port Wren, 07:30: house suburb b0_4.1 (outside 62.8,-186.6, door faces +x)
-put 67 0 -186.6 270
-face 62.8 1.5 -186.6 1.5
-wait 2
-shot home-doors-pw-0730-suburb-b0_4.1
-
-# Port Wren, 17:30: Sawgrass Residences (outside -558.3,221.1)
+# Port Wren, 17:30
 hour 17.5
-put -558.3 0 225.1 0
-face -558.3 1.5 221.1 1.5
+street -558.3 221.6 6
 wait 2
-shot home-doors-pw-1730-sawgrass
-resident out 6
+shot pw-1730-sawgrass-front
+street -558.3 221.6 2.5
 wait 2
-shot home-doors-pw-1730-sawgrass-out
+shot pw-1730-sawgrass-close
+resident out 5
+wait 0.5
+shot pw-1730-leaves-0
+wait 0.5
+shot pw-1730-leaves-1
+wait 0.5
+shot pw-1730-leaves-2
+wait 0.5
+shot pw-1730-leaves-3
+wait 0.5
+shot pw-1730-leaves-4
+wait 0.5
+shot pw-1730-leaves-5
+resident home 5
+wait 2
+shot pw-1730-goes-in
 
-# Larkhaven, 07:30: Osprey House (outside 2321.0,-358.4, door faces -x)
+# Larkhaven, 07:30
 hour 7.5
-put 2317 0 -358.4 90
-face 2321.0 1.5 -358.4 1.5
+street 2321.5 -358.4 6
 wait 2
-shot home-doors-lh-0730-osprey
-resident out 6
+shot lh-0730-osprey-front
+street 2321.5 -358.4 2.5
 wait 2
-shot home-doors-lh-0730-osprey-out
+shot lh-0730-osprey-close
+street 2423.6 -263.9 6
+wait 2
+shot lh-0730-mangrove-front
 
-# Larkhaven, 07:30: Mangrove House (outside 2423.1,-263.9)
-put 2419 0 -263.9 90
-face 2423.1 1.5 -263.9 1.5
-wait 2
-shot home-doors-lh-0730-mangrove
-
-# Larkhaven, 17:30: house suburb b0_3.3 (outside 2387.8,-79.6)
+# Larkhaven, 17:30
 hour 17.5
-put 2384 0 -79.6 90
-face 2387.8 1.5 -79.6 1.5
+street 2388.3 -79.6 6
 wait 2
-shot home-doors-lh-1730-suburb-b0_3.3
-resident out 6
+shot lh-1730-suburb-b0_3.3-front
+resident out 5
+wait 0.5
+shot lh-1730-leaves-0
+wait 0.5
+shot lh-1730-leaves-1
+wait 0.5
+shot lh-1730-leaves-2
+wait 0.5
+shot lh-1730-leaves-3
+resident home 5
 wait 2
-shot home-doors-lh-1730-suburb-out
-walk 2387.8 -79.6 20
-wait 2
-shot home-doors-lh-1730-suburb-in
+shot lh-1730-goes-in
 
-# Larkhaven, night 02:00: Low Tide House (outside 2463.2,-263.9)
+# Larkhaven, night 02:00
 hour 2
-put 2459 0 -263.9 90
-face 2463.2 1.5 -263.9 1.5
+street 2463.7 -263.9 6
 wait 2
-shot home-doors-lh-0200-lowtide
+shot lh-0200-lowtide-front
