@@ -1,0 +1,31 @@
+# The controller's mix: engine, road, passing cars, a shot, and quiet in the pause. Read the MIX lines of the log; no pad is needed.
+title off
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 2060 9 90
+wait 3
+steal parked
+nocuffs
+shot 01-in-the-car
+wait 2
+drive 2300 4.1 14 to 60
+wait 1
+out
+wait 20
+shot 02-beside-the-road
+give pistol 24
+tap 2
+wait 1
+fire 0.1
+wait 2
+fire 0.1
+wait 1
+tap p
+wait 4
+shot 03-paused
+tap p
+wait 2
+state
