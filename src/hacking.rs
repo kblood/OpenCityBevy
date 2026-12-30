@@ -186,7 +186,7 @@ impl Plugin for HackingGlue {
             Update,
             (
                 row,
-                forward,
+                forward.before(nearby),
                 install.run_if(resource_exists::<Rooms>),
                 nearby.before(oc_hacking::plugin::serve),
                 effects.after(oc_hacking::plugin::serve),

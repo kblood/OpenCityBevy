@@ -1,5 +1,5 @@
 # A parked car of somebody else, hacked from the phone, as a player finds it: locked, alarmed and not started. The Cars software is bought;
-# the car is unlocked, its alarm is switched off, its engine is started (only an unstarted car offers that), the horn sounds, and the boot
+# the car is unlocked (a second-level car needs the field handset, which is bought here), its alarm is switched off, its engine is started (only an unstarted car offers that), the horn sounds, and the boot
 # is opened. Each connection's arrows are played by `solve`. Every act opens the phone again, because a finished connection closes it,
 # and the car's own menu must not take the keys. The engine row is the car's "engine off" row, not "parked".
 # Expect: unlocked after the first connection ("Done."); alarm off after the second; the engine starts after the third; the horn sounds;
@@ -27,9 +27,13 @@ until menu 3
 shot 01-the-app
 choose buy software: cars
 wait 1
+choose buy field handset
+wait 1
 shot 02-bought-cars
 tap escape
 wait 0.5
+tap backspace
+wait 0.3
 tap t
 until menu 5
 choose hacking
@@ -40,6 +44,8 @@ wait 2
 shot 03-unlocked
 tap escape
 wait 0.5
+tap backspace
+wait 0.3
 tap t
 until menu 5
 choose hacking
@@ -50,6 +56,8 @@ wait 2
 shot 04-alarm-off
 tap escape
 wait 0.5
+tap backspace
+wait 0.3
 tap t
 until menu 5
 choose hacking
@@ -60,6 +68,8 @@ wait 2
 shot 05-engine-started
 tap escape
 wait 0.5
+tap backspace
+wait 0.3
 tap t
 until menu 5
 choose hacking
@@ -71,6 +81,8 @@ wait 12
 shot 07-owner-comes-out
 tap escape
 wait 0.5
+tap backspace
+wait 0.3
 tap t
 until menu 5
 choose hacking
