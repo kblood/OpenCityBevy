@@ -112,6 +112,11 @@ impl Town {
         self.index.get(&street_node).copied()
     }
 
+    /// Every pavement segment of the town: a node and the next one along the streets, by node index.
+    pub fn segments(&self) -> Vec<(usize, usize)> {
+        self.edges.iter().enumerate().flat_map(|(u, es)| es.iter().map(move |e| (u, e.to))).collect()
+    }
+
     /// The game's link ids along the pavement from node `from` to node `to`, if every step has one.
     pub fn links(&self, from: usize, to: usize) -> Option<Vec<u32>> {
         let n = self.nodes.len();
@@ -419,8 +424,11 @@ impl Lives {
                 let (at, out) = (Vec2::from(k.at), Vec2::from(k.out));
                 known_doors.insert(p.id, (at + out, at - out));
                 if street_doors_shown() {
-                    // Their pavement is the one nearest the way out, where the walk ends.
-                    p.node = nearest(&towns[p.town].nodes, at + out).0;
+                    // Their way: from a pavement node along its segment to where the walk leaves it, then to the door.
+                    if let Some((node, yard)) = way_to(&towns[p.town], &solids, at + out) {
+                        p.node = node;
+                        p.yard = yard;
+                    }
                 }
             }
         }
@@ -592,6 +600,43 @@ fn door_of(centre: Vec2, yaw: f32, width: f32, depth: f32, nodes: &[Vec2]) -> (V
             (nodes[node], node, gap)
         }
     }
+}
+
+/// Whether a resident can walk straight from `a` to `b` on the ground without crossing a solid (as the game's own walks are checked).
+pub(crate) fn walk_clear(solids: &Solids, a: Vec2, b: Vec2) -> bool {
+    let way = b - a;
+    let far = way.length();
+    far < 0.5 || solids.sweep(glam::Vec3::new(a.x, 1.0, a.y), glam::Vec3::new(way.x, 0.0, way.y) / far, far, 0.02) > far - 0.3
+}
+
+/// The closest point of the segment from `a` to `b` to `p`.
+fn closest_on(a: Vec2, b: Vec2, p: Vec2) -> Vec2 {
+    let ab = b - a;
+    let t = if ab.length_squared() > 0.0 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+    a + ab * t
+}
+
+/// The way from the pavement to a door on the ground: the node to walk from, and the point on its pavement segment to walk to (where
+/// the way leaves the pavement, if not the node itself). The last walk to the door crosses no solid.
+fn way_to(town: &Town, solids: &Solids, door: Vec2) -> Option<(usize, Vec<Vec2>)> {
+    let mut segs: Vec<(f32, usize, usize, Vec2)> = town
+        .segments()
+        .into_iter()
+        .map(|(u, v)| {
+            let q = closest_on(town.node_at(u), town.node_at(v), door);
+            (q.distance(door), u, v, q)
+        })
+        .filter(|s| s.0 <= WAY_MAX)
+        .collect();
+    segs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, u, v, q) in segs.into_iter().take(40) {
+        if walk_clear(solids, q, door) {
+            let node = if town.node_at(u).distance(q) <= town.node_at(v).distance(q) { u } else { v };
+            let yard = if town.node_at(node).distance(q) < 0.5 { Vec::new() } else { vec![q] };
+            return Some((node, yard));
+        }
+    }
+    None
 }
 
 fn nearest(nodes: &[Vec2], p: Vec2) -> (usize, f32) {

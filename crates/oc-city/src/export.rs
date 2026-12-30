@@ -168,6 +168,9 @@ struct PlanJson {
 #[derive(Clone, Debug)]
 pub struct Known {
     pub archetype: String,
+    /// The site's name, where the export has one, and the tile it is in.
+    pub name: String,
+    pub tile: String,
     /// The lot's centre, to match the home's place by.
     pub lot: [f32; 2],
     pub at: [f32; 2],
@@ -175,7 +178,7 @@ pub struct Known {
 }
 
 /// The homes of the tile whose site gives an entrance.
-fn known_entrances(sites: &[SiteJson]) -> Vec<Known> {
+fn known_entrances(sites: &[SiteJson], tile: &str) -> Vec<Known> {
     let mut out = Vec::new();
     for s in sites {
         let (Some(lot), Some(e)) = (&s.lot, s.plan.as_ref().and_then(|p| p.entrance)) else { continue };
@@ -188,6 +191,8 @@ fn known_entrances(sites: &[SiteJson]) -> Vec<Known> {
         let local_out = if lz.abs() >= lx.abs() { [0.0, lz.signum()] } else { [lx.signum(), 0.0] };
         out.push(Known {
             archetype: s.archetype.clone(),
+            name: s.name.clone().unwrap_or_default(),
+            tile: tile.to_string(),
             lot: [lot.x, lot.z],
             at: [lot.x + lx * c, lot.z + lz * c],
             out: [local_out[0] * c, local_out[1] * c],
@@ -393,7 +398,7 @@ fn read_tile(dir: &Path, key: &str) -> Result<Tile, String> {
         })?,
         boxes,
         houses,
-        known: known_entrances(&tile.sites),
+        known: known_entrances(&tile.sites, &tile.key),
         trees: rows(key, b, &data, "trees", &["x", "z", "s", "yaw", "species", "crown"], |r| Tree {
             x: r[0] as f32,
             z: r[1] as f32,
