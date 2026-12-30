@@ -1,0 +1,51 @@
+# Larkhaven's own work: the ambulance that stands at the Larkhaven Hospital, a call in this town, and the grid of Gannet Mile until the
+# race runs. Everything stays in this town: the patient, the hospital and the race are all here.
+#   node scripts/smoke.mjs --play scripts/play/larkhaven-work.txt --out test-results/larkhaven-work
+# Look at: 1 the street beside the hospital; 2 the way to the ambulance; 3 the call; 5 the grid with the rivals; 6 the race.
+title off
+tap backspace 3
+guard
+lines off
+hour 13
+weather clear
+quality 2
+cash 500
+# ---- the ambulance that stands at the hospital: the job's own, so nobody calls it stolen
+place 2151.72 -165 270
+wait 3
+shot 01-hospital-depot
+tap t
+until menu 3
+choose jobs
+wait 0.4
+choose Ambulance run
+until nomenu 3
+reach 5 get into the ambulance in Gannet Road
+shot 02-the-ambulance
+board ambulance_van 30
+reach 20 Call 1: reach the patient
+shot 03-the-call
+state
+onto 76 while the patient is loaded
+shot 04-under-way
+state
+out
+stars 0
+# ---- the Gannet Mile grid, on the collector road under the tower blocks
+place 2016.995 -322.58 90
+wait 2
+set car 2016.995 -322.58 90 skarv_gt
+board skarv_gt 20
+stars 0
+tap t
+until menu 3
+choose jobs
+wait 0.4
+choose Gannet Mile
+until nomenu 3
+shot 05-on-the-grid
+reach 20 Race through the gates to the end of Gannet Mile
+stars 0
+hold w 6
+shot 06-race-runs
+state

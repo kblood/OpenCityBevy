@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     drive::{Feet, Pose, roll},
     emergency::Service,
-    map::{forward, small},
+    map::{Settlement, forward, small},
     race,
 };
 use oc_city::collide::{Kind, Obb, World};
@@ -333,6 +333,7 @@ impl Game {
             model: "tolvan_box".into(),
             paint: "#9e2931".into(),
             at: "none".into(),
+            larkhaven: None,
         };
         let cab = CabFirm {
             name: "Cabs".into(),
@@ -341,7 +342,7 @@ impl Game {
             stops: vec![("Hospital".into(), "hospital-1".into())],
             across: vec![("Over there".into(), [2000.0, 0.0])],
         };
-        let jobs = Jobs { depots: vec![depot], races: Vec::new(), cab };
+        let jobs = Jobs { depots: vec![depot], races: Vec::new(), cab, larkhaven_hospital: None };
         app.insert_resource(Desk { map: small(), missions: BTreeMap::from([("job".into(), mission)]), jobs, ..default() });
         app.add_systems(Update, clock.in_set(Phase::Input));
         app.add_systems(Update, (make, seats, motion).chain().in_set(Phase::Move));
@@ -1055,7 +1056,7 @@ fn a_burning_car_brings_a_fire_truck() {
 #[test]
 fn a_depot_stands_where_it_would_if_it_were_looked_for_in_every_frame() {
     let mut game = Game::new();
-    assert_eq!(game.res::<Desk>().stands.as_ref().unwrap().1, [None], "there is no such place");
+    assert_eq!(game.res::<Desk>().stands.as_ref().unwrap().1, [[None, None]], "there is no such place");
     let mut last = None;
     for z in [84.0, 60.0] {
         let kerb = oc_city::export::Parking { from: [9.0, z - 12.0], to: [9.0, z], length: 12.0 };
@@ -1063,10 +1064,10 @@ fn a_depot_stands_where_it_would_if_it_were_looked_for_in_every_frame() {
         // Another city, as when a game is loaded.
         let mut desk = game.app.world_mut().resource_mut::<Desk>();
         desk.jobs.depots[0].at = "hospital-1".into();
-        let truly = work::stand(&desk, &city, 0);
+        let truly = work::stand(&desk, &city, Settlement::PortWren, 0);
         game.app.world_mut().resource_mut::<Town>().city = Arc::new(city);
         game.wait(DT);
-        assert_eq!(game.res::<Desk>().stands.as_ref().unwrap().1, [truly]);
+        assert_eq!(game.res::<Desk>().stands.as_ref().unwrap().1, [[truly, None]]);
         assert!(truly.is_some() && truly != last, "{truly:?}");
         last = truly;
     }

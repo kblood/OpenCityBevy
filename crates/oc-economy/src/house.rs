@@ -91,7 +91,12 @@ pub const WREN: &str = "wren-flat";
 pub const STRANGER: &str = "strangers-house";
 /// On the top storey of a block of flats: one takes the lift.
 pub const ALDER: &str = "alder";
-pub const HOUSES: [House; 14] = [
+/// The flats on a top storey that are for sale: his to walk into, and not somebody else's to break into.
+pub const FOR_SALE: [&str; 4] = [ALDER, "harrow-flat", "tern-flat", "tidewater-flat"];
+pub fn for_sale(id: &str) -> bool {
+    FOR_SALE.contains(&id)
+}
+pub const HOUSES: [House; 17] = [
     // The room beside the first garage, by the inner sides of its walls.
     House { id: WREN, front: Vec2::new(224.435, 15.58), out: -1.0, wide: 6.77, deep: 12.74, floor: CURB, built: None },
     House {
@@ -150,13 +155,17 @@ pub const HOUSES: [House; 14] = [
     top_flat("flat-coral", 559.75, 91.94, -1.0),
     top_flat("flat-egret", 347.73, 214.83, -1.0),
     top_flat("flat-heron", 558.85, 341.73, -1.0),
+    // Larkhaven: the top storey of three blocks across the bay, for sale. Each door is on its landing, as alder's.
+    top_flat("harrow-flat", 1983.57, 43.55, 1.0),
+    top_flat("tern-flat", 2166.29, 151.75, 1.0),
+    top_flat("tidewater-flat", 2247.87, 262.65, 1.0),
 ];
 const fn top_flat(id: &'static str, x: f32, z: f32, out: f32) -> House {
     House { id, front: Vec2::new(x, z), out, wide: 12.0, deep: 10.02, floor: 17.06, built: None }
 }
 /// The homes of others, which are locked and can be broken into.
 pub fn strangers() -> impl Iterator<Item = &'static House> {
-    HOUSES.iter().filter(|h| h.id == STRANGER || h.upstairs() && h.id != ALDER)
+    HOUSES.iter().filter(|h| h.id == STRANGER || h.upstairs() && !for_sale(h.id))
 }
 pub fn find(id: &str) -> Option<&'static House> {
     HOUSES.iter().find(|h| h.id == id)

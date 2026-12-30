@@ -112,6 +112,9 @@ pub struct Jobs {
     pub depots: Vec<Depot>,
     pub races: Vec<Course>,
     pub cab: CabFirm,
+    /// Where Larkhaven's patients are taken in, as a point on its land: its hospital, which has no anchor.
+    #[serde(default)]
+    pub larkhaven_hospital: Option<[f32; 2]>,
 }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -156,7 +159,7 @@ pub struct Desk {
     asked: Option<(Begin, f64)>,
     work: Option<work::Work>,
     /// Where the depots' vehicles stand, and in which city that was worked out: it takes a look at every kerb and lane there is.
-    stands: Option<(Arc<City>, Vec<Option<(Vec2, f32)>>)>,
+    stands: Option<(Arc<City>, Vec<[Option<(Vec2, f32)>; 2]>)>,
     /// The depot the player was sent to.
     sent: Option<usize>,
     cab: Option<town::Cab>,
