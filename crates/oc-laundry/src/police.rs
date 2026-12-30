@@ -43,12 +43,11 @@ impl Officer {
         }
     }
 
-    /// The odds in words, for the offer: the chance that the officer says no, as the player is shown it before paying.
-    pub fn odds(self, stars: u32) -> &'static str {
-        match self.refuse_pct(stars) {
-            0..=15 => "Has taken it before",
-            16..=25 => "Might take it",
-            _ => "Looks honest",
+    /// The odds as the offer shows them: the true chance that the officer says no, out of a hundred, before paying. Nothing more is promised.
+    pub fn odds(self, stars: u32) -> String {
+        match self {
+            Officer::Chief => "never says no".into(),
+            _ => format!("says no {} in 100", self.refuse_pct(stars)),
         }
     }
 
@@ -296,9 +295,11 @@ impl Laundry {
             return Err(Refusal::Short { need: price, have });
         }
         let reported = officer == Officer::Patrol && self.police.bribed.iter().any(|(who, when)| *who == officer_id && *when == day);
+        // A play may fix the next draw (`next_refusal`); otherwise the dice decide, as the offer says they do.
+        let refused = self.next_refusal.take().unwrap_or_else(|| self.dice.percent(officer.refuse_pct(stars)));
         let outcome = if reported {
             Outcome::Reported
-        } else if self.dice.percent(officer.refuse_pct(stars)) {
+        } else if refused {
             Outcome::Refused
         } else {
             Outcome::Paid

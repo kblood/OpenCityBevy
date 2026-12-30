@@ -74,6 +74,9 @@ pub struct Laundry {
     /// The dirty purse. The wallet keeps it (`Wallet.dirty`): the plugin copies it in and out each frame, so it is not saved twice.
     #[serde(skip)]
     pub dirty: i64,
+    /// A play may fix whether the next bribe is refused (`true`) or paid (`false`). Never saved.
+    #[serde(skip)]
+    pub next_refusal: Option<bool>,
     pub places: Vec<Place>,
     pub fronts: Vec<Front>,
     pub routes: Vec<Route>,
@@ -103,6 +106,7 @@ impl Laundry {
             dice: Dice(seed),
             day: 0,
             dirty: 0,
+            next_refusal: None,
             places: places::catalogue(),
             fronts: Vec::new(),
             routes: Vec::new(),
