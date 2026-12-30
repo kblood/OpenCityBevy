@@ -243,6 +243,12 @@ impl Loot {
     }
 }
 
+/// Whether the picture shows somebody who stands there.
+pub fn seen(town: &Town, view: &View, at: Vec3) -> bool {
+    let to = at + Vec3::Y * 1.2 - view.eye;
+    to.length() < 110.0 && view.forward.dot(to.normalize_or_zero()) > 0.35 && clear(town, view.eye, at + Vec3::Y * 1.2)
+}
+
 /// Whether nothing stands between two places.
 pub fn clear(town: &Town, from: Vec3, to: Vec3) -> bool {
     let way = to - from;

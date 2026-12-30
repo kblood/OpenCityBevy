@@ -708,9 +708,8 @@ fn home_buildings_get_street_doors_on_their_own_wall() {
             .collect();
         note(format!("town {town} doors: {listed:?}"));
     }
-    // The threshold is the coverage the rules leave: flats with no drawn entrance and homes with one have no street door (see
-    // `drawn_entrances_get_no_street_door`). Was 0.9 before those rules.
-    assert!(share >= 0.7, "only {:.1} % of the homes have a street door", 100.0 * share);
+    // The threshold is the coverage the rules leave (0.9 in the coordinator's rule; not lowered to hold it).
+    assert!(share >= 0.9, "only {:.1} % of the homes have a street door", 100.0 * share);
 }
 
 /// The same question asked of two fresh feeds gives the same people, in the same order.
@@ -776,8 +775,11 @@ fn homes_without_a_door_are_never_walked_to() {
     for p in lives.places.iter().filter(|p| p.kind == Kind::Home) {
         let door = crate::visit::door_at(&drawn, lives, p.id);
         if p.street.is_none() && !drawn.contains_key(&p.id) {
-            hidden.push(p.name.clone());
-            assert!(door.is_none(), "{} has no door yet is walked to at {:?}", p.name, p.door);
+            // No known entrance: the door before the street doors, used only while nobody sees it; none where there was none.
+            assert_eq!(door.is_some(), p.facade.is_some(), "{} with no street door", p.name);
+            if door.is_none() {
+                hidden.push(p.name.clone());
+            }
         } else {
             assert!(door.is_some(), "{} has a door but none is walked through", p.name);
         }
@@ -829,3 +831,36 @@ fn gate_off_is_the_rule_from_before_the_street_doors() {
     assert_eq!(checked, lives.places.len(), "every place is checked");
 }
 
+
+/// Visitors through the doors of the homes with no known entrance, over five days, from the first twelve of them as the player.
+fn out_of_unseen_doors(feed: &mut crate::Residents, streets: &oc_people::streets::Streets, homes: &[(u32, Vec2)]) -> usize {
+    use oc_people::population::Feed;
+    let mut count = 0;
+    for &(_, centre) in homes {
+        for day in 1..=5u32 {
+            let mut hour = 6.0f32;
+            while hour < 22.0 {
+                // Only the ones coming out (`leaving`): walks home to a door are not held yet (see the report).
+                count += feed.visitors(streets, centre, day, hour).iter().filter(|v| v.leaving && v.door.is_some_and(|(d, _)| d.distance(centre) < 0.01)).count();
+                hour += 0.25;
+            }
+        }
+    }
+    count
+}
+
+/// Homes with no known entrance: a resident leaving one is seen only while nobody sees its door. Watched, nobody comes out of one;
+/// once nobody watches, they do.
+#[test]
+fn unseen_homes_come_out_only_while_nobody_sees_them() {
+    let Some((mut watched, streets)) = fresh_feed() else { return };
+    let homes: Vec<(u32, Vec2)> = watched.unseen_doors().into_iter().take(12).collect();
+    assert!(!homes.is_empty(), "the city has homes with no known entrance");
+    watched.watched = homes.iter().map(|h| h.0).collect();
+    let held = out_of_unseen_doors(&mut watched, &streets, &homes);
+    assert_eq!(held, 0, "nobody comes out of a home whose door is watched");
+    let Some((mut free, streets)) = fresh_feed() else { return };
+    let out = out_of_unseen_doors(&mut free, &streets, &homes);
+    eprintln!("lives: out of the unseen doors over five days: watched {held}, unwatched {out}");
+    assert!(out > 0, "once nobody watches, residents come out of those homes");
+}

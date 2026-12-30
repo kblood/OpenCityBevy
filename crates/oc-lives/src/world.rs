@@ -405,9 +405,13 @@ impl Lives {
         let front = crate::entrances::Frontage::new(&city);
         let mut doors = crate::entrances::city_doors(&solids, &front, &towns, &reach, &places);
         // A home with a drawn entrance uses that (its residents' way and opening). No street door is hung on it, nor on a flat or
-        // tower with none drawn: those residents go out of sight, as the homes with no door do.
+        // tower with none drawn, nor on a Larkhaven home: it has no known entrance, so its residents use the door they had before the
+        // street doors, and only while nobody sees it (see `visit::unseen_doors`).
         for e in doors.iter_mut() {
-            e.homes.retain(|&h| !places[h as usize].drawn && e.style == Style::Wood);
+            e.homes.retain(|&h| {
+                let p = &places[h as usize];
+                !p.drawn && e.style == Style::Wood && p.town == 0
+            });
         }
         doors.retain(|e| !e.homes.is_empty());
         // Not ready for players: the street doors show in debug builds and with OPENCITY_EARLY=1 only (as the game's early() features).

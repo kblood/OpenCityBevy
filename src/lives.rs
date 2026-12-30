@@ -2,13 +2,17 @@
 //!
 //! The rules are in `oc-lives`; this joins them to the game. The debug key F10 says who is the nearest resident out of doors.
 
+use crate::join::rob::{clear, seen};
 use bevy::prelude::*;
+use oc_contract::{Body, Town, View};
 use oc_lives::{Lives, Residents, visit};
+use oc_net::puppets::Puppet;
 use oc_people::{
     plugin::{Pavement, People},
     population::Visitor,
 };
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -47,7 +51,32 @@ impl Plugin for LivesPlugin {
         app.insert_resource(Folder(self.assets.clone()));
         app.add_systems(Update, attach);
         app.add_systems(Update, ask);
+        app.add_systems(Update, watch);
     }
+}
+
+/// Each frame: the homes without a known entrance whose door somebody sees now, for the residents to wait on. The player's picture is
+/// as it is everywhere; a friend's body counts as looking every way from its eyes within 110 m, with a clear line.
+fn watch(shared: Option<Res<Shared>>, town: Option<Res<Town>>, view: Option<Res<View>>, friends: Query<&Body, With<Puppet>>) {
+    let (Some(shared), Some(town), Some(view)) = (shared, town, view) else { return };
+    let eyes: Vec<Vec3> = friends.iter().map(|b| b.at + Vec3::Y * 1.6).collect();
+    let mut residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut watched = HashSet::new();
+    for (id, door) in residents.unseen_doors() {
+        let near = |p: Vec2| p.distance(view.eye.xz()) < 120.0 || eyes.iter().any(|e| p.distance(e.xz()) < 120.0);
+        if !near(door) {
+            continue;
+        }
+        let at = Vec3::new(door.x, town.solids.ground(door, view.eye.y + 1.0, 0.0), door.y);
+        let friend = eyes.iter().any(|&eye| {
+            let to = at + Vec3::Y * 1.2 - eye;
+            to.length() < 110.0 && clear(&town, eye, at + Vec3::Y * 1.2)
+        });
+        if friend || seen(&town, &view, at) {
+            watched.insert(id);
+        }
+    }
+    residents.watched = watched;
 }
 
 /// Once the people are in the game, the residents come with them. Runs once.

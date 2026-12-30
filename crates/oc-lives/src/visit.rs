@@ -63,6 +63,8 @@ pub struct Arrival {
     pub route: Vec<u32>,
     pub door: (Vec2, Vec2),
     pub yard: Vec<Vec2>,
+    /// The home they walk into.
+    pub place: u32,
 }
 
 /// The door of a place: the game's interior door where it draws one, else the house's own wall, which is walked to and not into.
@@ -83,7 +85,8 @@ pub(crate) fn door_at_with(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id
         if let Some(e) = p.street.and_then(|i| lives.doors.get(i as usize)) {
             return Some((e.outside(), e.inside()));
         }
-        None
+        // A home with no known entrance keeps the door it had before the street doors; it is used only while nobody sees it (see `unseen`).
+        (p.kind == Kind::Home && p.facade.is_some()).then_some((p.door, p.door))
     })
 }
 
@@ -107,6 +110,10 @@ pub struct Residents {
     last_event: Option<f32>,
     /// Residents whose day has been moved, by hours: picked once, when they were due out of a door near the player.
     pub shifts: HashMap<u32, f32>,
+    /// The homes without a known entrance whose door somebody sees now, by place. Set by the game each frame; none by default.
+    pub watched: HashSet<u32>,
+    /// Residents held at their door while it is watched, by the hour their walk stands at.
+    held: HashMap<u32, f32>,
 }
 
 impl Residents {
@@ -122,7 +129,33 @@ impl Residents {
             birth_nodes: HashMap::new(),
             met: HashSet::new(),
             last_event: None,
+            watched: HashSet::new(),
+            held: HashMap::new(),
         }
+    }
+
+    /// The homes whose door is drawn from nothing but the house itself, with their door point: the ones [`Residents::watched`] is
+    /// worked out for. Only with the street doors' gate on; with it off, every home is as it was before them.
+    pub fn unseen_doors(&self) -> Vec<(u32, Vec2)> {
+        (0..self.lives.places.len() as u32).filter(|&id| self.unseen(id)).map(|id| (id, self.lives.place(id).door)).collect()
+    }
+
+    /// A home with no known entrance: its door is used only while nobody sees it.
+    fn unseen(&self, id: u32) -> bool {
+        let p = self.lives.place(id);
+        self.lives.street_shown && p.kind == Kind::Home && p.street.is_none() && !self.doors.contains_key(&id) && p.facade.is_some()
+    }
+
+    /// Whether a resident leaving `from` is held in: at the door of an unseen home that somebody sees. Held residents keep the hour
+    /// their walk stood at, so they stay at the door and come out once it is no longer seen.
+    fn held(&mut self, n: u32, from: u32, along: f32, h: f32) -> bool {
+        if along > OUT || !self.unseen(from) || !self.watched.contains(&from) {
+            self.held.remove(&n);
+            return false;
+        }
+        let t0 = *self.held.entry(n).or_insert_with(|| hour_for(&self.shifts, n, h));
+        self.shifts.insert(n, h - t0);
+        true
     }
 
     /// The residents out of doors near `centre`, not standing at a door: (number, where, walking from, walking to, metres along).
@@ -205,7 +238,7 @@ impl Residents {
             let at = spots[roll(seed, *n, salt::ARRIVE + 1) as usize % spots.len()];
             let Some(route) = t.links(at, dest.node).filter(|r| !r.is_empty()) else { continue };
             let hours = t.metres(at, dest.node) / (WALK * 3600.0);
-            let arrival = Arrival { start: h, hours, birth: t.node_at(at), route, door, yard: dest.yard.clone() };
+            let arrival = Arrival { start: h, hours, birth: t.node_at(at), route, door, yard: dest.yard.clone(), place: leg.end };
             pick = Some((*n, shift, Some(arrival)));
             break;
         }
@@ -223,6 +256,7 @@ impl Residents {
         self.arrival
             .iter()
             .filter(|(n, a)| !walking.contains(n) && (h - a.start).rem_euclid(24.0) <= a.hours + 0.1)
+            .filter(|(_, a)| !(self.unseen(a.place) && self.watched.contains(&a.place)))
             .map(|(n, a)| Visitor {
                 number: *n,
                 seed: roll(self.lives.seed, *n, salt::LOOK),
@@ -274,6 +308,7 @@ impl oc_people::population::Feed for Residents {
         // The crowd takes its new residents from the front of the list: those due out of a door, then the newcomers, then the walkers.
         let (events, rest): (Vec<_>, Vec<_>) =
             walking.into_iter().partition(|(_, _, from, _, along)| *along <= OUT && self.door(*from).is_some());
+        let events: Vec<_> = events.into_iter().filter(|&(n, _, from, _, along)| !self.held(n, from, along, h)).collect();
         let mut out: Vec<Visitor> =
             events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect();
         out.extend(self.arrivals(h, &numbers));
@@ -293,7 +328,7 @@ impl oc_people::population::Feed for Residents {
                 _ => None,
             }
         })?;
-        if self.hidden(next) {
+        if self.hidden(next) || self.unseen(next) && self.watched.contains(&next) {
             return None;
         }
         let dest = self.lives.place(next);
