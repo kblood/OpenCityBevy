@@ -4356,6 +4356,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-hacking"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hideouts"
 version = "0.1.0"
 dependencies = [
@@ -4774,6 +4784,7 @@ dependencies = [
  "oc-finds",
  "oc-fuel",
  "oc-gators",
+ "oc-hacking",
  "oc-hideouts",
  "oc-horses",
  "oc-hud",

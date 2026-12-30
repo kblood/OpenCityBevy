@@ -140,3 +140,19 @@ impl Target {
         }
     }
 }
+
+impl Kind {
+    /// What the kind is called in a title on the phone.
+    pub fn title(self) -> &'static str {
+        match self {
+            Kind::Camera => "Camera",
+            Kind::Door => "Door",
+            Kind::Alarm => "Alarm box",
+            Kind::Lights => "Lights",
+            Kind::Lamps => "Street lamps",
+            Kind::Signal => "Crossing",
+            Kind::Cash => "Cash machine",
+            Kind::ParkedCar | Kind::CarEngine | Kind::CarLure | Kind::CarBoot | Kind::CarStop => "Car",
+        }
+    }
+}

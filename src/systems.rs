@@ -56,6 +56,8 @@ impl Plugin for SystemsPlugin {
         add!((oc_birds::plugin::BirdsPlugin,));
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
+        add!(oc_hacking::plugin::HackingPlugin);
+        add!(crate::hacking::HackingGlue);
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_theft::plugin::TheftPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);

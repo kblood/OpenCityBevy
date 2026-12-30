@@ -115,3 +115,10 @@ impl Seeds {
         (self.roll() % n as u64) as usize
     }
 }
+
+impl Puzzle {
+    /// How many arrows have been pressed right so far.
+    pub fn progress(&self) -> usize {
+        self.done
+    }
+}

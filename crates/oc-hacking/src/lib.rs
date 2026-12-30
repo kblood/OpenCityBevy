@@ -6,6 +6,8 @@ pub mod cameras;
 pub mod cars;
 pub mod city;
 pub mod gear;
+#[cfg(feature = "game")]
+pub mod plugin;
 pub mod puzzle;
 pub mod session;
 pub mod target;

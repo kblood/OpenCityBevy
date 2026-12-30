@@ -9,11 +9,14 @@ repository.workspace = true
 publish = false
 
 [features]
-# The Bevy plugin: the phone's page, the picture and the world's effects. Without it the crate is plain rules, quick to test.
-game = []
+# The phone's Hacking app and the world's effects. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract", "dep:serde_json"]
 
 [dependencies]
+bevy = { workspace = true, optional = true }
+oc-contract = { workspace = true, optional = true }
 serde.workspace = true
+serde_json = { workspace = true, optional = true }
 
 [lints]
 workspace = true
