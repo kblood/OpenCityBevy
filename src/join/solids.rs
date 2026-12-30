@@ -6,7 +6,7 @@ use crate::{
     game::Game,
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
-use oc_contract::Town;
+use oc_contract::{Cleared, Town};
 use oc_vehicles::wants::ChangeSolids;
 use std::{
     collections::{HashMap, HashSet},
@@ -60,8 +60,13 @@ pub fn change(
     mut changes: MessageReader<ChangeSolids>,
     mut hidden: ResMut<Hidden>,
     mut dark: ResMut<Dark>,
+    cleared: Option<Res<Cleared>>,
 ) {
     let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    // The grounds of built plots reach the game's places and its kerbs the same way as the solids.
+    if let Some(c) = cleared.filter(|c| c.is_changed()) {
+        game.held.clone_from(&c);
+    }
     // A plot cleared in the town changes its solids without a change here: the game's copy follows the town's, which is the one
     // that was changed. Nothing is copied while the town stays as it was.
     if town.is_changed() {

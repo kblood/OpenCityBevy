@@ -411,6 +411,7 @@ pub(super) fn fleet(
     (mut got_in, mut got_out): (MessageReader<GotIn>, MessageReader<GotOut>),
     (mut make, mut release): (MessageWriter<MakeCar>, MessageWriter<Release>),
     mut left_wanted: Local<HashSet<u32>>,
+    cleared: Option<Res<oc_contract::Cleared>>,
     mut out: Out,
 ) {
     let Ok((hero, me)) = player.single() else { return };
@@ -487,7 +488,8 @@ pub(super) fn fleet(
             let roads = town.city.tiles.iter().flat_map(|t| &t.roads).map(|r| (Vec2::new(r.x0, r.z0), Vec2::new(r.x1, r.z1)));
             let kerbs = town.city.parking.iter().map(|p| (Vec2::from(p.from), Vec2::from(p.to)));
             let left = left_wanted.remove(&id);
-            let towed = !brought.contains(&id) && (left || garage::left_in_lane(at, roads, kerbs));
+            let held = |p: Vec2| cleared.as_deref().is_some_and(|c| c.holds(p));
+            let towed = !brought.contains(&id) && (left || garage::left_in_lane(at, roads, kerbs, held));
             if !still_kept && towed {
                 car.place = Place::Towed;
                 out.note(format!("Your {} was towed", dealer::name_of(&car.model)), false);

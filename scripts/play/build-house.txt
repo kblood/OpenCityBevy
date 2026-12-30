@@ -13,26 +13,27 @@ wait 2
 # ---- buy the plot, a small shell and a flat roof, and start the work
 place 50 228 0
 wait 2
-walk 54.8 234.8
-turn 0 0.1
+walk 52 233
+turn 57 0.1
 reads 20 E  BUY CELLAR STREET PLOT
 cash 5000
 tap e
 wait 0.3
 choose Buy the plot
-reads 2 Yours after you pay
+reads 2 Yours: Cellar Street plot
 tap enter
 reads 3 Yours: Cellar Street plot
 # Off the plot, so that it can be cleared (nobody may stand on it or see it): the menu closes, the player walks 6.7 m east of the sign,
 # turns away for two seconds, turns back and shoots the plot. Then back to the sign to build from it.
 tap backspace
-walk 61.5 234.8
+walk 61.5 231.5
 turn 90
 wait 2
 turn -90
+walk 52 233
+turn 57 0.1
+wait 2
 shot 02-the-plot-cleared
-walk 54.8 234.8
-turn 0 0.1
 tap e
 wait 0.3
 choose A small shell
@@ -81,8 +82,9 @@ walk 36 228.6
 shot 02-at-the-door
 
 # ---- in, and along the hall
-walk 36 224
+walk 36 221
 turn 0 0.1
+wait 1
 shot 03-the-hall
 walk 36 219
 shot 04-the-back-room

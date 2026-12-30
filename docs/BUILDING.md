@@ -115,9 +115,10 @@ These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-c
   That is the `Arc`s taken from `Town` (`oc-animals`, `oc-birds`, `oc-wildlife`, the `stands` of `oc-missions`), the worlds and cities
   read from disk at start (`src/join/cash.rs`, `cycling.rs`, `farm.rs`, `fill.rs`, `fuel.rs`, `hunting.rs`, `signs.rs`, `wildlife.rs`,
   `wilds.rs`, `zoo.rs`, `birds.rs`, `lamplight.rs`, `tactics.rs`), `oc-army`. Animals, birds and wildlife never pick a parking place,
-  so they need only the `lift` and `unlift` of the town's solids. The parking runs of `src/game.rs` (`places.parking`, used for the
-  nearest kerb) are copied out at start and do not follow the clearing yet; the economy's `cars.rs` reads `City::parking` live.
-  Until these are done they treat the plot as it was: filled and solid.
+  so they need only the `lift` and `unlift` of the town's solids. `src/game.rs` copies the parking runs at start (`places.parking`)
+  but its nearest kerb skips the points that `Game::held` holds, a copy of `Cleared` kept in step by `solids::change`. The economy's
+  `cars.rs` reads `City::parking` live and its towing skips held ground (`garage::left_in_lane`). Not guarded: the fixed economy slots
+  of `parked.rs` (none lies inside a plot today), and the animals, birds and wildlife, which never pick a kerb.
 - **Blocks**: when a build changes, the collision world needs its boxes: a message `BuildChanged { plot, boxes }` (or
   `collide::World::add_boxes`) that replaces the plot's boxes. Until then, the world only has the export.
 - **Streaming**: a plot's boxes must stream with its tile, like the export's boxes.

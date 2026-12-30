@@ -14,27 +14,27 @@ wait 2
 # ---- the sign: buy the plot
 place 50 228 0
 wait 2
-walk 54.8 234.8
-turn 0 0.1
+walk 52 233
+turn 57 0.1
 reads 20 E  BUY CELLAR STREET PLOT
 shot 01-the-sign
 cash 5000
 tap e
 wait 0.3
 choose Buy the plot
-reads 2 Yours after you pay
+reads 2 Yours: Cellar Street plot
 tap enter
 reads 3 Yours: Cellar Street plot
 # Off the plot, so that it can be cleared (nobody may stand on it or see it): the menu closes, the player walks 6.7 m east of the sign,
 # turns away for two seconds, turns back and shoots the plot. Then back to the sign to build from it.
 tap backspace
-walk 61.5 234.8
+walk 61.5 231.5
 turn 90
 wait 2
 turn -90
 shot 02-the-plot-bought
-walk 54.8 234.8
-turn 0 0.1
+walk 52 233
+turn 57 0.1
 tap e
 wait 0.3
 
@@ -53,8 +53,8 @@ reads 3 The work starts on Cellar Street plot
 tap backspace
 
 # ---- the crew: the van comes in at seven and the first stage is told
+reads 6 Crew at Cellar Street plot: putting up the hoarding
 wait 8
-reads 4 Crew at Cellar Street plot: putting up the hoarding
 shot 04-the-van-in
 
 # ---- the day: each hour the clock moves on, the work goes on
