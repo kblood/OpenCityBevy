@@ -531,13 +531,11 @@ fn raid(
         let stage = raid.stage;
         // Every officer of the raid who is made by now is asked to arrest the player; the wish is made once.
         let crew: Vec<Entity> = raid.cars.iter().filter_map(|p| p.made).flat_map(|(_, crew)| crew).collect();
-        if !crew.is_empty() && wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) {
-            if let Ok(who) = player.single() {
-                for officer in crew {
-                    wishes.write(ArrestWish { officer, who });
-                }
-                raid.wished = true;
+        if !crew.is_empty() && wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) && let Ok(who) = player.single() {
+            for officer in crew {
+                wishes.write(ArrestWish { officer, who });
             }
+            raid.wished = true;
         }
         for p in raid.cars.iter_mut().filter(|p| !p.done) {
             let Some((car, crew)) = p.made else {
