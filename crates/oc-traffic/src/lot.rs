@@ -542,7 +542,7 @@ mod tests {
         (model, fits(model).unwrap())
     }
     fn thing(kind: Kind, at: Vec2, forward: Vec2, half: Vec2) -> Thing {
-        Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false, empty: true }
+        Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false, empty: true, y: 0.0 }
     }
     /// A car with an open road that has made up its mind.
     fn comes(s: &mut Street, place: &Place) -> (u32, Parks) {
