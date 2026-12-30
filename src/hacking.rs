@@ -61,7 +61,13 @@ pub fn places(rooms: &Rooms) -> Vec<Installation> {
         out.push(Installation {
             target: Target::new(base, Kind::Camera, 2, Some(place), [cam.x, cam.z]),
             label: format!("{label} camera"),
-            camera: Some(HackCamera::new(base, Some(place), place, cam.to_array(), 0.0)),
+            camera: Some(HackCamera::new(
+                base,
+                Some(place),
+                place,
+                cam.to_array(),
+                if room.out > 0.0 { 0.0 } else { std::f32::consts::PI },
+            )),
         });
         let door = world((back.door[0] + back.door[1]) / 2.0, 0.0, back.low.y);
         out.push(Installation {

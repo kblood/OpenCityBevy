@@ -12,6 +12,7 @@ use crate::{
     puzzle::Arrow,
     session::{Breach, Outcome, Session, Told},
     target::{Act, Axis, Target},
+    view,
     world::{self, What, World},
 };
 use bevy::prelude::*;
@@ -36,6 +37,8 @@ impl Plugin for HackingPlugin {
             .add_message::<Open>()
             .add_message::<Summon>()
             .add_systems(Update, serve.after(Phase::Think).before(Phase::Move).run_if(town))
+            .init_resource::<view::WatchView>()
+            .add_systems(Update, view::watch_view.after(serve).run_if(town))
             .add_systems(Update, saves.in_set(Phase::React).run_if(town));
     }
 }
