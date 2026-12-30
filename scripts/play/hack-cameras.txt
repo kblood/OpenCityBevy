@@ -1,0 +1,39 @@
+# The Hacking app at the bank: buy the field handset, watch the bank's back camera, turn it, put it on loop, wipe the tape, and stop.
+# A picture of the camera's place shows in the bottom right corner of the window, 12 times a second while it is watched.
+#   the release build: OPENCITY_MUTE=1 OpenCityBevy.exe --play scripts/play/hack-cameras.txt --draw --size 960x540 --out test-results/hack-cameras
+# Look at: the small picture is the back room behind the bank counter, from where the camera hangs; turning moves it; the loop and the
+# wipe are the controls under the menu. `solve` plays each connection's arrows.
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+give cash 1000
+place 89.97 149 0
+wait 3
+tap t
+until menu 3
+choose hacking
+until menu 3
+choose buy field handset
+wait 1
+shot 01-handset-bought
+choose bank-1 camera: watch
+solve
+wait 1
+shot 02-watching
+tap left 2
+wait 1
+shot 03-turned
+tap up
+solve
+wait 1
+shot 04-on-loop
+tap down
+solve
+wait 1
+shot 05-wiped
+tap back
+wait 1
+shot 06-stopped
+state

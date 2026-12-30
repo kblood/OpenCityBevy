@@ -383,3 +383,5 @@ play/slack-water.txt 480
 play/save-far.txt 120
 play/feel.txt 180
 play/films-seek.txt 300
+play/hack-cameras.txt 240
+play/hack-building.txt 300
