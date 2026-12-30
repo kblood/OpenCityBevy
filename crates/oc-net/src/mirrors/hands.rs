@@ -154,11 +154,24 @@ pub(super) fn change(
         .filter(|h| matches!(h.what, Word::Want { .. } | Word::Yours { .. }))
         .map(|h| (h.from, h.what.clone()))
         .collect();
+    // What has been handed to us comes first: somebody may ask for it back in the same frame.
+    for (_, word) in &words {
+        if let Word::Yours { what, more } = word {
+            given.retain(|g| g.0 != *what);
+            world.resource_mut::<Coming>().0.push((*what, more.clone(), now + WAIT));
+        }
+    }
+    let coming = std::mem::take(&mut world.resource_mut::<Coming>().0);
+    let still: Vec<_> = coming.into_iter().filter(|(what, more, until)| !take(world, *what, more.as_deref()) && now < *until).collect();
+    world.resource_mut::<Coming>().0 = still;
+
     given.retain(|g| now < g.2);
     for (from, word) in words {
         match word {
-            // The answer is under way: a no on top of it would be wrong.
-            Word::Want { what } if given.iter().any(|g| g.0 == what && g.1 == from) => {}
+            // The answer is under way: a no on top of it would be wrong. Only while the car is really gone from here.
+            Word::Want { what }
+                if given.iter().any(|g| g.0 == what && g.1 == from)
+                    && world.resource::<Known>().entity(what).is_some_and(|e| net(world, e)) => {}
             Word::Want { what } => {
                 let car = world.resource::<Known>().entity(what);
                 match (refusal(world, car, from), car) {
@@ -172,13 +185,9 @@ pub(super) fn change(
                     }
                 }
             }
-            Word::Yours { what, more } => world.resource_mut::<Coming>().0.push((what, more, now + WAIT)),
             _ => {}
         }
     }
-    let coming = std::mem::take(&mut world.resource_mut::<Coming>().0);
-    let still: Vec<_> = coming.into_iter().filter(|(what, more, until)| !take(world, *what, more.as_deref()) && now < *until).collect();
-    world.resource_mut::<Coming>().0 = still;
 
     for (car, to) in std::mem::take(&mut world.resource_mut::<Going>().0) {
         // Somebody may have got in since last frame.

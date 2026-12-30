@@ -469,6 +469,21 @@ fn whoever_asks_for_a_car_that_is_already_on_its_way_to_them_is_not_refused() {
 }
 
 #[test]
+fn a_car_that_has_come_back_is_given_again_at_once() {
+    let (mut net, parked, id, theirs) = two_and_a_car();
+    net.say(1, 0, Word::Want { what: id });
+    net.run(4);
+    assert_eq!(of::<Owner>(net.app(1), theirs).0, "core");
+    // Back it goes, and well within the three seconds it is wanted again.
+    net.say(0, 1, Word::Want { what: id });
+    net.run(4);
+    assert_eq!(of::<Owner>(net.app(0), parked).0, "core");
+    net.say(1, 0, Word::Want { what: id });
+    net.run(4);
+    assert_eq!((of::<Owner>(net.app(0), parked).0, of::<Owner>(net.app(1), theirs).0), (NET, "core"));
+}
+
+#[test]
 fn a_guest_who_leaves_hands_over_the_empty_cars_that_are_seen() {
     let mut net = Net::new(&[x(0.0), x(200.0)]);
     let parked = car(net.app(1), x(100.0));
