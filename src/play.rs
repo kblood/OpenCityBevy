@@ -242,7 +242,7 @@ use oc_missions::{
 };
 use oc_platform::{fs, time::Instant};
 use oc_police::{Plan, nav::Walker as Feet};
-use oc_scenes::wants::{Roll, Showing};
+use oc_scenes::wants::{LiveFilmOrder, Roll, Seek, Showing, Stills};
 use oc_sky::wants::SkyOrder;
 use oc_traffic::wants::{Approach, Junction, Lamp, Signals};
 use oc_vehicles::bike::Bike;
@@ -591,6 +591,9 @@ struct Play {
     /// The sequence that runs, and its second.
     film: String,
     film_at: f32,
+    /// The picture of `film-stills` last written, by its film's number, and whether those have begun.
+    still_number: u32,
+    stills_begun: bool,
     started: Instant,
     limit: f32,
     hurry: bool,
@@ -1793,6 +1796,9 @@ struct Send<'w> {
     get_in: MessageWriter<'w, GetIn>,
     gates: MessageWriter<'w, oc_zoo::wants::OpenGates>,
     roll: MessageWriter<'w, Roll>,
+    seek: MessageWriter<'w, Seek>,
+    stills: MessageWriter<'w, Stills>,
+    live_film: MessageWriter<'w, LiveFilmOrder>,
     new_game: MessageWriter<'w, NewGame>,
     party: MessageWriter<'w, oc_hud::party::PartyOrder>,
     plug: pad::Plug<'w>,
@@ -3555,8 +3561,57 @@ fn act(
             done = Some(true);
         }
         "film" => {
-            send.roll.write(Roll(word(1).into()));
+            // `film name 12` begins at the twelfth second, as the cast, camera, light and music are then.
+            match words.get(2).and_then(|w| w.parse::<f32>().ok()) {
+                Some(at) => {
+                    send.seek.write(Seek { id: word(1).into(), at });
+                }
+                None => {
+                    send.roll.write(Roll(word(1).into()));
+                }
+            }
             done = Some(true);
+        }
+        "live-film" => {
+            // A debug look: the director films the nearest pair who talk, or else the nearest walker, for this many seconds.
+            let seconds = number(1, 10.0);
+            if first {
+                send.live_film.write(LiveFilmOrder { seconds });
+            }
+            done = (t >= seconds).then_some(true);
+        }
+        "film-stills" => {
+            // One picture from the middle of each shot, as `name-shot.png`; nothing else of the film is played.
+            if first {
+                send.stills.write(Stills(word(1).into()));
+                play.stills_begun = false;
+            }
+            let showing = &look.showing;
+            if showing.on || showing.stills > 0 {
+                play.stills_begun = true;
+            }
+            if showing.still && showing.black < 0.01 && showing.picture.is_some() && showing.number != play.still_number {
+                play.still_number = showing.number;
+                if let Some(image) = output.as_ref().and_then(|o| o.image.clone()) {
+                    let (path, pending) = (play.dir.join(format!("{}-{}.png", showing.id, showing.shot)), play.pending.clone());
+                    pending.fetch_add(1, Ordering::SeqCst);
+                    commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                        smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                            if let Err(e) = written {
+                                println!("play: {e}");
+                            }
+                        });
+                    });
+                }
+            }
+            done = if play.stills_begun && !showing.on && showing.stills == 0 {
+                Some(true)
+            } else {
+                (t > 60.0).then(|| {
+                    println!("play: film-stills of {} did not finish in 60 s", word(1));
+                    false
+                })
+            };
         }
         "new-game" => {
             send.new_game.write(NewGame);
@@ -4093,6 +4148,8 @@ impl Plugin for PlayPlugin {
                 answers: Default::default(),
                 film: String::new(),
                 film_at: 0.0,
+                still_number: 0,
+                stills_begun: false,
                 health: 100.0,
                 home: Vec2::ZERO,
                 shakes: false,

@@ -2,10 +2,13 @@
 
 use bevy::prelude::*;
 use oc_chat::wants::{self as chat, Kind, Known, Order, Place, Someone, Stranger, Street, Tip};
+use oc_contract::{Body, Player};
 use oc_economy::{garage::GARAGES, respray, shops};
+use oc_figures::wants::Glance;
 use oc_hideouts::layout::LAYOUTS;
 use oc_hud::wants::SetMarker;
 use oc_people::wants::{How, Meeting, Met, Sort, Treat};
+use oc_scenes::wants::TalkingPair;
 
 fn someone(m: Met) -> Someone {
     let kind = match m.sort {
@@ -46,6 +49,44 @@ pub fn outcome(
         treat.write(Treat { who: b.who, how });
     }
     marker.write_batch(marks.read().map(|m| SetMarker(Some(m.0))));
+}
+
+/// Where a head looks: the eyes, above the feet.
+const EYE: f32 = 1.5;
+
+/// The people who talk in the street turn to look: whoever listens to the player (a stranger of chat, or the person of an errand)
+/// looks at the player, and two who talk with each other look at each other, the one who waits a moment behind. Only the glances
+/// that this made are taken off again, so a film's glances are left as they are.
+pub fn glances(
+    mut commands: Commands,
+    street: Res<Street>,
+    talking: Res<oc_errands::wants::Talking>,
+    mut pair: ResMut<TalkingPair>,
+    player: Query<&Body, With<Player>>,
+    bodies: Query<&Body>,
+    mut looking: Local<Vec<Entity>>,
+) {
+    pair.set_if_neq(TalkingPair(street.pair.as_ref().map(|(a, b)| (a.who, b.who))));
+    let eye = |e: Entity| bodies.get(e).ok().map(|b| b.at + Vec3::Y * EYE);
+    let mut want: Vec<(Entity, Glance)> = Vec::new();
+    if let Ok(me) = player.single().map(|b| b.at + Vec3::Y * EYE) {
+        for who in [street.listens, talking.0].into_iter().flatten() {
+            want.push((who, Glance { at: me, lag: 0.0 }));
+        }
+    }
+    if let Some((a, b)) = &street.pair
+        && let (Some(pa), Some(pb)) = (eye(a.who), eye(b.who))
+    {
+        want.push((a.who, Glance { at: pb, lag: 0.0 }));
+        want.push((b.who, Glance { at: pa, lag: 0.3 }));
+    }
+    for e in looking.iter().filter(|e| !want.iter().any(|(w, _)| w == *e)) {
+        commands.entity(*e).try_remove::<Glance>();
+    }
+    for (e, g) in &want {
+        commands.entity(*e).try_insert(*g);
+    }
+    *looking = want.iter().map(|(e, _)| *e).collect();
 }
 
 /// What one can ask the way to, and what people have heard.

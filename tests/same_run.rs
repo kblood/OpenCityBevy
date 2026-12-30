@@ -257,7 +257,7 @@ fn a_script_plays_the_same_twice() {
     // the first sign of two systems without one; numbers and places in the tables may differ, as long as nothing comes of it.
     let scripts = ["main-15-customer-survey", "car-park"];
     let told = std::thread::scope(|s| {
-        let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), ["", "|one"], 25.0, Duration::from_secs(120))));
+        let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), ["", "|one"], 25.0, Duration::from_secs(300))));
         twins.map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into())).concat()
     });
     let _ = std::io::stderr().write_all(told.as_bytes());

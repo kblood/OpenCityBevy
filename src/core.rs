@@ -15,6 +15,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
+use oc_contract::Pitch;
 use oc_contract::*;
 use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Perch, Posed, Rides, Stance};
 use oc_hud::wants::LooksOut;
@@ -175,6 +176,7 @@ pub(crate) fn car_bundle(
     (
         Vehicle { model: m.id.clone(), paint, keeper, shape: 1.0, ..default() },
         Body { at, yaw, velocity: Vec3::ZERO, half: Vec3::from(m.size) / 2.0 },
+        Pitch::default(),
         Owner(owner),
         Pedals::default(),
         motion,
@@ -1072,14 +1074,14 @@ fn tell(
 pub(crate) fn place_transforms(
     moves: Res<Moves>,
     clock: Res<Clock>,
-    mut bodies: Query<(&Body, &Motion, Option<&Knocked>, Option<&Car>, Option<&Seated>, &mut Transform)>,
+    mut bodies: Query<(&Body, &Motion, Option<&Knocked>, Option<&Car>, Option<&Seated>, Option<&Pitch>, &mut Transform)>,
     others: Query<(), With<OffRoad>>,
 ) {
     if clock.dt == 0.0 {
         return;
     }
     let ahead = moves.sim.ahead();
-    for (body, motion, knocked, car, seated, mut transform) in &mut bodies {
+    for (body, motion, knocked, car, seated, pitch, mut transform) in &mut bodies {
         let lead = match (seated, motion) {
             // Boats and aircraft are where they are by now already, and so are the people in them.
             (Some(s), _) if others.contains(s.car) => 0.0,
@@ -1089,7 +1091,8 @@ pub(crate) fn place_transforms(
         };
         let level = Vec3::new(body.velocity.x, 0.0, body.velocity.z);
         let yaw = body.yaw + car.map_or(0.0, |c| if *motion == Motion::Guided { 0.0 } else { c.yaw_rate * ahead });
-        let to = Transform::from_translation(body.at + level * lead).with_rotation(Quat::from_rotation_y(yaw));
+        let tilt = pitch.map_or(0.0, |p| p.0);
+        let to = Transform::from_translation(body.at + level * lead).with_rotation(Pitch::rotation(yaw, tilt));
         transform.set_if_neq(to);
     }
 }

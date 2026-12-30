@@ -13,9 +13,23 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Role, Seated, Town, Turf, Vehicle, View};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Pitch, Role, Seated, Town, Turf, Vehicle, View};
 
 const PATROLS: usize = 2;
+/// How far a car may be from the lane it drives on and still be on it.
+const ROAD_REACH: f32 = 9.0;
+/// Speed a car loses per metre of climb, as traffic does: flat roads cost nothing.
+const CLIMB: f32 = 4.9;
+/// The speed after a step, given the speed before it and the one `drive::roll` gives: uphill the car gains less,
+/// because the climb takes off part of its acceleration. Braking, cruising, the flat and downhill are as `roll` has them.
+pub fn climbed(before: f32, rolled: f32, grade: f32, dt: f32) -> f32 {
+    let gain = rolled - before;
+    if gain <= 0.0 || grade <= 0.0 { rolled } else { before + (gain - CLIMB * grade * dt).max(0.0) }
+}
+/// The road under a car, or the ground beside it where there is no road: the same rule as traffic's `road_floor`.
+fn road_floor(road: f32, ground: f32) -> f32 {
+    if road == 0.0 { ground } else { road.max(ground) }
+}
 const PATROL_AGAIN: f64 = 20.0;
 /// A patrol that lost its officers is missed this long.
 const PATROL_LOST: f64 = 180.0;
@@ -1084,9 +1098,14 @@ fn blocked(p: &Police, solids: &Solids, me: Entity, body: &Body, way: f32) -> bo
 }
 
 /// Moves the cars that follow their path.
-pub fn roll(clock: Res<Clock>, town: Res<Town>, mut units: Query<(&mut Body, &mut Unit, &Motion)>) {
+pub fn roll(
+    clock: Res<Clock>,
+    town: Res<Town>,
+    police: Res<Police>,
+    mut units: Query<(&mut Body, &mut Unit, &Motion, Option<&mut Pitch>)>,
+) {
     let dt = clock.dt;
-    for (mut body, mut unit, motion) in &mut units {
+    for (mut body, mut unit, motion, pitch) in &mut units {
         if *motion != Motion::Guided || dt <= 0.0 {
             continue;
         }
@@ -1114,8 +1133,12 @@ pub fn roll(clock: Res<Clock>, town: Res<Town>, mut units: Query<(&mut Body, &mu
             unit.go.touched();
             continue;
         }
-        unit.speed = speed;
-        let y = town.solids.ground(at, body.at.y + 0.6, 0.0);
+        let (road, grade) = police.roads.road_at(at, body.at.y, ROAD_REACH);
+        if let Some(mut pitch) = pitch {
+            pitch.0 = grade.atan();
+        }
+        unit.speed = climbed(unit.speed, speed, grade, dt);
+        let y = road_floor(road, town.solids.ground(at, body.at.y + 0.6, 0.0));
         let v = (at - from) / dt;
         body.velocity = Vec3::new(v.x, 0.0, v.y);
         body.at = Vec3::new(at.x, y, at.y);
@@ -1139,5 +1162,23 @@ mod tests {
         assert!(held.is_some_and(|s| (20..25).contains(&s)), "{held:?}");
         // Sent somewhere else it begins anew.
         assert!(!on.held(60.0, to + 80.0, 90.0));
+    }
+}
+
+#[cfg(test)]
+mod climb_tests {
+    use super::climbed;
+
+    #[test]
+    fn uphill_a_police_car_gains_less_speed_and_downhill_or_on_the_flat_it_gains_the_same() {
+        // Accelerating by 0.1 m/s on the flat; uphill the climb takes 4.9 × 0.08 × 0.05 s off that.
+        let flat = climbed(5.0, 5.1, 0.0, 0.05);
+        let uphill = climbed(5.0, 5.1, 0.08, 0.05);
+        assert!((flat - 5.1).abs() < 1e-6);
+        assert!((uphill - (5.0 + 0.1 - 4.9 * 0.08 * 0.05)).abs() < 1e-6, "{uphill}");
+        assert_eq!(climbed(5.0, 5.1, -0.08, 0.05), 5.1);
+        // Braking is as it was, even uphill; a climb never makes a car go backwards.
+        assert_eq!(climbed(5.0, 4.9, 0.08, 0.05), 4.9);
+        assert_eq!(climbed(0.0, 0.0, 1.0, 0.05), 0.0);
     }
 }
