@@ -37,6 +37,8 @@ const GIVE_UP: f64 = 240.0;
 const PROGRESS_FOR: f64 = 60.0;
 /// How often the play log says where a courier is.
 const SAY_EVERY: f64 = 5.0;
+/// A body needs about this long to go down; the bag it carries falls when it has.
+const FALL: f64 = 0.5;
 /// A raid that has not been made by now, or has not finished, is forgotten.
 const RAID_GIVE_UP: f64 = 600.0;
 /// The parked car of a courier is taken away this long after the courier has walked in, and out of sight.
@@ -117,6 +119,8 @@ struct Courier {
     best_at: f64,
     /// When the play log last said where the courier is.
     said: f64,
+    /// When the courier was seen lying down. The bag stays in their arms until they have fallen, then it drops at their hand.
+    fell: Option<f64>,
 }
 
 // ---- raids -------------------------------------------------------------------------------------------------------------
@@ -283,6 +287,7 @@ fn start(
                     best: f32::MAX,
                     best_at: clock.seconds,
                     said: clock.seconds,
+                    fell: None,
                 });
             }
             Event::Raid { front, stage: Stage::Arrive } => {
@@ -347,7 +352,7 @@ fn courier(
     mut made: MessageWriter<MakeCar>,
     mut made_count: Local<u32>,
     mut bags: MessageWriter<BagAction>,
-    downed: Query<&Body, Or<(With<Dead>, With<Lies>)>>,
+    downed: Query<(&Body, Option<&Lies>), Or<(With<Dead>, With<Lies>)>>,
 ) {
     let now = clock.seconds;
     let me = me.single().ok().map(|b| flat(b.at));
@@ -428,10 +433,16 @@ fn courier(
             continue;
         }
         // Knocked down or killed on the way: the bag falls where they lie, and the run is over.
-        if let Ok(fell) = downed.get(person) {
+        // The blow lands and the body takes FALL to go down: the bag stays in their arms until then, and drops at their hand.
+        if let Ok((body, lies)) = downed.get(person) {
+            let since = *c.fell.get_or_insert(now);
+            if now - since < FALL {
+                continue;
+            }
             if let Some(bag) = c.bag.take() {
                 bags.write(BagAction { bag, what: BagWhat::Ground });
-                let at = fell.at;
+                // Where the body really lies once it is down; its own place until then.
+                let at = lies.map_or(body.at, |l| l.at);
                 laundry_bag::drop_here(&mut commands, bag, Vec3::new(at.x, ground(flat(at)), at.z), now);
             }
             commands.entity(person).try_remove::<(Carries, Duffel)>();
