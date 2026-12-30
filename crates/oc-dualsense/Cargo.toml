@@ -1,0 +1,23 @@
+[package]
+name = "oc-dualsense"
+description = "A PS5 DualSense pad over HID: adaptive triggers, rumble and the light bar, as reports built in pure functions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Finds the pad and writes to it, over USB and Bluetooth, on Windows and Linux. Never for the web.
+hid = ["dep:hidapi"]
+
+[dependencies]
+hidapi = { version = "2", optional = true }
+
+[[example]]
+name = "feel"
+required-features = ["hid"]
+
+[lints]
+workspace = true
