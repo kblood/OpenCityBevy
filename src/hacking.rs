@@ -20,7 +20,7 @@ const APP: &str = "hacking";
 pub struct HackingGlue;
 impl Plugin for HackingGlue {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (row, forward, install.run_if(resource_exists::<Rooms>)))
+        app.add_systems(Update, (row, forward, install.run_if(resource_exists::<Rooms>), screen))
             .add_systems(Update, summon.in_set(Phase::React).run_if(resource_exists::<Hacks>));
     }
 }
@@ -174,5 +174,44 @@ mod tests {
         app.update();
         let heard = &app.world().resource::<Heard>().0;
         assert_eq!(heard, &vec![at], "the police are called to the place; a patrol is not answered yet");
+    }
+}
+
+/// The output's size for the picture of a watched camera: the window, or the picture a play draws.
+fn screen(output: Option<Res<crate::stage::Output>>, mut screen: ResMut<oc_hacking::view::Screen>) {
+    if let Some(output) = output
+        && screen.0 != output.size
+    {
+        screen.0 = output.size;
+    }
+}
+
+/// The places on the real city's rooms: every back room with a safe is one of the street's rooms, and its camera hangs inside it.
+#[cfg(test)]
+mod city_places {
+    use super::*;
+
+    #[test]
+    fn each_back_room_is_found_by_name_and_its_camera_is_inside_it() {
+        let rooms = Rooms(oc_interiors::rooms());
+        let placed = places(&rooms);
+        for back in BACKS.iter() {
+            let room = rooms.0.iter().find(|r| r.name == back.shop).unwrap_or_else(|| panic!("no room called {}", back.shop));
+            let camera = placed
+                .iter()
+                .find(|i| {
+                    i.target.place == Some(BACKS.iter().position(|b| b.shop == back.shop).unwrap() as u32 + 1)
+                        && i.target.kind == oc_hacking::target::Kind::Camera
+                })
+                .unwrap_or_else(|| panic!("no camera in {}", back.shop));
+            let [x, z] = camera.target.at;
+            assert!(
+                x >= room.low.x - 0.5 && x <= room.high.x + 0.5 && z >= room.low.y - 0.5 && z <= room.high.y + 0.5,
+                "{}: camera at {x}, {z} is not in its room {:?} {:?}",
+                back.shop,
+                room.low,
+                room.high
+            );
+        }
     }
 }

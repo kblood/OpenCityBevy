@@ -746,9 +746,32 @@ fn turn(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
+/// Where the steps are written as well as printed: a release build has no console, so `play.log` in the picture folder is what is read.
+static LOG: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Starts `play.log` in this folder, emptied.
+pub fn log_to(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let path = dir.join("play.log");
+    let _ = std::fs::write(&path, "");
+    *LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
+}
+
+/// Appends one line to `play.log`, when it is started.
+fn record(line: &str) {
+    use std::io::Write;
+    if let Some(path) = LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref()
+        && let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 impl Play {
     fn say(&self, clock: f64, text: impl AsRef<str>) {
-        println!("{clock:7.1}  {}", text.as_ref());
+        let line = format!("{clock:7.1}  {}", text.as_ref());
+        println!("{line}");
+        record(&line);
     }
 
     /// Every other frame.
@@ -3941,6 +3964,7 @@ fn finish(play: &mut Play, send: &mut Send) {
         play.started.elapsed().as_secs_f32()
     );
     let good = play.failed.is_empty() && errors.is_empty() && faults.is_empty();
+    record(&format!("play: {} steps failed {:?}, {} errors, {} faults", play.failed.len(), play.failed, errors.len(), faults.len()));
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
 }
 
