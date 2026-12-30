@@ -1235,7 +1235,7 @@ fn fill(
     mut traffic: ResMut<Traffic>,
     clock: Res<Clock>,
     town: Res<Town>,
-    (view, plenty): (Option<Res<View>>, Option<Res<Plenty>>),
+    (view, plenty, turf): (Option<Res<View>>, Option<Res<Plenty>>, Option<Res<Turf>>),
     bodies: Query<(&Body, &Vehicle)>,
     mut make_car: MessageWriter<MakeCar>,
     mut make_person: MessageWriter<MakePerson>,
@@ -1334,11 +1334,13 @@ fn fill(
             remove(t, &mut commands, car);
         }
     }
+    // A friend who stands nearer fills that part of the street.
+    let unfilled = |p: Vec2| hidden(p) && Turf::fills_flat(turf.as_deref(), p);
     // One of those that are missing may come out of a car park.
     let busy = t.autos.iter().any(|a| a.parks.is_some() || matches!(a.state, State::Lot));
     if !t.lots.is_empty() && !busy && clock.seconds >= t.out_at && t.street.cars.len() + away < limit {
         t.out_at = clock.seconds + 3.0;
-        if let Some((lot, model, trip)) = come_out(t, near, &hidden, &town) {
+        if let Some((lot, model, trip)) = come_out(t, near, &unfilled, &town) {
             t.out_at = clock.seconds + f64::from(t.lot_dice.between(COMES_OUT.0, COMES_OUT.1));
             let paint = fleet::paint(model, t.lot_dice.below(PAINTS.len()));
             let new = make(&mut commands, &town, (&mut make_car, &mut make_person), model, paint, t.lot_dice.roll(), trip.pose(), 0.0);
@@ -1348,7 +1350,7 @@ fn fill(
     }
     // At once after the start or a jump across the city, then a few at a time.
     let most = if t.street.cars.len() < 4 { limit } else { 3 };
-    for id in t.street.populate(near, limit.saturating_sub(away), most, &hidden) {
+    for id in t.street.populate(near, limit.saturating_sub(away), most, &unfilled) {
         let Some(c) = t.street.car(id) else { continue };
         let (model, pose) = (c.model, (c.at, c.forward));
         let paint = fleet::paint(model, t.dice.below(PAINTS.len()));

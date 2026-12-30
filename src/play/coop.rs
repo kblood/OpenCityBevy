@@ -1,0 +1,122 @@
+//! The steps of a script that is one of two, playing together: `friend ..` stands by the other player, looks at them, or
+//! waits for something about them.
+//!
+//! - `friend seen [s]`: waits until their figure is there; `friend within m [s]`, `friend beyond m [s]`: how far off they are
+//! - `friend beside m`: sets the player down so far to their right, facing as they do; `friend face [s]`: looks at them
+//! - `friend car [s]`: waits until they sit in a car; `friend door`: sets the player down at the passenger's side of it;
+//!   `friend rides [s]`: waits until both sit in the same car
+//! - `friend smooth s`: watches them for so long, and fails if they ever jump, or never move
+//! - `friend life [s]`: traffic and people are about the player; `friend hurt [s]`, `friend whole s`: the player has been
+//!   hurt, or still has not after so long
+
+use bevy::prelude::*;
+
+/// Further than this in one frame beyond what the speed accounts for is a jump.
+const JUMP: f32 = 1.5;
+
+/// What `friend smooth` has seen so far.
+#[derive(Default)]
+pub struct Mate {
+    last: Option<Vec3>,
+    worst: f32,
+    gone: f32,
+}
+
+/// The other player's figure.
+#[derive(Clone, Copy)]
+pub struct Figure {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub velocity: Vec3,
+    pub car: Option<Entity>,
+}
+
+pub struct Seen {
+    pub friend: Option<Figure>,
+    pub me: Vec3,
+    pub my_car: Option<Entity>,
+    pub health: f32,
+    /// Their car: where, which way, and half its width.
+    pub car: Option<(Vec3, f32, f32)>,
+    /// Cars of the traffic and people within 200 m of the player.
+    pub life: (usize, usize),
+}
+
+#[derive(Default)]
+pub struct Does {
+    pub done: Option<bool>,
+    pub place: Option<(Vec2, f32)>,
+    pub look: Option<Vec3>,
+    pub say: Option<String>,
+}
+
+fn right(yaw: f32) -> Vec2 {
+    // +x is the driver's side of one who looks along +z, so the right is -x.
+    Vec2::new(-yaw.cos(), yaw.sin())
+}
+
+pub fn step(mate: &mut Mate, words: &[&str], seen: &Seen, t: f32, dt: f32, first: bool) -> Does {
+    let number = |n: usize, or: f32| words.get(n).and_then(|w| w.parse().ok()).unwrap_or(or);
+    let mut does = Does::default();
+    let friend = seen.friend;
+    let away = friend.map(|f| f.at.distance(seen.me));
+    let until = |is: bool, limit: f32| if is { Some(true) } else { (t > limit).then_some(false) };
+    match words.get(1).copied().unwrap_or("") {
+        "seen" => does.done = until(friend.is_some(), number(2, 30.0)),
+        "within" => does.done = until(away.is_some_and(|d| d < number(2, 5.0)), number(3, 30.0)),
+        "beyond" => does.done = until(away.is_some_and(|d| d > number(2, 1000.0)), number(3, 30.0)),
+        "beside" => {
+            if let Some(f) = friend {
+                let at = Vec2::new(f.at.x, f.at.z) + right(f.yaw) * number(2, 2.0);
+                does.place = Some((at, f.yaw));
+            }
+            does.done = Some(friend.is_some());
+        }
+        "face" => {
+            does.look = friend.map(|f| f.at + Vec3::Y);
+            does.done = (t > number(2, 1.0)).then_some(friend.is_some());
+        }
+        "car" => does.done = until(friend.is_some_and(|f| f.car.is_some()), number(2, 30.0)),
+        "door" => {
+            if let Some((at, yaw, half)) = seen.car {
+                does.place = Some((Vec2::new(at.x, at.z) + right(yaw) * (half + 0.6), yaw));
+            }
+            does.done = Some(seen.car.is_some());
+        }
+        "rides" => does.done = until(seen.my_car.is_some() && friend.is_some_and(|f| f.car == seen.my_car), number(2, 30.0)),
+        "smooth" => {
+            if first {
+                *mate = Mate::default();
+            }
+            if let Some(f) = friend {
+                if let Some(last) = mate.last {
+                    let step = f.at.distance(last);
+                    mate.worst = mate.worst.max(step - f.velocity.length() * dt);
+                    mate.gone += step;
+                }
+                mate.last = Some(f.at);
+            }
+            if t > number(2, 5.0) {
+                does.say = Some(format!("the friend went {:.0} m, the worst jump {:.2} m", mate.gone, mate.worst.max(0.0)));
+                does.done = Some(friend.is_some() && mate.gone > 5.0 && mate.worst < JUMP);
+            }
+        }
+        "life" => {
+            let (cars, people) = seen.life;
+            does.done = until(cars > 0 && people > 0, number(2, 30.0));
+            if does.done.is_some() {
+                does.say = Some(format!("{cars} cars of the traffic and {people} people within 200 m"));
+            }
+        }
+        "hurt" => does.done = until(seen.health < 99.0, number(2, 10.0)),
+        "whole" => does.done = (t > number(2, 5.0)).then_some(seen.health >= 99.0),
+        other => {
+            does.say = Some(format!("no such step: friend {other}"));
+            does.done = Some(false);
+        }
+    }
+    if does.done == Some(false) && does.say.is_none() {
+        does.say = Some(format!("the friend is {away:?} m off, the player at {:?}", seen.me));
+    }
+    does
+}

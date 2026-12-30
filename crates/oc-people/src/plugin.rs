@@ -189,6 +189,7 @@ struct Around<'w, 's> {
     masked: Res<'w, Masked>,
     weather: Option<Res<'w, Weather>>,
     view: Option<Res<'w, View>>,
+    turf: Option<Res<'w, Turf>>,
     held: Option<Res<'w, Held>>,
     wallet: Option<Res<'w, Wallet>>,
     wanted: Option<Res<'w, Wanted>>,
@@ -355,6 +356,8 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     let busy = around.goal.as_deref().is_some_and(|g| !g.text.is_empty()) || around.filming.as_deref().is_some_and(|f| f.on);
     let quiet = !busy && !hero_dead && player.stars == 0;
     births.extend(people.thefts.step(&mut people.crowd, &scene, streets, &eye, quiet, &|| around.prizes(centre)));
+    // A friend who stands nearer fills that part of the street.
+    births.retain(|b| Turf::fills_flat(around.turf.as_deref(), b.at));
     for b in births {
         // Runners wear their clothes from the start.
         let pastime = b.jogs.then_some(Pastime::Jog);

@@ -13,7 +13,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Pitch, Role, Seated, Town, Vehicle, View};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Pitch, Role, Seated, Town, Turf, Vehicle, View};
 
 const PATROLS: usize = 2;
 /// How far a car may be from the lane it drives on and still be on it.
@@ -93,7 +93,7 @@ pub fn dispatch(
     mut commands: Commands,
     clock: Res<Clock>,
     town: Res<Town>,
-    view: Option<Res<View>>,
+    (view, turf): (Option<Res<View>>, Option<Res<Turf>>),
     mut police: ResMut<Police>,
     mut out: Out,
     mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner, Has<Overturned>)>,
@@ -293,7 +293,9 @@ pub fn dispatch(
     if patrols < PATROLS && stars == 0 && now >= p.next_patrol {
         p.next_patrol = now + PATROL_AGAIN;
         let mut dice = p.dice;
-        let usable = |at, yaw| vacant(&p.cars, &town.solids, eye, forward, at, yaw);
+        // Only a patrol asks the turf: whoever is hunted gets their own police, wherever friends are.
+        let ours = |at: Vec2| Turf::fills_flat(turf.as_deref(), at);
+        let usable = |at, yaw| ours(at) && vacant(&p.cars, &town.solids, eye, forward, at, yaw);
         let place = force::entry(&p.roads, here, usable, || dice.unit());
         p.dice = dice;
         if let Some((at, yaw)) = place {

@@ -58,6 +58,7 @@ pub struct SkyPlugin;
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Light>()
+            .init_resource::<Told>()
             .init_resource::<Picture>()
             .init_resource::<Beacons>()
             .init_resource::<Beams>()
@@ -130,7 +131,7 @@ fn go_on(
     mut sky: ResMut<Sky>,
     mut clock: ResMut<Clock>,
     mut weather: ResMut<Weather>,
-    season: Option<Res<Season>>,
+    (season, told): (Option<Res<Season>>, Res<Told>),
     mut orders: MessageReader<SkyOrder>,
     mut lightning: MessageWriter<Lightning>,
     mut new: Local<Vec<Strike>>,
@@ -139,6 +140,25 @@ fn go_on(
     if !sky.begun {
         sky.begun = true;
         clock.hour = FIRST_HOUR;
+    }
+    if told.0 {
+        orders.clear();
+        let (dt, wind) = (clock.dt, weather.wind);
+        let air = Air {
+            rain: weather.rain,
+            fog: weather.fog,
+            cloud: weather.cloud,
+            wet: weather.wet,
+            wind,
+            snow: weather.snow,
+            cover: weather.cover,
+            cold: weather.cold,
+            ..default()
+        };
+        let Clock { day, hour, .. } = &mut *clock;
+        look::tick(day, hour, dt);
+        sky.drift_on(&air, dt);
+        return;
     }
     for order in orders.read() {
         if let Some(hour) = order.hour {
@@ -178,10 +198,17 @@ fn go_on(
         cover: air.cover,
         cold: air.cold,
     };
-    sky.drift += air.wind.as_dvec2() * 0.0014 * dt as f64;
-    sky.fall = fall(&air);
-    let come = sky.drops + come(&air) * dt as f64;
-    sky.drops = come - come.floor();
+    sky.drift_on(&air, dt);
+}
+
+impl Sky {
+    /// Clouds and drops go on with the wind.
+    fn drift_on(&mut self, air: &Air, dt: f32) {
+        self.drift += air.wind.as_dvec2() * 0.0014 * dt as f64;
+        self.fall = fall(air);
+        let come = self.drops + come(air) * dt as f64;
+        self.drops = come - come.floor();
+    }
 }
 
 #[derive(Serialize, Deserialize)]

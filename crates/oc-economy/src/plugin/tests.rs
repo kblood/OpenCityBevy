@@ -525,6 +525,38 @@ fn a_story_handoff_keeps_saves_locked_until_the_second_mission_ends() {
 }
 
 #[test]
+fn a_guest_never_writes_the_players_own_saved_games() {
+    let mut g = Game::new("guest", Vec2::ZERO);
+    let store = Store::new(&g._folder.0);
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: false });
+    g.run(0.3);
+    let before = store.read(1).unwrap();
+    g.res_mut::<saving::Disk>().visit();
+    g.res_mut::<Wallet>().cash = 999_999;
+    // A win saves by itself, and so does the pause menu's order and a chosen slot.
+    g.app.world_mut().write_message(MissionEnded { id: "fine-print".into(), won: true });
+    g.app.world_mut().write_message(SaveRequest { load: false });
+    for slot in 0..3 {
+        g.app.world_mut().write_message(wants::SaveSlot { slot, load: false });
+        g.run(0.3);
+    }
+    assert_eq!(store.read(1).unwrap().cash, before.cash);
+    assert!(matches!(store.read(0), Err(crate::save::Bad::Missing)) && matches!(store.read(2), Err(crate::save::Bad::Missing)));
+    // Nor does a quick load bring the own game into the friend's city.
+    g.res_mut::<saving::Disk>().share(true);
+    g.app.world_mut().write_message(SaveRequest { load: true });
+    g.run(0.3);
+    assert_eq!(g.res::<Wallet>().cash, 999_999);
+    // Back at home a loaded game may be saved again.
+    g.res_mut::<saving::Disk>().share(false);
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: true });
+    g.run(0.3);
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.3);
+    assert_eq!(store.read(2).unwrap().cash, before.cash);
+}
+
+#[test]
 fn clicking_a_save_slot_saves_to_the_selected_slot() {
     let mut g = Game::new("clicked-slot", Vec2::ZERO);
     let open = |g: &mut Game| {

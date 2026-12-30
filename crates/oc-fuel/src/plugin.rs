@@ -51,7 +51,8 @@ pub struct Tank {
     told: Level,
 }
 impl Tank {
-    fn new(model: &str, litres: Option<f32>) -> Tank {
+    /// With `litres` in it, or full. For a car that comes from another player's machine as well.
+    pub fn new(model: &str, litres: Option<f32>) -> Tank {
         let full = tank::of(model).litres;
         Tank { litres: litres.map_or(full, |l| l.clamp(0.0, full)), full, told: Level::Good }
     }

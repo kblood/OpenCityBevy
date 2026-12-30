@@ -177,7 +177,7 @@ pub(crate) fn still(p: Vec2) -> f32 {
 
 pub(crate) fn think(
     mut commands: Commands,
-    (town, clock, view, pressed): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>),
+    (town, clock, view, pressed, turf): (Res<Town>, Res<Clock>, Res<View>, Res<Pressed>, Option<Res<Turf>>),
     (weather, swell, wet, wanted, plenty): (Option<Res<Weather>>, Res<Swell>, Res<InWater>, Option<Res<Wanted>>, Option<Res<Plenty>>),
     mut zoo: ResMut<Zoo>,
     mut prompt: ResMut<Prompt>,
@@ -307,6 +307,11 @@ pub(crate) fn think(
                 }
             }
             News::MakeWalker { id, seed, at, yaw } => {
+                // A friend who stands nearer brings that street its walkers, dog and all.
+                if !Turf::fills(turf.as_deref(), at) {
+                    fauna.walks.list.retain(|w| w.id != id);
+                    continue;
+                }
                 let entity = commands.spawn_empty().id();
                 out.make.write(MakePerson { entity, owner: US, role: Role::Civilian, seed, at, yaw });
                 zoo.walkers.push(Walker { id, entity, freed: false });

@@ -634,6 +634,11 @@ pub(crate) fn answer_get_in(
         if inside.is_some_and(|e| !g.force && !dead.contains(e)) {
             continue;
         }
+        // Another player's car changes hands before anybody of ours sits down at its wheel; the net asks for it and then asks here
+        // again. Its keeper's own people sit where the keeper has them.
+        if g.seat == 0 && owner.0 == AFAR && whose.0 != AFAR {
+            continue;
+        }
         let model = &fleet.models[built.model];
         let p = flat(body.at);
         let speed = car.velocity.length();

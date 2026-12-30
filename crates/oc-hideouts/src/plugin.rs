@@ -190,6 +190,7 @@ pub(crate) struct Around<'w, 's> {
     pressed: Res<'w, Pressed>,
     held: Res<'w, Held>,
     view: Res<'w, View>,
+    turf: Option<Res<'w, Turf>>,
     goal: Option<Res<'w, Goal>>,
     wanted: Option<Res<'w, Wanted>>,
     plenty: Option<Res<'w, Plenty>>,
@@ -441,7 +442,7 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
         if let Some((nav, _)) = site.coming.take_if(|c| now >= c.1) {
             site.nav = Some(task::wait(nav));
         }
-        if site.squad.is_none() && away < NEAR.1 && site.nav().is_some() {
+        if site.squad.is_none() && away < NEAR.1 && site.nav().is_some() && Turf::fills(a.turf.as_deref(), l.at) {
             site.muster(i, &mut g.ledger, now, &mut out);
         } else if site.squad.is_some() && away > NEAR.2 && site.visit.is_none() {
             site.disband(&mut out);
