@@ -210,7 +210,7 @@ fn no_car_of_a_sequence_drives_by_itself() {
     let world = oc_city::collide::World::default();
     let (mut wrong, mut buses) = (vec![], 0);
     for (number, scene) in scenes().iter().enumerate() {
-        let film = oc_scenes::film::Film::settle(scene, false, &|_| Some(Vec3::ZERO)).unwrap().unwrap();
+        let film = oc_scenes::film::Film::settle_in(scene, false, &|_| Some(Vec3::ZERO), &world).unwrap().unwrap();
         let mut app = App::new();
         app.insert_resource(fleet.clone()).init_resource::<Troupe>().init_resource::<CastReady>();
         app.insert_resource(Pressed { focus: Focus::Paused, ..default() }).add_systems(Update, (gather, play).chain());

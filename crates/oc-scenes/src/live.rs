@@ -286,20 +286,20 @@ pub fn options(people: &[Option<Person>], talk: Option<Talk>) -> Vec<Pick> {
         1 => vec![Pick::Medium(present[0]), Pick::Wide(present)],
         2 => {
             let (a, b) = (present[0], present[1]);
-            if let Some(t) = talk {
-                if present.contains(&t.speaker) {
-                    if let Some(to) = t.to.filter(|to| present.contains(to) && *to != t.speaker) {
-                        let apart = match (person(people, a), person(people, b)) {
-                            (Ok(pa), Ok(pb)) => (pa.at - pb.at).length(),
-                            _ => f32::MAX,
-                        };
-                        if apart <= TWO_RANGE {
-                            let (lo, hi) = (t.speaker.min(to), t.speaker.max(to));
-                            return vec![Pick::Two(lo, hi), Pick::Over { of: t.speaker, over: to }, Pick::Medium(t.speaker)];
-                        }
+            if let Some(t) = talk
+                && present.contains(&t.speaker)
+            {
+                if let Some(to) = t.to.filter(|to| present.contains(to) && *to != t.speaker) {
+                    let apart = match (person(people, a), person(people, b)) {
+                        (Ok(pa), Ok(pb)) => (pa.at - pb.at).length(),
+                        _ => f32::MAX,
+                    };
+                    if apart <= TWO_RANGE {
+                        let (lo, hi) = (t.speaker.min(to), t.speaker.max(to));
+                        return vec![Pick::Two(lo, hi), Pick::Over { of: t.speaker, over: to }, Pick::Medium(t.speaker)];
                     }
-                    return vec![Pick::Medium(t.speaker), Pick::Wide(present)];
                 }
+                return vec![Pick::Medium(t.speaker), Pick::Wide(present)];
             }
             vec![Pick::Two(a, b), Pick::Medium(a), Pick::Medium(b)]
         }

@@ -633,7 +633,7 @@ impl Film {
                 let speaker = speaker.trim().to_lowercase();
                 let inside = cut.going.iter().position(|g| matches!(g.who, Who::Cast(c) if self.cast[c] == speaker));
                 match inside {
-                    None if shot.voices_off.iter().any(|v| *v == speaker) => {}
+                    None if shot.voices_off.contains(&speaker) => {}
                     None => say(n, format!("{speaker} speaks, and is not in the picture (list them in voices_off if it is a voice off)")),
                     Some(i) => {
                         let (eye, look) = cut.camera(*at, world);
