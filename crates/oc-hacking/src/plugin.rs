@@ -12,6 +12,7 @@ use crate::{
     puzzle::Arrow,
     session::{Breach, Outcome, Session, Told},
     target::{Act, Axis, Kind, Target},
+    view,
     world::{self, What, World},
 };
 use bevy::prelude::*;
@@ -38,6 +39,10 @@ impl Plugin for HackingPlugin {
             .add_message::<HackDone>()
             .add_message::<Dirty>()
             .add_systems(Update, serve.after(Phase::Think).before(Phase::Move).run_if(town))
+            .init_resource::<view::WatchView>()
+            .add_message::<Hacked>()
+            .add_systems(Update, announce.after(serve).run_if(town))
+            .add_systems(Update, view::watch_view.after(serve).run_if(town))
             .add_systems(Update, saves.in_set(Phase::React).run_if(town));
     }
 }
@@ -99,6 +104,10 @@ pub struct Hacks {
     pub street: Vec<Installation>,
     /// The cars in `street`, by target id, with the entity of each.
     pub cars: Vec<(u32, Entity)>,
+    /// The places whose footage was wiped since the last picture taken there: nothing of it is told to anybody.
+    pub wiped: Vec<u32>,
+    /// The hacks that went in since the last frame; `announce` writes them as `Hacked`.
+    pub landed: Vec<Hacked>,
 }
 
 /// What a row of the menu does.
@@ -601,6 +610,11 @@ fn carry_out(
     notice.write(Notice { text: text.into(), big: false, answer: true });
     if report.outcome == Outcome::In {
         apply(hacks, &target, report.act, dirty);
+        hacks.landed.push(Hacked { target: target.id, act: act_name(report.act) });
+        // An alarm set off on purpose draws the police to the box, as a tripped one would.
+        if report.act == Act::Divert {
+            alarms.write(Alarm { at: spot, kind: AlarmKind::Siren, by: None, reach: 60.0 });
+        }
         if report.act == Act::Watch {
             hacks.watching = hacks.cameras.iter().position(|c| c.id == target.id).map(|i| (i, WATCH));
         }
@@ -641,6 +655,34 @@ fn carry_out(
     }
 }
 
+/// The act's name, as the missions write it (`oc_contract::HACK_ACTS`).
+pub fn act_name(act: Act) -> &'static str {
+    match act {
+        Act::Watch => "watch",
+        Act::Loop => "loop",
+        Act::Wipe => "wipe",
+        Act::Unlock => "unlock",
+        Act::Lock => "lock",
+        Act::AlarmOff => "alarm off",
+        Act::Divert => "divert",
+        Act::LightsOut => "lights out",
+        Act::GreenFor(_) => "green",
+        Act::AllRed => "all red",
+        Act::Payout => "payout",
+        Act::Start => "start",
+        Act::Lure => "lure",
+        Act::OpenBoot => "open boot",
+        Act::Stop => "stop",
+    }
+}
+
+/// Writes the hacks that went in as messages, the frame after they were carried out.
+fn announce(mut hacks: ResMut<Hacks>, mut hacked: MessageWriter<Hacked>) {
+    for h in std::mem::take(&mut hacks.landed) {
+        hacked.write(h);
+    }
+}
+
 /// What a finished act does to the player's own things: the cameras' footage, a door that locks again, and the cash machine's money,
 /// which is crime money: it goes to the dirty purse, where the laundry takes it.
 fn apply(hacks: &mut Hacks, target: &Target, act: Act, dirty: &mut MessageWriter<Dirty>) {
@@ -653,6 +695,11 @@ fn apply(hacks: &mut Hacks, target: &Target, act: Act, dirty: &mut MessageWriter
         Act::Wipe => {
             if let Some(c) = hacks.cameras.iter_mut().find(|c| c.id == target.id) {
                 c.wipe();
+            }
+            if let Some(place) = target.place
+                && !hacks.wiped.contains(&place)
+            {
+                hacks.wiped.push(place);
             }
         }
         Act::Payout => _ = dirty.write(Dirty { amount: city::payout(), why: "Cash machine".into() }),

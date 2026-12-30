@@ -7,11 +7,12 @@ use crate::join::rooms::Rooms;
 use bevy::prelude::*;
 use oc_bodywork::{BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
-use oc_contract::{Body, Keeper, Motion, PlaySound, Player, Town, Unstarted, Vehicle};
+use oc_contract::{Alarm, AlarmKind, Body, Keeper, Motion, Phase, PlaySound, Player, Town, Unstarted, Vehicle};
 use oc_economy::backroom::BACKS;
 use oc_hacking::{
     cameras::Camera as HackCamera,
-    plugin::{HackDone, Hacks, Installation, Installed, Open},
+    plugin::{HackDone, Hacks, Installation, Installed, Open, Summon},
+    session::Told,
     target::{Act, Axis as HackAxis, Kind, Target},
     world::What,
 };
@@ -70,7 +71,8 @@ impl Plugin for HackingGlue {
                 effects.after(oc_hacking::plugin::serve),
                 lamps_out.after(effects),
             ),
-        );
+        )
+        .add_systems(Update, summon.in_set(Phase::React).run_if(resource_exists::<Hacks>));
     }
 }
 
@@ -321,6 +323,31 @@ pub fn places(rooms: &Rooms) -> Vec<Installation> {
     out
 }
 
+/// What the hacks have done to a back room, for the robbery. `k` is the room's index in `BACKS`; its place is `k + 1`.
+pub fn alarm_off(hacks: &Hacks, k: usize) -> bool {
+    hacks.world.at_place(k as u32 + 1, What::AlarmOff)
+}
+
+/// Whether the room's camera is on loop: it keeps nothing of the player.
+pub fn looped(hacks: &Hacks, k: usize) -> bool {
+    hacks.cameras.iter().any(|c| c.place == Some(k as u32 + 1) && c.looped)
+}
+
+/// Whether the footage of the room was wiped, and nothing has been filmed there since.
+pub fn wiped(hacks: &Hacks, k: usize) -> bool {
+    hacks.wiped.contains(&(k as u32 + 1))
+}
+
+/// A hack that says the police should come, sends the siren to its place, as a tripped alarm does. Guards and owners are not
+/// answered yet: nothing in the game sends a keeper to walk to a spot.
+pub fn summon(mut summons: MessageReader<Summon>, mut alarms: MessageWriter<Alarm>) {
+    for s in summons.read() {
+        if matches!(s.told, Told::Police | Told::Force) {
+            alarms.write(Alarm { at: s.at, kind: AlarmKind::Siren, by: None, reach: 60.0 });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,5 +529,57 @@ mod tests {
             "a parked car with a lock offers unlock and alarm, a horn and a boot; no engine, it is started: {cars:?}"
         );
         assert!(cars.iter().all(|(_, e)| *e == near));
+    }
+}
+
+#[cfg(test)]
+mod summons {
+    use super::*;
+    use oc_hacking::{
+        cameras::Camera as HackCamera,
+        target::{Kind, Target},
+    };
+
+    /// What the alarm message reader saw, by place.
+    #[derive(Resource, Default)]
+    struct Heard(Vec<Vec3>);
+    fn hear(mut alarms: MessageReader<Alarm>, mut heard: ResMut<Heard>) {
+        heard.0.extend(alarms.read().map(|a| a.at));
+    }
+
+    #[test]
+    fn a_hack_on_the_alarm_is_seen_by_the_robbery_while_it_lasts() {
+        let mut hacks = Hacks::default();
+        let box_ = Target::new(12, Kind::Alarm, 2, Some(2), [1.0, 1.0]);
+        assert!(!alarm_off(&hacks, 1));
+        hacks.world.begin(&box_, What::AlarmOff);
+        assert!(alarm_off(&hacks, 1), "the second back room (place 2) is quiet");
+        assert!(!alarm_off(&hacks, 0), "and only that one");
+        hacks.world.tick(200.0);
+        assert!(!alarm_off(&hacks, 1), "the alarm rings again once the hack has run out");
+    }
+
+    #[test]
+    fn a_looped_camera_keeps_nothing_and_a_wiped_one_tells_nothing() {
+        let mut hacks = Hacks::default();
+        hacks.cameras.push(HackCamera::new(10, Some(1), 1, [0.0, 3.0, 9.0], 0.0));
+        assert!(!looped(&hacks, 0));
+        hacks.cameras[0].loop_on();
+        assert!(looped(&hacks, 0) && !looped(&hacks, 1));
+        assert!(!wiped(&hacks, 0));
+        hacks.wiped.push(1);
+        assert!(wiped(&hacks, 0) && !wiped(&hacks, 1));
+    }
+
+    #[test]
+    fn a_summon_for_the_police_sends_the_siren_to_its_place() {
+        let mut app = App::new();
+        app.add_message::<Summon>().add_message::<Alarm>().init_resource::<Heard>().add_systems(Update, (summon, hear).chain());
+        let at = Vec3::new(4.0, 1.0, -2.0);
+        app.world_mut().write_message(Summon { told: Told::Police, at, target: 12 });
+        app.world_mut().write_message(Summon { told: Told::Patrol, at: Vec3::ZERO, target: 13 });
+        app.update();
+        let heard = &app.world().resource::<Heard>().0;
+        assert_eq!(heard, &vec![at], "the police are called to the place; a patrol is not answered yet");
     }
 }

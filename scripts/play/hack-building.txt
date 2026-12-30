@@ -1,0 +1,34 @@
+# The bank's alarm box, from the counter: the rig, then the alarm off, the robbery is quiet for a while; then an alarm on purpose, to
+# draw the police to the box.
+#   the release build: OPENCITY_MUTE=1 OpenCityBevy.exe --play scripts/play/hack-building.txt --draw --size 960x540 --out test-results/hack-building
+# Look at: the bank's alarm lamp in the back room goes dark while the alarm is off; the siren for the diversion draws the police, who come
+# to the bank and not to the counter's other doors.
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+give cash 3500
+place 89.97 149 0
+wait 3
+tap t
+until menu 3
+choose hacking
+until menu 3
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+shot 01-rig-bought
+choose bank-1 alarm box: alarm off
+solve
+wait 1
+shot 02-alarm-off
+state
+choose bank-1 alarm box: alarm on, to draw them
+solve
+wait 1
+shot 03-diverted
+wait 20
+shot 04-police-come
+state

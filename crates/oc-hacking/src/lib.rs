@@ -12,6 +12,8 @@ pub mod puzzle;
 pub mod session;
 pub mod target;
 pub mod trace;
+#[cfg(feature = "game")]
+pub mod view;
 pub mod world;
 
 #[cfg(test)]

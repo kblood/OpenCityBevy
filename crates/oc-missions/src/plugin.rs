@@ -51,7 +51,8 @@ pub struct MissionsPlugin;
 
 impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SetWanted>()
+        app.add_message::<Hacked>()
+            .add_message::<SetWanted>()
             .add_message::<Ignite>()
             .add_message::<Douse>()
             .init_resource::<Rings>()
@@ -211,6 +212,8 @@ struct Heard {
     hideouts: Vec<HideoutNews>,
     /// The army's depot raised the alarm.
     depot: bool,
+    /// The hacks that went in this frame, by the Hacking app: the target and the act's name.
+    hacked: Vec<(u32, &'static str)>,
     /// What came of asking for the player's own car.
     fetched: Vec<CarFetched>,
 }
@@ -346,6 +349,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     heard.reserved.clear();
     heard.hideouts.clear();
     heard.depot = false;
+    heard.hacked.clear();
     heard.fetched.clear();
 }
 
@@ -434,6 +438,7 @@ fn hear(
     (mut reserved, mut fetched): (MessageReader<Reserved>, MessageReader<CarFetched>),
     mut hideouts: MessageReader<HideoutNews>,
     (mut depot, mut starts, mut begins): (MessageReader<DepotAlarm>, MessageReader<StartAt>, MessageReader<Begin>),
+    mut hacked: MessageReader<Hacked>,
 ) {
     let heard = &mut desk.heard;
     if let Some(s) = setbacks.read().last() {
@@ -453,6 +458,7 @@ fn hear(
     heard.hideouts.extend(hideouts.read().cloned());
     heard.fetched.extend(fetched.read().copied());
     heard.depot |= depot.read().count() > 0;
+    heard.hacked.extend(hacked.read().map(|h| (h.target, h.act)));
     heard.begin = begins.read().last().cloned().or(heard.begin.take());
     heard.start_at = starts.read().last().cloned().or(heard.start_at.take());
 }

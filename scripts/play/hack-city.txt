@@ -1,0 +1,29 @@
+# The city, hacked from the phone with the City software: a crossing held green one way for a while (cars on the other road wait),
+# the street lamps of a block out at night, and a cash machine that pays out once in a day, as dirty money.
+#   node scripts/smoke.mjs --play scripts/play/hack-city.txt --limit 290 --out test-results/hack-city
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 23
+cash 9000
+place 12 12 0
+wait 2
+tap t
+until menu 5
+choose hacking
+wait 0.5
+choose buy software: the city
+tap enter
+wait 0.5
+shot 01-the-city
+choose traffic lights: green, north and south
+tap enter
+wait 0.5
+shot 02-the-crossing
+tap backspace
+until nomenu 3
+wait 20
+shot 03-after-twenty-seconds

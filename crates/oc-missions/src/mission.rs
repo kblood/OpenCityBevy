@@ -329,6 +329,25 @@ pub struct Pick {
     pub news: BTreeMap<String, String>,
 }
 
+/// The acts a `hack` goal may name: the same names as `oc_contract::HACK_ACTS`, which a test keeps equal (`oc-contract` is only there with the game).
+pub const HACK_ACTS: [&str; 15] = [
+    "watch",
+    "loop",
+    "wipe",
+    "unlock",
+    "lock",
+    "alarm off",
+    "divert",
+    "lights out",
+    "green",
+    "all red",
+    "payout",
+    "start",
+    "lure",
+    "open boot",
+    "stop",
+];
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "goal", rename_all = "snake_case")]
 pub enum What {
@@ -426,6 +445,13 @@ pub enum What {
         /// It is for a picture: a camera clicks when the look was long enough. The one on the phone has no part in it.
         #[serde(default)]
         photo: bool,
+    },
+    /// A hack goes in on a target of the city, with the Hacking app on the phone: `target` is its number and `act` one of
+    /// `oc_contract::HACK_ACTS`, such as `loop` or `alarm off`. The goal is done in the frame the hack goes in; `at` is where it is.
+    Hack {
+        target: u32,
+        act: String,
+        at: Place,
     },
     /// Keep somebody alive until the time is over and their attackers are down.
     Protect {
@@ -565,6 +591,12 @@ impl Mission {
                 }
                 What::LoseWanted { hint: Some(hint), .. } => {
                     name(hint)?;
+                }
+                What::Hack { at: to, act, .. } => {
+                    if !HACK_ACTS.contains(&act.as_str()) {
+                        return Err(format!("no hack is called {act}"));
+                    }
+                    name(to)?;
                 }
                 What::Chase { to, .. } | What::Shadow { to, .. } => {
                     for p in to {
@@ -823,6 +855,7 @@ impl Mission {
                     all.extend(to.iter().map(|p| (name.clone(), p, on)));
                 }
                 What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => all.push((name, to, foot)),
+                What::Hack { at, .. } => all.push((name, at, foot)),
                 What::Look { at, .. } => all.push((name, at, Ground::Anywhere)),
                 What::Shadow { to, .. } => all.extend(to.iter().map(|p| (name.clone(), p, foot))),
                 What::Collect { at, car, .. } => {

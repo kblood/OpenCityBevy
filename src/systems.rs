@@ -62,8 +62,13 @@ impl Plugin for SystemsPlugin {
         add!((oc_birds::plugin::BirdsPlugin,));
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
-        add!(oc_hacking::plugin::HackingPlugin);
-        add!(crate::hacking::HackingGlue);
+        if early() {
+            add!(oc_hacking::plugin::HackingPlugin);
+            add!(crate::hacking::HackingGlue);
+        } else {
+            // The phone's app is not in the game yet. The robbery still reads the hacks, and finds none.
+            app.init_resource::<oc_hacking::plugin::Hacks>();
+        }
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_theft::plugin::TheftPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
