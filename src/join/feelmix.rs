@@ -229,10 +229,10 @@ pub fn mix(
             continue;
         }
         let heavy = drive::heavy_layer(&vehicle.model, 1000.0).is_some();
-        if let Some(p) = passing(me, body, heavy) {
-            if nearest.is_none_or(|n| p.distance < n.distance) {
-                nearest = Some(p);
-            }
+        if let Some(p) = passing(me, body, heavy)
+            && nearest.is_none_or(|n| p.distance < n.distance)
+        {
+            nearest = Some(p);
         }
     }
     let helicopter =
