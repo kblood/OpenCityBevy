@@ -6,8 +6,9 @@ pays clean money into the account, and shows "The Books" on the phone with butto
 
 The lane changed: `crates/oc-laundry`; `crates/oc-contract` (`Wallet.dirty`); `crates/oc-hud` (the dirty amount in its own colour, and
 `"laundry"` as a phone owner); the root wiring (`Cargo.toml`, `Cargo.lock`, `src/systems.rs`); `src/join/laundry.rs` (the join that
-reads the hideouts, the police and the theft crate); and `scripts/play/laundry.txt`. Nothing in oc-economy, oc-cash, oc-police,
-oc-hideouts or oc-theft was edited.
+reads the hideouts, the police and the theft crate); `src/join/laundry_runs.rs` and `src/join/laundry_bag.rs`; `crates/oc-figures`
+(the duffel, `Load::Bag`, the `Duffel` marker); `crates/oc-hideouts` (`ClearHideout`); `crates/oc-police` (`arrest_wish`); and the play
+scripts `scripts/play/laundry-*.txt`. Nothing in oc-economy or oc-cash was edited.
 
 ## What the crate does
 
@@ -68,30 +69,40 @@ oc-hideouts or oc-theft was edited.
 - **Couriers.** When the rules send a route (`Event::Sent`, through `Outbound`) and the player is within 250 m of either end, a civilian
   "laundry" walks out of the place, gets into a `linden_saloon` on the road, drives the shortest road over the traffic lanes to the
   front, parks, and walks in. Made only while nobody sees the place (`unseen`), and removed when done or after 240 s. Far away it is only
-  counted. The bag is not a physical object: robbing the courier does not hand over the money yet.
+  counted. The courier carries a duffel bag in the arms (`Carries` with the `Duffel` marker, `Load::Bag`; the same model lies on the
+  ground). Robbing the courier does not hand over the money yet.
 - **Raids.** At `Event::Raid { stage: Arrive }` near the player, two `police_saloon` cars come from about 200 m away with sirens, and each
   crew of two officers gets out, goes in, comes out and leaves when the rules reach `Leave`. Made only while unseen. Not through
   oc-police's dispatch, and the officers carry no visible bags.
 - **The bag on the ground** (`src/join/laundry_bag.rs`): the courier's bag falls where the courier is knocked down or killed
   (`Dead` or `Lies` on the person, `BagWhat::Ground`). It is a `Loose("bag")` prop (`oc-figures` `props.rs`, id `bag`). E picks it up
   (`PickedUp`). A stranger comes for it only after 25 s and only out of sight and far from the player: walks up, stops for 1.5 s,
-  carries it at hip height and walks off (`Lost` once nobody sees them). E on the stranger takes it back (`Ground`). Deviations: the
-  courier still carries the figures' dark box in the arms (no bag-in-arms load exists in `oc-figures`), and the stranger does not bend
-  down or lift it in an animation; the bag only stops and then rises to hip height.
+  carries it at hip height and walks off (`Lost` once nobody sees them). E on the stranger takes it back (`Ground`). The
+  stranger bends down for it with the figure's crouch (`Stance { crouch: true }`), then rises to hip height and walks off. The bag is the
+  same duffel as the courier's.
 - **Bribes:** a patrol officer within 3 m, with one or two stars and no gun held on anybody, offers `E  PAY THE OFFICER $200`
   (`bribe_here` in `oc-laundry` `plugin.rs`). It calls `Laundry::bribe`, so the officer may refuse.
-- **ArrestWish:** after a raid's officers are in and the player has dirty money, `laundry_runs` sends `ArrestWish` once. `oc-police`
-  answers by making a player with no stars wanted for one star, so the officers arrest on sight (`officer::stance`). Not verified
-  that the raid's own officers, which are not oc-police's, arrest anyone: see the play shots.
+- **ArrestWish:** after a raid's officers are in and the player has dirty money, `laundry_runs` sends `ArrestWish` once to every officer
+  of the raid. `oc-police` `arrest_wish` makes each wished officer a `Cop` (no car, so the officer acts on foot as `Duty::Lost`) and
+  makes an unwanted player wanted for one star only. Officers act only through `Cop` (`officers.rs` `act`, `grab`, `cuff`), which the
+  raid's officers did not have before. Whether they arrest on sight is for the play shots (`laundry-bag-5-raid.txt`).
 
 ## Play script
 
 - `dirty n` and `heat n` are the play commands (`Dirty` and `Heat` messages, answered by oc-laundry).
-- `scripts/play/laundry.txt` (290 s) covers the purse, a front, a route, the run watched from the front, and a forced raid. It has not
-  been run in the game; the "Plan a route" labels are untested.
-- `hideout clear <id>` marks a hideout cleared, so its place can be taken over in the script.
-- `scripts/play/laundry-bag.txt` (420 s) takes the Lock-ups over, plans a route to the barber's front, follows the courier with the bag,
-  strikes the courier down, takes the bag up, and shows a raid with the bribe prompt. Not run yet when this was written.
+- `hideout clear <id>` is a play step: it writes `ClearHideout` into the world, so the group is taken out of sight by the hideout's own
+  rules and the news follows from it (`news::clears`). The player is placed at the hideout only after that.
+- The scripts are short, each under 200 s, one thing per script. Each buys the front from inside, sets the player down on the pavement
+  at (88.97, 97) facing the door, and closes the phone before its pictures. Run one at a time, muted:
+  `OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/<name>.txt --limit N --out test-results/<name>`
+  - `laundry-1-front.txt` (90 s): the front bought, The Books opened.
+  - `laundry-2-takeover.txt` (120 s): the Lock-ups taken over.
+  - `laundry-bag-1-route.txt` (150 s): a courier hired and a route planned.
+  - `laundry-bag-2-courier.txt` (170 s): at 10:00 the courier walks to the front with the bag.
+  - `laundry-bag-3-robbery.txt` (170 s): the courier is knocked down at the front, the bag falls, E picks it up.
+  - `laundry-bag-4-bribe.txt` (120 s): one star with dirty money; an officer comes, the bribe prompt, E pays.
+  - `laundry-bag-5-raid.txt` (150 s): heat 100 at 11:00; the raid's officers come for the laundry.
+- Results are in the lane's report, not claimed here until the pictures were looked at.
 
 ## What the other crates must send or join
 
@@ -140,6 +151,4 @@ oc-hideouts or oc-theft was edited.
 rule; 200 random days (conservation of dirty money and clean money against the 30 %); the places against `hideouts.json`; old saves;
 raids, warrants, bribes, planning refusals, return and guard, burning, search, car barn, and cleared places.
 `cargo test -p oc-laundry --all-features` runs the same set with the `game` feature. The root test filter is
-`cargo test -p opencity-bevy laundry`. The play script `scripts/play/laundry.txt` buys a front, opens The Books, hires a courier and
-tries to burn the books (refused without a warrant). It cannot give dirty money, so it cannot take a place over. It has not been run
-in the game.
+`cargo test -p opencity-bevy laundry`. The play scripts are listed under "Play script" above.
