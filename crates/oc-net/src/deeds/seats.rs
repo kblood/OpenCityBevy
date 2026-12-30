@@ -20,6 +20,8 @@ struct Wish {
     force: bool,
     /// Somebody is being pulled out: the car is asked for when they are gone.
     jacking: bool,
+    /// The car was between two keepers when the key was pressed: nobody has been asked yet.
+    unasked: bool,
     waited: f32,
 }
 
@@ -111,6 +113,12 @@ pub(super) fn hear(
     if let Some(wish) = &mut seats.wish {
         wish.waited += dt;
         let empty = cars.get(wish.car).is_ok_and(|c| c.0.seats[0].is_none_or(|d| d == me || dead.contains(d)));
+        if wish.unasked
+            && let Some((what, keeper)) = names.theirs(wish.car)
+        {
+            wish.unasked = false;
+            word(&mut send, Some(keeper), Word::Want { what });
+        }
         if wish.jacking && empty && names.afar(wish.car) {
             (wish.jacking, wish.waited) = (false, 0.0);
             if let Some((what, keeper)) = names.theirs(wish.car) {
@@ -149,7 +157,12 @@ pub(super) fn tell(
     let Some(me) = names.me() else { return };
     for g in get_in.read().filter(|g| g.who == me) {
         let Some((what, keeper)) = names.theirs(g.car) else {
-            seats.wish = None;
+            // Not ours and nobody's to ask just now: it is changing hands, perhaps to us. The key is not forgotten.
+            if g.seat != 0 || !names.afar(g.car) {
+                seats.wish = None;
+            } else if seats.wish.as_ref().is_none_or(|w| w.car != g.car) {
+                seats.wish = Some(Wish { car: g.car, force: g.force, jacking: false, unasked: true, waited: 0.0 });
+            }
             continue;
         };
         if g.seat == 0 {
@@ -158,7 +171,7 @@ pub(super) fn tell(
                 notice(&mut told, "Somebody is at the wheel.");
             } else if seats.wish.as_ref().is_none_or(|w| w.car != g.car) {
                 let jacking = driver.is_some();
-                seats.wish = Some(Wish { car: g.car, force: g.force, jacking, waited: 0.0 });
+                seats.wish = Some(Wish { car: g.car, force: g.force, jacking, unasked: false, waited: 0.0 });
                 let ask = if jacking { Word::GetIn { car: what, seat: 0, force: true } } else { Word::Want { what } };
                 word(&mut send, Some(keeper), ask);
             }

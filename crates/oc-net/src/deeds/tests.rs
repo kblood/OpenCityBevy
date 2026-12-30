@@ -378,6 +378,22 @@ fn without_an_answer_the_wish_is_dropped_after_two_seconds() {
 }
 
 #[test]
+fn a_press_while_the_car_is_between_two_keepers_is_not_lost() {
+    let mut all = games(2, 2.0);
+    let (id, cars) = car(&mut all, 0, 1);
+    let (me, c) = (all[1].me(), cars[1]);
+    // The old keeper's mirror has gone, and the word that hands the car over is still on the way.
+    all[1].mirror(id).despawn();
+    all[1].tell(GetIn { who: me, car: c, seat: 0, force: true });
+    frames(&mut all, 2);
+    all[1].take::<GetIn>();
+    all[1].app.world_mut().entity_mut(c).insert(Owner("core"));
+    frame(&mut all);
+    let got: Vec<GetIn> = all[1].take();
+    assert!(got.len() == 1 && got[0].car == c && got[0].seat == 0, "the press is lost: {}", got.len());
+}
+
+#[test]
 fn a_friend_at_the_wheel_stays_there() {
     let mut all = games(2, 2.0);
     let (_, cars) = car(&mut all, 0, 1);
