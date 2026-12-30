@@ -1,0 +1,19 @@
+[package]
+name = "oc-hacking"
+description = "Hacking: targets and their security, the gear that reaches them, a short puzzle, the trace, and what a hack does to a place, a car or the city"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy plugin: the phone's page, the picture and the world's effects. Without it the crate is plain rules, quick to test.
+game = []
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true
