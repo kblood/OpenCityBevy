@@ -100,10 +100,15 @@ fn arrive(
     mut known: ResMut<Known>,
     mirrors: Query<Mirror>,
     mut puppets: Query<(Option<&mut Follow>, Option<&Owner>)>,
+    friends: Res<Friends>,
     bodies: Query<&Body, With<Vehicle>>,
     mut makes: Makes,
 ) {
     let now = time.elapsed_secs_f64();
+    // Somebody who joins later under the same number has a clock of their own.
+    if !friends.0.is_empty() {
+        clocks.0.retain(|k, _| friends.0.iter().any(|f| f.number == *k));
+    }
     let mut new = Vec::new();
     for (mirror, &id, &kept, place, person, vehicle, ours) in &mirrors {
         if !theirs(kept, ours, *side) || person.is_none() && vehicle.is_none() {

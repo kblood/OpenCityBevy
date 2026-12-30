@@ -59,6 +59,8 @@ pub(super) struct Ways {
     again: f32,
     want: Option<(NetId, u8)>,
     hidden: bool,
+    /// Has been here on foot or in a seat. One who was made to sit in a car and has not sat yet has not been seen at all.
+    met: bool,
     /// Asked of core by somebody else (the keeper of a car, who was asked by their player), and for how much longer it counts.
     asked: Option<(Sat, f32)>,
     /// Where they sat last frame: core may have them out of it already when we hear who asked.
@@ -235,8 +237,11 @@ pub(super) fn act(
         ways.sat = seated.and_then(|s| known.id(s.car).map(|id| (id, s.seat)));
         ways.since += dt;
         ways.again -= dt;
-        // Seated in a car whose mirror is not here: nothing to show them in yet.
-        let hidden = want.is_some() && car.is_none() && seated.is_none();
+        ways.met |= want.is_none() || seated.is_some() || ways.waited > PATIENCE;
+        // Seated in a car whose mirror is not here: nothing to show them in yet. And one who was made along with their car does not
+        // stand in the road while it rolls on: they are not seen until they sit in it.
+        let new = !ways.met;
+        let hidden = want.is_some() && seated.is_none() && (car.is_none() || new);
         if hidden != ways.hidden
             && let Some(mut visibility) = visibility
         {
@@ -251,6 +256,7 @@ pub(super) fn act(
             // Core still plays the way out, or in.
             (None, None, _) if ways.doing == Doing::Alighting && *act == Act::GetOut && under_way => Doing::Alighting,
             (None, None, _) if ways.doing == Doing::Boarding && *act == Act::GetIn && under_way => Doing::Boarding,
+            (Some(_), None, Some(_)) if new => Doing::Boarding,
             (Some((_, seat)), None, Some((_, car))) => {
                 let far = body.at.distance(door(car, seat));
                 let reach = if ways.doing == Doing::Boarding { REACH + 2.0 } else { REACH };
@@ -288,9 +294,12 @@ pub(super) fn act(
                 }
             }
             Doing::Boarding => {
-                if let (Some((_, seat)), Some((car, _))) = (want, car)
+                if let (Some((_, seat)), Some((car, at))) = (want, car)
                     && ways.again <= 0.0
                 {
+                    if new {
+                        asks.teleport.write(Teleport { who, at: at.at, yaw: at.yaw });
+                    }
                     asks.get_in.write(GetIn { who, car, seat, force: false });
                     ways.again = AGAIN;
                 }

@@ -5,12 +5,12 @@ use super::*;
 use crate::seam::{Friends, GiveMoney, Installs};
 use std::collections::BTreeMap;
 
-/// The key in [`SaveParts`]: installations, or names where none is known, to cash and account.
+/// The key in [`SaveParts`]: installations, or names where none is known, to cash, account and dirty money.
 pub const PURSES: &str = "coop.purses";
 /// What a new guest begins with.
 pub const NEW_PURSE: i64 = 500;
 
-fn all(parts: &SaveParts) -> BTreeMap<String, (i64, i64)> {
+fn all(parts: &SaveParts) -> BTreeMap<String, Vec<i64>> {
     parts.0.get(PURSES).and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default()
 }
 
@@ -20,8 +20,10 @@ pub(super) fn key(installs: &Installs, number: u8, name: &str) -> String {
 }
 
 pub(super) fn of(parts: &SaveParts, name: &str) -> Wallet {
-    let (cash, account) = all(parts).get(name).copied().unwrap_or((NEW_PURSE, 0));
-    Wallet { cash, account, ..Default::default() }
+    let Some(purse) = all(parts).remove(name) else { return Wallet { cash: NEW_PURSE, ..Default::default() } };
+    // A saved game from before the dirty money has two numbers only.
+    let part = |n: usize| purse.get(n).copied().unwrap_or(0);
+    Wallet { cash: part(0), account: part(1), dirty: part(2), ..Default::default() }
 }
 
 /// The purses as the host has them.
@@ -55,7 +57,7 @@ impl Purses<'_> {
         let mut purse = of(&self.parts, &name);
         let done = what(&mut purse);
         let mut purses = all(&self.parts);
-        purses.insert(name, (purse.cash, purse.account));
+        purses.insert(name, vec![purse.cash, purse.account, purse.dirty]);
         self.parts.0.insert(PURSES.into(), serde_json::json!(purses));
         Some(done)
     }
@@ -120,6 +122,9 @@ pub(super) fn hear(mut heard: MessageReader<HeardWord>, mut given: MessageReader
                     w.cash -= moved;
                     w.account += moved;
                 });
+            }
+            Word::Dirty { amount } => {
+                purses.with(h.from, |w| w.dirty = w.dirty.saturating_add(amount).max(0));
             }
             Word::Give { to, amount } => purses.give(h.from, to, amount),
             Word::Install(id) => {

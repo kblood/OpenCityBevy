@@ -534,6 +534,26 @@ fn everybody_has_a_purse_of_their_own_that_the_host_keeps() {
 }
 
 #[test]
+fn a_guests_dirty_money_is_kept_apart_and_saved() {
+    let mut all = games(2, 5.0);
+    wallet(&mut all[0]).dirty = 70;
+    frames(&mut all, 10);
+    assert_eq!(wallet(&mut all[1]).dirty, 0);
+    wallet(&mut all[1]).dirty += 900;
+    frames(&mut all, 40);
+    wallet(&mut all[1]).dirty -= 300;
+    frames(&mut all, 40);
+    let kept = saved(&all[0], "F1");
+    assert_eq!((kept.dirty, kept.cash, wallet(&mut all[0]).dirty), (600, NEW_PURSE, 70));
+    assert_eq!(wallet(&mut all[1]).dirty, 600);
+    let parts = all[0].app.world().resource::<SaveParts>().clone();
+    let mut again = games(2, 5.0);
+    again[0].app.insert_resource(parts);
+    frames(&mut again, 10);
+    assert_eq!(wallet(&mut again[1]).dirty, 600);
+}
+
+#[test]
 fn money_is_given_from_one_player_to_another() {
     let mut all = games(3, 5.0);
     wallet(&mut all[0]).cash = 100;
