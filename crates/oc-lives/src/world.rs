@@ -6,6 +6,7 @@
 
 use glam::Vec2;
 use oc_city::collide::World as Solids;
+use oc_interiors::doors::Style;
 use oc_people::streets::{Streets, in_solid};
 use serde::Deserialize;
 use std::{
@@ -394,7 +395,18 @@ impl Lives {
         }
         let seed = towns.iter().fold(0u32, |s, t| s ^ t.seed.rotate_left(13));
         let front = crate::entrances::Frontage::new(&city);
-        let doors = crate::entrances::city_doors(&solids, &front, &towns, &reach, &places);
+        let mut doors = crate::entrances::city_doors(&solids, &front, &towns, &reach, &places);
+        // A home with a drawn entrance uses that (its residents' way and opening). No street door is hung on it, nor on a flat or
+        // tower with none drawn: those residents go out of sight, as the homes with no door do.
+        for e in doors.iter_mut() {
+            e.homes.retain(|&h| !places[h as usize].drawn && e.style == Style::Wood);
+        }
+        doors.retain(|e| !e.homes.is_empty());
+        // Not ready for players: the street doors show in debug builds and with OPENCITY_EARLY=1 only (as the game's early() features).
+        // Without them no home has a door in the street, so its residents are out of sight, as the homes with no door.
+        if !(cfg!(debug_assertions) || std::env::var("OPENCITY_EARLY").is_ok_and(|v| v == "1")) {
+            doors.clear();
+        }
         // A home's door is its street door: its way and pavement node are the door's.
         for (i, e) in doors.iter().enumerate() {
             for &h in &e.homes {

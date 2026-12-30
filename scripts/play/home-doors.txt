@@ -7,7 +7,26 @@
 films off
 new-game
 wait 2
+# The Controls box covers the first pictures: close it.
+tap backspace 3
+wait 1
 weather clear
+
+# Residents at 07:30, when people leave for work: stand at a Larkhaven home and follow the one who comes out.
+hour 7.5
+street 2428.1 -270.2 6
+resident out 5
+wait 0.5
+shot lh-0730-leaves-0
+wait 0.5
+shot lh-0730-leaves-1
+wait 0.5
+shot lh-0730-leaves-2
+wait 0.5
+shot lh-0730-leaves-3
+resident home 5
+wait 2
+shot lh-0730-leaves-end
 
 # Port Wren, 07:30
 hour 7.5

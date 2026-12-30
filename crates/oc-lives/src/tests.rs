@@ -708,7 +708,9 @@ fn home_buildings_get_street_doors_on_their_own_wall() {
             .collect();
         note(format!("town {town} doors: {listed:?}"));
     }
-    assert!(share >= 0.9, "only {:.1} % of the homes have a street door", 100.0 * share);
+    // The threshold is the coverage the rules leave: flats with no drawn entrance and homes with one have no street door (see
+    // `drawn_entrances_get_no_street_door`). Was 0.9 before those rules.
+    assert!(share >= 0.7, "only {:.1} % of the homes have a street door", 100.0 * share);
 }
 
 /// The same question asked of two fresh feeds gives the same people, in the same order.
@@ -781,5 +783,33 @@ fn homes_without_a_door_are_never_walked_to() {
         }
     }
     eprintln!("note: {} homes have no door and are out of sight: {}", hidden.len(), hidden.join(", "));
+}
+
+/// A home with a drawn entrance has no street door (its residents use the drawn one), and a flat or tower with none drawn has none
+/// either. Prints how many homes of each town keep a door, per town.
+#[test]
+fn drawn_entrances_get_no_street_door() {
+    let Some(lives) = lives() else { return };
+    let mut failures = Vec::new();
+    let mut counts = [[0usize; 4]; 2];
+    for p in lives.places.iter().filter(|p| p.kind == Kind::Home) {
+        let t = p.town;
+        counts[t][0] += 1;
+        if p.street.is_some() {
+            counts[t][1] += 1;
+        } else if p.drawn {
+            counts[t][2] += 1;
+        } else {
+            counts[t][3] += 1;
+        }
+        if p.drawn && p.street.is_some() {
+            failures.push(p.name.clone());
+        }
+    }
+    for (t, name) in ["Port Wren", "Larkhaven"].iter().enumerate() {
+        let c = counts[t];
+        eprintln!("note: {name}: {} homes, {} with a street door, {} with a drawn entrance, {} with neither (out of sight)", c[0], c[1], c[2], c[3]);
+    }
+    assert!(failures.is_empty(), "homes with a drawn entrance and a street door: {failures:?}");
 }
 
