@@ -246,6 +246,8 @@ pub struct Lives {
     pub seed: u32,
     pub towns: Vec<Town>,
     pub places: Vec<Place>,
+    /// Homes with a known entrance (the export's drawn door): by place, the point outside it and the point in it.
+    pub known_doors: HashMap<u32, (Vec2, Vec2)>,
     /// One entry per dwelling unit: the home it is in. Households are dealt out over these in turn.
     pub units: Vec<u32>,
     /// Per place: the index in `units` of its first unit.
@@ -407,10 +409,25 @@ impl Lives {
         // A home with a drawn entrance uses that (its residents' way and opening). No street door is hung on it, nor on a flat or
         // tower with none drawn, nor on a Larkhaven home: it has no known entrance, so its residents use the door they had before the
         // street doors, and only while nobody sees it (see `visit::unseen_doors`).
+        // The homes with a known entrance: the export's door, matched by the lot's centre. Their residents use it, and no street door.
+        let known: Vec<&oc_city::export::Known> = city.tiles.iter().flat_map(|t| t.known.iter()).collect();
+        let mut known_doors = HashMap::new();
+        for p in places.iter_mut().filter(|p| p.kind == Kind::Home) {
+            let Some(plot) = p.footprint else { continue };
+            if let Some(k) = known.iter().find(|k| Vec2::from(k.lot).distance(plot.centre) < 0.5) {
+                // The entrance is on the drawn wall; the way out of it is one metre along the unit `out`, and in is the other way.
+                let (at, out) = (Vec2::from(k.at), Vec2::from(k.out));
+                known_doors.insert(p.id, (at + out, at - out));
+                if street_doors_shown() {
+                    // Their pavement is the one nearest the way out, where the walk ends.
+                    p.node = nearest(&towns[p.town].nodes, at + out).0;
+                }
+            }
+        }
         for e in doors.iter_mut() {
             e.homes.retain(|&h| {
                 let p = &places[h as usize];
-                !p.drawn && e.style == Style::Wood && p.town == 0
+                !p.drawn && e.style == Style::Wood && p.town == 0 && !known_doors.contains_key(&h)
             });
         }
         doors.retain(|e| !e.homes.is_empty());
@@ -431,7 +448,7 @@ impl Lives {
                 p.street = Some(i as u32);
             }
         }
-        let mut lives = Lives { seed, towns, places, units, unit_start, lists: Vec::new(), dropped, doors, street_shown };
+        let mut lives = Lives { seed, towns, places, known_doors, units, unit_start, lists: Vec::new(), dropped, doors, street_shown };
         lives.lists = (0..lives.places.len()).map(|i| lives.lists_for(i)).collect();
         Ok(lives)
     }

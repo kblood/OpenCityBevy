@@ -81,6 +81,10 @@ pub(crate) fn door_at_with(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id
         if !shown {
             return p.facade.is_some().then_some((p.door, p.door));
         }
+        // A home with a known entrance: the export's door, which its residents use in place of a street door.
+        if let Some(k) = lives.known_doors.get(&id) {
+            return Some(*k);
+        }
         // A home's street door (see `oc_lives::entrances`): the walk ends outside it, and they go in through it.
         if let Some(e) = p.street.and_then(|i| lives.doors.get(i as usize)) {
             return Some((e.outside(), e.inside()));
@@ -143,7 +147,12 @@ impl Residents {
     /// A home with no known entrance: its door is used only while nobody sees it.
     fn unseen(&self, id: u32) -> bool {
         let p = self.lives.place(id);
-        self.lives.street_shown && p.kind == Kind::Home && p.street.is_none() && !self.doors.contains_key(&id) && p.facade.is_some()
+        self.lives.street_shown
+            && p.kind == Kind::Home
+            && p.street.is_none()
+            && !self.doors.contains_key(&id)
+            && !self.lives.known_doors.contains_key(&id)
+            && p.facade.is_some()
     }
 
     /// Whether a resident leaving `from` is held in: at the door of an unseen home that somebody sees. Held residents keep the hour

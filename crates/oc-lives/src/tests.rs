@@ -127,10 +127,20 @@ fn both_towns_have_homes_and_work() {
 #[test]
 fn doors_are_on_a_pavement() {
     let Some(city) = lives() else { return };
+    let mut far = Vec::new();
     for p in &city.places {
         let node = city.town(p.id).node_at(p.node);
-        assert!(p.door.distance(node) <= DOOR_NEAR, "{} has its door on a pavement", p.name);
+        // Where the way out is: the known entrance's, else the door of the place. A known entrance may stand back from the pavement, as a
+        // facade door may: its way is then up to `WAY_MAX`.
+        let (door, reach) = match city.known_doors.get(&p.id) {
+            Some(d) => (d.0, WAY_MAX),
+            None => (p.door, DOOR_NEAR),
+        };
+        if door.distance(node) > reach {
+            far.push(format!("{} {:.1} m", p.name, door.distance(node)));
+        }
     }
+    assert!(far.is_empty(), "{} doors are not on a pavement: {far:?}", far.len());
 }
 
 #[test]
@@ -653,7 +663,8 @@ fn home_buildings_get_street_doors_on_their_own_wall() {
     let city =
         lives().expect("the city is in the worktree: copy bevy-bonnet/assets/city and imported into assets/ (see test-results/env.sh)");
     let homes: Vec<&Place> = city.places.iter().filter(|p| p.kind == Kind::Home && p.footprint.is_some()).collect();
-    let served: HashSet<u32> = city.doors.iter().flat_map(|e| e.homes.iter().copied()).collect();
+    // A home is served by a street door, or by its known entrance (the export's drawn door), which its residents use instead.
+    let served: HashSet<u32> = city.doors.iter().flat_map(|e| e.homes.iter().copied()).chain(city.known_doors.keys().copied()).collect();
     for e in &city.doors {
         let plot = city.place(e.building).footprint.expect("a door's building has a footprint");
         let gap = signed(e.at, &plot).abs();
@@ -709,7 +720,7 @@ fn home_buildings_get_street_doors_on_their_own_wall() {
         note(format!("town {town} doors: {listed:?}"));
     }
     // The threshold is the coverage the rules leave (0.9 in the coordinator's rule; not lowered to hold it).
-    assert!(share >= 0.9, "only {:.1} % of the homes have a street door", 100.0 * share);
+    assert!(share >= 0.9, "only {:.1} % of the homes have a door of their own", 100.0 * share);
 }
 
 /// The same question asked of two fresh feeds gives the same people, in the same order.
@@ -774,7 +785,7 @@ fn homes_without_a_door_are_never_walked_to() {
     let mut hidden = Vec::new();
     for p in lives.places.iter().filter(|p| p.kind == Kind::Home) {
         let door = crate::visit::door_at(&drawn, lives, p.id);
-        if p.street.is_none() && !drawn.contains_key(&p.id) {
+        if p.street.is_none() && !drawn.contains_key(&p.id) && !lives.known_doors.contains_key(&p.id) {
             // No known entrance: the door before the street doors, used only while nobody sees it; none where there was none.
             assert_eq!(door.is_some(), p.facade.is_some(), "{} with no street door", p.name);
             if door.is_none() {
