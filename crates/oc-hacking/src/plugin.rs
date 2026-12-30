@@ -290,7 +290,7 @@ pub fn serve(
     if !opened && !hacks.open && hacks.session.is_none() && hacks.watching.is_none() && hacks.world.live.is_empty() {
         return;
     }
-    if opened && able && !hacks.open && pressed.focus == Focus::Game && menu.owner.is_empty() {
+    if opened && able && pressed.focus == Focus::Game && menu.owner.is_empty() {
         open_app(&mut hacks, &installed, at, &mut menu, &mut pressed);
         return;
     }
@@ -337,6 +337,7 @@ pub fn serve(
     }
     if !hacks.open || menu.owner != KEY {
         hacks.open = false;
+        hacks.chosen = 0;
         return;
     }
     menu_keys(&mut hacks, &installed, at, &mut menu, &mut pressed, &mut wallet, &mut notice);
@@ -427,6 +428,7 @@ fn watch(
         hacks.watching = None;
         if hacks.open {
             hacks.open = false;
+            hacks.chosen = 0;
         }
         *menu = Menu::default();
         pressed.focus = Focus::Game;
@@ -528,6 +530,7 @@ fn open_app(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu,
 
 fn close(hacks: &mut Hacks, menu: &mut Menu, pressed: &mut Pressed) {
     hacks.open = false;
+    hacks.chosen = 0;
     *menu = Menu::default();
     pressed.focus = Focus::Game;
     pressed.just.clear();
@@ -721,5 +724,43 @@ fn saves(
     }
     if restored.read().count() > 0 {
         hacks.kit = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    }
+}
+
+#[cfg(test)]
+mod reopen_tests {
+    use super::*;
+
+    fn two_rows() -> Hacks {
+        Hacks {
+            rows: vec![Row::Close; 3],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn reopening_the_app_starts_at_the_first_row() {
+        let installed = Installed::default();
+        let (mut hacks, mut menu, mut pressed) = (two_rows(), Menu::default(), Pressed::default());
+        open_app(&mut hacks, &installed, Vec3::ZERO, &mut menu, &mut pressed);
+        hacks.chosen = 2;
+        draw(&mut hacks, &installed, Vec3::ZERO, &mut menu, String::new());
+        assert_eq!(menu.chosen, 2);
+
+        // Opened again while the last visit never closed: the cursor is at the top.
+        open_app(&mut hacks, &installed, Vec3::ZERO, &mut menu, &mut pressed);
+        assert_eq!(hacks.chosen, 0);
+        assert_eq!(menu.chosen, 0);
+    }
+
+    #[test]
+    fn closing_the_app_forgets_the_cursor() {
+        let installed = Installed::default();
+        let (mut hacks, mut menu, mut pressed) = (two_rows(), Menu::default(), Pressed::default());
+        open_app(&mut hacks, &installed, Vec3::ZERO, &mut menu, &mut pressed);
+        hacks.chosen = 1;
+        close(&mut hacks, &mut menu, &mut pressed);
+        assert_eq!(hacks.chosen, 0);
+        assert!(!hacks.open);
     }
 }
