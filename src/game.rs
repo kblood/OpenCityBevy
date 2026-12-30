@@ -586,6 +586,8 @@ pub struct Ride {
 #[derive(Resource)]
 pub struct Game {
     pub solids: Arc<Solids>,
+    /// The grounds of built plots, copied from `oc_contract::Cleared` by the solids: no kerb there is a place to stop.
+    pub held: oc_contract::Cleared,
     pub places: Places,
     pub models: Arc<Vec<Model>>,
     pub walker: Walker,
@@ -621,6 +623,7 @@ impl Game {
     pub fn new(models: Arc<Vec<Model>>) -> Game {
         Game {
             solids: Arc::default(),
+            held: oc_contract::Cleared::default(),
             places: Places::default(),
             models,
             walker: Walker::new(Vec3::ZERO, 0.0),
@@ -691,7 +694,9 @@ impl Game {
             let along = (b - a).normalize();
             (a + along * (p - a).dot(along).clamp(3.0, (a.distance(b) - 3.0).max(3.0)), along)
         };
-        let (at, along) = self.places.parking.iter().map(near).min_by(|a, b| a.0.distance(p).total_cmp(&b.0.distance(p)))?;
+        // A kerb on a built plot is no place to stop: the nearest place that is not on held ground.
+        let places = self.places.parking.iter().map(near).filter(|(at, _)| !self.held.holds(*at));
+        let (at, along) = places.min_by(|a, b| a.0.distance(p).total_cmp(&b.0.distance(p)))?;
         let yaw = along.x.atan2(along.y);
         Some((at + crate::car::left(yaw) * 3.0, yaw))
     }
@@ -1076,6 +1081,20 @@ mod tests {
         };
         assert_eq!(place(true, -1.3), place(false, -0.6));
         assert_eq!(place(true, 0.3), place(false, 0.3));
+    }
+
+    #[test]
+    fn nearest_lane_skips_a_kerb_on_a_built_plot() {
+        let mut game = Game::new(Arc::default());
+        game.places.parking = vec![(Vec2::ZERO, Vec2::new(0.0, 50.0)), (Vec2::new(0.0, 60.0), Vec2::new(0.0, 110.0))];
+        let near = |game: &Game| game.nearest_lane(Vec2::new(3.0, 25.0)).map(|(at, _)| at);
+        let first = near(&game).expect("the kerb of the first run is the nearest place");
+        assert!(first.y < 50.0, "the nearest is the first run, at {first}");
+        game.held = oc_contract::Cleared(vec![[-5.0, -5.0, 5.0, 55.0]]);
+        let second = near(&game).expect("the second run is still a place");
+        assert!(second.y > 55.0, "a kerb on a built plot is no place: the second run is taken, at {second}");
+        game.places.parking = vec![(Vec2::ZERO, Vec2::new(0.0, 50.0))];
+        assert_eq!(near(&game), None, "with only held kerbs there is no place to stop");
     }
 
     #[test]

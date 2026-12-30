@@ -1054,6 +1054,7 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
             Some(w) => dollars(w.cash),
             None => String::new(),
         },
+        dirty: wallet.filter(|w| w.dirty > 0).map(|w| dollars(w.dirty)).unwrap_or_default(),
         rows: menu.rows.iter().map(row).collect(),
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
@@ -1172,6 +1173,7 @@ fn listen(
     }
     if let Some(w) = wallet {
         hud.feed.cash(w.cash);
+        hud.feed.dirty(w.dirty);
     }
     if setbacks.read().any(|s| s.arrested) {
         hud.arrested = 3.5;

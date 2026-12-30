@@ -97,6 +97,8 @@ impl Plugin for PolicePlugin {
             .add_message::<wants::BrokeRule>()
             .add_message::<Pay>()
             .add_message::<Hint>()
+            .add_message::<oc_contract::ArrestWish>()
+            .add_systems(Update, arrest_wish.in_set(Phase::Think))
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
@@ -241,6 +243,8 @@ struct Police {
     walks: walks::Walks,
     /// Kerbside parking.
     strips: Vec<(Vec2, Vec2)>,
+    /// The grounds of built plots: no parking there.
+    held: oc_contract::Cleared,
     loaded: bool,
     dice: Dice,
     level: Level,
@@ -315,6 +319,7 @@ impl Default for Police {
             roads: roads::Roads::default(),
             walks: walks::Walks::default(),
             strips: vec![],
+            held: oc_contract::Cleared::default(),
             loaded: false,
             dice: Dice(0x9011CE),
             level: Level::default(),
@@ -719,8 +724,12 @@ fn observe(
     smokes: Res<wants::Smokes>,
     appearance: Res<wants::Appearance>,
     hands_off: Res<wants::HandsOff>,
+    cleared: Option<Res<oc_contract::Cleared>>,
 ) {
     let p = &mut *police;
+    if let Some(c) = cleared.filter(|c| c.is_changed()) {
+        p.held.clone_from(&c);
+    }
     p.hands_off = hands_off.0;
     if p.hands_off {
         // Over with the first frame in which it is not set.
@@ -855,5 +864,35 @@ impl Air<'_> {
     fn range_at(&self, eye: Eye, dark: f32) -> f32 {
         let (fog, rain) = self.weather.as_ref().map_or((0.0, 0.0), |w| (w.fog, w.rain));
         eye.range(dark, fog, rain)
+    }
+}
+
+/// Laundry's raid wants the player arrested: a player with no stars becomes wanted for one, and the officers near them arrest them
+/// as they do at one star (see `officer::stance`). Somebody already wanted keeps their stars.
+fn arrest_wish(
+    mut wishes: MessageReader<oc_contract::ArrestWish>,
+    wanted: Res<oc_contract::Wanted>,
+    mut set: MessageWriter<wants::SetStars>,
+) {
+    let asked = wishes.read().count() > 0;
+    if let Some(stars) = wished_stars(asked, wanted.stars) {
+        set.write(wants::SetStars { stars });
+    }
+}
+
+/// The stars an arrest wish gives: one, to a player who has none.
+pub fn wished_stars(asked: bool, stars: u8) -> Option<u8> {
+    (asked && stars == 0).then_some(1)
+}
+
+#[cfg(test)]
+mod wish_tests {
+    use super::wished_stars;
+
+    #[test]
+    fn an_arrest_wish_makes_an_unwanted_player_wanted_for_one_star_only() {
+        assert_eq!(wished_stars(true, 0), Some(1), "a player with no stars is wanted for one");
+        assert_eq!(wished_stars(true, 2), None, "a player already wanted keeps their stars");
+        assert_eq!(wished_stars(false, 0), None, "no wish, no stars");
     }
 }

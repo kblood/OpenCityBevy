@@ -14,6 +14,7 @@ pub mod beasts;
 pub mod birds;
 pub mod bodywork;
 pub mod boost;
+pub mod build;
 pub mod burgle;
 pub mod camera;
 pub mod cash;
@@ -27,10 +28,13 @@ pub mod customers;
 pub mod cycling;
 pub mod den;
 pub mod doors;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dualsense;
 pub mod encounters;
 pub mod errands;
 pub mod estate;
 pub mod farm;
+pub mod feelmix;
 pub mod fight;
 #[cfg(test)]
 mod fill;
@@ -45,6 +49,10 @@ pub mod horses;
 pub mod hunting;
 pub mod lamplight;
 pub mod lately;
+pub mod laundry;
+pub mod laundry_bag;
+pub mod laundry_road;
+pub mod laundry_runs;
 pub mod leisure;
 pub mod lifts;
 pub mod marks;
@@ -104,6 +112,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
+        app.add_plugins(laundry::LaundryJoin).add_plugins(laundry_runs::LaundryRuns).add_plugins(laundry_bag::LaundryBagPlugin);
         app.add_plugins((
             theft::TheftJoin,
             rob::RobJoin,
@@ -121,7 +130,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(custody::CustodyJoin);
         app.add_plugins(turf::TurfJoin);
         app.add_plugins((doors::DoorsJoin, closed::ClosedJoin, sitting::SittingJoin, partner::PartnerJoin, lifts::LiftsJoin));
-        app.add_plugins((fuel::FuelJoin, cash::CashJoin, lately::LatelyJoin));
+        app.add_plugins((fuel::FuelJoin, cash::CashJoin, lately::LatelyJoin, build::BuildJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
@@ -200,6 +209,12 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Dark>();
         app.add_plugins((workshop::WorkshopJoin, boost::BoostJoin));
         app.add_plugins(citylife::CitylifeJoin);
+        // The DualSense flag is read by the rumble on every target; the pad itself only exists on native.
+        app.init_resource::<DualSense>();
+        // What the player feels, for the pad's motors and a plain gamepad alike; it stands still with the game.
+        app.add_plugins(feelmix::FeelMixJoin);
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_plugins(dualsense::DualSenseJoin);
         app.add_plugins(errands::ErrandsJoin);
         app.add_plugins(cycling::CyclingJoin);
         app.add_plugins(wardrobe::WardrobeJoin);

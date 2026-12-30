@@ -137,7 +137,7 @@ struct More;
 struct Twin(Child, TcpStream);
 impl Twin {
     /// Waits until it calls, but not for ever.
-    fn meet(it: Child, door: &TcpListener) -> Self {
+    fn meet(mut it: Child, door: &TcpListener) -> Self {
         door.set_nonblocking(true).unwrap();
         let began = Instant::now();
         loop {
@@ -146,7 +146,11 @@ impl Twin {
                 wire.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
                 return Self(it, wire);
             }
-            assert!(began.elapsed() < Duration::from_secs(60), "no second process");
+            if let Some(how) = it.try_wait().unwrap() {
+                panic!("the second process ended before it called: {how}");
+            }
+            // The start alone takes over a minute when the computer builds something else.
+            assert!(began.elapsed() < Duration::from_secs(240), "no second process");
             std::thread::sleep(Duration::from_millis(10));
         }
     }

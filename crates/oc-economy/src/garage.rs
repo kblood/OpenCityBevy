@@ -267,14 +267,60 @@ pub fn tow_rows(fleet: &Fleet, spot_free: bool, opens: impl Fn(&Garage) -> bool,
     rows
 }
 
-/// True when a car was left on the asphalt away from any kerbside parking. `roads` are low and high corners, `kerbs` the
-/// middle lines of the parking runs.
-pub fn left_in_lane(at: Vec2, roads: impl IntoIterator<Item = (Vec2, Vec2)>, kerbs: impl IntoIterator<Item = (Vec2, Vec2)>) -> bool {
+/// True when a car was left where it cannot stand: on a built plot (`held`), or on the asphalt away from any kerbside parking.
+/// `roads` are low and high corners, `kerbs` the middle lines of the parking runs; a run whose middle is on a built plot is no
+/// kerbside parking any more.
+pub fn left_in_lane(
+    at: Vec2,
+    roads: impl IntoIterator<Item = (Vec2, Vec2)>,
+    kerbs: impl IntoIterator<Item = (Vec2, Vec2)>,
+    held: impl Fn(Vec2) -> bool,
+) -> bool {
+    if held(at) {
+        return true;
+    }
     let on_road = roads.into_iter().any(|(low, high)| at.cmpge(low).all() && at.cmple(high).all());
+    let kerbs = kerbs.into_iter().filter(|&(a, b)| !held((a + b) * 0.5));
     on_road
         && !kerbs.into_iter().any(|(a, b)| {
             let along = b - a;
             let s = ((at - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
             (a + along * s).distance(at) < 1.7
         })
+}
+
+#[cfg(test)]
+mod lane_tests {
+    use super::*;
+
+    /// A road from x 0 to 100, z 0 to 10, and a kerb run beside it at z 12 from x 40 to 60.
+    fn road() -> Vec<(Vec2, Vec2)> {
+        vec![(Vec2::ZERO, Vec2::new(100.0, 10.0))]
+    }
+    fn kerb() -> Vec<(Vec2, Vec2)> {
+        vec![(Vec2::new(40.0, 12.0), Vec2::new(60.0, 12.0))]
+    }
+    fn nothing_held(_: Vec2) -> bool {
+        false
+    }
+
+    #[test]
+    fn a_car_on_the_asphalt_is_left_in_a_lane_and_one_at_a_kerb_is_not() {
+        assert!(left_in_lane(Vec2::new(20.0, 5.0), road(), kerb(), nothing_held), "on the road, no kerb there");
+        assert!(!left_in_lane(Vec2::new(50.0, 12.0), road(), kerb(), nothing_held), "at a kerb");
+    }
+
+    #[test]
+    fn a_car_on_a_built_plot_is_towed_even_off_the_road() {
+        let plot = |p: Vec2| (20.0..=30.0).contains(&p.x) && (40.0..=50.0).contains(&p.y);
+        assert!(left_in_lane(Vec2::new(25.0, 45.0), road(), kerb(), plot), "off the road, on held ground");
+        assert!(!left_in_lane(Vec2::new(25.0, 45.0), road(), kerb(), nothing_held), "and nothing is held: no tow");
+    }
+
+    #[test]
+    fn a_kerb_on_a_built_plot_is_no_kerbside_parking_any_more() {
+        // The car is at its own run, which is on held ground: towed, although the kerb is the same as before.
+        let held = |p: Vec2| (35.0..=65.0).contains(&p.x) && (0.0..=20.0).contains(&p.y);
+        assert!(left_in_lane(Vec2::new(50.0, 12.0), road(), kerb(), held));
+    }
 }
