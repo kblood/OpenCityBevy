@@ -420,7 +420,8 @@ impl Population {
             let go = if pinned {
                 distance > GONE * 1.6
             } else if on_the_way {
-                distance > GONE
+                // Stuck short of their door for a while: they go once nobody sees them, as the others do.
+                distance > GONE || m.stuck >= 8
             } else {
                 distance > GONE || m.stuck >= 8 || too_many
             };

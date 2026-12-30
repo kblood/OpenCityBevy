@@ -122,7 +122,8 @@ pub fn route(lives: &Lives, streets: &Streets, at: Vec2, dest: &Place) -> Option
         let l = streets.link(link);
         let Some(to) = town.local(l.to as usize) else { continue };
         let Some(rest) = town.links(to, dest.node) else { continue };
-        let cost = town.metres(to, dest.node);
+        // The walk from here to the link's far end is part of the way, as much as the way on from there.
+        let cost = l.b.distance(at) + town.metres(to, dest.node);
         if best.as_ref().is_none_or(|(c, _)| cost < *c) {
             let mut route = vec![link];
             route.extend(rest);

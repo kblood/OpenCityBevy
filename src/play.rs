@@ -868,10 +868,10 @@ impl Play {
                     ("out", Where::Walking { from, along, .. }) => lives.place(*from).kind == oc_lives::Kind::Home && *along <= 2.5,
                     _ => false,
                 };
-                match visit::nearest_where(&mut r, centre, 60.0, day, hour, want) {
+                match visit::nearest_where(&mut r, centre, visit::RING, day, hour, want) {
                     Some(n) => n,
                     None if t >= 120.0 => {
-                        println!("play: nobody for `resident {verb}` within 60 m in two minutes");
+                        println!("play: nobody for `resident {verb}` within the ring in two minutes");
                         return Some(true);
                     }
                     None => return None,

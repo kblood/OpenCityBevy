@@ -7,7 +7,7 @@ films off
 new-game
 wait 2
 weather clear
-hour 8
+hour 7.5
 place 70 8.5 0
 wait 3
 resident out 10
