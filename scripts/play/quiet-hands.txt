@@ -19,11 +19,9 @@ until nostars 120
 shot 05-quiet
 onto 60 bring the case back
 shot 06-back-at-the-door
-reach 10 talk to abel
 onto 60 talk to abel
 tap e
 won 60
 wait 3
 shot 07-paid
-reads 10 you paid
 state

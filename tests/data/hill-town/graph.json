@@ -1,0 +1,842 @@
+{
+  "lanes": [
+    {
+      "id": "road:0",
+      "kind": "lane",
+      "from": "road:0:start",
+      "to": "road:0:end",
+      "path": [
+        {
+          "x": -187.0,
+          "z": -200.0,
+          "y": 0.0
+        },
+        {
+          "x": 187.0,
+          "z": -200.0,
+          "y": 0.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "road:1",
+      "kind": "lane",
+      "from": "road:1:start",
+      "to": "road:1:end",
+      "path": [
+        {
+          "x": 200.0,
+          "z": -187.0,
+          "y": 0.0
+        },
+        {
+          "x": 200.0,
+          "z": 187.0,
+          "y": 0.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "road:2",
+      "kind": "lane",
+      "from": "road:2:start",
+      "to": "road:2:end",
+      "path": [
+        {
+          "x": 187.0,
+          "z": 200.0,
+          "y": 0.0
+        },
+        {
+          "x": -187.0,
+          "z": 200.0,
+          "y": 0.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "road:3",
+      "kind": "lane",
+      "from": "road:3:start",
+      "to": "road:3:end",
+      "path": [
+        {
+          "x": -200.0,
+          "z": 187.0,
+          "y": 0.0
+        },
+        {
+          "x": -200.0,
+          "z": -187.0,
+          "y": 0.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "road:turn:0",
+      "kind": "connector",
+      "from": "road:3:end",
+      "to": "road:0:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "road:turn:1",
+      "kind": "connector",
+      "from": "road:0:end",
+      "to": "road:1:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "road:turn:2",
+      "kind": "connector",
+      "from": "road:1:end",
+      "to": "road:2:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "road:turn:3",
+      "kind": "connector",
+      "from": "road:2:end",
+      "to": "road:3:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:0",
+      "kind": "lane",
+      "from": "bridge:0:start",
+      "to": "bridge:0:end",
+      "path": [
+        {
+          "x": -287.0,
+          "z": -100.0,
+          "y": 6.0
+        },
+        {
+          "x": 287.0,
+          "z": -100.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:1",
+      "kind": "lane",
+      "from": "bridge:1:start",
+      "to": "bridge:1:end",
+      "path": [
+        {
+          "x": 300.0,
+          "z": -87.0,
+          "y": 6.0
+        },
+        {
+          "x": 300.0,
+          "z": 87.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:2",
+      "kind": "lane",
+      "from": "bridge:2:start",
+      "to": "bridge:2:end",
+      "path": [
+        {
+          "x": 287.0,
+          "z": 100.0,
+          "y": 6.0
+        },
+        {
+          "x": -287.0,
+          "z": 100.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:3",
+      "kind": "lane",
+      "from": "bridge:3:start",
+      "to": "bridge:3:end",
+      "path": [
+        {
+          "x": -300.0,
+          "z": 87.0,
+          "y": 6.0
+        },
+        {
+          "x": -300.0,
+          "z": -87.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:turn:0",
+      "kind": "connector",
+      "from": "bridge:3:end",
+      "to": "bridge:0:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:turn:1",
+      "kind": "connector",
+      "from": "bridge:0:end",
+      "to": "bridge:1:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:turn:2",
+      "kind": "connector",
+      "from": "bridge:1:end",
+      "to": "bridge:2:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "bridge:turn:3",
+      "kind": "connector",
+      "from": "bridge:2:end",
+      "to": "bridge:3:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:0",
+      "kind": "lane",
+      "from": "hill:0:start",
+      "to": "hill:0:end",
+      "path": [
+        {
+          "x": -587.0,
+          "z": -100.0,
+          "y": 1.04
+        },
+        {
+          "x": -413.0,
+          "z": -100.0,
+          "y": 14.96
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:1",
+      "kind": "lane",
+      "from": "hill:1:start",
+      "to": "hill:1:end",
+      "path": [
+        {
+          "x": -400.0,
+          "z": -87.0,
+          "y": 16.0
+        },
+        {
+          "x": -400.0,
+          "z": 87.0,
+          "y": 16.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:2",
+      "kind": "lane",
+      "from": "hill:2:start",
+      "to": "hill:2:end",
+      "path": [
+        {
+          "x": -413.0,
+          "z": 100.0,
+          "y": 14.96
+        },
+        {
+          "x": -587.0,
+          "z": 100.0,
+          "y": 1.04
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:3",
+      "kind": "lane",
+      "from": "hill:3:start",
+      "to": "hill:3:end",
+      "path": [
+        {
+          "x": -600.0,
+          "z": 87.0,
+          "y": 0.0
+        },
+        {
+          "x": -600.0,
+          "z": -87.0,
+          "y": 0.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:turn:0",
+      "kind": "connector",
+      "from": "hill:3:end",
+      "to": "hill:0:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:turn:1",
+      "kind": "connector",
+      "from": "hill:0:end",
+      "to": "hill:1:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:turn:2",
+      "kind": "connector",
+      "from": "hill:1:end",
+      "to": "hill:2:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "hill:turn:3",
+      "kind": "connector",
+      "from": "hill:2:end",
+      "to": "hill:3:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:0",
+      "kind": "lane",
+      "from": "lake:0:start",
+      "to": "lake:0:end",
+      "path": [
+        {
+          "x": 413.0,
+          "z": -100.0,
+          "y": 6.0
+        },
+        {
+          "x": 587.0,
+          "z": -100.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:1",
+      "kind": "lane",
+      "from": "lake:1:start",
+      "to": "lake:1:end",
+      "path": [
+        {
+          "x": 600.0,
+          "z": -87.0,
+          "y": 6.0
+        },
+        {
+          "x": 600.0,
+          "z": 87.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:2",
+      "kind": "lane",
+      "from": "lake:2:start",
+      "to": "lake:2:end",
+      "path": [
+        {
+          "x": 587.0,
+          "z": 100.0,
+          "y": 6.0
+        },
+        {
+          "x": 413.0,
+          "z": 100.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:3",
+      "kind": "lane",
+      "from": "lake:3:start",
+      "to": "lake:3:end",
+      "path": [
+        {
+          "x": 400.0,
+          "z": 87.0,
+          "y": 6.0
+        },
+        {
+          "x": 400.0,
+          "z": -87.0,
+          "y": 6.0
+        }
+      ],
+      "speedLimit": 11.2,
+      "class": "local",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:turn:0",
+      "kind": "connector",
+      "from": "lake:3:end",
+      "to": "lake:0:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:turn:1",
+      "kind": "connector",
+      "from": "lake:0:end",
+      "to": "lake:1:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:turn:2",
+      "kind": "connector",
+      "from": "lake:1:end",
+      "to": "lake:2:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    },
+    {
+      "id": "lake:turn:3",
+      "kind": "connector",
+      "from": "lake:2:end",
+      "to": "lake:3:start",
+      "path": [],
+      "speedLimit": 11.2,
+      "class": "",
+      "link": "",
+      "laneIndex": 0,
+      "district": "",
+      "turn": "straight",
+      "uTurn": false,
+      "laneShift": 0,
+      "control": null
+    }
+  ],
+  "intersections": [
+    {
+      "id": "road:j:0",
+      "x": -200.0,
+      "z": -200.0,
+      "incoming": [
+        "road:3"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "road:j:1",
+      "x": 200.0,
+      "z": -200.0,
+      "incoming": [
+        "road:0"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "road:j:2",
+      "x": 200.0,
+      "z": 200.0,
+      "incoming": [
+        "road:1"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "road:j:3",
+      "x": -200.0,
+      "z": 200.0,
+      "incoming": [
+        "road:2"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "bridge:j:0",
+      "x": -300.0,
+      "z": -100.0,
+      "incoming": [
+        "bridge:3"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "bridge:j:1",
+      "x": 300.0,
+      "z": -100.0,
+      "incoming": [
+        "bridge:0"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "bridge:j:2",
+      "x": 300.0,
+      "z": 100.0,
+      "incoming": [
+        "bridge:1"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "bridge:j:3",
+      "x": -300.0,
+      "z": 100.0,
+      "incoming": [
+        "bridge:2"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "hill:j:0",
+      "x": -600.0,
+      "z": -100.0,
+      "incoming": [
+        "hill:3"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "hill:j:1",
+      "x": -400.0,
+      "z": -100.0,
+      "incoming": [
+        "hill:0"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "hill:j:2",
+      "x": -400.0,
+      "z": 100.0,
+      "incoming": [
+        "hill:1"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "hill:j:3",
+      "x": -600.0,
+      "z": 100.0,
+      "incoming": [
+        "hill:2"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "lake:j:0",
+      "x": 400.0,
+      "z": -100.0,
+      "incoming": [
+        "lake:3"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "lake:j:1",
+      "x": 600.0,
+      "z": -100.0,
+      "incoming": [
+        "lake:0"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "lake:j:2",
+      "x": 600.0,
+      "z": 100.0,
+      "incoming": [
+        "lake:1"
+      ],
+      "mode": "yield"
+    },
+    {
+      "id": "lake:j:3",
+      "x": 400.0,
+      "z": 100.0,
+      "incoming": [
+        "lake:2"
+      ],
+      "mode": "yield"
+    }
+  ],
+  "walk": {
+    "nodes": [],
+    "edges": []
+  }
+}

@@ -1,7 +1,7 @@
 //! A sequence set up in the city: every place is known, and any second of it can be asked for.
 
 use crate::{
-    scene::{Camera, Card, Does, Ease, Face, Kind, Place, Role, Scene, Shot, line_seconds},
+    scene::{Camera, Card, Does, Ease, Face, Framing, Kind, Place, Role, Scene, Shot, line_seconds},
     track::{Pace, Track, turn, yaw},
 };
 use glam::{Vec2, Vec3, Vec3Swizzles};
@@ -41,6 +41,9 @@ pub struct Pose {
     pub lights: bool,
     pub siren: bool,
     pub blinker: i8,
+    /// Where they look now, and after how many seconds the head turns to it: the one who speaks looks at the one spoken to,
+    /// and the others look at the speaker, each a little later than the one before.
+    pub glance: Option<(Vec3, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +127,7 @@ impl Going {
             lights: self.lights,
             siren: self.siren,
             blinker: self.blinker,
+            glance: None,
         };
         let wanted = match self.face {
             Facing::Way => None,
@@ -245,6 +249,12 @@ impl Film {
         Ok((!film.cuts.is_empty()).then_some(film))
     }
 
+    /// Like [`Film::settle`], but the framed shots are placed first, once, by [`frame_by_intent`].
+    pub fn settle_in(scene: &Scene, short: bool, anchor: &dyn Fn(&str) -> Option<Vec3>, world: &World) -> Result<Option<Film>, String> {
+        let framed = frame_by_intent(scene, anchor, world)?;
+        Film::settle(&framed, short, anchor)
+    }
+
     fn cut(&self, shot: &Shot, anchor: &dyn Fn(&str) -> Option<Vec3>) -> Result<Cut, String> {
         let find = |place: &Place| -> Result<(Vec3, bool), String> {
             Ok(match place {
@@ -363,6 +373,29 @@ impl Cut {
     pub fn poses(&self, t: f32, world: &World, poses: &mut Vec<Pose>) {
         poses.clear();
         poses.extend(self.going.iter().map(|g| g.pose(&self.going, t, world)));
+        self.glances(t, poses);
+    }
+
+    /// Whoever speaks now looks at the one they speak to; the others look at the speaker, each a little later than the one before.
+    fn glances(&self, t: f32, poses: &mut [Pose]) {
+        let Some((_, text)) = self.shot.lines.iter().rfind(|(at, text)| t >= *at && t < at + line_seconds(text)) else { return };
+        let Some(name) = text.split(':').next().map(str::trim) else { return };
+        let Some(speaker) = self.shot.act.iter().position(|r| r.who.eq_ignore_ascii_case(name)) else { return };
+        let said_to = match self.going[speaker].face {
+            Facing::Role(other) => Some(other),
+            _ => (0..poses.len()).filter(|i| *i != speaker).min_by(|a, b| {
+                poses[*a].at.distance_squared(poses[speaker].at).total_cmp(&poses[*b].at.distance_squared(poses[speaker].at))
+            }),
+        };
+        let heard = poses[speaker].at;
+        poses[speaker].glance = said_to.map(|other| (poses[other].at, 0.0));
+        let mut listeners = 0;
+        for (i, pose) in poses.iter_mut().enumerate() {
+            if i != speaker {
+                pose.glance = Some((heard, 0.25 + 0.3 * listeners as f32));
+                listeners += 1;
+            }
+        }
     }
 
     /// The eye, and what it looks at.
@@ -554,6 +587,352 @@ impl Film {
     }
 }
 
+/// Where a point lands in the picture, as -1 to 1 across and up (the sides of the picture are at 1), and how far ahead it is.
+/// `None` when it is behind the camera.
+pub fn in_picture(eye: Vec3, look: Vec3, lens: f32, p: Vec3) -> Option<(f32, f32)> {
+    let forward = (look - eye).normalize_or(Vec3::NEG_Z);
+    let right = forward.cross(Vec3::Y).normalize_or(Vec3::X);
+    let up = right.cross(forward);
+    let d = p - eye;
+    let ahead = d.dot(forward);
+    if ahead <= 0.05 {
+        return None;
+    }
+    // The lens is from top to bottom; the picture is 16 to 9.
+    let half = (lens / 2.0).tan();
+    Some((d.dot(right) / ahead / (half * 16.0 / 9.0), d.dot(up) / ahead / half))
+}
+
+/// Length of a line on the horizontal, in metres.
+fn across(v: Vec3) -> f32 {
+    v.xz().length()
+}
+
+impl Film {
+    /// What would look wrong on the picture itself, each said once: somebody who speaks and is not in it, somebody who jumps,
+    /// a head cut off, somebody out of the picture, a cut that jumps less than 30 degrees on the same person, a line still
+    /// being read when its shot ends, and a card on for too short a time. Slow; for tests and checks before a film plays.
+    pub fn picture_faults(&self, world: &World) -> Vec<String> {
+        let mut faults: Vec<String> = vec![];
+        let mut say = |shot: usize, what: String| {
+            let start = format!("{} shot {shot}: {what}", self.id);
+            if !faults.contains(&start) {
+                faults.push(start);
+            }
+        };
+        let name = |cut: &Cut, i: usize| match cut.going[i].who {
+            Who::Cast(c) => self.cast[c].clone(),
+            Who::Extra(e) => format!("passer-by {e}"),
+        };
+        let mut poses = vec![];
+        for (n, cut) in self.cuts.iter().enumerate() {
+            let shot = &cut.shot;
+            // Who speaks is in the picture, or is a voice off; and what is said is read before the shot ends.
+            for (at, text) in &shot.lines {
+                let Some((speaker, _)) = text.split_once(':') else { continue };
+                let speaker = speaker.trim().to_lowercase();
+                let inside = cut.going.iter().position(|g| matches!(g.who, Who::Cast(c) if self.cast[c] == speaker));
+                match inside {
+                    None if shot.voices_off.contains(&speaker) => {}
+                    None => say(n, format!("{speaker} speaks, and is not in the picture (list them in voices_off if it is a voice off)")),
+                    Some(i) => {
+                        let (eye, look) = cut.camera(*at, world);
+                        cut.poses(*at, world, &mut poses);
+                        let pose = &poses[i];
+                        let head = pose.at + Vec3::Y * 1.5;
+                        let seen =
+                            in_picture(eye, look, self.lens_at(n, *at, world), head).is_some_and(|(x, y)| x.abs() <= 1.0 && y.abs() <= 1.0);
+                        if !seen {
+                            say(n, format!("{speaker} speaks, and is out of the picture at {at:.1} s"));
+                        }
+                    }
+                }
+                if at + line_seconds(text) > shot.seconds + 0.01 {
+                    say(n, format!("a line is still being read when the shot ends: {text}"));
+                }
+            }
+            if let Some(card) = &shot.card
+                && !card.title
+                && card.seconds < 2.0
+            {
+                say(n, format!("the card stands for {:.1} s, too short to read", card.seconds));
+            }
+            // Everybody moves as they can, and whoever is watched stays in the picture.
+            let watched = match cut.aim {
+                Aim::Role(role, _) if cut.going[role].body == Body::Person => Some(role),
+                _ => None,
+            };
+            let mut before: Option<Vec<Pose>> = None;
+            for k in 0..=(shot.seconds * 10.0) as usize {
+                let t = k as f32 * 0.1;
+                cut.poses(t, world, &mut poses);
+                if let Some(prev) = &before {
+                    for (i, (p, q)) in prev.iter().zip(&poses).enumerate() {
+                        let moved = across(q.at - p.at);
+                        if moved > 0.3 + 1.5 * across(q.velocity) * 0.1 {
+                            say(n, format!("{} jumps at {t:.1} s", name(cut, i)));
+                        }
+                    }
+                }
+                before = Some(poses.clone());
+                if let Some(role) = watched {
+                    let (eye, look) = cut.camera(t, world);
+                    let lens = self.lens_at(n, t, world);
+                    let p = poses[role].at;
+                    let who = name(cut, role);
+                    let middle = in_picture(eye, look, lens, p + Vec3::Y * 1.0);
+                    let top = in_picture(eye, look, lens, p + Vec3::Y * 1.75);
+                    let chin = in_picture(eye, look, lens, p + Vec3::Y * 1.2);
+                    if middle.is_none_or(|(x, y)| x.abs() > 1.0 || y.abs() > 1.0) {
+                        say(n, format!("{who} is out of the picture at {t:.1} s"));
+                    } else if top.is_none_or(|(_, y)| y > 1.0) || chin.is_none_or(|(_, y)| y < -1.0) {
+                        say(n, format!("{who}'s head is cut at {t:.1} s"));
+                    }
+                }
+            }
+        }
+        // The same person in two shots in a row: the camera has to move at least 30 degrees round them.
+        for (n, pair) in self.cuts.windows(2).enumerate() {
+            let (a, b) = (&pair[0], &pair[1]);
+            let (Aim::Role(ra, _), Aim::Role(rb, _)) = (a.aim, b.aim) else { continue };
+            if name(a, ra) != name(b, rb) || a.going[ra].body != Body::Person {
+                continue;
+            }
+            let (end, start) = (a.shot.seconds, 0.0);
+            let (eye_a, _) = a.camera(end, world);
+            let (eye_b, _) = b.camera(start, world);
+            let (at_a, at_b) = (a.going[ra].pose(&a.going, end, world).at, b.going[rb].pose(&b.going, start, world).at);
+            let (u, v) = ((eye_a - at_a).xz(), (eye_b - at_b).xz());
+            if u.length() < 0.05 || v.length() < 0.05 {
+                continue;
+            }
+            let angle = u.normalize().dot(v.normalize()).clamp(-1.0, 1.0).acos().to_degrees();
+            if angle < 30.0 {
+                say(n + 1, format!("a cut jumps {angle:.0} degrees round {} from shot {n}", name(b, rb)));
+            }
+        }
+        faults
+    }
+
+    /// The lens of a shot at a second of its own, in radians from top to bottom.
+    fn lens_at(&self, shot: usize, t: f32, world: &World) -> f32 {
+        let start = self.cuts[shot].start;
+        self.frame(start + t, world).lens
+    }
+}
+
+/// Framing by intent. A shot that says whom the picture is of (`frame`, `of`, `over`, `hand`, `push`)
+/// gets its camera placed here, once, into the plain `from`, `look` or `watch` and `lens` that the rest
+/// of the film already understands. Shots without `frame` are returned as they are.
+pub fn frame_by_intent(scene: &Scene, anchor: &dyn Fn(&str) -> Option<Vec3>, world: &World) -> Result<Scene, String> {
+    let mut out = scene.clone();
+    // The side of each pair of talkers that the camera has kept, so that their shots stay on one side of the line.
+    let mut sides: Vec<(String, String, f32)> = vec![];
+    for (i, shot) in scene.shots.iter().enumerate() {
+        if shot.camera.frame.is_some() {
+            let camera = place(shot, anchor, world, &mut sides).map_err(|e| format!("{}: shot {i}: {e}", scene.id))?;
+            out.shots[i].camera = camera;
+        }
+    }
+    Ok(out)
+}
+
+/// Where a role stands at the start of the shot.
+fn start_of(shot: &Shot, who: &str, anchor: &dyn Fn(&str) -> Option<Vec3>, world: &World) -> Result<Vec3, String> {
+    let role = shot.act.iter().find(|r| r.who == who).ok_or_else(|| format!("{who} is not there"))?;
+    if role.inside.is_some() {
+        return Err(format!("{who} starts in a car, and a camera cannot frame that by intent"));
+    }
+    let place = role.path.first().or(role.at.as_ref()).ok_or_else(|| format!("{who} has no place"))?;
+    Ok(match place {
+        Place::Ground([x, z]) => {
+            let p = Vec2::new(*x, *z);
+            Vec3::new(p.x, world.ground(p, 0.5, 0.2), p.y)
+        }
+        Place::Exact(p) => Vec3::from(*p),
+        Place::Named(name) => anchor(name).ok_or_else(|| format!("no place is called {name}"))?,
+    })
+}
+
+/// Horizontal turn of a direction by `radians`, counter-clockwise seen from above.
+fn swing(v: Vec2, radians: f32) -> Vec2 {
+    let (s, c) = radians.sin_cos();
+    Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
+}
+
+/// Distance from `p` to the line piece from `a` to `b`.
+fn reach(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    (a + ab * t).distance(p)
+}
+
+/// The lenses to try, from the one that is usual, and the turns round the subject, nearest first.
+const LENSES: [f32; 7] = [45.0, 40.0, 50.0, 35.0, 55.0, 30.0, 60.0];
+const SWINGS: [f32; 7] = [90.0, 60.0, 120.0, 45.0, 135.0, 30.0, 150.0];
+
+fn place(
+    shot: &Shot,
+    anchor: &dyn Fn(&str) -> Option<Vec3>,
+    world: &World,
+    sides: &mut Vec<(String, String, f32)>,
+) -> Result<Camera, String> {
+    let c = &shot.camera;
+    let frame = c.frame.ok_or("the shot is not framed")?;
+    let of = c.of.clone().ok_or("a framed shot needs of")?;
+    let fail = |why: &str| format!("no place for a {} of {of}: {why}", frame_name(frame));
+    let subject = start_of(shot, &of, anchor, world)?;
+    let (span, look_up) = frame_size(frame);
+    let target = subject + Vec3::Y * look_up;
+    let over = match &c.over {
+        Some(o) => Some(start_of(shot, o, anchor, world)?),
+        None => None,
+    };
+    let mut others: Vec<(String, Vec3)> = vec![];
+    for r in &shot.act {
+        if r.who != of && c.over.as_deref() != Some(r.who.as_str()) {
+            others.push((r.who.clone(), start_of(shot, &r.who, anchor, world)?));
+        }
+    }
+    // Without `over`, the camera keeps to one side of the line from `of` to the talker nearest to them.
+    let partner = match over {
+        Some(_) => None,
+        None => others.iter().min_by(|a, b| a.1.xz().distance(subject.xz()).total_cmp(&b.1.xz().distance(subject.xz()))).cloned(),
+    };
+    let base = match (over, &partner) {
+        (Some(o), _) => (o - subject).xz(),
+        (None, Some((_, q))) => (*q - subject).xz(),
+        _ => Vec2::X,
+    }
+    .normalize_or(Vec2::X);
+    let left = Vec2::new(base.y, -base.x);
+    let lenses: Vec<f32> = match c.lens {
+        Some(l) => vec![l],
+        None => LENSES.to_vec(),
+    };
+    let push = c.push.as_deref();
+    // Each camera place a shot would use: one for a still, two for a slow push (wide first, then close, or back).
+    let check = |eye: Vec3, lens: f32| -> Result<(), String> {
+        if world.slide(eye.xz(), LENS_ROOM, eye.y - 0.3, eye.y + 0.3).1.is_some() {
+            return Err("the camera would stand in a wall".into());
+        }
+        if !sees(eye, target, 0.4, world) {
+            return Err("a wall is in the way of the picture".into());
+        }
+        match in_picture(eye, target, lens.to_radians(), target) {
+            Some((x, y)) if x.abs() <= 0.8 && y.abs() <= 0.8 => {}
+            _ => return Err(format!("{of} is out of the picture")),
+        }
+        for (who, q) in &others {
+            if reach(*q, eye, target) < 0.45 {
+                return Err(format!("{who} is in the way of the picture"));
+            }
+            if q.distance(eye) < 0.9 {
+                return Err(format!("{who} stands too close to the camera"));
+            }
+        }
+        Ok(())
+    };
+    let ends = |eye: Vec3| -> Vec<Vec3> {
+        let near = subject + (eye - subject) * 0.85;
+        let far = subject + (eye - subject) * 1.15;
+        match push {
+            Some("in") => vec![far, near],
+            Some("out") => vec![near, far],
+            _ => vec![eye],
+        }
+    };
+    let mut why = String::from("no place was found");
+    let mut found: Option<(Vec<Vec3>, f32)> = None;
+    'search: for lens in lenses {
+        let rad = lens.to_radians();
+        let candidates: Vec<Vec3> = match over {
+            Some(o) => {
+                // Over the shoulder: just behind `over`, looking at `of`.
+                let away = (o - subject).xz().normalize_or(Vec2::X);
+                vec![Vec3::new(o.x + away.x * 0.9, o.y + 1.5, o.z + away.y * 0.9)]
+            }
+            None => {
+                let d = span / (2.0 * (rad / 2.0).tan());
+                let mut out = vec![];
+                for deg in SWINGS {
+                    for s in [1.0, -1.0] {
+                        let dir = swing(base, s * deg.to_radians());
+                        if let Some(hand) = c.hand.as_deref() {
+                            let side = dir.dot(left);
+                            if (hand == "left") != (side > 0.0) || side.abs() < 1e-3 {
+                                continue;
+                            }
+                        }
+                        out.push(Vec3::new(subject.x + dir.x * d, target.y, subject.z + dir.y * d));
+                    }
+                }
+                out
+            }
+        };
+        for eye in candidates {
+            if over.is_some() && eye.distance(target) * 2.0 * (rad / 2.0).tan() < span {
+                why = format!("the lens cannot take in {span} metres of {of}");
+                continue;
+            }
+            let places = ends(eye);
+            if let Err(e) = places.iter().try_for_each(|p| check(*p, lens)) {
+                why = e;
+                continue;
+            }
+            if let Some((a, b)) = partner.as_ref().map(|(name, q)| (name.clone(), *q)) {
+                // The camera stays on one side of the line between the two talkers.
+                let (pair, pa, pb) = if of < a { ((of.clone(), a.clone()), subject, b) } else { ((a.clone(), of.clone()), b, subject) };
+                let side = (pb - pa).xz().perp_dot(eye.xz() - pa.xz()).signum();
+                if let Some(kept) = sides.iter().find(|(x, y, _)| *x == pair.0 && *y == pair.1) {
+                    if kept.2 != side {
+                        why = format!("the camera would cross the line between {} and {}", pair.0, pair.1);
+                        continue;
+                    }
+                } else {
+                    sides.push((pair.0, pair.1, side));
+                }
+            }
+            found = Some((places, lens));
+            break 'search;
+        }
+    }
+    let (places, lens) = found.ok_or_else(|| fail(&why))?;
+    let mut camera = c.clone();
+    camera.from = Some(places[0]);
+    camera.to = places.get(1).copied();
+    camera.lens = Some(lens);
+    if shot.act.iter().any(|r| r.who == of && (r.path.len() + usize::from(r.at.is_some()) > 1)) {
+        // A walker: the camera holds its place and keeps the walker in its eye.
+        camera.watch = Some(of);
+        camera.look = None;
+        camera.rise = Some(look_up);
+    } else {
+        camera.look = Some(target);
+        camera.watch = None;
+    }
+    Ok(camera)
+}
+
+fn frame_name(frame: Framing) -> &'static str {
+    match frame {
+        Framing::Wide => "wide",
+        Framing::Full => "full",
+        Framing::Medium => "medium",
+        Framing::Close => "close",
+    }
+}
+
+/// How tall the picture is at the subject, and where the eye looks on them, in metres above the ground.
+fn frame_size(frame: Framing) -> (f32, f32) {
+    match frame {
+        Framing::Wide => (6.0, 1.0),
+        Framing::Full => (2.4, 0.9),
+        Framing::Medium => (1.7, 1.2),
+        Framing::Close => (0.9, 1.35),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -610,6 +989,23 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_checks_find_a_jump_cut_and_a_head_cut() {
+        let world = World::default();
+        let jump = r##"{ "id": "t", "cast": { "remy": "you" }, "shots": [
+            { "seconds": 3, "camera": { "from": [0, 2, 12], "watch": "remy" }, "act": [{ "who": "remy", "at": [0, 0] }] },
+            { "seconds": 3, "camera": { "from": [0.5, 2, 12], "watch": "remy" }, "act": [{ "who": "remy", "at": [0, 0] }] } ] }"##;
+        let film = Film::settle(&Scene::read(jump).unwrap(), false, &|_| None).unwrap().unwrap();
+        let faults = film.picture_faults(&world);
+        assert!(faults.iter().any(|f| f.contains("jumps") && f.contains("remy")), "{faults:?}");
+        // At the chest, a metre off: the chest is in the picture and the top of the head is not.
+        let close = r##"{ "id": "t", "cast": { "remy": "you" }, "shots": [
+            { "seconds": 3, "camera": { "from": [0, 1.0, 1.0], "watch": "remy", "rise": 0.9 }, "act": [{ "who": "remy", "at": [0, 0] }] } ] }"##;
+        let film = Film::settle(&Scene::read(close).unwrap(), false, &|_| None).unwrap().unwrap();
+        let faults = film.picture_faults(&world);
+        assert!(faults.iter().any(|f| f.contains("head is cut")), "{faults:?}");
+    }
+
+    #[test]
     fn what_would_look_wrong_is_found() {
         let film = film(false);
         assert_eq!(film.faults(&World::default()), Vec::<String>::new());
@@ -623,5 +1019,69 @@ mod tests {
             let faults = film.faults(&world);
             assert!(faults.iter().any(|f| f.contains(says)), "{says}: {faults:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod framing_tests {
+    use super::*;
+
+    const TALK: &str = r##"{ "id": "t", "cast": { "remy": "you", "tess": { "seed": 4 } }, "shots": [
+        { "seconds": 4, "camera": { "frame": "medium", "of": "remy" }, "act": [
+            { "who": "remy", "at": [0, 0] }, { "who": "tess", "at": [3, 0], "face": "remy", "does": "talk" } ] },
+        { "seconds": 4, "camera": { "frame": "close", "of": "tess" }, "act": [
+            { "who": "remy", "at": [0, 0] }, { "who": "tess", "at": [3, 0], "face": "remy", "does": "talk" } ] } ] }"##;
+
+    #[test]
+    fn a_framed_shot_is_placed_once_with_its_subject_in_the_picture() {
+        let world = World::default();
+        let film = Film::settle_in(&Scene::read(TALK).unwrap(), false, &|_| None, &world).unwrap().unwrap();
+        for (i, cut) in film.cuts.iter().enumerate() {
+            let c = &cut.shot.camera;
+            let (eye, look) = (c.from.expect("placed"), c.look.expect("looks at a place"));
+            let who = if i == 0 { Vec3::ZERO } else { Vec3::new(3.0, 0.0, 0.0) };
+            let at = in_picture(eye, look, c.lens.unwrap().to_radians(), who + Vec3::Y * 1.2);
+            assert!(matches!(at, Some((x, y)) if x.abs() <= 0.8 && y.abs() <= 0.8), "shot {i}: {at:?}");
+        }
+    }
+
+    #[test]
+    fn the_camera_keeps_one_side_of_the_line_between_two_talkers() {
+        let world = World::default();
+        let film = Film::settle_in(&Scene::read(TALK).unwrap(), false, &|_| None, &world).unwrap().unwrap();
+        let side = |cut: &Cut| {
+            let c = &cut.shot.camera;
+            let (remy, tess, eye) = (Vec2::ZERO, Vec2::new(3.0, 0.0), c.from.unwrap().xz());
+            (tess - remy).perp_dot(eye - remy).signum()
+        };
+        assert_eq!(side(&film.cuts[0]), side(&film.cuts[1]));
+    }
+
+    #[test]
+    fn whoever_speaks_looks_at_the_one_spoken_to_and_the_others_at_the_speaker() {
+        let text = r##"{ "id": "t", "cast": { "remy": "you", "tess": { "seed": 4 }, "ola": { "seed": 5 } }, "shots": [
+            { "seconds": 4, "camera": { "from": [0, 2, 12], "watch": "remy" }, "act": [
+                { "who": "remy", "at": [0, 0], "face": "tess" }, { "who": "tess", "at": [3, 0] }, { "who": "ola", "at": [0, 3] } ],
+              "lines": [[0.5, "Remy: Hello."]] } ] }"##;
+        let film = Film::settle(&Scene::read(text).unwrap(), false, &|_| None).unwrap().unwrap();
+        let mut poses = vec![];
+        film.cuts[0].poses(1.0, &World::default(), &mut poses);
+        assert_eq!(poses[0].glance.map(|g| g.0), Some(poses[1].at), "the speaker looks at the one spoken to");
+        assert_eq!(poses[1].glance.map(|g| g.0), Some(poses[0].at), "a listener looks at the speaker");
+        assert_eq!(poses[2].glance.map(|g| g.0), Some(poses[0].at), "so does the other listener");
+        assert!(poses[1].glance.unwrap().1 < poses[2].glance.unwrap().1, "the second listener turns a little later");
+        // Nobody speaks between the lines.
+        film.cuts[0].poses(3.9, &World::default(), &mut poses);
+        assert!(poses.iter().all(|p| p.glance.is_none()));
+    }
+
+    #[test]
+    fn a_framed_shot_that_no_place_can_hold_says_so() {
+        // Over a shoulder whose owner stands on the subject, through a lens that is too narrow.
+        let text = r##"{ "id": "t", "cast": { "remy": "you", "tess": { "seed": 4 } }, "shots": [
+            { "seconds": 4, "camera": { "frame": "close", "of": "remy", "over": "tess", "lens": 8 }, "act": [
+                { "who": "remy", "at": [0, 0] }, { "who": "tess", "at": [0, 0] } ] } ] }"##;
+        let err = Film::settle_in(&Scene::read(text).unwrap(), false, &|_| None, &World::default()).unwrap_err();
+        assert!(err.contains("no place for a close of remy"), "{err}");
     }
 }

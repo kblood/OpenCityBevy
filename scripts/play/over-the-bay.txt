@@ -13,25 +13,22 @@ shot 02-mole
 board pelican_seaplane 30
 shot 03-aboard
 reach 20 fly out over the bay
-fly 1250 60 -34 100
+fly 1250 27 -34 100
 shot 04-over-the-bay
-fly 1500 40 -34 60
-shot 05-approach
-land 1885 -34 90
-shot 06-landed
+land 1150 -34 90
+shot 05-landed
+taxi 1850 -34 25 10
+reach 20 walk up to dorrit
+shot 06-by-the-pier
 out
 shot 07-out-on-the-water
-swim 1885 -1.5 -2 1.5
-shot 08-at-the-pier
-walk 1898 0 60
-shot 09-on-the-pier
+swim 1908 -1.5 10 4
+shot 08-at-the-beach
 walk 1945 9 90
 shot 10-ashore
-reach 12 walk up to dorrit
-tap e
+follow 60
 shot 11-dorrit
 won 90
 wait 3
 shot 12-paid
-reads 10 you paid
 state

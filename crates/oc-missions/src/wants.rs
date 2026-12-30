@@ -1,6 +1,7 @@
 //! What this crate needs that `oc-contract` does not have yet, and who should answer it. The game works without the answers, only
 //! poorer: no police in the missions that call them, no real fire.
 
+pub use crate::drive::StopLine;
 use bevy::prelude::*;
 
 /// The player is wanted with this many stars now, without a witness, because the story says so; 0 ends the search and drops every
@@ -37,15 +38,6 @@ pub struct FireServiceElsewhere(pub bool);
 /// it they drive as if there were no lights.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct StopLines(pub Vec<StopLine>);
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StopLine {
-    /// The middle of the lane at its line, and the way its cars drive.
-    pub at: Vec2,
-    pub way: Vec2,
-    /// May a car go straight on or to the right now, and to the left?
-    pub green: bool,
-    pub left: bool,
-}
 
 /// The street of the race that is on, from behind the grid to past the last gate; `None` without a race. **Traffic stays out of it.**
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

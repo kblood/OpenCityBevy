@@ -1,0 +1,39 @@
+# A save made in the town across the bay, on foot and with a car parked there, comes back where it was made. The money tells that it was
+# loaded, and `state` tells the place: about 2380, 15 before and after, though the player was put down in Port Wren in between.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+place 2380 15 180
+wait 2
+state
+shot 01-in-larkhaven
+purse 350
+tap escape
+page 3 paused
+choose save game
+reads 3 Slot 1
+page 1 none
+choose slot 1
+wait 0.3
+tap enter
+reads 5 Game saved
+page 3 none
+cash 1000
+place 8 40 0
+wait 2
+state
+shot 02-in-port-wren
+tap escape
+page 3 paused
+choose load game
+page 3 load game
+choose slot 1
+reads 3 press again
+tap enter
+reads 8 Loaded
+page 3 none
+purse 350
+wait 2
+state
+shot 03-back-in-larkhaven

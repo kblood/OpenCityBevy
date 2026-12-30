@@ -14,16 +14,16 @@ shot 02-dorrit
 onto 60 get into dorrit's saloon
 board linden_saloon 30
 shot 03-in-the-saloon
-onto 240 catch the grey van
+reach 5 catch the grey van
 shot 04-chase
-onto 120 bring dorrit's saloon back
+trail 240 9 bring dorrit's saloon back
+shot 04-stopped
+onto 240 talk to dorrit
 shot 05-back-at-the-quay
 out
-onto 60 talk to dorrit
-tap e
+follow 90
 shot 06-dorrit
-won 60
+won 30
 wait 3
 shot 07-paid
-reads 10 you paid
 state

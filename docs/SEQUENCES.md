@@ -43,8 +43,11 @@ From **code**, in any system, with the messages of `oc_scenes::wants`:
 
 `Pressed::focus` is `Paused` for as long, as in the pause menu, so no system needs to know about sequences.
 
-In a **play script**: `films on` (they are off in every automatic run), `film the-napkin` plays one, `hold space 0.7` skips it,
-`until film 10` waits until one has begun and `until nofilm 90` until it is over, `new-game` begins as from the title page. See
+In a **play script**: `films on` (they are off in every automatic run), `film the-napkin` plays one, `film the-napkin 12` begins
+it at its twelfth second (the cast, camera, light and music are as they are then; the first shot is not played), `hold space 0.7`
+skips it, `until film 10` waits until one has begun and `until nofilm 90` until it is over, `new-game` begins as from the title
+page. `film-stills the-napkin` writes one picture from the middle of every shot as `the-napkin-<shot>.png` (shots counted from 0 in
+the file), silent and without the rest of the film, so a whole film can be looked through in about a minute. See
 `scripts/play/intro.txt`.
 
 ## Skipping, and the setting
@@ -106,6 +109,15 @@ Only the last shot can have it. In that shot the game's own people and cars are 
 so nobody of them belongs in its `act`; and it needs the game's own light, so give it no `hour` and no `weather`. A sequence that
 plays at another hour ends with a fade instead.
 
+**Framing by intent** (the way to write a talk). Say whom the picture is of instead of where the camera stands: `"camera": { "frame": "wide", "of": "pax" }`.
+`frame` is `wide` (about six metres of picture), `full` (a whole person), `medium` (waist up) or `close` (head and shoulders); `of` is
+the one the picture is of, and `over` (optional) is the one whose shoulder the camera looks past; `hand: "left"` or `"right"` puts the
+camera on that side of `of` as they face the other talker; `push: "in"` or `"out"` is a slow move. Give no `from`, `path`, `orbit`,
+`follow`, `look` or `watch` with it. The camera is placed once, when the film begins, and keeps to one side of the line between two
+talkers across their shots. Somebody who walks is kept in the eye by the camera, but it is placed by where they START: for a talk whose speaker first comes walking from afar, set `from` and `look` by hand (as in act one). If no place works, the sequence says which frame of
+whom failed and why. Recipe: write the talk as shots with `frame` and `of`, then run the sequence test (`cargo test -p opencity-bevy
+--test scenes`); it reports any picture that loses its speaker, cuts a head or jumps.
+
 **Who does what** (`act`). Only who is named here is in the shot. `at` or `path`; `speed` in m/s along the path, or without it the
 whole shot long; `from` seconds when they set off, negative when they are already on their way; `stops` and `starts`: a car brakes at
 the end or pulls away at the beginning; `face`: degrees (0 south, 90 east) or somebody; `does`: `talk`, `phone`, `sit`, `hands_up`,
@@ -120,6 +132,40 @@ sequence's own, on lanes and pavements near the picture; they keep clear of the 
 **Rules the tests keep.** A line has at most 84 letters and a shot's lines fit into it; a sequence has at most 10 of them. The
 camera is never inside anything solid, a tree or somebody. Everybody watched can be seen most of the time. Every name exists. A
 short one lasts 10 to 25 seconds, an act or an ending up to 45, the intro 60 to 90. Each has at least one shot marked `short`. A cast has at most 24, a crowd at most 20 cars and 28 people.
+
+## Run-time framing (`oc-scenes::live`)
+
+For living people no film placed. Plain rules, no world types: the solid test is a closure, so the rules run on made-up scenes.
+
+**Input**
+- `people: &[Option<Person>]`: `Person { at: Vec3 (feet), height: f32, yaw: f32 (radians, facing) }`; `None` = not here (walked off, through a door).
+- `talk: Option<Talk>`: `Talk { speaker: usize, to: Option<usize>, mid_line: bool, pause: bool }`. `mid_line`: a line is playing (no cut mid-word); `pause`: the speaker is between sentences, where a cut may come even in a line.
+- `solid: &dyn Fn(Vec3) -> bool` (`true` = blocked).
+- `dt: f32` seconds since the last step.
+
+**Output**
+- `Director::step(...) -> Result<bool, String>`: `Ok(true)` when the shot was replaced, `Ok(false)` when held or followed, `Err` with the first rule that stopped every candidate. The shot is `Director.shot: Option<Shot>` (`pick`, `eye`, `look`, `fov` in degrees, `offset`, `side`); `Director.cuts` counts placements.
+- `place(people, &Pick, solid, prefer_side) -> Result<Shot, String>`, `track(&Shot, people, solid, dt) -> Option<Shot>`, `check(people, &Shot, solid) -> Result<(), String>`, `options(people, talk) -> Vec<Pick>`.
+
+**Picks**. `options(people, talk)` lists the fallbacks: one person → `Medium`, then `Wide`; two present with a talk → `Two` (if ≤ 6 m apart), `Over`, `Medium` of the speaker; three or more → `Wide` of all. The director chooses what to show at events only (a change of people, a change of speaker, a timer):
+- **Opening** (new talk, or someone came or went): an establishing `Two` (pair ≤ 6 m) or `Wide`; one person → `Medium`.
+- **On each line** (a new speaker, then every 3 s): one of `Over` (the speaker over the listener's shoulder), `Close` on the speaker, `Medium` of the speaker, never the shot already on screen.
+- **Long line** (4 s into it, once per line): `Close` on the listener, for 2 s, then back to the speaker.
+- **Three or more**: `Wide` of all.
+
+Choices come from a seeded generator (`Director::with_seed`): one scene and one seed give one film (tested).
+
+**Rules** (`check`): the lens needs 0.25 m clear on every side (a wall right behind fails); no solid on the sight line; each subject inside the frame (|x|, |y| ≤ 0.8); nobody who is not a subject within 0.9 m of the lens or 0.45 m of the sight line.
+
+**Cut timing**: a voluntary cut waits for `CUT_AFTER` = 2.5 s since the last cut, and never lands mid-word (`mid_line` without `pause`). A shot that no longer fits (a subject gone, a stranger in the way) is replaced at once, even mid-line. The same place is never shown twice in a row. A ten-line talk test checks at least three kinds of shot, both faces, the opening two-shot and no rule broken at any step.
+
+**Following**: the same pick with subjects moved → `track` eases the eye toward subject + the stored offset (`FOLLOW_RATE` 2.0 per second), refusing any move through a solid or into a broken rule; if it refuses, the director places again (a forced cut).
+
+**In the game**: `live-film <seconds>` (play step) runs the director for that long on the nearest pair who talk (`Street.pair`, chat's overheard pair), else the nearest walker, with the city's real solids (`Town.solids`). It writes the scenes' picture from the shot. A debug look for judging pictures, not a film. Cast: `oc_contract::Person` within 20 m of the player.
+
+**Glances** (chat and errands, `src/join/chat.rs` `glances`): whoever listens to the player (the chat stranger, or the errand's person from `oc_errands::wants::Talking`) looks at the player; two who talk look at each other, the second with lag 0.3 s. Only the glances this makes are taken off again. Films keep their own.
+
+**The mouth: not built.** It is a static plate in the figure's shape (`oc-figures/src/body.rs`, the `mouth` plate). Figures are drawn each frame from shared shapes (`Figure::draw`), so an open mouth needs a jaw part in those shapes, and for a near speaker one quad per frame at the head bone scaled by the openness. That is a few hours with the batch format and a picture check, so it waits.
 
 ## The list
 
