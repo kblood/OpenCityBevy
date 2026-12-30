@@ -7,7 +7,8 @@ use crate::join::rooms::Rooms;
 use bevy::prelude::*;
 use oc_bodywork::{BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Person, Phase, PlaySound, Player, Role, Seated, Town, Unstarted, Vehicle};
+use crate::join::laundry_road::{flat, walk_to};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role, Seated, Town, Unstarted, Vehicle, Walk};
 use oc_figures::wants::Glance;
 use oc_economy::backroom::BACKS;
 use oc_hacking::{
@@ -41,6 +42,14 @@ const HORN: &str = "horn_high";
 const LOOK: f64 = 4.0;
 const LOOKS_UP_FROM: f32 = 14.0;
 const LAMP_HEIGHT: f32 = 6.0;
+/// The horn: passers-by within `HEARS_FROM` of the car turn to it; its owner is the nearest passer-by within `OWNER_FROM`, who walks out
+/// after `COMES_OUT` seconds, stands beside the car for `LOOK` seconds, and walks back to where they were. While they walk they are
+/// `WALKER`'s, so the crowd leaves them alone; `Release` gives them back to the crowd. The horn sample plays on: nothing can stop it yet.
+const HEARS_FROM: f32 = 25.0;
+const OWNER_FROM: f32 = 60.0;
+const COMES_OUT: f64 = 2.0;
+const WALKER: &str = "hacking";
+const CROWD: &str = "people";
 
 /// The first target ids of the street, by kind. Places use 1 to 99; each car takes eight ids (one for each of its acts).
 const LAMPS: u32 = 1 << 19;
@@ -53,6 +62,41 @@ const ENGINE: u32 = 1;
 const LURE: u32 = 2;
 const BOOTED: u32 = 3;
 const STOP: u32 = 4;
+
+/// A car's horn was sounded by a hack, at `at`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Honk {
+    pub car: Entity,
+    pub at: Vec3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stage {
+    Out,
+    ToCar,
+    Look,
+    Back,
+}
+
+/// The owner of a hacked car's horn, on the way out, and where they stand and go back to.
+#[derive(Clone, Copy, Debug)]
+struct Walker {
+    owner: Entity,
+    car: Vec2,
+    stop: Vec2,
+    home: Vec2,
+    stage: Stage,
+    until: f64,
+}
+
+/// The horn's owner, while one walks out. Nobody else is walking out at once.
+#[derive(Resource, Default)]
+pub struct Honking(Option<Walker>);
+
+/// The point an owner stops at: beside the car, on the side they come from.
+pub fn beside(car: Vec2, owner: Vec2) -> Vec2 {
+    car + (owner - car).normalize_or_zero() * 1.5
+}
 
 /// The glances that the hacks have put on passers-by, and the time at which each is taken away again.
 #[derive(Resource, Default)]
@@ -94,7 +138,7 @@ pub fn dark(blackout: &Blackout, at: Vec2) -> bool {
 pub struct HackingGlue;
 impl Plugin for HackingGlue {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Blackout>().add_systems(
+        app.init_resource::<Blackout>().add_message::<Honk>().init_resource::<Honking>().add_systems(
             Update,
             (
                 row,
@@ -104,6 +148,7 @@ impl Plugin for HackingGlue {
                 effects.after(oc_hacking::plugin::serve),
                 lamps_out.after(effects),
                 look_up.after(effects),
+                honk.after(effects),
             ),
         )
         .init_resource::<Glances>()
@@ -253,6 +298,7 @@ fn effects(
     mut waits: MessageWriter<WaitThere>,
     mut panels: MessageWriter<OpenPanel>,
     mut sounds: MessageWriter<PlaySound>,
+    mut honks: MessageWriter<Honk>,
 ) {
     for d in done.read() {
         let at = Vec2::new(d.at.x, d.at.z);
@@ -279,6 +325,9 @@ fn effects(
             }
             (Kind::CarLure, Act::Lure) => {
                 sounds.write(PlaySound { name: HORN.into(), at: Some(d.at), volume: 0.9, pitch: 1.0 });
+                if let Some(car) = car {
+                    honks.write(Honk { car, at: d.at });
+                }
             }
             (Kind::CarBoot, Act::OpenBoot) => {
                 let Some(car) = car else { continue };
@@ -328,6 +377,88 @@ fn look_up(
         }
     }
     glances.seen = blackout.0.len();
+}
+
+/// A hacked car's horn: passers-by turn to the car, and its owner, if one is near, walks out to it, looks, and walks back.
+fn honk(
+    mut honks: MessageReader<Honk>,
+    mut honking: ResMut<Honking>,
+    mut glances: ResMut<Glances>,
+    clock: Res<Clock>,
+    mut releases: MessageWriter<Release>,
+    mut commands: Commands,
+    mut people: Query<(Entity, &Body, &Person, &oc_contract::Act, &Owner, &mut Walk), (Without<Dead>, Without<Seated>, Without<Player>)>,
+) {
+    let now = clock.seconds;
+    let_go(&mut commands, &mut glances, now);
+    for h in honks.read() {
+        let car = flat(h.at);
+        let on_foot: Vec<(Entity, Vec2)> = people
+            .iter()
+            .filter(|(_, _, person, act, _, _)| person.role == Role::Civilian && **act == oc_contract::Act::Move)
+            .map(|(e, body, _, _, _, _)| (e, flat(body.at)))
+            .collect();
+        for e in passers(&on_foot, car, HEARS_FROM) {
+            commands.entity(e).try_insert(Glance { at: h.at + Vec3::Y * 0.6, lag: 0.3 });
+            glances.until.push((e, now + LOOK));
+        }
+        if honking.0.is_some() {
+            continue;
+        }
+        let crowd: Vec<(Entity, Vec2)> = on_foot
+            .iter()
+            .filter(|(e, at)| at.distance(car) > 3.0 && people.get(*e).is_ok_and(|(_, _, _, _, owner, _)| owner.0 == CROWD))
+            .copied()
+            .collect();
+        if let Some(&owner) = passers(&crowd, car, OWNER_FROM).first() {
+            let home = crowd.iter().find(|(e, _)| *e == owner).map_or(car, |(_, at)| *at);
+            honking.0 = Some(Walker { owner, car, stop: beside(car, home), home, stage: Stage::Out, until: now + COMES_OUT });
+            releases.write(Release { entity: owner, to: WALKER });
+        }
+    }
+
+    let Some(mut w) = honking.0 else { return };
+    let Ok((_, body, _, _, _, mut walk)) = people.get_mut(w.owner) else {
+        // Gone, dead or in a car: the crowd is not given back what is not there.
+        if commands.get_entity(w.owner).is_ok() {
+            releases.write(Release { entity: w.owner, to: CROWD });
+        }
+        honking.0 = None;
+        return;
+    };
+    let at = flat(body.at);
+    let mut done = false;
+    match w.stage {
+        Stage::Out => {
+            *walk = Walk::default();
+            if now >= w.until {
+                w.stage = Stage::ToCar;
+            }
+        }
+        Stage::ToCar => {
+            let dist = walk_to(at, w.stop, &mut walk);
+            if dist < 0.5 || at.distance(w.car) < 2.2 {
+                w.stage = Stage::Look;
+                w.until = now + LOOK;
+                *walk = Walk::default();
+                commands.entity(w.owner).try_insert(Glance { at: Vec3::new(w.car.x, 0.6, w.car.y), lag: 0.2 });
+                glances.until.push((w.owner, now + LOOK));
+            }
+        }
+        Stage::Look => {
+            *walk = Walk::default();
+            if now >= w.until {
+                w.stage = Stage::Back;
+            }
+        }
+        Stage::Back => {
+            if walk_to(at, w.home, &mut walk) < 0.5 {
+                releases.write(Release { entity: w.owner, to: CROWD });
+                done = true;
+            }
+        }
+    }
+    honking.0 = (!done).then_some(w);
 }
 
 /// The blocks that are out are kept only while the hack's lamps are off in the world.
@@ -430,6 +561,12 @@ mod tests {
         let on_foot = [(a, Vec2::new(20.0, 0.0)), (b, Vec2::new(5.0, 0.0)), (c, Vec2::new(0.0, 9.0))];
         assert_eq!(passers(&on_foot, centre, LOOKS_UP_FROM), vec![b, c]);
         assert!(passers(&on_foot, Vec2::new(100.0, 0.0), LOOKS_UP_FROM).is_empty());
+    }
+
+    #[test]
+    fn the_owner_stops_beside_the_car_on_their_own_side() {
+        assert_eq!(beside(Vec2::ZERO, Vec2::new(10.0, 0.0)), Vec2::new(1.5, 0.0));
+        assert_eq!(beside(Vec2::ZERO, Vec2::ZERO), Vec2::ZERO);
     }
 
     #[test]
