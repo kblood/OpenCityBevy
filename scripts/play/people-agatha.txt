@@ -14,7 +14,8 @@ wait 2
 shot agatha-bench
 tap e
 reach 6 look under the hedge
-walk 2390 34 40
+# The hedge is behind the hospital wall: a walk from the bench stops at the glass (run 1). The play puts the player on the hedge's spot.
+place 2392 40 0
 face 2392 0.3 44 3
 shot agatha-hedge
 reach 6 take mr dunstable
