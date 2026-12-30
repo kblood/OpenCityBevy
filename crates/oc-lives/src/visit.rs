@@ -134,16 +134,20 @@ pub fn route(lives: &Lives, streets: &Streets, at: Vec2, dest: &Place) -> Option
 
 /// The nearest resident out of doors within `radius` of `centre`, now.
 /// The nearest resident within `radius` whose walk or place `want` takes, at the day and hour.
-pub fn nearest_where(feed: &mut Residents, centre: Vec2, radius: f32, day: u32, hour: f32, want: impl Fn(&Where, &Lives) -> bool) -> Option<u32> {
+pub fn nearest_where(
+    feed: &mut Residents,
+    centre: Vec2,
+    radius: f32,
+    day: u32,
+    hour: f32,
+    want: impl Fn(&Where, &Lives) -> bool,
+) -> Option<u32> {
     let numbers = feed.near.near_point(&feed.lives, centre, radius, day, hour);
     let lives = &feed.lives;
-    numbers
-        .into_iter()
-        .filter(|n| want(&where_is(lives, &lives.resident(*n), day, hour), lives))
-        .min_by(|a, b| {
-            let at = |n: &u32| where_is(lives, &lives.resident(*n), day, hour).at().distance(centre);
-            at(a).total_cmp(&at(b))
-        })
+    numbers.into_iter().filter(|n| want(&where_is(lives, &lives.resident(*n), day, hour), lives)).min_by(|a, b| {
+        let at = |n: &u32| where_is(lives, &lives.resident(*n), day, hour).at().distance(centre);
+        at(a).total_cmp(&at(b))
+    })
 }
 
 pub fn nearest(feed: &mut Residents, centre: Vec2, radius: f32, day: u32, hour: f32) -> Option<u32> {

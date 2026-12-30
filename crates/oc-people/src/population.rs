@@ -235,11 +235,23 @@ impl Population {
                 let Some(m) = crowd.get(v.id) else { continue };
                 let hidden = eye.misses(s.solids, m.at, m.y);
                 let entry = m.entry.as_ref().map(|e| format!("{}/{} done {:?}", e.at, e.points.len(), e.done));
-                let door = v.door.map_or(String::from("none"), |(o, i)| format!("out ({:.2},{:.2}) inside ({:.2},{:.2})", o.x, o.y, i.x, i.y));
+                let door =
+                    v.door.map_or(String::from("none"), |(o, i)| format!("out ({:.2},{:.2}) inside ({:.2},{:.2})", o.x, o.y, i.x, i.y));
                 let end = streets.link(m.link).b;
                 println!(
                     "trace t{:.1} #{} at ({:.2},{:.2}) hidden {} doing {:?} entry [{}] leaving {} arrived {} door {} link {} end {:.2}m",
-                    s.now, v.number, m.at.x, m.at.y, hidden, m.doing, entry.unwrap_or_default(), v.leaving, v.arrived, door, m.link, m.at.distance(end)
+                    s.now,
+                    v.number,
+                    m.at.x,
+                    m.at.y,
+                    hidden,
+                    m.doing,
+                    entry.unwrap_or_default(),
+                    v.leaving,
+                    v.arrived,
+                    door,
+                    m.link,
+                    m.at.distance(end)
                 );
             }
         }
@@ -279,7 +291,13 @@ impl Population {
                 if self.trace {
                     println!(
                         "trace t{:.1} #{} born at ({:.2},{:.2}) hidden true leaving {} door {:?} yard {}",
-                        s.now, v.number, v.at.x, v.at.y, v.leaving, v.door, v.yard.len()
+                        s.now,
+                        v.number,
+                        v.at.x,
+                        v.at.y,
+                        v.leaving,
+                        v.door,
+                        v.yard.len()
                     );
                 }
                 births.push(Birth {

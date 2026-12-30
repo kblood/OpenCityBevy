@@ -886,7 +886,12 @@ impl Play {
         let here = where_is(lives, &lives.resident(number), day, hour);
         let at = here.at();
         if let Where::Inside { place, .. } = here {
-            println!("play: #{number} went in at {} x {:.1} z {:.1}", lives.place(place).name, lives.place(place).door.x, lives.place(place).door.y);
+            println!(
+                "play: #{number} went in at {} x {:.1} z {:.1}",
+                lives.place(place).name,
+                lives.place(place).door.x,
+                lives.place(place).door.y
+            );
             self.resident = None;
             return Some(true);
         }
@@ -900,7 +905,10 @@ impl Play {
         match verb {
             "door" => {
                 if dist < 1.2 || t >= metres {
-                    println!("play: #{number} at {:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}", dist, door.x, door.y, at.x, at.y);
+                    println!(
+                        "play: #{number} at {:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}",
+                        dist, door.x, door.y, at.x, at.y
+                    );
                     self.resident = None;
                     return Some(true);
                 }
@@ -910,7 +918,10 @@ impl Play {
                 let stand = door + (at - door).normalize_or_zero() * metres;
                 let arrived = self.walk(w, hands, stand, false, 1.0);
                 if arrived && dist <= metres + 0.5 {
-                    println!("play: #{number} walking, {dist:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}", door.x, door.y, at.x, at.y);
+                    println!(
+                        "play: #{number} walking, {dist:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}",
+                        door.x, door.y, at.x, at.y
+                    );
                     return Some(true);
                 }
                 if t >= 150.0 {
