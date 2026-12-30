@@ -69,11 +69,13 @@ pub struct WireSettings {
     pub protocol: u32,
     pub conditioner: Option<Conditioner>,
     pub memory: Option<MemoryHub>,
+    /// So many seconds a guest goes on trying before giving up: a host may be slow to open, on a slow disk.
+    pub trying: f64,
 }
 
 impl Default for WireSettings {
     fn default() -> Self {
-        Self { protocol: PROTOCOL, conditioner: None, memory: None }
+        Self { protocol: PROTOCOL, conditioner: None, memory: None, trying: 180.0 }
     }
 }
 

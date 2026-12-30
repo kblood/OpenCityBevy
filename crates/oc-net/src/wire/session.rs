@@ -20,7 +20,6 @@ const ATTEMPT: f64 = 10.0;
 /// And so long for the answer to our greeting, on a connection that is up.
 const ANSWER: f64 = 30.0;
 /// So long we try, all attempts together, before we say that there is no answer.
-const TRYING: f64 = 180.0;
 /// No more than this of a frame counts towards those times: a machine that stands still has not been kept waiting by the host.
 const COUNTED: f64 = 1.0;
 const NAME: usize = 24;
@@ -395,7 +394,7 @@ impl Session {
             (State::Down, _) => again = patience.attempt > 1.0,
         }
         if !matches!(stage, Stage::In(_)) {
-            if patience.all > TRYING {
+            if patience.all > settings.trying {
                 return Err(no_answer());
             }
             let most = if matches!(stage, Stage::Greeting) { ANSWER } else { ATTEMPT };

@@ -211,9 +211,10 @@ fn retire(
                 known.forget(entity);
             }
         } else if !playing || now - *follow.gone.get_or_insert(now) >= GONE {
-            // What a friend who has left kept stays as long as it is looked at.
+            // The cars and people a friend who has left kept stay as long as they are looked at; the friend does not.
             let left = playing && !friends.0.iter().any(|f| f.number == follow.keeper);
-            if left && bodies.get(entity).is_ok_and(|b| !unseen(b.at, view.as_deref())) {
+            let friend = person.is_some_and(|p| p.role == Role::Player);
+            if left && !friend && view.is_some() && bodies.get(entity).is_ok_and(|b| !unseen(b.at, view.as_deref())) {
                 commands.entity(entity).try_remove::<FriendName>();
                 continue;
             }

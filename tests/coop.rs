@@ -174,7 +174,10 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     let mut parked: Vec<(Entity, f32)> = world
         .query::<(Entity, &Vehicle, &Body, &Owner)>()
         .iter(world)
-        .filter(|(_, v, b, o)| v.keeper == Keeper::Civilian && v.seats[0].is_none() && b.velocity.length() < 0.1 && o.0 != "net")
+        .filter(|(_, v, b, o)| {
+            // A car, not a scooter: somebody rides along in it below.
+            v.keeper == Keeper::Civilian && v.seats[0].is_none() && b.velocity.length() < 0.1 && o.0 != "net" && b.half.x > 0.6
+        })
         .map(|(e, _, b, _)| (e, b.at.distance(here)))
         .collect();
     parked.sort_by(|a, b| a.1.total_cmp(&b.1));

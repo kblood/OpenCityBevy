@@ -206,6 +206,7 @@ fn a_full_game_and_another_version_say_why() {
 fn nobody_there() {
     let hub = MemoryHub::default();
     let mut apps = vec![app(&hub, None)];
+    apps[0].world_mut().resource_mut::<WireSettings>().trying = 15.0;
     apps[0].world_mut().write_message(Join { address: "somewhere".into(), name: "Alone".into() });
     until(&mut apps, 25.0, "giving up", |apps| !log(&apps[0]).cut.is_empty());
     assert!(log(&apps[0]).cut[0].contains("No answer"), "{:?}", log(&apps[0]).cut);
