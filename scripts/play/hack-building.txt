@@ -25,6 +25,8 @@ choose Quay Credit Bank alarm box: Alarm off
 solve
 reads 10 Done.
 shot 02-alarm-off
+# The box cools for 240 s after a hack (a level 3 alarm): the player waits at it, and the row is ready again after that.
+wait 245
 choose Quay Credit Bank alarm box: Alarm on, to draw them
 solve
 reads 10 Done.

@@ -24,8 +24,13 @@ shot 02-rang
 wait 20
 police 20
 shot 03-police-come
-reach 20 Go and tell Ivor
-onto 120 Go and tell Ivor
+# The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
+wait 3
+tap escape
+wait 1
+walk 58.5 138.5 90
+tap e
+wait 2
 tap e
 won 60
 shot 04-won

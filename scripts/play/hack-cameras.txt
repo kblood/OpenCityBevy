@@ -34,7 +34,7 @@ tap down
 solve
 reads 10 Done.
 shot 05-wiped
-tap back
+tap escape
 wait 1
 shot 06-stopped
 state
