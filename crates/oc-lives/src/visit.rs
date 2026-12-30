@@ -66,15 +66,15 @@ pub struct Arrival {
 }
 
 /// The door of a place: the game's interior door where it draws one, else the house's own wall, which is walked to and not into.
-fn door_at(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32) -> Option<(Vec2, Vec2)> {
+pub(crate) fn door_at(doors: &HashMap<u32, (Vec2, Vec2)>, lives: &Lives, id: u32) -> Option<(Vec2, Vec2)> {
     doors.get(&id).copied().or_else(|| {
         let p = lives.place(id);
         // A home's street door (see `oc_lives::entrances`): the walk ends outside it, and they go in through it.
         if let Some(e) = p.street.and_then(|i| lives.doors.get(i as usize)) {
             return Some((e.outside(), e.inside()));
         }
-        // Every home has its door on the wall where the way ends; the drawn ones are in the map above.
-        (p.facade.is_some() || p.kind == Kind::Home).then_some((p.door, p.door))
+        // A home with no door at all (no drawn one, no street door on its wall) has none: its residents are out of sight, never on the pavement.
+        p.facade.is_some().then_some((p.door, p.door))
     })
 }
 
@@ -131,6 +131,11 @@ impl Residents {
     /// The door of a place (see [`door_at`]).
     fn door(&self, id: u32) -> Option<(Vec2, Vec2)> {
         door_at(&self.doors, &self.lives, id)
+    }
+
+    /// A home with no door: nobody comes out of it or goes into it in the street.
+    fn hidden(&self, id: u32) -> bool {
+        self.lives.place(id).kind == Kind::Home && self.door(id).is_none()
     }
 
     /// The new person, if any, this call: at most one. A resident the player has never been near, with a trip out of, or home to, a
@@ -224,7 +229,7 @@ impl Residents {
     /// The visitor for a walker, if their walk is on the game's streets.
     fn visitor(&self, streets: &Streets, town: usize, n: u32, at: Vec2, from: u32, to: u32, along: f32) -> Option<Visitor> {
         let dest = self.lives.place(to);
-        if dest.town != town {
+        if dest.town != town || self.hidden(from) || self.hidden(to) {
             return None;
         }
         let seed = roll(self.lives.seed, n, salt::LOOK);
@@ -279,6 +284,9 @@ impl oc_people::population::Feed for Residents {
                 _ => None,
             }
         })?;
+        if self.hidden(next) {
+            return None;
+        }
         let dest = self.lives.place(next);
         if dest.town != town_at(at) {
             return None;

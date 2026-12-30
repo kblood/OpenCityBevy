@@ -1086,6 +1086,7 @@ mod tests {
             trees: vec![Tree { x: 5.0, z: 5.0, scale: 2.4, yaw: 0.0, species: 0, crown: 0x4f7a3a }],
             facades: vec![Facade { layer: "stucco".into(), roof: None }],
             sites: 0,
+            houses: Vec::new(),
             props: Vec::new(),
             lamps: vec![Lamp { x: 2.0, z: 38.0, bulb: [2.0, 5.34, 39.0] }],
             signal_poles: Vec::new(),

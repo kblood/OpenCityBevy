@@ -192,7 +192,7 @@ fn place((at, yaw): (Vec3, f32)) -> Transform {
 
 /// Once the residents are in the game: the street doors of the homes join the doors, which then hang and open like the others.
 fn street(mut doors: ResMut<Doors>, shared: Res<Shared>, mut done: Local<bool>) {
-    if std::mem::replace(&mut *done, true) {
+    if std::mem::replace(&mut *done, true) || !street_doors_on() {
         return;
     }
     let residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -201,6 +201,11 @@ fn street(mut doors: ResMut<Doors>, shared: Res<Shared>, mut done: Local<bool>) 
         leaf: Leaf::default(),
         solid: false,
     }));
+}
+
+/// The street doors are on unless `OPENCITY_NO_STREET_DOORS` is set: the switch for measuring what they cost (no door is hung, no knock).
+fn street_doors_on() -> bool {
+    std::env::var_os("OPENCITY_NO_STREET_DOORS").is_none()
 }
 
 /// Each door that has no entities yet gets one for each leaf (doors of one size share their mesh). Doors added later are hung then.
@@ -327,7 +332,7 @@ fn knock(
         say.write(Say { who: "Behind the door".into(), text: text.into(), seconds: 2.8, kind: Spoken::Street });
     }
     let Ok(me) = player.single() else { return };
-    if !menu.owner.is_empty() || pressed.focus != Focus::Game {
+    if !street_doors_on() || !menu.owner.is_empty() || pressed.focus != Focus::Game {
         return;
     }
     let my = Vec2::new(me.at.x, me.at.z);

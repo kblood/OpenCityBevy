@@ -84,3 +84,29 @@ hour 2
 street 2463.7 -263.9 6
 wait 2
 shot lh-0200-lowtide-front
+
+# Knock: at 1 m from a door, the prompt shows; E knocks, and an answer comes or not (one knock in four stays quiet).
+hour 17.5
+street -166.2 15.2 1.0
+wait 1
+shot pw-knock-prompt
+tap e
+wait 3
+shot pw-knock-answer
+street 2423.6 -263.9 1.0
+wait 1
+shot lh-knock-prompt
+tap e
+wait 3
+shot lh-knock-answer
+
+# Frame time at one busy corner per town, doors as the run was started (`OPENCITY_NO_STREET_DOORS=1` for the off run). Run with q.py --alone.
+street -166.2 15.2 6
+wait 2
+fast 5
+shot pw-corner-after-fast
+street 2423.6 -263.9 6
+wait 2
+fast 5
+shot lh-corner-after-fast
+

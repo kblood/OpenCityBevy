@@ -189,7 +189,7 @@ impl Door {
             all.push((centre, Vec3::new(x[1] - x[0], y[1] - y[0], t), colour, glass));
         };
         if self.is_street() && self.style == Style::Wood {
-            // A house's front door: two panels in the building's colour, a frame, a handle and a kick plate at the foot.
+            // A house's front door: two panels in the building's colour, a frame, a handle, a kick plate and a threshold at the foot.
             let panel = self.colour;
             put([0.0, w], [0.0, h], 0.05, FRAME, false);
             for y in [[0.22, 0.95], [1.1, h - 0.14]] {
@@ -197,8 +197,8 @@ impl Door {
             }
             put([0.0, w], [0.0, 0.22], 0.06, 0x8a9296, false);
             put([w - 0.12, w - 0.07], [0.95, 1.05], 0.12, HANDLE, false);
-            // A brass number plate at eye height, on the leaf's upper panel. It carries no digits.
-            put([0.1, 0.32], [h - 0.36, h - 0.2], 0.1, 0xd8c58a, false);
+            // A threshold strip along the foot, proud of the leaf: the sill the door shuts onto.
+            put([0.0, w], [0.0, 0.03], 0.12, 0x6b6158, false);
             return all;
         }
         if self.style == Style::Wood {

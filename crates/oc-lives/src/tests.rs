@@ -535,8 +535,15 @@ fn door_events_at_the_rush_hours() {
     let Some((corners_feed, streets)) = fresh_feed() else { return };
     let mut failures = Vec::new();
     for town in [0usize, 1] {
-        let homes: Vec<Vec2> =
-            corners_feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
+        // Only homes with a door: a doorless home's residents are out of sight, so no corner can be next to them.
+        let homes: Vec<Vec2> = corners_feed
+            .lives
+            .places
+            .iter()
+            .filter(|p| p.town == town && p.kind == Kind::Home)
+            .filter_map(|p| crate::visit::door_at(&corners_feed.doors, &corners_feed.lives, p.id))
+            .map(|(out, _)| out)
+            .collect();
         for k in 0..4 {
             let at = homes[homes.len() * (2 * k + 1) / 8];
             let corner = streets.nearest(at).map_or(at, |(_, on, _)| on);
@@ -756,3 +763,23 @@ fn hours_of_leaving_and_coming_home() {
         note(format!("HOURS town {town} come home per hour: {home:?}"));
     }
 }
+
+/// A home with no door (no drawn one, no street door on its wall) is never walked to: nobody appears in or vanishes from the street
+/// at a bare wall. Every other home has a door to walk through.
+#[test]
+fn homes_without_a_door_are_never_walked_to() {
+    let Some(lives) = lives() else { return };
+    let drawn = crate::visit::drawn_doors(lives);
+    let mut hidden = Vec::new();
+    for p in lives.places.iter().filter(|p| p.kind == Kind::Home) {
+        let door = crate::visit::door_at(&drawn, lives, p.id);
+        if p.street.is_none() && !drawn.contains_key(&p.id) {
+            hidden.push(p.name.clone());
+            assert!(door.is_none(), "{} has no door yet is walked to at {:?}", p.name, p.door);
+        } else {
+            assert!(door.is_some(), "{} has a door but none is walked through", p.name);
+        }
+    }
+    eprintln!("note: {} homes have no door and are out of sight: {}", hidden.len(), hidden.join(", "));
+}
+
