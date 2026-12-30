@@ -525,21 +525,21 @@ fn fresh_feed() -> Option<(crate::Residents, oc_people::streets::Streets)> {
     Some((feed, streets))
 }
 
-/// The rule for the crowd at the rush hours: at four ordinary street corners in each town, over three minutes at 07:30 and at 17:30,
-/// at least two residents come out of, or go in at, a door within 60 m. Counted from the feed's own visitors: any with a door.
+/// The rule for the crowd at the door: at eight ordinary corners (four in each town), over three minutes, at 07:30 and 17:30 at least
+/// two residents come out of, or go in at, a door within 60 m; at 02:00 at most three. Each window is asked of a fresh feed, so one
+/// window does not move the next.
 #[test]
-#[ignore = "Not met: 17:30 trips home to a door within 60 m of a corner are 0 at 7 of 8 corners (door_candidates_at_the_rush_hours), so no shift of up to 45 min can make two; morning departures get 0-3 per window"]
 fn door_events_at_the_rush_hours() {
     use oc_people::population::Feed;
-    let Some((mut feed, streets)) = fresh_feed() else { return };
+    let Some((corners_feed, streets)) = fresh_feed() else { return };
     let mut failures = Vec::new();
     for town in [0usize, 1] {
-        let homes: Vec<Vec2> = feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
+        let homes: Vec<Vec2> = corners_feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
         for k in 0..4 {
             let at = homes[homes.len() * (2 * k + 1) / 8];
             let corner = streets.nearest(at).map_or(at, |(_, on, _)| on);
-            note(format!("town {town} corner {k}: {} home doors within 60 m", homes.iter().filter(|d| d.distance(corner) <= 60.0).count()));
-            for (label, start) in [("07:30", 7.5f32), ("17:30", 17.5)] {
+            for (label, start) in [("07:30", 7.5f32), ("17:30", 17.5), ("02:00", 2.0)] {
+                let Some((mut feed, _)) = fresh_feed() else { return };
                 let mut seen = std::collections::BTreeSet::new();
                 let mut hour = start;
                 while hour < start + 3.0 / 60.0 {
@@ -550,51 +550,66 @@ fn door_events_at_the_rush_hours() {
                     }
                     hour += 10.0 / 3600.0;
                 }
-                note(format!("town {town} corner {k} at {label}: {} residents come out of or go in at a door within 60 m", seen.len()));
-                if seen.len() < 2 {
+                note(format!("town {town} corner {k} at {label}: {} residents through a door within 60 m in three minutes", seen.len()));
+                let bad = if label == "02:00" { seen.len() > 3 } else { seen.len() < 2 };
+                if bad {
                     failures.push(format!("town {town} corner {k} at {label}: {}", seen.len()));
                 }
             }
         }
     }
-    assert!(failures.is_empty(), "fewer than two door events at: {failures:?}");
+    assert!(failures.is_empty(), "door events out of the rule at: {failures:?}");
 }
 
-
-/// Why a window has few door events: per corner, how many residents have a walk to or from a door within 60 m of it, and when.
+/// The same question asked of two fresh feeds gives the same people, in the same order.
 #[test]
-fn door_candidates_at_the_rush_hours() {
-    let Some((feed, streets)) = fresh_feed() else { return };
-    let mut near = crate::near::Near::new();
-    let door_of = |id: u32| feed.doors.get(&id).map(|d| d.0).or_else(|| {
-        let p = feed.lives.place(id);
-        (p.kind == Kind::Home || p.facade.is_some()).then_some(p.door)
-    });
+fn door_events_are_the_same_each_time() {
+    use oc_people::population::Feed;
+    let Some((_, streets)) = fresh_feed() else { return };
+    let corner = {
+        let Some((feed, _)) = fresh_feed() else { return };
+        let home = feed.lives.places.iter().find(|p| p.town == 0 && p.kind == Kind::Home).map(|p| p.door).unwrap_or(Vec2::ZERO);
+        streets.nearest(home).map_or(home, |(_, on, _)| on)
+    };
+    let run = || {
+        let Some((mut feed, _)) = fresh_feed() else { return Vec::new() };
+        let mut out = Vec::new();
+        let mut hour = 7.5f32;
+        while hour < 7.5 + 3.0 / 60.0 {
+            out.extend(feed.visitors(&streets, corner, 10, hour).into_iter().map(|v| v.number));
+            hour += 10.0 / 3600.0;
+        }
+        out
+    };
+    assert_eq!(run(), run());
+}
+
+/// The generator: per town, how many residents leave home and come home each hour, over three days.
+#[test]
+fn hours_of_leaving_and_coming_home() {
+    let Some((feed, _)) = fresh_feed() else { return };
     for town in [0usize, 1] {
-        let homes: Vec<Vec2> = feed.lives.places.iter().filter(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).collect();
-        let doors: Vec<(u32, Vec2)> = feed.lives.places.iter().filter(|p| p.town == town).filter_map(|p| door_of(p.id).map(|d| (p.id, d))).collect();
-        for k in 0..4 {
-            let at = homes[homes.len() * (2 * k + 1) / 8];
-            let corner = streets.nearest(at).map_or(at, |(_, on, _)| on);
-            let near_doors: std::collections::BTreeSet<u32> = doors.iter().filter(|(_, d)| d.distance(corner) <= 60.0).map(|(id, _)| *id).collect();
-            let (mut any, mut eve, mut morn) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
-            for (n, it) in near.plans_for(&feed.lives, 10) {
+        let mut leave = [0usize; 24];
+        let mut home = [0usize; 24];
+        for day in [10u32, 11, 12] {
+            for n in feed.lives.residents() {
+                let r = feed.lives.resident(n);
+                if feed.lives.place(r.home).town != town {
+                    continue;
+                }
+                let it = crate::day::plan(&feed.lives, &r, day);
                 for l in it.legs.iter().filter(|l| l.walk) {
-                    if near_doors.contains(&l.end) {
-                        any.insert(*n);
-                        if (17.5 - 0.75..=17.5 + 0.75).contains(&l.from) {
-                            eve.insert(*n);
-                        }
+                    let h = (l.from as usize).min(23);
+                    if l.start == r.home {
+                        leave[h] += 1;
                     }
-                    if near_doors.contains(&l.start) && (7.5 - 0.75..=7.5 + 0.75).contains(&l.from) {
-                        morn.insert(*n);
+                    if l.end == r.home {
+                        home[h] += 1;
                     }
                 }
             }
-            note(format!(
-                "CAND town {town} corner {k}: doors within 60 m {}; residents with a walk to/from them any time {}; trip home within 45 min of 17:30 {}; leaving within 45 min of 07:30 {}",
-                near_doors.len(), any.len(), eve.len(), morn.len()
-            ));
         }
+        note(format!("HOURS town {town} leave home per hour: {leave:?}"));
+        note(format!("HOURS town {town} come home per hour: {home:?}"));
     }
 }

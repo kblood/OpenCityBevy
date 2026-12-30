@@ -178,10 +178,14 @@ pub fn plan(lives: &Lives, r: &Resident, day: u32) -> Itinerary {
                     if has(Habit::Coffee) || unit(seed, n, day.wrapping_mul(64).wrapping_add(daily::CAFE)) < 0.2 {
                         let spot = pick(&lists.cafes, daily::CAFE).or(pick(&lists.outdoors, daily::CAFE));
                         if let Some(spot) = spot {
-                            p.go(spot, p.now.max(18.0));
+                            p.go(spot, p.now.max(end + 0.3));
                             p.stay_until(p.now + 0.8);
                         }
                     }
+                    // Home straight from work, in the evening; the rest of the evening is at home.
+                    p.go(r.home, p.now);
+                    p.stay_until(END);
+                    return p.finish();
                 }
             }
         }
