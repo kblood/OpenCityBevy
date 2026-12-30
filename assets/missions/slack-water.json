@@ -17,8 +17,8 @@
     "ned": { "name": "Ned Scarrow", "seed": 7144, "drives": "greyvan", "does": "flees", "from": 2 }
   },
   "cars": {
-    "saloon": { "name": "Dorrit's saloon", "model": "linden_saloon", "paint": "#2c2f36", "at": [1948.0, 4.0], "yaw": -1.5708, "lent": true },
-    "greyvan": { "name": "the grey van", "model": "tolvan_box", "paint": "#6f7780", "at": [2080.0, -4.0], "yaw": 1.5708, "from": 2 }
+    "saloon": { "name": "Dorrit's saloon", "model": "linden_saloon", "paint": "#2c2f36", "at": [1948.0, 4.0], "yaw": 1.5708, "lent": true },
+    "greyvan": { "name": "the grey van", "model": "tolvan_box", "paint": "#6f7780", "at": [2030.0, 4.0], "yaw": 1.5708, "from": 2 }
   },
   "goals": [
     { "goal": "talk", "with": ["dorrit"], "radius": 7.0, "text": "Talk to Dorrit on the quay.",
@@ -29,7 +29,7 @@
       ] },
     { "goal": "enter", "car": "saloon", "text": "Get into Dorrit's saloon, on the quay road." },
     { "goal": "chase", "who": "ned", "radius": 14.0, "hold": 4.0,
-      "to": [[2200.0, 4.0], [2300.0, -4.0], [2420.0, -4.0], [2550.0, -4.0]],
+      "to": [[2200.0, 4.0], [2330.0, 4.0], [2440.0, 4.0], [2560.0, 4.0]],
       "text": "Catch the grey van. Stay on it until it stops.",
       "says": ["Dorrit: That's my ice, Remy! Mind the trolley, it's a good trolley!"] },
     { "goal": "deliver", "car": "saloon", "to": [1948.0, 4.0], "radius": 9.0,

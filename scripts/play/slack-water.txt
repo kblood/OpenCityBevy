@@ -1,0 +1,29 @@
+# Slack Water from the Larkhaven quay: Dorrit's saloon, the grey van chased along the front, the saloon back at the quay, and Dorrit
+# with the cold cash. Ends won and paid.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission slack-water
+wait 2
+shot 01-start
+tap e
+reach 8 get into dorrit's saloon
+shot 02-dorrit
+onto 60 get into dorrit's saloon
+board linden_saloon 30
+shot 03-in-the-saloon
+reach 5 catch the grey van
+shot 04-chase
+trail 240 9 bring dorrit's saloon back
+shot 04-stopped
+onto 240 talk to dorrit
+shot 05-back-at-the-quay
+out
+follow 90
+shot 06-dorrit
+won 30
+wait 3
+shot 07-paid
+state

@@ -682,6 +682,21 @@ fn a_save_comes_back_as_it_was() {
 }
 
 #[test]
+fn one_can_save_everywhere_on_the_land_and_park_there() {
+    use oc_city::outland::{COAST, ISLES, LARKHAVEN};
+    let folder = Folder::new("far");
+    let store = Store::new(&folder.0);
+    let isles = ISLES.iter().flat_map(|i| [i.at - i.radii, i.at + i.radii]);
+    for p in [COAST.low, COAST.high, LARKHAVEN, Vec2::splat(-1400.0)].into_iter().chain(isles) {
+        let mut file = sample();
+        file.player.at = Vec3::new(p.x, 0.16, p.y);
+        file.cars[1].place = Place::Street { at: file.player.at, yaw: 0.0 };
+        store.write(0, &file).unwrap_or_else(|why| panic!("no save at {p}: {why:?}"));
+        assert_eq!(store.read(0).unwrap(), file);
+    }
+}
+
+#[test]
 fn files_written_aside_keep_their_order_and_every_store_waits_for_them() {
     let folder = Folder::new("aside-store");
     let (store, menu) = (Store::new(&folder.0), Store::new(&folder.0));
