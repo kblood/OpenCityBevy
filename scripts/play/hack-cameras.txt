@@ -25,11 +25,12 @@ shot 02-watching
 tap left 2
 wait 1
 shot 03-turned
-choose Quay Credit Bank camera: Put on loop
+# On the watch page Up puts the camera on loop and Down wipes its tape (the footer says "Up loop").
+tap up
 solve
 reads 10 Done.
 shot 04-on-loop
-choose Quay Credit Bank camera: Wipe the tape
+tap down
 solve
 reads 10 Done.
 shot 05-wiped
