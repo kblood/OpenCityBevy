@@ -111,10 +111,14 @@ impl Places {
         let (top, wide) = (left.y, left.w);
         let x = self.aim.x + self.aim.w + MARGIN;
         if !s.aside() {
+            // A radio subtitle at the bottom takes the place of a line: the key prompt goes up one line while one shows.
+            // Only for a prompt with no bar and no wheel: the bar's place is the line above the prompt, and the wheel has the room.
+            let up = if s.wheel.is_some() || s.bar.is_some() || s.prompt.is_empty() || spoken(self.lines, &s.line).is_empty() { 0 } else { LINE };
             if self.hint(s).len() < 2 {
-                return [self.bar, self.prompt, self.lines];
+                return [self.bar, Area { y: self.prompt.y - up, ..self.prompt }, self.lines];
             }
             let bar = if s.bar.is_some() { Area::new(x, top, BAR.min(wide), self.bar.h) } else { none };
+            // Two rows already reach up to the aim: they stay where they are.
             return [bar, Area { y: self.prompt.y - LINE, h: self.prompt.h + LINE, ..self.prompt }, self.lines];
         }
         let (deep, moves) = (self.deep(s), self.bar_moves(s));
