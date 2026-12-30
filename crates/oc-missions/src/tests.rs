@@ -374,7 +374,7 @@ fn every_car_is_known_to_be_lent_or_stolen() {
         keys/suv last-address/halden left-luggage/bobbin lesson-one/hatch light-fingers/bobbin low-season/truck \
         night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch partly-true/linden penmanship/roadster reserve-duty/van \
         return-to-sender/moped second-chair/hatch the-last-loaf/van the-ledger/linden the-way-home/skarv three-tiers/pip \
-        time-served/halden harrow-row-run/cashvan slack-water/saloon";
+        time-served/halden harrow-row-run/cashvan slack-water/saloon twelve-deckchairs/van council-letter/bench council-letter/harbour";
     let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe dead-weight/van final-notice/mote \
         flight-plan/wages getaway-arithmetic/coupe getaway-arithmetic/hatch glass-invoice/vireo heavy-goods/truck \
         night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/hatch quay-credit-job/skarv quay-credit-job/truck \
@@ -1278,6 +1278,51 @@ fn every_place_exists_and_can_be_reached() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// Every place a mission sends the player to on foot is reached on foot from the place before it, in the order the mission gives them:
+/// round the walls and through the gaps and doors of the real city, by a walk of no more than three times the straight line and 20 m
+/// over (a yard or a house is walked round). A place on the other side of the bay, or 40 m or more away, is not walked to from here,
+/// and a place by water or air resets the chain.
+#[test]
+fn every_place_on_foot_is_reached_on_foot_from_the_one_before() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p) && !out_there(p);
+    let mut wrong = Vec::new();
+    for (id, m) in missions() {
+        let mut at = m.start.at(&map);
+        for (what, place, on) in m.places() {
+            if matches!(place, Place::Named(n) if n.starts_with("hideout/")) {
+                at = None;
+                continue;
+            }
+            let Some(p) = place.at(&map) else {
+                at = None;
+                continue;
+            };
+            let previous = at.take();
+            // Only the places on foot, or in a car one gets out of, are walked to; the rest reset the chain.
+            if !matches!(on, Ground::Foot | Ground::Car) {
+                continue;
+            }
+            at = Some(p);
+            if !matches!(on, Ground::Foot) {
+                continue;
+            }
+            let Some(from) = previous else { continue };
+            let off = from.distance(p);
+            if off < 6.0 || off >= 40.0 || !ashore(from) || !ashore(p) || east_of_bay(from) != east_of_bay(p) {
+                continue;
+            }
+            if map::way_round_in(&solids, from, solids.ground(from, 1.0, 0.0), p, off * 3.0 + 20.0, 400_000).is_none() {
+                wrong.push(format!("{id}, {what}: {p} is not reached on foot from {from} ({off:.0} m)"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 fn point(v: &serde_json::Value) -> Vec2 {
     Vec2::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32)
 }
@@ -1513,6 +1558,73 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Distance from `p` to the segment `a`-`b`.
+fn segment_off(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let part = b - a;
+    let along = ((p - a).dot(part) / part.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    (a + part * along).distance(p)
+}
+
+/// The council letter's two places, measured on the city: Dorrit stands on the pavement, out of the talk's reach from every lane, and
+/// the spare van stops at a kerb or a parking place. Prints the nearest free places for either, to choose from.
+#[test]
+fn the_council_letter_places_are_on_the_pavement_and_the_kerb() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join("council-letter.json")).unwrap()).unwrap();
+    let xz = |v: &serde_json::Value| Vec2::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32);
+    let dorrit = xz(&json["people"]["dorrit"]["at"]);
+    let spare = xz(&json["cars"]["harbour"]["at"]);
+    let stop = json["goals"].as_array().unwrap().iter().find(|g| g["goal"] == "go" && g["car"] == "bench").map(|g| xz(&g["to"])).unwrap();
+    // Off every lane's centre: the carriageway is within 3.5 m of it, and the talk's radius is 4 m.
+    let lane_off = |p: Vec2| {
+        map.lanes.iter().filter(|l| !l.turn).flat_map(|l| l.line.windows(2).map(|s| segment_off(p, s[0], s[1]))).fold(f32::INFINITY, f32::min)
+    };
+    let person_ok = |p: Vec2| {
+        let pavement = map.pavement(p).map_or(f32::INFINITY, |(at, _, _)| at.distance(p));
+        map.on_foot(&solids, p).is_ok() && pavement <= 2.0 && lane_off(p) >= 7.5
+    };
+    let yaw = json["cars"]["harbour"]["yaw"].as_f64().unwrap() as f32;
+    let van_ok = |p: Vec2| map.by_car(&solids, p).is_ok() && map::fits(&solids, p, yaw).is_ok() && lane_off(p) <= 4.0 && !map.in_the_way(p);
+    let mut people = Vec::new();
+    let mut vans = Vec::new();
+    for i in -24..=24 {
+        for j in -24..=24 {
+            let p = dorrit + Vec2::new(i as f32, j as f32) * 0.5;
+            if person_ok(p) {
+                people.push(p);
+            }
+            let q = spare + Vec2::new(i as f32, j as f32) * 0.5;
+            if van_ok(q) && q.distance(stop) >= 6.0 {
+                vans.push(q);
+            }
+        }
+    }
+    let by_dorrit = |a: &Vec2, b: &Vec2| a.distance(dorrit).total_cmp(&b.distance(dorrit));
+    people.sort_by(by_dorrit);
+    vans.sort_by(|a, b| a.distance(spare).total_cmp(&b.distance(spare)));
+    eprintln!("dorrit now {dorrit:?} ok={} lane_off={:.1}; stop {stop:?} van_ok={}", person_ok(dorrit), lane_off(dorrit), van_ok(stop));
+    eprintln!("nearest free places for Dorrit: {:?}", people.iter().take(8).collect::<Vec<_>>());
+    eprintln!("nearest free kerbs for the spare van: {:?}", vans.iter().take(8).collect::<Vec<_>>());
+    let walk = |p: Vec2| map::way_round(&solids, stop, solids.ground(stop, 1.0, 0.0), p, 40.0).is_some();
+    let mut wrong = Vec::new();
+    if !person_ok(dorrit) {
+        wrong.push(format!("Dorrit at {dorrit:?} is not on a free pavement out of the talk's reach"));
+    }
+    if !van_ok(spare) || spare.distance(stop) < 6.0 {
+        wrong.push(format!("the spare van at {spare:?} is not at a kerb or a parking place 6 m from the stop"));
+    }
+    if !van_ok(stop) {
+        wrong.push(format!("the stop {stop:?} is not a place a van can stand"));
+    }
+    if !walk(dorrit) {
+        wrong.push(format!("no free walk from the stop to Dorrit"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("; "));
 }
 
 mod larkhaven;

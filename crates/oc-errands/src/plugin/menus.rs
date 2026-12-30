@@ -10,8 +10,9 @@ use crate::{
 
 /// How every hint of ours begins: with it in the last picture, the key is meant for us.
 pub(super) const HINT: &str = "E  TALK TO ";
-/// As every talk in the street.
-const RANK: u8 = 1;
+/// Above the bonnet of a car (21, src/inspect.rs) and the other E keys beside it, so the one you came to talk to is read first; below
+/// the lines that must win (a mission to start at 30, a skip at 31).
+pub const RANK: u8 = 25;
 const REACH: f32 = 2.4;
 /// How far off the talk is over.
 const APART: f32 = 4.0;
