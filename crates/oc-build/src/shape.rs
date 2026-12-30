@@ -260,6 +260,19 @@ fn wall_along_u(out: &mut Vec<Piece>, tag: Tag, v: [f32; 2], u: [f32; 2], y: [f3
     }
 }
 
+/// An interior door drawn open: the leaf is swung back flat against the partition on the room side, hinged at the jamb,
+/// so the doorway itself is clear for the walker and for the camera. `face` is its thin `u` range, `v` the wall span.
+fn open_leaf_v(out: &mut Vec<Piece>, tag: Tag, face: [f32; 2], v: [f32; 2], g: [f32; 2], y0: f32) {
+    let (a, b) = if v[1] - g[1] >= 0.5 { (g[1], (g[1] + DOOR_W).min(v[1])) } else { ((g[0] - DOOR_W).max(v[0]), g[0]) };
+    push(out, tag, Part::new(Role::Door, face, [y0, y0 + DOOR_H], [a, b], DOOR_C));
+}
+
+/// The same for a wall along `u`: `face` is the thin `v` range, `u` the wall span.
+fn open_leaf_u(out: &mut Vec<Piece>, tag: Tag, face: [f32; 2], u: [f32; 2], g: [f32; 2], y0: f32) {
+    let (a, b) = if u[1] - g[1] >= 0.5 { (g[1], (g[1] + DOOR_W).min(u[1])) } else { ((g[0] - DOOR_W).max(u[0]), g[0]) };
+    push(out, tag, Part::new(Role::Door, [a, b], [y0, y0 + DOOR_H], face, DOOR_C));
+}
+
 /// The floor of a storey: the inner rectangle `[u0, u1, v0, v1]`, without the holes of the stairs.
 fn minus(r: [f32; 4], h: [f32; 4]) -> Vec<[f32; 4]> {
     let overlaps = h[0] < r[1] && r[0] < h[1] && h[2] < r[3] && r[2] < h[3];
@@ -400,9 +413,14 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         side_window(out, tag, c, y0, -hw, -1.0);
         side_window(out, tag, c, y0, hw, 1.0);
         // Partitions: the hall's two sides with a door each into the front rooms, and the back wall of the front rooms with its door.
-        wall_along_v(out, tag, [-hall - WALL, -hall], [iv0, fz], y, &[room_gap], WALL_C, true);
-        wall_along_v(out, tag, [hall, hall + WALL], [iv0, fz], y, &[room_gap], WALL_C, true);
-        wall_along_u(out, tag, [fz, fz + WALL], [-hw, hw], y, &[front_gap], WALL_C, true);
+        // Interior doors stand open, leaves flat against the partition on the room side; the front door stays shut.
+        wall_along_v(out, tag, [-hall - WALL, -hall], [iv0, fz], y, &[room_gap], WALL_C, false);
+        open_leaf_v(out, tag, [-hall, -hall + 0.06], [iv0, fz], room_gap, y0);
+        wall_along_v(out, tag, [hall, hall + WALL], [iv0, fz], y, &[room_gap], WALL_C, false);
+        open_leaf_v(out, tag, [hall - 0.06, hall], [iv0, fz], room_gap, y0);
+        wall_along_u(out, tag, [fz, fz + WALL], [-hw, hw], y, &[front_gap], WALL_C, false);
+        // The back-room face: on the hall side the leaf would run into the end of the hall partitions.
+        open_leaf_u(out, tag, [fz + WALL, fz + WALL + 0.06], [-hw + WALL, hw - WALL], front_gap, y0);
         // The slab under the storey, with the holes for the stairs that come up through it.
         if s == 0 {
             push(out, Tag::Ground, Part::new(Role::Slab, [iu0, iu1], [-SLAB, 0.0], [iv0, iv1], FLOOR_C));

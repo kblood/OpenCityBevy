@@ -235,6 +235,24 @@ fn meets(o: [f32; 3], d: [f32; 3], min: [f32; 3], max: [f32; 3]) -> bool {
 }
 
 #[test]
+fn the_way_from_the_hall_to_the_back_room_is_open() {
+    // The camera and the walker go straight from the hall through the doorway into the back room. No door leaf may stand in that line.
+    for p in PLOTS {
+        for shell in Shell::ALL.into_iter().filter(|s| shell_fits(&p, *s)) {
+            let b = Build { floors: 1, fitting: Some(Use::Home), store: false, garages: 0, ..roofed(shell) };
+            let s = shape(&p, &b);
+            let find = |name: &str| s.spaces.iter().find(|x| x.name == name && x.storey == 0).unwrap_or_else(|| panic!("{}: no {name}", p.id));
+            let (hall, back) = (find("hall"), find("back room"));
+            let (h, k) = ((hall.low + hall.high) / 2.0, (back.low + back.high) / 2.0);
+            let (o, d) = ([h.x, 1.6, h.y], [k.x - h.x, 0.0, k.y - h.y]);
+            for door in s.parts().filter(|x| x.role == Role::Door) {
+                assert!(!meets(o, d, door.min, door.max), "{}: a door leaf at {:?} stands in the way", p.id, door.min);
+            }
+        }
+    }
+}
+
+#[test]
 fn from_every_place_every_way_up_and_round_something_is_hit() {
     // The rooms are closed: from each place a ray straight up, and rays up and round at 30, 60 and 85 degrees, meet a wall, a ceiling,
     // a floor, a roof or a door or window in the way. A ray that meets nothing is a gap in the house, and the sky shows through it.
