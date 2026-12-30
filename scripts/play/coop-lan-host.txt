@@ -9,12 +9,14 @@ wait 1
 friend seen 240
 told b0 60
 friend within 10 30
+shot h1-met
 
 # ---- the guest walks
 say a-walk
 told b-walk 30
 friend smooth 8
 told b-stood 30
+shot h2-guest-walked
 
 # ---- the host walks
 say a-go
@@ -37,6 +39,7 @@ say a-drive
 hold w 2.5
 hold space 3
 say a-halt
+shot h3-drove
 told b-saw 40
 out
 wait 1
@@ -47,6 +50,7 @@ told b-drive 60
 friend car 10
 friend smooth 8
 told b-halt 40
+shot h4-guest-drove
 say a-saw
 told b-done 40
 wait 3

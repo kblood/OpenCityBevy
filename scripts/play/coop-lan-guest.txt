@@ -4,6 +4,7 @@ guard
 tap backspace
 friend seen 240
 friend beside 2
+shot g1-met
 wait 1
 say b0
 
@@ -22,6 +23,7 @@ say b-stood
 told a-go 30
 friend smooth 8
 told a-stood 30
+shot g2-host-walked
 
 # ---- both stand
 friend wire 20
@@ -32,6 +34,7 @@ told a-drive 60
 friend car 10
 friend smooth 4
 told a-halt 30
+shot g3-host-drove
 say b-saw
 
 # ---- the guest drives
@@ -43,6 +46,7 @@ say b-drive
 hold s 2.5
 hold space 3
 say b-halt
+shot g4-drove
 told a-saw 40
 out
 wait 1
