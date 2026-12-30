@@ -36,7 +36,8 @@ tap e
 reach 6 Get into Agatha
 board carter_van 60
 reach 40 take the form to the harbour office
-drive 1956 9 12 150
+drive 1956 9 8 150
+reach 10 ask dorrit
 out
 walk 1956 9 40
 shot agatha-quay
