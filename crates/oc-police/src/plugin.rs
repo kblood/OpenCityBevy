@@ -867,14 +867,25 @@ impl Air<'_> {
     }
 }
 
-/// Laundry's raid wants the player arrested: a player with no stars becomes wanted for one, and the officers near them arrest them
-/// as they do at one star (see `officer::stance`). Somebody already wanted keeps their stars.
+/// Laundry's raid wants the player arrested. Each officer it names becomes a police officer on the spot, with no unit of their own, so
+/// that they act as the police do: they see the player and grab them as at one star (see `officer::stance`). A player with no stars
+/// becomes wanted for one; somebody already wanted keeps their stars.
 fn arrest_wish(
+    mut commands: Commands,
     mut wishes: MessageReader<oc_contract::ArrestWish>,
     wanted: Res<oc_contract::Wanted>,
+    mut police: ResMut<Police>,
+    cops: Query<(), With<Cop>>,
     mut set: MessageWriter<wants::SetStars>,
 ) {
-    let asked = wishes.read().count() > 0;
+    let mut asked = false;
+    for wish in wishes.read() {
+        asked = true;
+        if cops.get(wish.officer).is_err() {
+            police.count += 1;
+            commands.entity(wish.officer).try_insert(Cop::new(police.count, wish.officer, 0, None));
+        }
+    }
     if let Some(stars) = wished_stars(asked, wanted.stars) {
         set.write(wants::SetStars { stars });
     }
@@ -887,7 +898,20 @@ pub fn wished_stars(asked: bool, stars: u8) -> Option<u8> {
 
 #[cfg(test)]
 mod wish_tests {
-    use super::wished_stars;
+    use super::*;
+
+    #[test]
+    fn a_wished_officer_becomes_a_cop_who_acts_for_the_police() {
+        let mut app = App::new();
+        app.init_resource::<Police>().init_resource::<oc_contract::Wanted>();
+        app.add_message::<oc_contract::ArrestWish>().add_message::<wants::SetStars>();
+        app.add_systems(Update, arrest_wish);
+        let (officer, player) = (app.world_mut().spawn_empty().id(), app.world_mut().spawn_empty().id());
+        app.world_mut().resource_mut::<Messages<oc_contract::ArrestWish>>().write(oc_contract::ArrestWish { officer, who: player });
+        app.update();
+        assert!(app.world().get::<Cop>(officer).is_some(), "the officer who is asked is a cop");
+        assert!(app.world().get::<Cop>(player).is_none());
+    }
 
     #[test]
     fn an_arrest_wish_makes_an_unwanted_player_wanted_for_one_star_only() {

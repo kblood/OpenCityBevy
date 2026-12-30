@@ -1,6 +1,6 @@
 //! The courier's bag on the ground. It falls where the courier is knocked down or killed (laundry_runs makes it with [`drop_here`]).
 //! The player takes it with E. A stranger may take it after a while, but only out of the player's sight and far from the player:
-//! the stranger walks up to it, stops for a moment, takes it up and walks away with it at hip height. The player can catch the
+//! the stranger walks up to it, bends down for it (the figure's crouch), takes it up and walks away with it at hip height. The player can catch the
 //! stranger and take it back with E. Nothing is made or removed in sight; a stranger who walks off is removed only out of sight.
 //! The rules hear of each step through [`BagAction`].
 
@@ -8,7 +8,7 @@ use crate::join::laundry_road::{WALK, flat, heading, unseen, walk_to};
 use crate::join::laundry_runs::OWNER;
 use bevy::prelude::*;
 use oc_contract::{Action, BagAction, BagWhat, Body, Clock, MakePerson, Person, Phase, Player, Pressed, Prompt, Role, Town, View, Walk};
-use oc_figures::wants::Loose;
+use oc_figures::wants::{Loose, Stance};
 
 /// A bag lies this long on the ground before a stranger may come for it.
 const WAIT: f64 = 25.0;
@@ -140,7 +140,11 @@ fn snatch(
                 if dist < 1.2 {
                     *walk = Walk::default();
                     let t = *sn.arrived.get_or_insert(now);
-                    if now - t >= BEND {
+                    if now - t < BEND {
+                        // Down to the bag: the figure's own crouch, as a stance is for anybody who kneels.
+                        commands.entity(s).try_insert(Stance { crouch: true, lean: 0.0 });
+                    } else {
+                        commands.entity(s).try_remove::<Stance>();
                         bag.state = Where::Carried(s);
                         sn.since = now;
                         sn.away = away(me, flat(body.at));

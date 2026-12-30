@@ -299,7 +299,7 @@ struct Scene<'w, 's> {
     view: Res<'w, View>,
     held: Option<Res<'w, Held>>,
     pressed: Option<Res<'w, Pressed>>,
-    boxes: Query<'w, 's, (Entity, &'static Carries)>,
+    boxes: Query<'w, 's, (Entity, &'static Carries, Has<crate::figure::Duffel>)>,
     things: Query<'w, 's, (Entity, &'static Holds)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
     divers: Query<'w, 's, &'static Diver>,
@@ -350,7 +350,7 @@ fn show(
             loads.push((d.by, Load::Body { middle: limp.middle(), hands: limp.hands(at) }));
         }
     }
-    loads.extend(boxes.iter().map(|(e, c)| (e, Load::Box(*c))));
+    loads.extend(boxes.iter().map(|(e, c, duffel)| (e, if duffel { Load::Bag(*c) } else { Load::Box(*c) })));
     loads.extend(held_on.iter().map(|(e, h)| (e, Load::Thing(*h))));
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();

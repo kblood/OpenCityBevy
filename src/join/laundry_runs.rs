@@ -12,7 +12,8 @@ use oc_contract::{
     Person, Phase, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
 };
 use oc_economy::shops::SHOPS;
-use oc_figures::figure::Carries;
+use oc_figures::figure::{Carries, Duffel};
+use oc_figures::props::{DUFFEL_COLOUR, DUFFEL_SIZE};
 use oc_figures::wants::Lies;
 use oc_hideouts::layout::LAYOUTS;
 use oc_laundry::{
@@ -295,7 +296,7 @@ fn courier(
                 *made_count += 1;
                 let (person, car) = (commands.spawn_empty().id(), commands.spawn_empty().id());
                 // The bag in the courier's arms: a dark box, as the figures carry one.
-                commands.entity(person).insert(Carries { size: Vec3::new(0.42, 0.5, 0.26), colour: 0x2b_2b_2b });
+                commands.entity(person).insert((Carries { size: DUFFEL_SIZE, colour: DUFFEL_COLOUR }, Duffel));
                 people.write(MakePerson {
                     entity: person,
                     owner: OWNER,
@@ -340,7 +341,7 @@ fn courier(
                 let at = fell.at;
                 laundry_bag::drop_here(&mut commands, bag, Vec3::new(at.x, ground(flat(at)), at.z), now);
             }
-            commands.entity(person).try_remove::<Carries>();
+            commands.entity(person).try_remove::<(Carries, Duffel)>();
             gone.push(k);
             continue;
         }
@@ -431,9 +432,13 @@ fn raid(
             continue;
         }
         let stage = raid.stage;
-        if wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) {
-            if let (Ok(who), Some(officer)) = (player.single(), raid.cars.iter().find_map(|p| p.made.map(|(_, crew)| crew[0]))) {
-                wishes.write(ArrestWish { officer, who });
+        // Every officer of the raid who is made by now is asked to arrest the player; the wish is made once.
+        let crew: Vec<Entity> = raid.cars.iter().filter_map(|p| p.made).flat_map(|(_, crew)| crew).collect();
+        if !crew.is_empty() && wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) {
+            if let Ok(who) = player.single() {
+                for officer in crew {
+                    wishes.write(ArrestWish { officer, who });
+                }
                 raid.wished = true;
             }
         }
