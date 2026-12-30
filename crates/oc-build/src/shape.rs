@@ -42,11 +42,20 @@ pub const TRIM_C: u32 = 0x33383c;
 pub const ROOF_C: u32 = 0x3b3f43;
 pub const PITCHED_C: u32 = 0x5b7480;
 pub const DOOR_C: u32 = 0x7a4a2c;
-pub const GLASS_C: u32 = 0x2b3a44;
+/// A pane of the city's own glass colours (`citymesh::is_pane`), so that it is drawn as glass and lit at night.
+pub const GLASS_C: u32 = 0x3f6275;
+pub const SILL_C: u32 = 0xc4bfb3;
+pub const CEIL_C: u32 = 0xeeebe3;
+pub const LAMP_C: u32 = 0xffe2a0;
+pub const BRASS_C: u32 = 0xc9a94e;
+pub const PANEL_C: u32 = 0x5e3a22;
+pub const POST_C: u32 = 0x4a3a2c;
+pub const SIGN_C: u32 = 0x2d5d8a;
+pub const MIXER_C: u32 = 0x6b6f72;
+pub const BRICK_C: u32 = 0x9a5a3c;
 pub const STONE_C: u32 = 0x8d8a82;
 pub const GARAGE_C: u32 = 0xa7a296;
 pub const WOOD_C: u32 = 0x8b6a48;
-pub const HOARD_C: u32 = 0xd9b13c;
 pub const VAN_C: u32 = 0x2f6f6b;
 pub const CRANE_C: u32 = 0xe0a030;
 pub const WATER_C: u32 = 0x4f7f8f;
@@ -80,12 +89,14 @@ pub enum Role {
     Window,
     /// A roof, far above where one walks.
     Roof,
+    /// Trim on a house: frames, sills, skirting, plinths, lamps, panels on a door, ceilings. One walks through it.
+    Trim,
 }
 
 impl Role {
     /// Whether it stops somebody on foot, at the height of one's head.
     pub fn blocks(self) -> bool {
-        !matches!(self, Role::Slab | Role::Stair | Role::Door | Role::Window | Role::Roof | Role::Water)
+        !matches!(self, Role::Slab | Role::Stair | Role::Door | Role::Window | Role::Roof | Role::Water | Role::Trim)
     }
 }
 
@@ -144,6 +155,9 @@ pub enum Fit {
     Bar,
     Dance,
     Shelves,
+    Table,
+    Chair,
+    Stool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -300,6 +314,19 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
     Shape { pieces, places }
 }
 
+/// The frame round a window of a storey and its sill, on the outer face `face` of a wall. `dir` is -1 at the front, where the
+/// frame stands out towards the street, and 1 at the back. The glass is 1.0 m wide and 1.0 m high, from 0.9 m above the floor.
+fn window_frame(out: &mut Vec<Piece>, tag: Tag, x: f32, y0: f32, face: f32, dir: f32) {
+    let (out_v, back_v) = if dir < 0.0 { (face - 0.05, face + 0.02) } else { (face - 0.02, face + 0.05) };
+    let frame = |u: [f32; 2], y: [f32; 2]| Part::new(Role::Trim, u, y, [out_v, back_v], TRIM_C);
+    push(out, tag, frame([x - 0.56, x - 0.5], [y0 + 0.84, y0 + 1.96]));
+    push(out, tag, frame([x + 0.5, x + 0.56], [y0 + 0.84, y0 + 1.96]));
+    push(out, tag, frame([x - 0.56, x + 0.56], [y0 + 1.9, y0 + 1.96]));
+    // The sill projects further, and is pale stone.
+    let sill_v = if dir < 0.0 { [face - 0.05, face + 0.02] } else { [face - 0.02, face + 0.12] };
+    push(out, tag, Part::new(Role::Trim, [x - 0.66, x + 0.66], [y0 + 0.8, y0 + 0.9], sill_v, SILL_C));
+}
+
 fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places: &mut Vec<Place>) {
     let (w, d) = shell.size();
     let (hw, vf) = (w / 2.0, front_v(plot));
@@ -327,6 +354,8 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         for x in [-win, win] {
             push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vf - 0.02, vf], GLASS_C));
             push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vb, vb + 0.02], GLASS_C));
+            window_frame(out, tag, x, y0, vf, -1.0);
+            window_frame(out, tag, x, y0, vb, 1.0);
         }
         // Partitions: the hall's two sides with a door each into the front rooms, and the back wall of the front rooms with its door.
         wall_along_v(out, tag, [-hall - WALL, -hall], [iv0, fz], y, &[room_gap], WALL_C, true);
@@ -391,6 +420,19 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         }
         None => {}
     }
+    let frame = Frame {
+        hw,
+        vf,
+        vb,
+        iu: [iu0, iu1],
+        iv: [iv0, iv1],
+        b0,
+        hall,
+        storeys: storeys as usize,
+        top,
+        stairs: [stair_footprint(iu0, iu1, b0, 0), stair_footprint(iu0, iu1, b0, 1)],
+    };
+    trim(out, &frame);
     // Places, and the fittings on the ground floor.
     let lw = [-hw + WALL, -hall - WALL];
     let rw = [hall + WALL, hw - WALL];
@@ -405,6 +447,95 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         fittings(usage, build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
     } else if build.store {
         store(build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
+    }
+}
+
+/// The measures of a house that its trim is set by.
+struct Frame {
+    hw: f32,
+    vf: f32,
+    vb: f32,
+    /// The inner rectangle of the walls, in `u` and `v`.
+    iu: [f32; 2],
+    iv: [f32; 2],
+    b0: f32,
+    hall: f32,
+    storeys: usize,
+    top: f32,
+    /// The footprints of the first and of the second flight of stairs.
+    stairs: [[f32; 4]; 2],
+}
+
+/// What makes a house look built: a stone plinth, a fascia round the roof, a lamp and panels on the front door, plaster ceilings, skirting
+/// boards on every storey and a light in each room. Trim walks through, so it never fences anybody in.
+fn trim(out: &mut Vec<Piece>, f: &Frame) {
+    let (hw, vf, vb) = (f.hw, f.vf, f.vb);
+    let [iu0, iu1] = f.iu;
+    let [iv0, iv1] = f.iv;
+    let g = [-DOOR_W / 2.0, DOOR_W / 2.0];
+    let ground = Tag::Ground;
+    // The plinth round the ground floor, open at the door.
+    let plinth = |u: [f32; 2], v: [f32; 2]| Part::new(Role::Trim, u, [0.0, 0.45], v, STONE_C);
+    push(out, ground, plinth([-hw - 0.05, g[0]], [vf - 0.05, vf + 0.02]));
+    push(out, ground, plinth([g[1], hw + 0.05], [vf - 0.05, vf + 0.02]));
+    push(out, ground, plinth([-hw - 0.05, hw + 0.05], [vb - 0.02, vb + 0.05]));
+    push(out, ground, plinth([-hw - 0.05, -hw + 0.02], [vf - 0.02, vb + 0.02]));
+    push(out, ground, plinth([hw - 0.02, hw + 0.05], [vf - 0.02, vb + 0.02]));
+    // Panels on the outside of the front door, a brass handle, and a lamp on a post by the door.
+    let face = vf + 0.07;
+    let panel = |u: [f32; 2], y: [f32; 2]| Part::new(Role::Trim, u, y, [face - 0.035, face], PANEL_C);
+    push(out, ground, panel([g[0] + 0.12, g[1] - 0.12], [1.2, DOOR_H - 0.2]));
+    push(out, ground, panel([g[0] + 0.12, g[1] - 0.12], [0.14, 1.0]));
+    push(out, ground, Part::new(Role::Trim, [g[1] - 0.2, g[1] - 0.14], [0.98, 1.08], [face - 0.05, face], BRASS_C));
+    // A lamp on the wall by the door, its head flush with the wall, so that nothing of the house stands out past the front.
+    let post = g[1] + 0.8;
+    push(out, ground, Part::new(Role::Trim, [post - 0.16, post + 0.16], [2.3, 2.5], [vf - 0.05, vf + 0.05], LAMP_C));
+    // A fascia round the roof, outside the walls, so that the edge reads as a roof and not as a box.
+    let (y, t) = ([f.top - 0.3, f.top], 0.06);
+    let (ou, ov) = (hw + 0.45, [vf - 0.05, vb + 0.45]);
+    push(out, Tag::Roof, Part::new(Role::Trim, [-ou, ou], y, [ov[0], ov[0] + t], TRIM_C));
+    push(out, Tag::Roof, Part::new(Role::Trim, [-ou, ou], y, [ov[1] - t, ov[1]], TRIM_C));
+    push(out, Tag::Roof, Part::new(Role::Trim, [-ou, -ou + t], y, ov, TRIM_C));
+    push(out, Tag::Roof, Part::new(Role::Trim, [ou - t, ou], y, ov, TRIM_C));
+    // The lights and the plaster of each storey: the ceiling is the underside of the slab above, and the skirting goes round the walls.
+    let lw = [-hw + WALL, -f.hall - WALL];
+    let rw = [f.hall + WALL, hw - WALL];
+    for s in 0..f.storeys {
+        let y0 = s as f32 * STOREY;
+        let tag = if s == 0 { Tag::Ground } else { Tag::Storey(s as u8) };
+        // The slab above a storey has the stairs' holes in it: the first in the ceiling of the ground floor, the second in the first's.
+        let mut rects = vec![[iu0, iu1, iv0, iv1]];
+        let hole = if s == 0 && f.storeys > 1 {
+            Some(f.stairs[0])
+        } else if s == 1 && f.storeys > 2 {
+            Some(f.stairs[1])
+        } else {
+            None
+        };
+        if let Some(h) = hole {
+            rects = minus([iu0, iu1, iv0, iv1], h);
+        }
+        for r in rects {
+            push(out, tag, Part::new(Role::Trim, [r[0], r[1]], [y0 + HIGH - 0.05, y0 + HIGH], [r[2], r[3]], CEIL_C));
+        }
+        let skirt = |u: [f32; 2], v: [f32; 2]| Part::new(Role::Trim, u, [y0, y0 + 0.12], v, WOOD_C);
+        push(out, tag, skirt([iu0, iu0 + 0.02], [iv0, iv1]));
+        push(out, tag, skirt([iu1 - 0.02, iu1], [iv0, iv1]));
+        push(out, tag, skirt([iu0, iu1], [iv1 - 0.02, iv1]));
+        if s == 0 {
+            push(out, tag, skirt([iu0, g[0]], [iv0, iv0 + 0.02]));
+            push(out, tag, skirt([g[1], iu1], [iv0, iv0 + 0.02]));
+        } else {
+            push(out, tag, skirt([iu0, iu1], [iv0, iv0 + 0.02]));
+        }
+        // A light in each room, a small box on the ceiling.
+        let bulb =
+            |u: f32, v: f32| Part::new(Role::Trim, [u - 0.16, u + 0.16], [y0 + HIGH - 0.2, y0 + HIGH - 0.05], [v - 0.16, v + 0.16], LAMP_C);
+        let (lmid, rmid) = ((lw[0] + lw[1]) / 2.0, (rw[0] + rw[1]) / 2.0);
+        push(out, tag, bulb(0.0, iv0 + 2.5));
+        push(out, tag, bulb(lmid, iv0 + 3.0));
+        push(out, tag, bulb(rmid, iv0 + 3.0));
+        push(out, tag, bulb(0.0, f.b0 + 2.5));
     }
 }
 
@@ -431,6 +562,32 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
                 Tag::Fitting(Fit::Cabinet),
                 Part::new(Role::Fitting, [-hw + WALL + 0.1, -hw + WALL + 0.6], [0.0, 1.9], [iv0 + 1.2, iv0 + 2.4], WOOD_C),
             );
+            // A table with two chairs in the right room, and a kitchen counter along its outer wall, by the fridge.
+            let (rmid, top_v) = ((hall + WALL + hw - WALL) / 2.0, iv0 + 5.0);
+            let table = [rmid - 0.4, rmid + 0.4, top_v - 0.4, top_v + 0.4];
+            push(out, Tag::Fitting(Fit::Table), Part::new(Role::Fitting, [table[0], table[1]], [0.72, 0.78], [table[2], table[3]], WOOD_C));
+            for leg in [
+                [table[0] + 0.05, table[2] + 0.05],
+                [table[1] - 0.05, table[2] + 0.05],
+                [table[0] + 0.05, table[3] - 0.05],
+                [table[1] - 0.05, table[3] - 0.05],
+            ] {
+                push(
+                    out,
+                    Tag::Fitting(Fit::Table),
+                    Part::new(Role::Fitting, [leg[0] - 0.03, leg[0] + 0.03], [0.0, 0.72], [leg[1] - 0.03, leg[1] + 0.03], WOOD_C),
+                );
+            }
+            for at in [top_v - 0.8, top_v + 0.8] {
+                chair(out, rmid, at);
+            }
+            push(
+                out,
+                Tag::Fitting(Fit::Counter),
+                Part::new(Role::Fitting, [hw - WALL - 0.6, hw - WALL], [0.0, 0.9], [iv0 + 0.6, iv0 + 2.4], WOOD_C),
+            );
+            places.push(Place { name: "table".into(), u: rmid, v: top_v - 1.3, storey: 0 });
+            places.push(Place { name: "kitchen".into(), u: hw - WALL - 1.0, v: iv0 + 1.5, storey: 0 });
             places.push(Place { name: "bed".into(), u: iu1 - 1.0, v: iv1 - 3.0, storey: 0 });
             places.push(Place { name: "wardrobe".into(), u: iu0 + 1.4, v: iv1 - 1.2, storey: 0 });
             places.push(Place { name: "fridge".into(), u: hall + WALL + 0.45, v: fz - 1.3, storey: 0 });
@@ -448,6 +605,11 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
                 Tag::Fitting(Fit::Till),
                 Part::new(Role::Fitting, [-hw + WALL + 0.7, -hw + WALL + 1.1], [1.0, 1.2], [iv0 + 0.5, iv0 + 0.8], FITTING_C),
             );
+            push(
+                out,
+                Tag::Fitting(Fit::Shelves),
+                Part::new(Role::Fitting, [-hw + WALL + 0.02, -hw + WALL + 0.35], [0.0, 2.0], [iv0 + 1.4, iv0 + 3.4], WOOD_C),
+            );
             places.push(Place { name: "counter".into(), u: -hw + WALL + 1.0, v: iv0 + 1.6, storey: 0 });
         }
         Use::Club => {
@@ -462,13 +624,33 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
                 Tag::Fitting(Fit::Dance),
                 Part::new(Role::Fitting, [iu0 + 1.2, iu1 - 0.4], [0.0, 0.02], [b0 + 1.0, b0 + 3.5], FLOOR_C),
             );
-            places.push(Place { name: "bar".into(), u: -hw + WALL + 1.0, v: iv0 + 1.6, storey: 0 });
+            for u in [-hw + WALL + 1.0, -hw + WALL + 1.6, -hw + WALL + 2.2] {
+                stool(out, u, iv0 + 1.6);
+            }
+            places.push(Place { name: "bar".into(), u: -hw + WALL + 1.0, v: iv0 + 1.2, storey: 0 });
             places.push(Place { name: "dance floor".into(), u: iu0 + 2.5, v: b0 + 2.25, storey: 0 });
         }
     }
     if store_room {
         store(true, f, out, places);
     }
+}
+
+/// A dining chair facing `-v`, with its back to the outer wall side: a seat, four legs and a back.
+fn chair(out: &mut Vec<Piece>, u: f32, v: f32) {
+    let tag = Tag::Fitting(Fit::Chair);
+    push(out, tag, Part::new(Role::Fitting, [u - 0.22, u + 0.22], [0.42, 0.46], [v - 0.22, v + 0.22], WOOD_C));
+    push(out, tag, Part::new(Role::Fitting, [u - 0.22, u + 0.22], [0.46, 0.92], [v + 0.19, v + 0.22], WOOD_C));
+    for (du, dv) in [(-0.19, -0.19), (0.19, -0.19), (-0.19, 0.19), (0.19, 0.19)] {
+        push(out, tag, Part::new(Role::Fitting, [u + du - 0.025, u + du + 0.025], [0.0, 0.42], [v + dv - 0.025, v + dv + 0.025], WOOD_C));
+    }
+}
+
+/// A bar stool: a round seat on one leg, as a seat box and a post.
+fn stool(out: &mut Vec<Piece>, u: f32, v: f32) {
+    let tag = Tag::Fitting(Fit::Stool);
+    push(out, tag, Part::new(Role::Fitting, [u - 0.2, u + 0.2], [0.7, 0.76], [v - 0.2, v + 0.2], WOOD_C));
+    push(out, tag, Part::new(Role::Fitting, [u - 0.04, u + 0.04], [0.0, 0.7], [v - 0.04, v + 0.04], FITTING_C));
 }
 
 fn store(on: bool, f: [f32; 8], out: &mut Vec<Piece>, places: &mut Vec<Place>) {

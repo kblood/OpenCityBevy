@@ -175,7 +175,7 @@ fn sign_and_menu(
         let (line, page) = if yard.save.owned(plot) {
             (format!("E  BUILD ON {}", plot.name.to_uppercase()), Page::Build)
         } else {
-            (format!("E  BUY {} · {}", plot.name.to_uppercase(), yard::money(plot.price)), Page::Buy)
+            (format!("E  BUY {} - {}", plot.name.to_uppercase(), yard::money(plot.price)), Page::Buy)
         };
         prompt.offer(RANK, line.clone());
         if pressed.takes(Action::Interact, &prompt, &line) {
@@ -215,7 +215,7 @@ fn sign_and_menu(
     let items = items_of(&yard, &open, plot, wallet.funds());
     *menu = Menu {
         owner: OWNER.into(),
-        title: format!("{} · {}", plot.name, if yard.save.owned(plot) { "yours" } else { "for sale" }),
+        title: format!("{} - {}", plot.name, if yard.save.owned(plot) { "yours" } else { "for sale" }),
         rows: items.iter().map(|(_, l)| MenuRow { text: l.text.clone(), right: l.right.clone(), greyed: l.greyed }).collect(),
         chosen: open.chosen,
         note: items[open.chosen].1.note.clone(),
@@ -266,7 +266,7 @@ fn act(yard: &mut Yard, open: &mut Open, pick: Pick, plot: &Plot, wallet: &mut W
                     wallet.spend(work.money);
                 }
                 notice.write(Notice {
-                    text: format!("The work starts on {} · {}", plot.name, yard::money(work.money.max(money))),
+                    text: format!("The work starts on {} - {}", plot.name, yard::money(work.money.max(money))),
                     big: false,
                     answer: true,
                 });
