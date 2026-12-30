@@ -4,6 +4,15 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.85 · 30 December 2026
+
+The PS5 controller, and films in which people look at each other.
+
+- The PS5 controller (DualSense) is supported over USB and Bluetooth. You feel the engine, the road, cars that pass close by, your own shots and crashes, and the triggers resist according to the weapon and the car. Other controllers get the same rumble without the triggers.
+- Settings for it: *Controller feel* from 0 to 100 %, and the triggers *Off*, *Light* or *Full*. Not yet tried with a real controller in the hand: tell us how it feels.
+- In the films people turn their heads to whoever speaks, and every picture of every film is checked for faces outside the picture and walls in the way.
+- The ground work for cars and police on hills and bridges.
+
 ## 0.5.84 · 30 December 2026
 
 Work, property and four stories in Larkhaven.

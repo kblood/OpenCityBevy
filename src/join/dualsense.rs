@@ -15,9 +15,10 @@ use oc_dualsense::{
 };
 use oc_hud::wants::{OnPad, Settings};
 
-/// The open pad. Dropped at exit, which leaves it at rest and waits for its thread.
-#[derive(Resource)]
-pub struct PadLink(Pad);
+/// The open pad. Dropped at exit, which leaves it at rest and waits for its thread. There from the start, still empty: a resource that
+/// comes later moves the order of all that comes after it, see `LATE` in `tests/same_run.rs`.
+#[derive(Resource, Default)]
+pub struct PadLink(Option<Pad>);
 
 /// The motor pulses still going, each with the time it began on the clock of [`Time`].
 #[derive(Resource, Default)]
@@ -28,9 +29,9 @@ fn pulse(f: rumble::Feel) -> Pulse {
 }
 
 /// Opens the pad the first frame, whether or not a DualSense is there: the thread looks for one and says so.
-pub fn open(mut commands: Commands, pad: Option<Res<PadLink>>) {
-    if pad.is_none() {
-        commands.insert_resource(PadLink(Pad::open()));
+pub fn open(mut pad: ResMut<PadLink>) {
+    if pad.0.is_none() {
+        pad.0 = Some(Pad::open());
     }
 }
 
@@ -43,7 +44,7 @@ pub fn drive(
     pressed: Option<Res<Pressed>>,
     held: Option<Res<Held>>,
     wanted: Option<Res<Wanted>>,
-    mut pad: Option<ResMut<PadLink>>,
+    mut pad: ResMut<PadLink>,
     mut link: ResMut<DualSense>,
     mut shakes: ResMut<Shakes>,
     mixed: Res<feelmix::Feel>,
@@ -51,17 +52,17 @@ pub fn drive(
     healths: Query<&Health>,
     cars: Query<(&Pedals, &Vehicle, Has<Stalled>, Has<Unstarted>)>,
 ) {
-    let Some(pad) = pad.as_mut() else {
+    let Some(pad) = pad.0.as_mut() else {
         link.connected = false;
         return;
     };
     let now = time.elapsed_secs();
-    link.connected = pad.0.connected();
+    link.connected = pad.connected();
     let Some(game) = game.as_deref() else {
         crashes.clear();
         wounds.clear();
         shots.clear();
-        pad.0.set(Output::REST);
+        pad.set(Output::REST);
         return;
     };
     // The motors of the hits this frame, with the same thresholds as the pad's own rumble. Only while the pad is in use, as before.
@@ -119,13 +120,13 @@ pub fn drive(
         }
         feel::output(&scene, level, settings.controller_light, !settings.no_flash, &pulses, now, settings.feel as f32 / 10.0)
     };
-    pad.0.set(output);
+    pad.set(output);
 }
 
 /// At exit the pad goes back to its own lights and loose triggers: the link is dropped, which waits for the thread to write that.
-pub fn leave(mut exits: MessageReader<AppExit>, mut commands: Commands, pad: Option<Res<PadLink>>) {
-    if exits.read().next().is_some() && pad.is_some() {
-        commands.remove_resource::<PadLink>();
+pub fn leave(mut exits: MessageReader<AppExit>, mut pad: ResMut<PadLink>) {
+    if exits.read().next().is_some() {
+        pad.0 = None;
     }
 }
 
@@ -133,7 +134,8 @@ pub struct DualSenseJoin;
 
 impl Plugin for DualSenseJoin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Shakes>()
+        app.init_resource::<PadLink>()
+            .init_resource::<Shakes>()
             .add_systems(Update, open)
             .add_systems(Update, drive.in_set(Phase::Show).before(rumble::rumble))
             .add_systems(Last, leave);

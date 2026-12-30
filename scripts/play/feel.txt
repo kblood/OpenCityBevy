@@ -17,7 +17,7 @@ out
 wait 20
 shot 02-beside-the-road
 give pistol 24
-tap 2
+arm pistol
 wait 1
 fire 0.1
 wait 2
