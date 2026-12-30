@@ -114,7 +114,7 @@ plays at another hour ends with a fade instead.
 the one the picture is of, and `over` (optional) is the one whose shoulder the camera looks past; `hand: "left"` or `"right"` puts the
 camera on that side of `of` as they face the other talker; `push: "in"` or `"out"` is a slow move. Give no `from`, `path`, `orbit`,
 `follow`, `look` or `watch` with it. The camera is placed once, when the film begins, and keeps to one side of the line between two
-talkers across their shots. Somebody who walks is kept in the eye by the camera. If no place works, the sequence says which frame of
+talkers across their shots. Somebody who walks is kept in the eye by the camera, but it is placed by where they START: for a talk whose speaker first comes walking from afar, set `from` and `look` by hand (as in act one). If no place works, the sequence says which frame of
 whom failed and why. Recipe: write the talk as shots with `frame` and `of`, then run the sequence test (`cargo test -p opencity-bevy
 --test scenes`); it reports any picture that loses its speaker, cuts a head or jumps.
 
