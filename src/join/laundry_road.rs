@@ -11,7 +11,7 @@ const STEP: f32 = 4.0;
 /// A road starts from the nearest lane within this.
 const REACH: f32 = 60.0;
 /// Walking pace, m/s.
-const WALK: f32 = 1.6;
+pub const WALK: f32 = 1.6;
 /// How far ahead of the car it looks, and how far to see a bend coming.
 const LOOKS: (f32, f32) = (4.0, 10.0);
 /// Within this of the parking spot, and nearly still, a car has parked.

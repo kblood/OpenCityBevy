@@ -72,13 +72,26 @@ oc-hideouts or oc-theft was edited.
 - **Raids.** At `Event::Raid { stage: Arrive }` near the player, two `police_saloon` cars come from about 200 m away with sirens, and each
   crew of two officers gets out, goes in, comes out and leaves when the rules reach `Leave`. Made only while unseen. Not through
   oc-police's dispatch, and the officers carry no visible bags.
-- **Not done:** the bag robbery pickup; the officers do not arrest anyone for the laundry; bribes do not call `Laundry::bribe`.
+- **The bag on the ground** (`src/join/laundry_bag.rs`): the courier's bag falls where the courier is knocked down or killed
+  (`Dead` or `Lies` on the person, `BagWhat::Ground`). It is a `Loose("bag")` prop (`oc-figures` `props.rs`, id `bag`). E picks it up
+  (`PickedUp`). A stranger comes for it only after 25 s and only out of sight and far from the player: walks up, stops for 1.5 s,
+  carries it at hip height and walks off (`Lost` once nobody sees them). E on the stranger takes it back (`Ground`). Deviations: the
+  courier still carries the figures' dark box in the arms (no bag-in-arms load exists in `oc-figures`), and the stranger does not bend
+  down or lift it in an animation; the bag only stops and then rises to hip height.
+- **Bribes:** a patrol officer within 3 m, with one or two stars and no gun held on anybody, offers `E  PAY THE OFFICER $200`
+  (`bribe_here` in `oc-laundry` `plugin.rs`). It calls `Laundry::bribe`, so the officer may refuse.
+- **ArrestWish:** after a raid's officers are in and the player has dirty money, `laundry_runs` sends `ArrestWish` once. `oc-police`
+  answers by making a player with no stars wanted for one star, so the officers arrest on sight (`officer::stance`). Not verified
+  that the raid's own officers, which are not oc-police's, arrest anyone: see the play shots.
 
 ## Play script
 
 - `dirty n` and `heat n` are the play commands (`Dirty` and `Heat` messages, answered by oc-laundry).
 - `scripts/play/laundry.txt` (290 s) covers the purse, a front, a route, the run watched from the front, and a forced raid. It has not
   been run in the game; the "Plan a route" labels are untested.
+- `hideout clear <id>` marks a hideout cleared, so its place can be taken over in the script.
+- `scripts/play/laundry-bag.txt` (420 s) takes the Lock-ups over, plans a route to the barber's front, follows the courier with the bag,
+  strikes the courier down, takes the bag up, and shows a raid with the bribe prompt. Not run yet when this was written.
 
 ## What the other crates must send or join
 

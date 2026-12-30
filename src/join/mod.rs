@@ -44,6 +44,7 @@ pub mod hunting;
 pub mod lamplight;
 pub mod lately;
 pub mod laundry;
+pub mod laundry_bag;
 pub mod laundry_road;
 pub mod laundry_runs;
 pub mod leisure;
@@ -105,7 +106,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
-        app.add_plugins(laundry::LaundryJoin).add_plugins(laundry_runs::LaundryRuns);
+        app.add_plugins(laundry::LaundryJoin).add_plugins(laundry_runs::LaundryRuns).add_plugins(laundry_bag::LaundryBagPlugin);
         app.add_plugins((
             theft::TheftJoin,
             rob::RobJoin,

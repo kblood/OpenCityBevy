@@ -1467,3 +1467,11 @@ pub enum BagWhat {
     PickedUp,
     Lost,
 }
+
+/// After a raid, the officers inside have found dirty money on the player: they are to arrest them. **Laundry writes it** (once per
+/// raid); **oc-police answers** by making the player wanted for one star, which its officers arrest on sight as on any arrest.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrestWish {
+    pub officer: Entity,
+    pub who: Entity,
+}

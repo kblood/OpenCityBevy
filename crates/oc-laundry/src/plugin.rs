@@ -9,8 +9,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, BagAction, BagWhat, Clock, Dirty, Focus, Heat, Menu, MenuRow, Notice, Phase, PlaySound, Pressed, Restored, SaveParts, Saving, Town,
-    Wallet, Wanted,
+    Action, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, Player, PlaySound, Pressed,
+    Prompt, Restored, Role, SaveParts, Saving, Town, Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
@@ -103,6 +103,53 @@ impl Plugin for LaundryPlugin {
         app.add_systems(Update, clock_steps.in_set(Phase::React).run_if(town));
         app.add_systems(Update, (phone_row, the_books).chain().in_set(Phase::Think).run_if(town));
         app.add_systems(Update, saves.in_set(Phase::React).run_if(town));
+        app.add_systems(Update, bribe_here.in_set(Phase::Think).run_if(town));
+    }
+}
+
+/// A patrol officer close by, with reason to stop the player (one or two stars) and no gun held on anybody: E pays them on the spot,
+/// at the price the books show. Nothing here is a chase; the officer may refuse, and then nothing is taken.
+fn bribe_here(
+    player: Query<&Body, With<Player>>,
+    officers: Query<(Entity, &Body, &Person)>,
+    held: Option<Res<Held>>,
+    mut laundering: ResMut<Laundering>,
+    mut wallet: ResMut<Wallet>,
+    mut wanted: ResMut<Wanted>,
+    mut prompt: ResMut<Prompt>,
+    mut pressed: ResMut<Pressed>,
+    mut notice: MessageWriter<Notice>,
+) {
+    let Ok(me) = player.single() else { return };
+    if !(1..=2).contains(&wanted.stars) || held.is_some_and(|h| h.threatens()) {
+        return;
+    }
+    let near = officers
+        .iter()
+        .filter(|(_, _, p)| matches!(p.role, Role::Officer))
+        .map(|(e, b, _)| (e, b.at.distance(me.at)))
+        .filter(|(_, d)| *d < 3.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((officer, _)) = near else { return };
+    let price = crate::police::Officer::Patrol.price();
+    let line = format!("E  PAY THE OFFICER ${price}");
+    prompt.offer(40, line.clone());
+    if !pressed.takes(Action::Interact, &prompt, &line) {
+        return;
+    }
+    let l = &mut laundering.0;
+    let Some(front) = l.fronts.iter().max_by_key(|f| f.heat).map(|f| f.id.clone()) else { return };
+    l.dirty = wallet.dirty;
+    match l.bribe(crate::police::Officer::Patrol, &front, officer.to_bits() as u32, u32::from(wanted.stars), wallet.funds()) {
+        Ok(b) => {
+            wallet.take(b.clean);
+            wallet.dirty = l.dirty;
+            settle(&b.events, l, &mut wallet, &mut wanted, &mut notice);
+        }
+        Err(r) => {
+            wallet.dirty = l.dirty;
+            notice.write(Notice { text: r.text(), big: false, answer: true });
+        }
     }
 }
 

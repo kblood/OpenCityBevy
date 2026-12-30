@@ -7,10 +7,12 @@
 use crate::join::laundry_road::{ahead, drive_pedals, flat, heading, lane_point, line, unseen, walk_to, STOP};
 use bevy::prelude::*;
 use oc_contract::{
-    Alarm, AlarmKind, BagAction, BagWhat, Body, Clock, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals, Person, Phase, Player,
-    Role, Seated, Town, Vehicle, View, Walk,
+    Alarm, AlarmKind, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals, Person, Phase,
+    ArrestWish, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
 };
 use oc_figures::figure::Carries;
+use oc_figures::wants::Lies;
+use crate::join::laundry_bag;
 use oc_economy::shops::SHOPS;
 use oc_hideouts::layout::LAYOUTS;
 use oc_laundry::{Event, Stage, plugin::{Laundering, Outbound}};
@@ -125,6 +127,8 @@ struct Raid {
     stage: Stage,
     cars: Vec<Patrol>,
     since: f64,
+    /// The officers have been asked to arrest the player (once).
+    wished: bool,
 }
 
 /// The runs and raids on the road now: entities of the laundry, and only those.
@@ -238,6 +242,7 @@ fn start(
                         stage: Stage::Arrive,
                         cars,
                         since: clock.seconds,
+                        wished: false,
                     });
                 }
             }
@@ -270,6 +275,7 @@ fn courier(
     mut made: MessageWriter<MakeCar>,
     mut made_count: Local<u32>,
     mut bags: MessageWriter<BagAction>,
+    downed: Query<&Body, Or<(With<Dead>, With<Lies>)>>,
 ) {
     let now = clock.seconds;
     let me = me.single().ok().map(|b| flat(b.at));
@@ -322,6 +328,17 @@ fn courier(
                 commands.entity(car).try_despawn();
                 gone.push(k);
             }
+            continue;
+        }
+        // Knocked down or killed on the way: the bag falls where they lie, and the run is over.
+        if let Ok(fell) = downed.get(person) {
+            if let Some(bag) = c.bag.take() {
+                bags.write(BagAction { bag, what: BagWhat::Ground });
+                let at = fell.at;
+                laundry_bag::drop_here(&mut commands, bag, Vec3::new(at.x, ground(flat(at)), at.z), now);
+            }
+            commands.entity(person).try_remove::<Carries>();
+            gone.push(k);
             continue;
         }
         // The people and the car are made by the core at the next frame.
@@ -396,6 +413,8 @@ fn raid(
     mut made: MessageWriter<MakeCar>,
     mut alarm: MessageWriter<Alarm>,
     mut made_count: Local<u32>,
+    (wallet, player): (Res<Wallet>, Query<Entity, With<Player>>),
+    mut wishes: MessageWriter<ArrestWish>,
 ) {
     let now = clock.seconds;
     let me = me.single().ok().map(|b| flat(b.at));
@@ -409,6 +428,12 @@ fn raid(
             continue;
         }
         let stage = raid.stage;
+        if wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished) {
+            if let (Ok(who), Some(officer)) = (player.single(), raid.cars.iter().find_map(|p| p.made.map(|(_, crew)| crew[0]))) {
+                wishes.write(ArrestWish { officer, who });
+                raid.wished = true;
+            }
+        }
         for p in raid.cars.iter_mut().filter(|p| !p.done) {
             let Some((car, crew)) = p.made else {
                 // Made when nobody sees where the cars come from.
@@ -550,9 +575,23 @@ fn raid(
     }
 }
 
+/// The officers are inside, the player is at the front with dirty money on them, and nobody has asked yet.
+fn wish_due(stage: Stage, dirty: i64, near: bool, asked: bool) -> bool {
+    !asked && near && dirty > 0 && !matches!(stage, Stage::Arrive)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wish_comes_once_the_officers_are_in_and_there_is_dirty_money_on_the_player() {
+        assert!(wish_due(Stage::GoIn, 500, true, false));
+        assert!(!wish_due(Stage::Arrive, 500, true, false), "not before they are in");
+        assert!(!wish_due(Stage::Search, 0, true, false), "nothing dirty, nothing to arrest for");
+        assert!(!wish_due(Stage::Search, 500, false, false), "the player is far off");
+        assert!(!wish_due(Stage::Leave, 500, true, true), "asked once only");
+    }
 
     #[test]
     fn a_run_or_a_raid_only_starts_near_the_player() {
