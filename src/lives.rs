@@ -61,22 +61,34 @@ fn watch(shared: Option<Res<Shared>>, town: Option<Res<Town>>, view: Option<Res<
     let (Some(shared), Some(town), Some(view)) = (shared, town, view) else { return };
     let eyes: Vec<Vec3> = friends.iter().map(|b| b.at + Vec3::Y * 1.6).collect();
     let mut residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
-    let mut watched = HashSet::new();
-    for (id, door) in residents.unseen_doors() {
-        let near = |p: Vec2| p.distance(view.eye.xz()) < 120.0 || eyes.iter().any(|e| p.distance(e.xz()) < 120.0);
-        if !near(door) {
-            continue;
-        }
-        let at = Vec3::new(door.x, town.solids.ground(door, view.eye.y + 1.0, 0.0), door.y);
-        let friend = eyes.iter().any(|&eye| {
-            let to = at + Vec3::Y * 1.2 - eye;
-            to.length() < 110.0 && clear(&town, eye, at + Vec3::Y * 1.2)
-        });
-        if friend || seen(&town, &view, at) {
-            watched.insert(id);
-        }
-    }
-    residents.watched = watched;
+    let doors: Vec<(u32, Vec3)> = residents
+        .unseen_doors()
+        .into_iter()
+        .filter(|(_, door)| door.distance(view.eye.xz()) < 120.0 || eyes.iter().any(|e| door.distance(e.xz()) < 120.0))
+        .map(|(id, door)| (id, Vec3::new(door.x, town.solids.ground(door, view.eye.y + 1.0, 0.0), door.y)))
+        .collect();
+    residents.watched = watched_doors(&doors, &eyes, |at| seen(&town, &view, at), |eye, at| clear(&town, eye, at));
+}
+
+/// The homes whose door is watched: from the player's picture (`picture`), or from a friend's eyes within 110 m with a clear line
+/// (`clear`). Either one watching is enough.
+pub(crate) fn watched_doors(
+    doors: &[(u32, Vec3)],
+    friends: &[Vec3],
+    picture: impl Fn(Vec3) -> bool,
+    clear: impl Fn(Vec3, Vec3) -> bool,
+) -> HashSet<u32> {
+    doors
+        .iter()
+        .filter(|&&(_, at)| {
+            picture(at)
+                || friends.iter().any(|&eye| {
+                    let to = at + Vec3::Y * 1.2;
+                    to.distance(eye) < 110.0 && clear(eye, to)
+                })
+        })
+        .map(|&(id, _)| id)
+        .collect()
 }
 
 /// Once the people are in the game, the residents come with them. Runs once.
@@ -165,5 +177,28 @@ mod tests {
         }
         eprintln!("lives: visitors came in over five days: Port Wren {}, Larkhaven {}", came[0], came[1]);
         assert!(came[0] > 0 && came[1] > 0, "{came:?}");
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use super::*;
+
+    /// Two homes in front of the players: one door, one not watched by anybody.
+    #[test]
+    fn one_watching_is_enough_and_nobody_watching_is_not() {
+        let doors = [(7u32, Vec3::new(10.0, 0.0, 10.0)), (8u32, Vec3::new(500.0, 0.0, 10.0))];
+        let friend = Vec3::new(20.0, 1.6, 10.0);
+        // Two players, the friend watching every way (within 110 m, clear), the local player not looking here: the door waits.
+        let friends_only = watched_doors(&doors, &[friend], |_| false, |_, _| true);
+        assert_eq!(friends_only, HashSet::from([7]), "a friend within 110 m with a clear line watches the door");
+        // The local player watching and the friend not: the same door waits.
+        let local_only = watched_doors(&doors, &[], |at| at.x < 100.0, |_, _| true);
+        assert_eq!(local_only, HashSet::from([7]), "the local player's picture watches the door");
+        // A friend with the way blocked does not watch it.
+        let blocked = watched_doors(&doors, &[friend], |_| false, |_, _| false);
+        assert!(blocked.is_empty(), "a blocked line is no watch");
+        // Nobody watching: nothing waits.
+        assert!(watched_doors(&doors, &[], |_| false, |_, _| true).is_empty());
     }
 }

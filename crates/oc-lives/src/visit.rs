@@ -281,7 +281,8 @@ impl Residents {
     /// The visitor for a walker, if their walk is on the game's streets.
     fn visitor(&self, streets: &Streets, town: usize, n: u32, at: Vec2, from: u32, to: u32, along: f32) -> Option<Visitor> {
         let dest = self.lives.place(to);
-        if dest.town != town || self.hidden(from) || self.hidden(to) {
+        // Nobody is brought up to a watched door: a walk home there waits until it is not seen (the crowd then takes them in unseen).
+        if dest.town != town || self.hidden(from) || self.hidden(to) || self.unseen(to) && self.watched.contains(&to) {
             return None;
         }
         let seed = roll(self.lives.seed, n, salt::LOOK);

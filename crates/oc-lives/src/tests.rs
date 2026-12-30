@@ -917,3 +917,38 @@ fn known_entrances_without_a_home_are_listed() {
     eprintln!("lives: {total} known entrances in the export, {} without a home: {unmatched:#?}", unmatched.len());
     assert_eq!(total, 324);
 }
+
+/// Visitors going in at the doors of the homes with no known entrance, over five days, from the first twelve of them as the player.
+fn home_to_unseen_doors(feed: &mut crate::Residents, streets: &oc_people::streets::Streets, homes: &[(u32, Vec2)]) -> usize {
+    use oc_people::population::Feed;
+    let mut count = 0;
+    for &(_, centre) in homes {
+        for day in 1..=5u32 {
+            let mut hour = 6.0f32;
+            while hour < 22.0 {
+                count += feed
+                    .visitors(streets, centre, day, hour)
+                    .iter()
+                    .filter(|v| !v.leaving && v.door.is_some_and(|(d, _)| homes.iter().any(|&(_, p)| p.distance(d) < 0.01)))
+                    .count();
+                hour += 0.25;
+            }
+        }
+    }
+    count
+}
+
+/// A walk home to a home with no known entrance waits while its door is watched, and is brought up once it is not.
+#[test]
+fn walks_home_to_unseen_doors_wait_while_watched() {
+    let Some((mut watched, streets)) = fresh_feed() else { return };
+    let homes: Vec<(u32, Vec2)> = watched.unseen_doors().into_iter().take(12).collect();
+    assert!(!homes.is_empty(), "the city has homes with no known entrance");
+    watched.watched = homes.iter().map(|h| h.0).collect();
+    let held = home_to_unseen_doors(&mut watched, &streets, &homes);
+    assert_eq!(held, 0, "nobody is brought up to a watched door");
+    let Some((mut free, streets)) = fresh_feed() else { return };
+    let came = home_to_unseen_doors(&mut free, &streets, &homes);
+    eprintln!("lives: walks home to the unseen doors over five days: watched {held}, unwatched {came}");
+    assert!(came > 0, "once nobody watches, walks home reach those doors");
+}
