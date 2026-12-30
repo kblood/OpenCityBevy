@@ -1743,6 +1743,9 @@ struct Look<'w, 's> {
     /// Officers behind the open door of their car.
     covered: Query<'w, 's, &'static Body, (With<oc_police::wants::AtDoor>, Without<Dead>, Without<Seated>)>,
     hounds: Query<'w, 's, &'static Body, With<oc_police::wants::Dog>>,
+    /// Couriers of the laundry, with their bags; and the strangers who take bags off the ground (for `watch`).
+    carriers: Query<'w, 's, Entity, With<oc_figures::figure::Duffel>>,
+    thieves: Query<'w, 's, Entity, With<crate::join::laundry_bag::Snatcher>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
     kennel: Res<'w, oc_animals::kennel::Kennel>,
@@ -3593,6 +3596,35 @@ fn act(
                 send.stars.write(oc_police::wants::SetStars { stars });
             }
             done = Some(true);
+        }
+        "watch" => {
+            // `watch courier|victim|robber|officer|raid [seconds] [metres]`: the player stands 5 m from the nearest one, on free ground,
+            // facing it. It is waited for up to the seconds (3 by default), and taken only once it is within the metres (any distance by
+            // default). Nobody of that kind in time: the step fails, and so does the script.
+            let fits = |m: &&Man| match word(1) {
+                "courier" => look.carriers.contains(m.id) && !m.dead,
+                "victim" => look.carriers.contains(m.id) && m.dead,
+                "robber" => look.thieves.contains(m.id) && !m.dead,
+                "officer" | "raid" => m.role == Role::Officer && !m.dead && m.seated.is_none(),
+                _ => false,
+            };
+            let target = w.people.iter().filter(fits).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            let within = number(3, f32::MAX);
+            match target {
+                Some(m) if flat(m.at).distance(flat(w.me.at)) <= within => {
+                    let off = flat(w.me.at - m.at);
+                    let body = Body { at: m.at, yaw: off.x.atan2(off.y), half: Vec3::splat(0.3), ..default() };
+                    place = watch::place_near(&w.game.solids, &body, 5.0);
+                    if place.is_none() {
+                        println!("watch {}: no free ground 5 m from it at {:?}", word(1), m.at);
+                    }
+                    done = place.is_some().then_some(true).or((t > 1.0).then_some(false));
+                }
+                _ => done = (t > number(2, 3.0)).then_some(false),
+            }
+            if done == Some(false) {
+                println!("watch {}: nobody of that kind in time", word(1));
+            }
         }
         "strike" => {
             // Shots that never miss, to see what comes after many deaths.

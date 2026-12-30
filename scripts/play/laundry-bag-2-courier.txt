@@ -1,5 +1,5 @@
 # The courier: hired, route planned, the day turns over, then at 10:00 he leaves with the bag; the player waits outside, phone closed.
-# Under 200 s. Run muted: OPENCITY_MUTE=1 OPENCITY_EARLY=1 node scripts/smoke.mjs --play scripts/play/laundry-bag-2-courier.txt --limit 190 --out test-results/laundry-bag-2-courier
+# Under 200 s (courier diagnostics: watch step and a series of pictures). Run muted: OPENCITY_MUTE=1 OPENCITY_EARLY=1 node scripts/smoke.mjs --play scripts/play/laundry-bag-2-courier.txt --limit 190 --out test-results/laundry-bag-2-courier
 wait 2
 tap backspace 3
 title off
@@ -54,6 +54,11 @@ wait 2
 shot 02-lock-ups-taken-over
 tap backspace 2
 
+# ---- the day turns over first: a courier's route cannot be planned on the day he is hired ("starts tomorrow")
+place 88.97 97 0
+turn 0 0.1
+hour 23.9
+wait 12
 # ---- the route from the Lock-ups to the front is planned from The Books (phone closed first)
 tap backspace 3
 wait 1
@@ -80,19 +85,89 @@ wait 2
 place 88.97 97 0
 turn 0 0.1
 
-# ---- the route starts tomorrow: the day turns over, then at 10:00 the courier leaves the Lock-ups with the bag
-# (turn is the view's absolute yaw: 0 is the door, 180 the plaza behind; the road runs to either side)
-hour 23.9
-wait 12
 hour 10
 wait 30
 shot 04-courier-at-10-oclock
-turn 90 0.1
-wait 12
-shot 05-looking-along-the-road-one-way
-turn -90 0.1
-wait 12
-shot 06-looking-along-the-road-other-way
-turn 0 0.1
-wait 8
-shot 07-courier-at-the-door
+# the courier is taken when his car is within 100 m: the player stands 5 m from him, facing him; the step fails when nobody comes
+watch courier 150 100
+# a picture every half second while he gets out and walks in
+shot c01
+wait 0.5
+shot c02
+wait 0.5
+shot c03
+wait 0.5
+shot c04
+wait 0.5
+shot c05
+wait 0.5
+shot c06
+wait 0.5
+shot c07
+wait 0.5
+shot c08
+wait 0.5
+shot c09
+wait 0.5
+shot c10
+wait 0.5
+shot c11
+wait 0.5
+shot c12
+wait 0.5
+shot c13
+wait 0.5
+shot c14
+wait 0.5
+shot c15
+wait 0.5
+shot c16
+wait 0.5
+shot c17
+wait 0.5
+shot c18
+wait 0.5
+shot c19
+wait 0.5
+shot c20
+wait 0.5
+shot c21
+wait 0.5
+shot c22
+wait 0.5
+shot c23
+wait 0.5
+shot c24
+wait 0.5
+shot c25
+wait 0.5
+shot c26
+wait 0.5
+shot c27
+wait 0.5
+shot c28
+wait 0.5
+shot c29
+wait 0.5
+shot c30
+wait 0.5
+shot c31
+wait 0.5
+shot c32
+wait 0.5
+shot c33
+wait 0.5
+shot c34
+wait 0.5
+shot c35
+wait 0.5
+shot c36
+wait 0.5
+shot c37
+wait 0.5
+shot c38
+wait 0.5
+shot c39
+wait 0.5
+shot c40
+wait 0.5

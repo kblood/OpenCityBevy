@@ -119,9 +119,11 @@ fn bribe_here(
     mut prompt: ResMut<Prompt>,
     mut pressed: ResMut<Pressed>,
     mut notice: MessageWriter<Notice>,
+    mut told: Local<bool>,
 ) {
     let Ok(me) = player.single() else { return };
     if !(1..=2).contains(&wanted.stars) || held.is_some_and(|h| h.threatens()) {
+        *told = false;
         return;
     }
     let near = officers
@@ -130,13 +132,21 @@ fn bribe_here(
         .map(|(e, b, _)| (e, b.at.distance(me.at)))
         .filter(|(_, d)| *d < 3.0)
         .min_by(|a, b| a.1.total_cmp(&b.1));
-    let Some((officer, _)) = near else { return };
+    let Some((officer, _)) = near else {
+        *told = false;
+        return;
+    };
     let price = crate::police::Officer::Patrol.price();
     let line = format!("E  PAY THE OFFICER ${price}");
+    if !*told {
+        *told = true;
+        info!("bribe: a patrol officer {officer:?} is within 3 m, {} star(s), the price is ${price}", wanted.stars);
+    }
     prompt.offer(40, line.clone());
     if !pressed.takes(Action::Interact, &prompt, &line) {
         return;
     }
+    info!("bribe: E pressed for the officer {officer:?}");
     let l = &mut laundering.0;
     let Some(front) = l.fronts.iter().max_by_key(|f| f.heat).map(|f| f.id.clone()) else { return };
     l.dirty = wallet.dirty;
@@ -301,6 +311,14 @@ fn clock_steps(
             events.extend(l.day(&sight));
         }
         events.extend(l.hour(hour as u8, &sight));
+    }
+    for e in &events {
+        match e {
+            Event::Idle { from, to, why } => info!("laundry: run {from} -> {to} did not start: {why:?} (hour {now})"),
+            Event::Sent { from, to, dirty, courier, .. } => info!("laundry: run {from} -> {to} started, ${dirty}, courier {courier} (hour {now})"),
+            Event::Raid { front, stage } => info!("laundry: raid at {front}, stage {stage:?} (hour {now})"),
+            _ => {}
+        }
     }
     outbound.0.extend(events.iter().filter(|e| matches!(e, Event::Sent { .. } | Event::Raid { .. })).cloned());
     for e in &events {

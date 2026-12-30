@@ -126,6 +126,7 @@ fn snatch(
                 commands.entity(person).insert(Snatcher { bag: Some(e), since: now, arrived: None, away: Vec2::ZERO });
                 bag.state = Where::Coming(person);
                 bag.since = now;
+                info!("bag {}: a stranger {person:?} comes for it from {spot:?}", bag.bag);
             }
             Where::Coming(s) => {
                 let Ok((_, body, mut walk, mut sn)) = strangers.get_mut(s) else {
@@ -148,12 +149,14 @@ fn snatch(
                         bag.state = Where::Carried(s);
                         sn.since = now;
                         sn.away = away(me, flat(body.at));
+                        info!("bag {}: the stranger {s:?} has it at {:?}", bag.bag, body.at);
                     }
                 } else if now - sn.since > COMING_GIVE_UP {
                     // Changed their mind: the bag stays, and they walk off with nothing.
                     sn.bag = None;
                     sn.since = now;
                     sn.away = away(me, flat(body.at));
+                    info!("bag {}: the stranger {s:?} gave up and the bag stays on the ground", bag.bag);
                     bag.state = Where::Ground;
                     bag.since = now;
                 }
@@ -170,6 +173,7 @@ fn snatch(
                 walk.speed = WALK;
                 let seen = eye.is_some_and(|_| !unseen(eye, flat(body.at)));
                 if now - sn.since > AWAY_FOR && !seen && me.is_none_or(|m| m.distance(flat(body.at)) > 30.0) {
+                    info!("bag {}: the stranger {s:?} walked off with it, out of sight; the bag is gone", bag.bag);
                     gone_bags.push(e);
                     gone_people.push(s);
                     out.write(BagAction { bag: bag.bag, what: BagWhat::Lost });

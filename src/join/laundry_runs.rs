@@ -317,6 +317,7 @@ fn courier(
                 });
                 c.made = Some((person, car));
                 c.since = now;
+                info!("courier: made at {:?} (person {person:?}, car {car:?}), heading for the car at {:?}", c.out, c.spot);
             }
             continue;
         };
@@ -329,6 +330,7 @@ fn courier(
         }
         if c.part == Part::Parked {
             if now - c.parked_at > PARKED_FOR {
+                info!("courier: parked car at the front goes away (person {person:?} is in)");
                 commands.entity(car).try_despawn();
                 gone.push(k);
             }
@@ -350,6 +352,7 @@ fn courier(
         let Ok((vehicle, mut pedals)) = cars.get_mut(car) else { continue };
         let (car_at, car_yaw) = (flat(vehicle.at), vehicle.yaw);
         let speed = flat(vehicle.velocity).dot(ahead(car_yaw));
+        let before = c.part;
         match c.part {
             Part::ToCar => {
                 let dist = walk_to(flat(body.at), car_at, &mut walk);
@@ -393,8 +396,12 @@ fn courier(
             }
             Part::Parked => {}
         }
+        if c.part != before {
+            info!("courier: {before:?} -> {:?} at person {:?} {:?}, car {:?}", c.part, flat(body.at), body.at, flat(vehicle.at));
+        }
     }
     for k in gone.into_iter().rev() {
+        info!("courier: left the run, part {:?}, made {:?}, {:.0} s after it was made", runs.couriers[k].part, runs.couriers[k].made, now - runs.couriers[k].since);
         runs.couriers.swap_remove(k);
     }
 }
@@ -480,6 +487,7 @@ fn raid(
                     });
                     p.made = Some((car, crew));
                     p.asked = now;
+                    info!("raid {}: car made at {:?} with officers {:?} and {:?}", raid.front, p.spot, crew[0], crew[1]);
                 }
                 continue;
             };
@@ -531,11 +539,13 @@ fn raid(
                         for who in crew {
                             commands.entity(who).try_despawn();
                         }
+                        info!("raid {}: car and its officers are away", raid.front);
                         p.done = true;
                         continue;
                     }
                 }
             }
+            let before = p.part;
             let mut asked = false;
             for (k, &who) in crew.iter().enumerate() {
                 let (at, seated) = crew_at[k];
@@ -573,6 +583,9 @@ fn raid(
                     }
                     CarPart::Leaving => {}
                 }
+            }
+            if p.part != before {
+                info!("raid {}: car {:?} -> {:?} (officers at {:?} and {:?}, stage {:?})", raid.front, before, p.part, crew_at[0].0, crew_at[1].0, stage);
             }
             if asked {
                 p.asked = now;
