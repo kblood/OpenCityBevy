@@ -18,6 +18,7 @@ play/menus.txt 180
 play/menus-mouse.txt 200
 play/arrest-in-a-mission.txt 240
 play/pilots.txt 150
+play/laundry.txt 290
 play/wardrobe.txt 360
 play/faces-cars.txt 240
 play/car-skins.txt 200
@@ -375,9 +376,12 @@ play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
 play/lives.txt 200
 play/lives-larkhaven.txt 200
+play/build-buy.txt 300
+play/build-house.txt 300
 play/over-the-bay.txt 780
 play/harrow-row-run.txt 600
 play/quiet-hands.txt 360
 play/slack-water.txt 480
 play/save-far.txt 120
+play/feel.txt 180
 play/films-seek.txt 300

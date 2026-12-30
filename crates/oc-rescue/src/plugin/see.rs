@@ -48,8 +48,12 @@ pub fn observe(
     mut rescue: ResMut<Rescue>,
     people: Query<(Entity, &Body, &Person, Option<&Owner>, Has<Dead>, Option<&Seated>, Option<&Act>, Option<&Lies>, Has<Player>)>,
     cars: Query<(Entity, &Body, &Vehicle, &Owner, Has<OffRoad>, Has<Overturned>)>,
+    cleared: Option<Res<oc_contract::Cleared>>,
 ) {
     let r = &mut *rescue;
+    if let Some(c) = cleared.filter(|c| c.is_changed()) {
+        r.held.clone_from(&c);
+    }
     if !r.loaded {
         r.loaded = true;
         r.strips = town.city.parking.iter().map(|s| (s.from.into(), s.to.into())).collect();

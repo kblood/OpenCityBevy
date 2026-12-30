@@ -66,8 +66,7 @@ pub struct Lot {
 impl Lot {
     /// Its least and greatest corner.
     pub fn rect(&self) -> [f32; 4] {
-        let (x, z) = if self.turn.is_multiple_of(2) { (self.wide / 2.0, self.deep / 2.0) } else { (self.deep / 2.0, self.wide / 2.0) };
-        [self.x - x, self.z - z, self.x + x, self.z + z]
+        footprint(self.x, self.z, self.wide, self.deep, self.turn)
     }
     /// A place on it, `u` to the right along the front and `v` to the back.
     pub fn at(&self, u: f32, v: f32) -> [f32; 2] {
@@ -225,9 +224,21 @@ fn court(lot: &Lot) -> Option<Court> {
     Some(Court { lot: *lot, at: lot.at(at[0], at[1]), ahead: [x1 - x, z1 - z], door, gate })
 }
 
+/// The least and greatest corner of a piece of ground with its middle at `x`, `z`, `wide` along its front and `deep` back, turned by
+/// `turn` quarter turns as [`Lot`] has them.
+pub fn footprint(x: f32, z: f32, wide: f32, deep: f32, turn: u8) -> [f32; 4] {
+    let (half_x, half_z) = if turn.is_multiple_of(2) { (wide / 2.0, deep / 2.0) } else { (deep / 2.0, wide / 2.0) };
+    [x - half_x, z - half_z, x + half_x, z + half_z]
+}
+
 /// Puts everything into the tiles.
 pub fn fill(city: &mut City) {
-    for lot in lots() {
+    fill_except(city, |_| false);
+}
+
+/// As [`fill`], but a lot that `empty` says so stays bare: nothing is put on it, for a plot somebody has bought and not yet built on.
+pub fn fill_except(city: &mut City, empty: impl Fn(&Lot) -> bool) {
+    for lot in lots().into_iter().filter(|lot| !empty(lot)) {
         build(&lot).into_tiles(&mut city.tiles, matches!(lot.kind, Shop | Works | Lockups).then_some([lot.x, lot.z]));
     }
     clear_gates(&mut city.tiles, &lots());
@@ -1393,5 +1404,32 @@ mod tests {
         let world = solids * (size_of::<crate::collide::Obb>() + 8);
         println!("{} lots, {city} bytes in the city, {world} in the solids", all.len());
         assert!(city + world < 3_000_000, "{city} and {world}");
+    }
+
+    #[test]
+    fn a_bought_lot_left_bare_gets_nothing_and_nothing_else_changes() {
+        let dir = crate::export::folder();
+        if !dir.join("layout.json").exists() {
+            println!("no city export at {}; skipping", dir.display());
+            return;
+        }
+        let read = || crate::export::City::read_bare(&dir).expect("the city reads");
+        let boxes = |city: &crate::export::City| city.tiles.iter().map(|t| t.boxes.len()).sum::<usize>();
+        let is_plot = |l: &Lot| matches!(l.kind, Site) && l.x == 36.0 && l.z == 221.0;
+        assert!(lots().iter().any(is_plot), "the cellar street plot is a lot");
+
+        let mut all = read();
+        fill(&mut all);
+        let mut same = read();
+        fill_except(&mut same, |_| false);
+        assert_eq!(boxes(&same), boxes(&all), "with no lot empty, fill_except is fill");
+
+        let mut bare = read();
+        fill_except(&mut bare, is_plot);
+        assert!(boxes(&bare) < boxes(&all), "the bare plot has fewer boxes than a built one");
+
+        let mut none = read();
+        fill_except(&mut none, |_| true);
+        assert!(boxes(&none) <= boxes(&bare), "more bare lots, no more boxes");
     }
 }

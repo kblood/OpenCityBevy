@@ -170,6 +170,8 @@ struct Rescue {
     roads: roads::Roads,
     /// Kerbside parking.
     strips: Vec<(Vec2, Vec2)>,
+    /// The grounds of built plots: no parking there.
+    held: oc_contract::Cleared,
     loaded: bool,
     dice: Dice,
     calls: Calls,
@@ -201,6 +203,7 @@ impl Default for Rescue {
         Rescue {
             roads: roads::Roads::default(),
             strips: vec![],
+            held: oc_contract::Cleared::default(),
             loaded: false,
             dice: Dice(0x0A1D_F1E5),
             calls: Calls::default(),

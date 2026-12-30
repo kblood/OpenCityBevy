@@ -1,0 +1,97 @@
+# Buying the Cellar Street plot, choosing a small shell and a flat roof, and starting the work; then the crew at work through the
+# day and away at six. Self-contained: the house is not finished here (build-house.txt does that), only the crew's day is shown.
+# The work is ten working hours (600 work-minutes). `hour` is the debug step that moves the clock on: it sets the sky's hour,
+# and the hours it skips count as work, as they do after a night's sleep. Waits are kept short so the crew's own minutes stay few.
+#   node scripts/smoke.mjs --play scripts/play/build-buy.txt --out test-results/build-buy
+# Sign of Cellar Street at (54.8, 234.8); the plot's front door at (36, 228.6).
+title off
+tap backspace
+guard
+weather clear
+hour 7.5
+wait 2
+
+# ---- the sign: buy the plot
+place 50 228 0
+wait 2
+walk 52 233
+turn 57 0.1
+reads 20 E  BUY CELLAR STREET PLOT
+shot 01-the-sign
+cash 5000
+tap e
+wait 0.3
+choose Buy the plot
+reads 2 Yours: Cellar Street plot
+tap enter
+reads 3 Yours: Cellar Street plot
+# Off the plot, so that it can be cleared (nobody may stand on it or see it): the menu closes, the player walks 6.7 m east of the sign,
+# turns away for two seconds, turns back and shoots the plot. Then back to the sign to build from it.
+tap backspace
+walk 61.5 231.5
+turn 90
+wait 2
+turn -90
+shot 02-the-plot-bought
+walk 52 233
+turn 57 0.1
+tap e
+wait 0.3
+
+# ---- the build: a small shell and a flat roof
+choose A small shell
+tap enter
+wait 0.3
+choose A flat roof
+tap enter
+wait 0.3
+shot 03-the-menu
+choose Start the work
+reads 2 The work starts
+tap enter
+reads 3 The work starts on Cellar Street plot
+tap backspace
+
+# ---- the crew: the van comes in at seven and the first stage is told
+reads 6 Crew at Cellar Street plot: putting up the hoarding
+wait 8
+shot 04-the-van-in
+
+# ---- the day: each hour the clock moves on, the work goes on
+hour 8.5
+wait 1
+shot 05-0830
+hour 9.5
+wait 1
+shot 06-0930
+hour 10.5
+wait 1
+shot 07-1030
+hour 11.5
+wait 1
+shot 08-1130
+hour 12.5
+wait 1
+shot 09-1230
+hour 13.5
+wait 1
+shot 10-1330
+hour 14.5
+wait 1
+shot 11-1430
+hour 15.5
+wait 1
+shot 12-1530
+hour 16.5
+wait 1
+shot 13-1630
+hour 17.5
+wait 1
+shot 14-1730
+
+# ---- six o'clock: the crew get back in the van and it goes
+hour 18.5
+wait 30
+shot 15-the-crew-boarding
+wait 40
+shot 16-the-crew-leaving

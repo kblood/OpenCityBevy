@@ -197,7 +197,7 @@ fn houses_without_lot(sites: &[SiteJson], boxes: &[BoxRow]) -> Vec<House> {
     out
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Tile {
     pub key: String,
     pub bounds: Bounds,
@@ -238,7 +238,7 @@ pub struct Counts {
     pub signal_poles: usize,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct City {
     pub tiles: Vec<Tile>,
     pub parking: Vec<Parking>,
