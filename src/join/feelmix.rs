@@ -97,6 +97,11 @@ pub fn passing(me: &Body, car: &Body, heavy: bool) -> Option<Passing> {
     Some(Passing { distance, speed, heavy, lateral })
 }
 
+/// Whether `p` is felt more than the one felt most so far. A car that is not felt never is.
+fn felt_more(p: Passing, so_far: Option<Passing>) -> bool {
+    haptic::passing_level(p) > so_far.map_or(0.0, haptic::passing_level)
+}
+
 /// The engine of the car the player sits in, as the ear hears it, one car at a time: the same revs and load as oc-sound's engine.
 /// A bicycle has no gears, so its revs are its speed. Returns the revs, the load and the gear change still fading (0 to 1).
 pub fn wire_engine(carried: &mut Option<Carried>, car: Entity, make: Make, speed: f32, throttle: f32, dt: f32) -> (f32, f32, f32) {
@@ -123,14 +128,17 @@ fn rest(feel: &mut Feel) {
 }
 
 /// Each frame: the mix for what the game knows now. Reads what happened (crashes, shots, blasts, thunder) and fades the rest.
-pub fn mix(
+pub(crate) fn mix(
     time: Res<Time>,
     game: Option<Res<Game>>,
     pressed: Option<Res<Pressed>>,
     filming: Option<Res<Filming>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    link: Res<DualSense>,
-    pads: Query<(), With<Gamepad>>,
+    (windows, link, pads, play): (
+        Query<&Window, With<PrimaryWindow>>,
+        Res<DualSense>,
+        Query<(), With<Gamepad>>,
+        Option<Res<crate::play::Play>>,
+    ),
     mut feel: ResMut<Feel>,
     cars: Query<(Entity, &Body, &Vehicle, Option<&Pedals>, Option<&Fuel>, Has<Stalled>, Has<Unstarted>)>,
     people: Query<(&Body, &Health, Has<Dead>, Option<&Seated>)>,
@@ -143,11 +151,12 @@ pub fn mix(
     ),
 ) {
     let dt = time.delta_secs().min(0.1);
-    let still = game.is_none()
+    // A played script has no pad and mostly no focus, and writes down what the hands would have felt.
+    let nobody = play.is_none() && (windows.iter().next().is_some_and(|w| !w.focused) || (!link.connected && pads.is_empty()));
+    let still = nobody
+        || game.is_none()
         || pressed.is_some_and(|p| matches!(p.focus, Focus::Paused | Focus::Menu))
-        || filming.is_some_and(|f| f.on)
-        || windows.iter().next().is_some_and(|w| !w.focused)
-        || (!link.connected && pads.is_empty());
+        || filming.is_some_and(|f| f.on);
     let Some(game) = game.as_deref().filter(|_| !still) else {
         crashes.clear();
         shots.clear();
@@ -222,7 +231,7 @@ pub fn mix(
         feel.carried = None;
     }
 
-    // The nearest car going by on the road, and the nearest rotor.
+    // The car going by that is felt the most (a parked one close by is not felt at all), and the nearest rotor.
     let mut nearest: Option<Passing> = None;
     for (entity, body, vehicle, _, _, _, _) in &cars {
         if Some(entity) == own_car || !matches!(Make::of(&vehicle.model), Make::Car | Make::Motorcycle) {
@@ -230,7 +239,7 @@ pub fn mix(
         }
         let heavy = drive::heavy_layer(&vehicle.model, 1000.0).is_some();
         if let Some(p) = passing(me, body, heavy)
-            && nearest.is_none_or(|n| p.distance < n.distance)
+            && felt_more(p, nearest)
         {
             nearest = Some(p);
         }
@@ -255,7 +264,7 @@ pub fn mix(
     feel.mix = limited;
     feel.heard = Heard {
         engine: engine.is_some_and(|e| e.revs > 0.0),
-        passing: nearest.map(|p| (p.lateral >= 0.0, p.distance)),
+        passing: nearest.filter(|p| haptic::passing_level(*p) > 0.02).map(|p| (p.lateral >= 0.0, p.distance)),
         shot: feel.shot > 0.5,
         crash: feel.crash > 0.2,
         thunder: feel.thunder > 0.1,
@@ -295,6 +304,8 @@ mod tests {
         let me = body(Vec3::ZERO, Vec3::ZERO, 0.0);
         let parked = passing(&me, &body(Vec3::new(2.0, 0.0, 0.0), Vec3::ZERO, 0.0), true).unwrap();
         assert_eq!(haptic::passing_level(parked), 0.0, "a car that is not moving does not swell past");
+        let lorry = passing(&me, &body(Vec3::new(6.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 15.0), 0.0), true).unwrap();
+        assert!(!felt_more(parked, None) && felt_more(lorry, Some(parked)), "a parked car does not hide the lorry behind it");
     }
 
     #[test]
