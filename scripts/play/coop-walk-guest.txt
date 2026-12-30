@@ -2,7 +2,10 @@
 title off
 guard
 tap backspace
-friend seen 90
+told a0 90
+friend beside 2
+wait 1
+friend seen 30
 say b-in
 
 # ---- side by side

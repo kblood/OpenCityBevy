@@ -6,6 +6,8 @@ tap backspace
 weather clear
 hour 13
 place 88.97 93 0
+wait 1
+say a0
 told b-in 120
 friend within 30 30
 
