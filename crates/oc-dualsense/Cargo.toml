@@ -13,7 +13,8 @@ publish = false
 hid = ["dep:hidapi"]
 
 [dependencies]
-hidapi = { version = "2", optional = true }
+# Without the default C part for Linux, which needs libudev and its headers both where it is built and where it is played.
+hidapi = { version = "2", optional = true, default-features = false, features = ["linux-native-basic-udev"] }
 
 [[example]]
 name = "feel"
