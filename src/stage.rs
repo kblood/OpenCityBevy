@@ -17,7 +17,7 @@ use crate::{
         tuned,
     },
     look::*,
-    stream::{GroundLight, Stream, light_ground, reach, stream},
+    stream::{GroundLight, Stream, forget_cleared, light_ground, reach, stream},
     warm::{Shaders, Warm, WarmPlugin},
     window_check::FreeMouse,
 };
@@ -859,7 +859,7 @@ impl Plugin for StagePlugin {
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
                     // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
                     (
-                        (stream, light_ground).after(show_plates),
+                        (forget_cleared, stream, light_ground).chain().after(show_plates),
                         show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
                         (thin, choose_program),
                         dress_cars,

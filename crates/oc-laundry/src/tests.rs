@@ -26,10 +26,13 @@ fn own(l: &mut Laundry, id: &str) {
 
 /// The bags of these runs reach their fronts, as the world delivers them (or as the next frame does, for a run nobody sees).
 fn arrive(l: &mut Laundry, events: &[Event]) -> Vec<Event> {
-    let ids: Vec<u32> = events.iter().filter_map(|e| match e {
-        Event::Sent { bag: Some(id), .. } => Some(*id),
-        _ => None,
-    }).collect();
+    let ids: Vec<u32> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Sent { bag: Some(id), .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
     ids.into_iter().flat_map(|id| l.deliver(id)).collect()
 }
 
@@ -820,7 +823,11 @@ fn after_loading_a_game_a_bag_on_the_road_is_delivered_and_one_on_the_ground_goe
     let pool = l.place("net-shed").unwrap().pool;
     let events = l.restore_bags();
     assert!(l.bags.is_empty());
-    assert_eq!(washed(&events).iter().map(|w| w.1).sum::<i64>() + (l.place("net-shed").unwrap().pool - pool), amount, "all of it, washed or back in the pool");
+    assert_eq!(
+        washed(&events).iter().map(|w| w.1).sum::<i64>() + (l.place("net-shed").unwrap().pool - pool),
+        amount,
+        "all of it, washed or back in the pool"
+    );
     invariant(&l);
 
     let mut l = Laundry::new(1);

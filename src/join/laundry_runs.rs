@@ -4,18 +4,21 @@
 //! a raid the player is too far from is only counted, as the rules count it. The rules say what happens to the money; this only shows
 //! the way.
 
-use crate::join::laundry_road::{ahead, drive_pedals, flat, heading, lane_point, line, unseen, walk_to, STOP};
+use crate::join::laundry_bag;
+use crate::join::laundry_road::{STOP, ahead, drive_pedals, flat, heading, lane_point, line, unseen, walk_to};
 use bevy::prelude::*;
 use oc_contract::{
-    Alarm, AlarmKind, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals, Person, Phase,
-    ArrestWish, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
+    Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
+    Person, Phase, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
 };
+use oc_economy::shops::SHOPS;
 use oc_figures::figure::Carries;
 use oc_figures::wants::Lies;
-use crate::join::laundry_bag;
-use oc_economy::shops::SHOPS;
 use oc_hideouts::layout::LAYOUTS;
-use oc_laundry::{Event, Stage, plugin::{Laundering, Outbound}};
+use oc_laundry::{
+    Event, Stage,
+    plugin::{Laundering, Outbound},
+};
 use oc_traffic::{graph::Graph, plugin::Traffic};
 
 /// A run or a raid is acted out only while the player is nearer than this to its place.
@@ -464,7 +467,12 @@ fn raid(
                         yaw: p.yaw,
                         motion: Motion::Free,
                     });
-                    alarm.write(Alarm { at: Vec3::new(p.spot.x, ground(p.spot), p.spot.y), kind: AlarmKind::Siren, by: None, reach: 120.0 });
+                    alarm.write(Alarm {
+                        at: Vec3::new(p.spot.x, ground(p.spot), p.spot.y),
+                        kind: AlarmKind::Siren,
+                        by: None,
+                        reach: 120.0,
+                    });
                     p.made = Some((car, crew));
                     p.asked = now;
                 }

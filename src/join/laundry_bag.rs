@@ -58,7 +58,12 @@ pub struct Snatcher {
 /// Makes the bag on the ground where the courier fell. Only laundry_runs calls it.
 pub fn drop_here(commands: &mut Commands, bag: u32, at: Vec3, now: f64) -> Entity {
     commands
-        .spawn((Transform::from_translation(at), Loose("bag".into()), oc_figures::wants::Airborne, LaundryBag { bag, state: Where::Ground, since: now }))
+        .spawn((
+            Transform::from_translation(at),
+            Loose("bag".into()),
+            oc_figures::wants::Airborne,
+            LaundryBag { bag, state: Where::Ground, since: now },
+        ))
         .id()
 }
 
@@ -105,7 +110,8 @@ fn snatch(
                     continue;
                 }
                 // A place out of sight, a few steps round the bag.
-                let spot = (0..8).map(|k| here + Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * SPAWN_AWAY).find(|p| unseen(eye, *p));
+                let spot =
+                    (0..8).map(|k| here + Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * SPAWN_AWAY).find(|p| unseen(eye, *p));
                 let Some(spot) = spot else { continue };
                 *made = made.wrapping_add(1);
                 let person = commands.spawn_empty().id();

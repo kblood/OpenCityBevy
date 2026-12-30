@@ -323,7 +323,7 @@ fn a_lost_car_costs_the_same_fee_wherever_it_goes() {
     let road = [(Vec2::new(0.0, 0.0), Vec2::new(100.0, 10.0))];
     let kerb = [(Vec2::new(10.0, 1.2), Vec2::new(90.0, 1.2))];
     for (x, z, in_lane) in [(50.0, 5.0, true), (50.0, 1.4, false), (5.0, 1.2, true), (50.0, 12.0, false)] {
-        assert_eq!(garage::left_in_lane(Vec2::new(x, z), road, kerb), in_lane, "{x} {z}");
+        assert_eq!(garage::left_in_lane(Vec2::new(x, z), road, kerb, |_| false), in_lane, "{x} {z}");
     }
 }
 

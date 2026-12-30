@@ -1,0 +1,24 @@
+[package]
+name = "oc-build"
+description = "Owning a plot in the city: the plots, the shells and modules that stand on them, the shapes they are built of, and the stages of building"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy side: signs, the menu, the boxes and the crew. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+glam.workspace = true
+oc-city.workspace = true
+oc-contract = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

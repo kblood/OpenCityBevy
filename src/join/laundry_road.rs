@@ -4,7 +4,10 @@
 use bevy::prelude::*;
 use oc_contract::{Pedals, Walk};
 use oc_traffic::graph::Graph;
-use std::{cmp::Reverse, collections::{BinaryHeap, HashMap}};
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+};
 
 /// Metres between the points of a road.
 const STEP: f32 = 4.0;

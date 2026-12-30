@@ -3568,7 +3568,11 @@ fn act(
             let hideout = words.get(2).map(|w| w.to_string()).unwrap_or_default();
             // Through the world: `act` already reads these news (prowl), so a second writer here would conflict with it.
             commands.queue(move |world: &mut bevy::prelude::World| {
-                world.write_message(oc_hideouts::wants::HideoutNews { hideout, by: String::new(), what: oc_hideouts::wants::What::Cleared });
+                world.write_message(oc_hideouts::wants::HideoutNews {
+                    hideout,
+                    by: String::new(),
+                    what: oc_hideouts::wants::What::Cleared,
+                });
             });
             done = Some(true);
         }

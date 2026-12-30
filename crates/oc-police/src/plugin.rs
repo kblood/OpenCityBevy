@@ -243,6 +243,8 @@ struct Police {
     walks: walks::Walks,
     /// Kerbside parking.
     strips: Vec<(Vec2, Vec2)>,
+    /// The grounds of built plots: no parking there.
+    held: oc_contract::Cleared,
     loaded: bool,
     dice: Dice,
     level: Level,
@@ -317,6 +319,7 @@ impl Default for Police {
             roads: roads::Roads::default(),
             walks: walks::Walks::default(),
             strips: vec![],
+            held: oc_contract::Cleared::default(),
             loaded: false,
             dice: Dice(0x9011CE),
             level: Level::default(),
@@ -721,8 +724,12 @@ fn observe(
     smokes: Res<wants::Smokes>,
     appearance: Res<wants::Appearance>,
     hands_off: Res<wants::HandsOff>,
+    cleared: Option<Res<oc_contract::Cleared>>,
 ) {
     let p = &mut *police;
+    if let Some(c) = cleared.filter(|c| c.is_changed()) {
+        p.held.clone_from(&c);
+    }
     p.hands_off = hands_off.0;
     if p.hands_off {
         // Over with the first frame in which it is not set.
@@ -862,7 +869,11 @@ impl Air<'_> {
 
 /// Laundry's raid wants the player arrested: a player with no stars becomes wanted for one, and the officers near them arrest them
 /// as they do at one star (see `officer::stance`). Somebody already wanted keeps their stars.
-fn arrest_wish(mut wishes: MessageReader<oc_contract::ArrestWish>, wanted: Res<oc_contract::Wanted>, mut set: MessageWriter<wants::SetStars>) {
+fn arrest_wish(
+    mut wishes: MessageReader<oc_contract::ArrestWish>,
+    wanted: Res<oc_contract::Wanted>,
+    mut set: MessageWriter<wants::SetStars>,
+) {
     let asked = wishes.read().count() > 0;
     if let Some(stars) = wished_stars(asked, wanted.stars) {
         set.write(wants::SetStars { stars });

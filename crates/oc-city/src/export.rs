@@ -136,7 +136,7 @@ pub struct Bounds {
     pub max_z: f32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Tile {
     pub key: String,
     pub bounds: Bounds,
@@ -175,7 +175,7 @@ pub struct Counts {
     pub signal_poles: usize,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct City {
     pub tiles: Vec<Tile>,
     pub parking: Vec<Parking>,

@@ -9,7 +9,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, Player, PlaySound, Pressed,
+    Action, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, PlaySound, Player, Pressed,
     Prompt, Restored, Role, SaveParts, Saving, Town, Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
