@@ -21,13 +21,13 @@ onto 300 bring the chairs back
 shot ambrose-chairs
 drive 1958 13 6 120
 out
-walk 1958 13 30
+walk 1954 13 40
 shot ambrose-quay
 tap e
 won 60
 wait 3
 shot ambrose-paid
-reads 20 you paid
+reads 20 twelve chairs back
 mission a-good-offer
 wait 2
 shot ambrose-offer
@@ -37,15 +37,17 @@ place 2398 13 -90
 wait 2
 set car 2396 14 -90 skarv_gt
 board skarv_gt 20
+drive 2412 13 6 60
+out
 walk 2412 13 30
 wait 4
 shot ambrose-letter
 tap e
 reach 10 take the letter back
 board skarv_gt 20
-drive 1958 13 9 150
+drive 1954 13 9 150
 out
-walk 1958 13 30
+walk 1954 13 40
 shot ambrose-back
 tap e
 until menu 30
@@ -55,5 +57,5 @@ tap e
 won 60
 wait 3
 shot ambrose-boat
-reads 20 you paid
+reads 20 car park
 state
