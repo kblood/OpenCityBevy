@@ -30,9 +30,9 @@ turn 0 0.1
 tap backspace
 wait 1
 
-# beside the front, facing away from the road: the police cars are made out of sight, far off on the road
-place 88.97 97 0
-turn 180 0.1
+# outside the front, facing the door: the camera sees the cars pull up and the officers go in. Set 4 m short of the door.
+place 88.97 93 0
+turn 0 0.1
 mark
 heat 100
 hour 11
@@ -119,5 +119,6 @@ shot r39
 wait 0.5
 shot r40
 wait 0.5
-officers here 90
+# inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
+officers inside 90 85 97 92 108
 shot 05-officers-inside

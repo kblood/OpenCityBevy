@@ -3357,6 +3357,18 @@ fn act(
                 println!("the player is at {:?}", w.me.at);
             }
         }
+        "officers" if word(1) == "inside" => {
+            // `officers inside 90 x0 z0 x1 z1`: one officer on foot stands within the rectangle (the shop's room, from the door to the
+            // counter and a little beyond) within so many seconds. A radius would count an officer in the street outside.
+            let (x0, z0, x1, z1) = (number(3, 0.0), number(4, 0.0), number(5, 0.0), number(6, 0.0));
+            let inside = w.people.iter().any(|p| {
+                p.role == Role::Officer && !p.dead && p.seated.is_none() && (x0..=x1).contains(&p.at.x) && (z0..=z1).contains(&p.at.z)
+            });
+            done = if inside { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
+            if done == Some(false) {
+                println!("officers inside [{x0}, {z0}] to [{x1}, {z1}] never came");
+            }
+        }
         "officers" => {
             // `officers here 60`: one stands on the storey of the player within so many seconds. `officers street 60`: nobody is above.
             let on_foot = || w.people.iter().filter(|p| p.role == Role::Officer && !p.dead && p.seated.is_none());
