@@ -46,6 +46,8 @@ pub struct Sight {
     pub chosen: Option<usize>,
     /// Somebody on watch was shot at or hurt, or an alarm went off.
     pub alarm: bool,
+    /// The hacks that went in this frame: the target and the act's name.
+    pub hacked: Vec<(u32, &'static str)>,
     /// Where the thing of a `take` goal lies in a hideout that answers.
     pub thing: Option<Thing>,
 }
@@ -259,7 +261,7 @@ impl Run {
                 What::Go { to, .. } | What::Deliver { to, .. } | What::Follow { to, .. } | What::Escape { to, .. } => {
                     Some(vec![to.at(map)?])
                 }
-                What::Lead { to, .. } | What::Look { at: to, .. } => Some(vec![to.at(map)?]),
+                What::Lead { to, .. } | What::Look { at: to, .. } | What::Hack { at: to, .. } => Some(vec![to.at(map)?]),
                 What::LoseWanted { hint: Some(to), .. } => Some(vec![to.at(map)?]),
                 What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => Some(vec![to.at(map)?]),
                 What::Chase { to, .. } | What::Collect { at: to, .. } | What::Shadow { to, .. } => to.iter().map(|p| p.at(map)).collect(),
@@ -439,9 +441,12 @@ impl Run {
                 car(id).map(Mark::Car).into_iter().collect()
             }
             What::Enter { car: id } => car(id).map(Mark::Car).into_iter().collect(),
-            What::Go { .. } | What::Deliver { .. } | What::Lead { .. } | What::Look { .. } | What::LoseWanted { .. } => {
-                spots.iter().copied().map(Mark::Place).collect()
-            }
+            What::Go { .. }
+            | What::Deliver { .. }
+            | What::Lead { .. }
+            | What::Look { .. }
+            | What::Hack { .. }
+            | What::LoseWanted { .. } => spots.iter().copied().map(Mark::Place).collect(),
             What::Follow { who, .. } => person(who).map(Mark::Friend).into_iter().collect(),
             What::Chase { who, stay: true, .. } => person(who).map(Mark::Friend).into_iter().collect(),
             What::Chase { who, .. } => person(who).map(Mark::Enemy).into_iter().collect(),
@@ -784,6 +789,7 @@ impl Run {
                 }
                 self.held >= *seconds
             }
+            What::Hack { target, act, .. } => s.hacked.iter().any(|&(t, a)| t == *target && a == act.as_str()),
             What::Follow { who, radius, .. } => at(who).is_some_and(|p| p.distance(spot) <= FOLLOW_RADIUS && p.distance(s.at) <= *radius),
             What::Chase { who, radius, stay: true, .. } => {
                 let runner = at(who);

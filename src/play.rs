@@ -4,6 +4,8 @@
 //! goes by frames, so that the same happens in it. One command a line; `#` starts a remark.
 //!
 //! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name [key+key]` (keys still held), `state`, `log text`
+//! - `solve`: plays the puzzle of a connection of the Hacking app, pressing the arrow that is up, until the connection is over
+
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
@@ -1718,6 +1720,7 @@ struct Look<'w, 's> {
     held: Res<'w, Held>,
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
+    hacks: Option<Res<'w, oc_hacking::plugin::Hacks>>,
     prompt: Res<'w, Prompt>,
     blips: Res<'w, Blips>,
     lights: Res<'w, Signals>,
@@ -2066,6 +2069,25 @@ fn act(
                 }
             }
             done = (play.t >= 0.4 * times).then_some(true);
+        }
+        "solve" => {
+            // A connection of the Hacking app: the arrow that is up is pressed, one a fraction of a second, until it is over.
+            let session = look.hacks.as_ref().and_then(|h| h.session.as_ref());
+            if let Some(oc_hacking::session::Phase::Puzzle(puzzle)) = session.map(|s| &s.phase)
+                && let Some(arrow) = puzzle.next()
+                && t % 0.35 < 0.12
+            {
+                use oc_hacking::puzzle::Arrow;
+                hands.keys.push(match arrow {
+                    Arrow::Up => KeyCode::ArrowUp,
+                    Arrow::Down => KeyCode::ArrowDown,
+                    Arrow::Left => KeyCode::ArrowLeft,
+                    Arrow::Right => KeyCode::ArrowRight,
+                });
+            }
+            let over = session
+                .is_none_or(|s| !matches!(s.phase, oc_hacking::session::Phase::Puzzle(_) | oc_hacking::session::Phase::Connecting { .. }));
+            done = (t >= 2.0 && over).then_some(true);
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));

@@ -161,6 +161,11 @@ impl World {
                 self.s.at = next.map_or(self.s.at, |n| self.run.spots()[n]);
             }
             What::Survive { .. } | What::Choice { .. } => {}
+            What::Hack { target, act, .. } => {
+                self.s.at = spot;
+                let act = crate::mission::HACK_ACTS.into_iter().find(|a| *a == act.as_str()).unwrap();
+                self.s.hacked.push((*target, act));
+            }
             What::Talk { with, .. } => {
                 let who = with.first().map(|id| self.s.people[id].at);
                 self.s.at = who.or(self.run.spots().first().copied()).unwrap_or(self.s.at);
@@ -958,7 +963,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo swim";
+        stars_in with lines act target far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo swim";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -1515,6 +1520,7 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+mod hacks;
 mod larkhaven;
 mod people;
 mod places;

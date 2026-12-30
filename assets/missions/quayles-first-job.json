@@ -1,0 +1,29 @@
+{
+  "id": "quayles-first-job",
+  "name": "Quayle's First Job",
+  "giver": "Ivor Quayle",
+  "giver_seed": 5521,
+  "about": "Radio and repairs on Volt Street. There's a camera over the bank's back counter that has been looking at the wrong thing for years. Put it on loop for me, with the phone. I'll show you how.",
+  "pays": 200,
+  "start": "shop-volt-1-door",
+  "people": {
+    "ivor": { "name": "Ivor", "seed": 5521, "at": [56.5, 138.5], "yaw": 1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ivor"], "text": "Talk to Ivor Quayle at the radio shop.",
+      "lines": [
+        "Ivor: Sit down, and don't touch the valves. Everything here is older than your opinions.",
+        "Ivor: Handset on the back shelf, four hundred and fifty. Software in the drawer.",
+        "Remy: I haven't got four hundred and fifty.",
+        "Ivor: Then you'll have it after this, won't you."
+      ] },
+    { "goal": "hack", "target": 20, "act": "loop", "at": "shop-bank-1-counter",
+      "text": "Put the bank's back camera on loop, from the counter. Keep the trace down: it rises while you're connected.",
+      "says": ["Ivor: Nobody watches a loop in the first minute. After that, they do."] },
+    { "goal": "talk", "with": ["ivor"], "text": "Tell Ivor it's done.",
+      "lines": [
+        "Ivor: Splendid. The money's in the till. Don't spend it on anything with a plug."
+      ] }
+  ],
+  "thanks": "$n. Ivor says the bank's camera is now watching a very calm wall. Nobody has asked him what it saw before."
+}
