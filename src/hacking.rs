@@ -698,7 +698,8 @@ mod tests {
     fn the_driver_looks_at_the_engine_from_in_front_of_the_car() {
         let p = bonnet(Vec2::ZERO, 0.0);
         assert!(p.distance(Vec2::new(0.0, 2.5)) < 1e-4, "{p:?}");
-        assert!(STOPPED >= 20.0, "the wait is about 25 s, not a few seconds");
+        // The wait is about 25 s, not a few seconds: checked when the crate is built.
+        const _: () = assert!(STOPPED >= 20.0);
     }
 
     #[test]
@@ -716,6 +717,8 @@ mod tests {
             .add_message::<OpenPanel>()
             .add_message::<PlaySound>()
             .add_message::<Open>()
+            .add_message::<Honk>()
+            .add_message::<CarStopped>()
             .init_resource::<Hacks>()
             .init_resource::<Blackout>()
             .init_resource::<Seen>()
