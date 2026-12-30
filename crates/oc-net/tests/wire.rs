@@ -184,6 +184,15 @@ fn coming_going_and_friends() {
 }
 
 #[test]
+fn a_guest_is_shown_the_line_to_the_host() {
+    let (_hub, mut apps) = game(1, Some(BAD));
+    let ping = |apps: &[App], on: usize, of: usize| apps[on].world().resource::<Friends>().0[of].ping;
+    // A hundred milliseconds each way.
+    until(&mut apps, 6.0, "the guest's page tells the line to the host", |apps| ping(apps, 1, 0) > 150);
+    assert!(ping(&apps, 0, 1) > 150);
+}
+
+#[test]
 fn a_full_game_and_another_version_say_why() {
     let (hub, mut apps) = game(3, None);
     apps.push(app(&hub, None));

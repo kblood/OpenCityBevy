@@ -368,6 +368,13 @@ impl Session {
                                 *f = friends.swap_remove(i);
                             }
                         }
+                        // The host measures each guest's line and none to itself: on a guest's page the host's row is the guest's own.
+                        if let Stage::In(me) = *stage
+                            && let Some(mine) = known.iter().find(|f| f.number == me).map(|f| f.ping)
+                            && let Some(host) = known.iter_mut().find(|f| f.number == 0)
+                        {
+                            host.ping = mine;
+                        }
                     }
                 }
                 Parcel::Word { from, what, .. } => write_word(world, from, what),
