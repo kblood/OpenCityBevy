@@ -42,7 +42,7 @@ pub static HATTIE: Person = Person {
             "dolores",
             "Dolores Finch at the motor inn rings me at four in the morning. We're the only two up. We don't say much. We put the kettle on.",
         ),
-        ("juno", "Juno Pallister from the beach swims off my cinnamon buns. That's what she says. I say that's a waste of a bun."),
+        ("agatha", "Agatha Crewe walks a tortoise past my door. He has eaten a lettuce off my step twice, and she pays for both."),
     ],
     quests: &[
         Quest {

@@ -9,7 +9,10 @@ use crate::{
     settings::{
         ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES,
     },
-    view::{EDGED, Icon, Mark, Search, draw_arrow, draw_friend, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
+    view::{
+        EDGED, Icon, Mark, Search, draw_arrow, draw_friend, draw_friend_name, draw_icon, draw_route, draw_search, draw_wide, sixteenth,
+        thin,
+    },
 };
 use glam::Vec2;
 use std::{fmt, sync::Arc};
@@ -1778,9 +1781,13 @@ impl MapShown {
         for (at, number, name) in &self.friends {
             let p = flat.dot(*at);
             let (x, y) = (p.0.round() as i32, p.1.round() as i32);
-            if inside(x - 4, y - 4) && inside(x + 4, y + 4) {
-                draw_friend(c, x, y, *number);
+            // One who is off what is shown waits at its edge.
+            let (edge_x, edge_y) = (x.clamp(a.x + 4, a.x + a.w - 5), y.clamp(a.y + 4, a.y + a.h - 5));
+            draw_friend(c, edge_x, edge_y, *number);
+            if (edge_x, edge_y) == (x, y) && inside(x, y - 11) {
                 c.edged_mid(x, y - 11, name, 1, party::ink(*number));
+            } else {
+                draw_friend_name(c, a, false, edge_x, edge_y, *number, name);
             }
         }
         let p = flat.dot(self.player);

@@ -8,7 +8,9 @@ weather clear
 hour 13
 cash 1500
 place 88.97 93 0
-wait 5
+# The other game may take long to load, and nothing said before it is here is heard.
+friend within 60 90
+wait 2
 say a0
 told b-beside 60
 

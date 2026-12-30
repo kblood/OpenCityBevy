@@ -1715,6 +1715,21 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_takes_nobody_into_a_car_says_why() {
+        // As when the car has changed hands and the player has walked on meanwhile.
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let car = car(&mut app, CORE, Vec3::new(-9.0, 0.0, 0.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        send(&mut app, GetIn { who: me, car, seat: 0, force: true });
+        app.update();
+        let messages = app.world().resource::<Messages<Notice>>();
+        let told: Vec<String> = messages.get_cursor().read(messages).map(|n| n.text.clone()).collect();
+        assert_eq!(told, ["TOO FAR FROM THE DOOR"]);
+        assert!(app.world().get::<Entering>(me).is_none());
+    }
+
+    #[test]
     fn one_key_does_not_take_a_car_and_the_boat_beside_it() {
         let mut app = plain(vec![]);
         let me = me(&app);
