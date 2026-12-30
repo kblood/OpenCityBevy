@@ -1560,6 +1560,73 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// Distance from `p` to the segment `a`-`b`.
+fn segment_off(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let part = b - a;
+    let along = ((p - a).dot(part) / part.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    (a + part * along).distance(p)
+}
+
+/// The council letter's two places, measured on the city: Dorrit stands on the pavement, out of the talk's reach from every lane, and
+/// the spare van stops at a kerb or a parking place. Prints the nearest free places for either, to choose from.
+#[test]
+fn the_council_letter_places_are_on_the_pavement_and_the_kerb() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join("council-letter.json")).unwrap()).unwrap();
+    let xz = |v: &serde_json::Value| Vec2::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32);
+    let dorrit = xz(&json["people"]["dorrit"]["at"]);
+    let spare = xz(&json["cars"]["harbour"]["at"]);
+    let stop = json["goals"].as_array().unwrap().iter().find(|g| g["goal"] == "go" && g["car"] == "bench").map(|g| xz(&g["to"])).unwrap();
+    // Off every lane's centre: the carriageway is within 3.5 m of it, and the talk's radius is 4 m.
+    let lane_off = |p: Vec2| {
+        map.lanes.iter().filter(|l| !l.turn).flat_map(|l| l.line.windows(2).map(|s| segment_off(p, s[0], s[1]))).fold(f32::INFINITY, f32::min)
+    };
+    let person_ok = |p: Vec2| {
+        let pavement = map.pavement(p).map_or(f32::INFINITY, |(at, _, _)| at.distance(p));
+        map.on_foot(&solids, p).is_ok() && pavement <= 2.0 && lane_off(p) >= 7.5
+    };
+    let yaw = json["cars"]["harbour"]["yaw"].as_f64().unwrap() as f32;
+    let van_ok = |p: Vec2| map.by_car(&solids, p).is_ok() && map::fits(&solids, p, yaw).is_ok() && lane_off(p) <= 4.0 && !map.in_the_way(p);
+    let mut people = Vec::new();
+    let mut vans = Vec::new();
+    for i in -24..=24 {
+        for j in -24..=24 {
+            let p = dorrit + Vec2::new(i as f32, j as f32) * 0.5;
+            if person_ok(p) {
+                people.push(p);
+            }
+            let q = spare + Vec2::new(i as f32, j as f32) * 0.5;
+            if van_ok(q) && q.distance(stop) >= 6.0 {
+                vans.push(q);
+            }
+        }
+    }
+    let by_dorrit = |a: &Vec2, b: &Vec2| a.distance(dorrit).total_cmp(&b.distance(dorrit));
+    people.sort_by(by_dorrit);
+    vans.sort_by(|a, b| a.distance(spare).total_cmp(&b.distance(spare)));
+    eprintln!("dorrit now {dorrit:?} ok={} lane_off={:.1}; stop {stop:?} van_ok={}", person_ok(dorrit), lane_off(dorrit), van_ok(stop));
+    eprintln!("nearest free places for Dorrit: {:?}", people.iter().take(8).collect::<Vec<_>>());
+    eprintln!("nearest free kerbs for the spare van: {:?}", vans.iter().take(8).collect::<Vec<_>>());
+    let walk = |p: Vec2| map::way_round(&solids, stop, solids.ground(stop, 1.0, 0.0), p, 40.0).is_some();
+    let mut wrong = Vec::new();
+    if !person_ok(dorrit) {
+        wrong.push(format!("Dorrit at {dorrit:?} is not on a free pavement out of the talk's reach"));
+    }
+    if !van_ok(spare) || spare.distance(stop) < 6.0 {
+        wrong.push(format!("the spare van at {spare:?} is not at a kerb or a parking place 6 m from the stop"));
+    }
+    if !van_ok(stop) {
+        wrong.push(format!("the stop {stop:?} is not a place a van can stand"));
+    }
+    if !walk(dorrit) {
+        wrong.push(format!("no free walk from the stop to Dorrit"));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("; "));
+}
+
 mod larkhaven;
 mod people;
 mod places;

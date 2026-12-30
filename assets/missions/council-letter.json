@@ -10,11 +10,11 @@
   "start": [2380.0, 13.0],
   "people": {
     "agatha": { "name": "Agatha Crewe", "seed": 9402, "at": [2377.5, 13.0], "yaw": 1.5708, "does": "waits" },
-    "dorrit": { "name": "Dorrit Vane", "seed": 7101, "at": [1956.0, 9.0], "yaw": -1.5708, "does": "waits" }
+    "dorrit": { "name": "Dorrit Vane", "seed": 7101, "at": [1956.0, 15.0], "yaw": -1.5708, "does": "waits" }
   },
   "cars": {
     "bench": { "name": "Agatha's van", "model": "carter_van", "paint": "#7a9c6e", "at": [2390.0, 14.0], "yaw": 1.5708, "lent": true },
-    "harbour": { "name": "Agatha's van, by the harbour", "model": "carter_van", "paint": "#7a9c6e", "at": [1952.0, 14.0], "yaw": -1.5708, "lent": true }
+    "harbour": { "name": "Agatha's van, by the harbour", "model": "carter_van", "paint": "#7a9c6e", "at": [1950.0, 10.0], "yaw": -1.5708, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha on the bench.",
@@ -26,7 +26,7 @@
     { "goal": "enter", "car": "bench", "text": "Get into Agatha's van." },
     { "goal": "go", "to": [1956.0, 9.0], "radius": 16.0, "car": "bench", "text": "Take the form to the harbour office on the quay.",
       "says": ["Agatha Crewe: Keep it flat! It has feelings about being folded."] },
-    { "goal": "talk", "with": ["dorrit"], "radius": 7.0, "text": "Ask Dorrit Vane about the form.",
+    { "goal": "talk", "with": ["dorrit"], "radius": 4.0, "text": "Ask Dorrit Vane about the form.",
       "lines": [
         "Dorrit Vane: A tortoise. On the highway. A man came in with a cow, a dog and a bus stop.",
         "Remy: What do you say?",

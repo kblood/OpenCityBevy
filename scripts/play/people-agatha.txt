@@ -39,9 +39,8 @@ reach 40 take the form to the harbour office
 drive 1956 9 8 150
 reach 10 ask dorrit
 out
-walk 1956 9 40
+walk 1956 13 40
 shot agatha-quay
-tap e
 reach 40 ask dorrit
 until menu 30
 shot agatha-choice
@@ -49,6 +48,7 @@ choose sign it
 tap e
 board carter_van 60
 drive 2377 13 12 150
+reads 20 mission passed
 out
 walk 2377 13 30
 shot agatha-back
@@ -56,5 +56,4 @@ tap e
 won 60
 wait 3
 shot agatha-signed
-reads 20 mission passed
 state
