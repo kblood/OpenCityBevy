@@ -12,6 +12,7 @@ pub mod gps;
 pub mod handset;
 pub mod latch;
 pub mod pages;
+pub mod party;
 pub mod settings;
 pub mod tips;
 pub mod view;

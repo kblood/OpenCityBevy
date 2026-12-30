@@ -9,6 +9,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
+use oc_net::puppets::FriendName;
 use oc_traffic::wants::{TRAFFIC, WaitThere};
 use oc_vehicles::facts;
 
@@ -24,6 +25,8 @@ const FORGETS: f32 = 1.5;
 
 /// The hints. All of them fit the smallest picture, which the name of the car beside them would not.
 const ALONG: &str = "F  STEAL · E  RIDE ALONG";
+/// At a friend's car, which is not to be stolen and whose driver is not asked.
+const FRIEND: &str = "E  RIDE ALONG";
 const STOP: &str = "E  ASK TO STOP · F  GET OUT";
 const WHEEL: &str = "E  TAKE THE WHEEL · F  GET OUT";
 
@@ -67,7 +70,7 @@ pub(crate) fn takes_the_key(mut pressed: ResMut<Pressed>, mut key: ResMut<Key>) 
 
 /// After everybody has offered their hints.
 pub(crate) fn sees_the_hint(prompt: Res<Prompt>, mut key: ResMut<Key>) {
-    key.shown = [ALONG, STOP, WHEEL].contains(&prompt.text.as_str());
+    key.shown = [ALONG, FRIEND, STOP, WHEEL].contains(&prompt.text.as_str());
 }
 
 #[derive(Default)]
@@ -90,7 +93,7 @@ pub(crate) fn rides_along(
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut player: Query<(Entity, &Body, Option<&mut Seated>, Has<Entering>, Has<Dead>), With<Player>>,
     mut cars: Cars,
-    others: Query<&Person, Without<Dead>>,
+    others: Query<(&Person, Has<FriendName>), Without<Dead>>,
     corpses: Query<(), (With<Person>, With<Dead>)>,
     mut get: ParamSet<(MessageWriter<GetIn>, MessageWriter<GetOut>, MessageWriter<GotIn>)>,
     mut say: MessageWriter<Say>,
@@ -160,13 +163,26 @@ pub(crate) fn rides_along(
 
     let Some((entity, car, built, vehicle, _, motion, owner)) = game.reach.and_then(|e| cars.get(e).ok()) else { return };
     let model = &fleet.models[built.model];
-    let Some(driver) = vehicle.seats[0].and_then(|d| others.get(d).ok()) else { return };
+    let Some((driver, friend)) = vehicle.seats[0].and_then(|d| others.get(d).ok()) else { return };
+    let to = Vec2::new(body.at.x - car.position.x, body.at.z - car.position.z);
+    let side = to.dot(left(car.yaw));
+    if friend {
+        // Any free seat will do, the one on the side one stands on first.
+        let seats = facts::of(&model.id).seats.len();
+        let free = |n: u8| (n as usize) < seats && vehicle.seats[n as usize].is_none();
+        let seat = seat_from(side, seats).into_iter().chain(1..4).find(|&n| free(n));
+        let Some(seat) = seat.filter(|_| car.velocity.length() < STANDS && model.bike.is_none()) else { return };
+        prompt.offer(22, FRIEND);
+        if tap {
+            get.p0().write(GetIn { who: me, car: entity, seat, force: false });
+        }
+        return;
+    }
     let stands = *motion == Motion::Guided && car.velocity.length() < STANDS;
     if !stands || owner.0 != TRAFFIC || vehicle.keeper != Keeper::Civilian || model.bike.is_some() || lift.refused.contains(&Some(entity)) {
         return;
     }
-    let to = Vec2::new(body.at.x - car.position.x, body.at.z - car.position.z);
-    let Some(seat) = seat_from(to.dot(left(car.yaw)), facts::of(&model.id).seats.len()) else { return };
+    let Some(seat) = seat_from(side, facts::of(&model.id).seats.len()) else { return };
     if vehicle.seats[seat as usize].is_some() || ![&prompt.text, &prompt.beside].iter().any(|t| t.starts_with("F  STEAL")) {
         return;
     }
@@ -201,7 +217,7 @@ mod tests {
     #[test]
     fn the_hints_fit_the_smallest_picture() {
         let room = oc_hud::view::Places::of(320, 180).prompt.w - 8;
-        for hint in [ALONG, STOP, WHEEL] {
+        for hint in [ALONG, FRIEND, STOP, WHEEL] {
             assert!(oc_hud::canvas::width(hint) <= room, "{hint}: {} of {room}", oc_hud::canvas::width(hint));
         }
     }

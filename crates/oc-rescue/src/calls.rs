@@ -192,9 +192,13 @@ impl Calls {
 
     /// The oldest reported one that nobody looks after, or an urgent one.
     pub fn next(&self, need: Need) -> Option<&Incident> {
+        self.next_where(need, |_| true)
+    }
+    /// The same among those at places that `ours` says are this machine's to serve.
+    pub fn next_where(&self, need: Need, ours: impl Fn(Vec3) -> bool) -> Option<&Incident> {
         self.list
             .iter()
-            .filter(|i| i.need == need && i.known && !i.taken)
+            .filter(|i| i.need == need && i.known && !i.taken && ours(i.at))
             .min_by(|a, b| (!a.urgent).cmp(&!b.urgent).then(a.since.total_cmp(&b.since)))
     }
     /// The nearest one to a crew that is there already: they see it themselves.

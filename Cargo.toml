@@ -54,6 +54,7 @@ oc-errands = { path = "crates/oc-errands", features = ["game"] }
 oc-fuel = { path = "crates/oc-fuel", features = ["game"] }
 oc-cash = { path = "crates/oc-cash", features = ["game"] }
 oc-hacking = { path = "crates/oc-hacking", features = ["game"] }
+oc-net = { path = "crates/oc-net" }
 oc-laundry = { path = "crates/oc-laundry", features = ["game"] }
 oc-build = { path = "crates/oc-build", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
@@ -109,6 +110,7 @@ names = ["bevy/debug"]
 bevy.workspace = true
 oc-city.workspace = true
 oc-contract.workspace = true
+oc-net.workspace = true
 oc-platform.workspace = true
 oc-traffic.workspace = true
 oc-people.workspace = true
@@ -169,12 +171,14 @@ indexmap = { version = "2", default-features = false }
 # The version Bevy has; only for the icon of the window.
 winit = { version = "0.30", default-features = false }
 
+# The wire for co-op. A browser game plays alone.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oc-net = { workspace = true, features = ["wire"] }
+# The DualSense over HID: native only, never in the web build.
+oc-dualsense = { workspace = true, features = ["hid"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgl2", "web"] }
-
-# The DualSense over HID: native only, never in the web build.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-oc-dualsense = { workspace = true, features = ["hid"] }
 
 [dev-dependencies]
 # The shader compiler Bevy uses, for checking our shader without a graphics card.

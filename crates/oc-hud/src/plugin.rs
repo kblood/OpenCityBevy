@@ -12,11 +12,12 @@ use crate::{
     handset::is_phone,
     latch::{Latches, Long, Way},
     pages::{Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, Track, draw_down, draw_loading, kind_at},
+    party::{Party, PartyOrder},
     settings::{self, Settings},
     tips::{BOAT_KEYS, CAR_KEYS, HINT, Moment, Tips},
     view::{
-        self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, ICONS, Icon, LineShown, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search,
-        Shown, SmallMap, SmallMapInput, SoughtShown, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
+        self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, ICONS, Icon, LineShown, Mark, PartyShown, Places, ROUTE_GOAL, ROUTE_MARKER,
+        Search, Shown, SmallMap, SmallMapInput, SoughtShown, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
     },
     wants::*,
 };
@@ -94,6 +95,8 @@ impl Plugin for HudPlugin {
             .init_resource::<PhotoMode>()
             .init_resource::<Film>()
             .init_resource::<FilmKeys>()
+            .init_resource::<Party>()
+            .add_message::<PartyOrder>()
             .insert_resource(hud)
             .add_message::<NewGame>()
             .add_message::<WatchIntro>()
@@ -157,6 +160,12 @@ struct Pain {
 }
 const PAIN: f32 = 1.2;
 
+struct Follow {
+    number: u8,
+    /// Where the marker was put last; another marker ends it.
+    at: Option<Vec2>,
+}
+
 #[derive(Resource, Default)]
 struct Hud {
     pages: Pages,
@@ -179,6 +188,10 @@ struct Hud {
     long: Long,
     repeat: Repeat,
     cursor: Option<(i32, i32)>,
+    /// A pause page holds the player among friends, with the city going on.
+    held_by_page: bool,
+    /// The friend the player's marker goes after.
+    follow: Option<Follow>,
     /// Where the mouse lay when the map was last moved without it. Until it moves, the cross in the middle points.
     laid: Option<(i32, i32)>,
     /// Where the mouse went down on the map, and whether it moved since.
@@ -281,11 +294,42 @@ struct Orders<'w, 's> {
     film: Res<'w, Film>,
     film_keys: ResMut<'w, FilmKeys>,
     intro: MessageWriter<'w, WatchIntro>,
+    party: Res<'w, Party>,
+    ask: MessageWriter<'w, PartyOrder>,
     real: Res<'w, Time<Real>>,
 }
 impl Orders<'_, '_> {
     fn click(&mut self, name: &str) {
         self.sound.write(PlaySound { name: name.into(), at: None, volume: 0.6, pitch: 1.0 });
+    }
+}
+
+/// The keys of a field on the pages of this crate: letters go to it, and only the arrows, Enter and Escape keep their other job.
+fn write_field(hands: &mut Hands, pages: &mut Pages, keys: &mut crate::bindings::Controls) {
+    if pages.writing().is_none() {
+        return;
+    }
+    for key in hands.letters.read().filter(|k| k.state.is_pressed()) {
+        match key.key_code {
+            KeyCode::Backspace => pages.type_letter('\u{8}'),
+            KeyCode::Space => pages.type_letter(' '),
+            code => {
+                // Scripts and some platforms only supply the physical key.
+                let physical = match code {
+                    KeyCode::Period | KeyCode::NumpadDecimal => Some("."),
+                    KeyCode::Minus | KeyCode::NumpadSubtract => Some("-"),
+                    _ => crate::devices::key(code).filter(|s| s.len() == 1),
+                };
+                for c in key.text.as_deref().or(physical).into_iter().flat_map(str::chars) {
+                    pages.type_letter(c);
+                }
+            }
+        }
+    }
+    for list in [&mut keys.down, &mut keys.just, &mut keys.up] {
+        list.retain(|&s| {
+            matches!(s, "Up" | "Down" | "Left" | "Right" | "Enter" | "Escape") || s.starts_with("Mouse.") || s.starts_with("Wheel.")
+        });
     }
 }
 
@@ -339,6 +383,10 @@ fn input(
     let dt = hud.step(orders.real.delta_secs());
     let dead_zone = settings.dead as f32 * settings::DEAD;
     let used = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter(), dead_zone);
+    write_field(&mut hands, &mut hud.pages, &mut hud.devices.keys);
+    if hud.pages.party != *orders.party {
+        hud.pages.party = orders.party.clone();
+    }
     write_letters(&mut hands, &menu, &mut hud.devices.keys);
     if let Some(side) = used {
         pad.set_if_neq(OnPad(side == Side::Pad));
@@ -368,9 +416,11 @@ fn input(
     if std::mem::take(&mut hud.was_film) && pressed.focus == Focus::Menu && menu.owner.is_empty() {
         pressed.focus = Focus::Game;
     }
-    if orders.title.0 && ready && hud.pages.open().is_none() {
+    // Somebody else may send the player to the title page, over a page that is open: a host who closes the game.
+    if orders.title.0 && ready && !hud.pages.titled() {
+        hud.pages.close_all();
         hud.pages.show(Page::Title);
-    } else if !orders.title.0 && hud.pages.open() == Some(Page::Title) {
+    } else if !orders.title.0 && hud.pages.titled() {
         // Whoever wrote that the title is over, as a script does, closes its page too.
         hud.pages.close_all();
     }
@@ -507,7 +557,9 @@ fn input(
             }
             return;
         }
-        pressed.focus = Focus::Paused;
+        // Among friends the city goes on behind the page; the player only stands.
+        pressed.focus = if orders.party.live() { Focus::Menu } else { Focus::Paused };
+        hud.held_by_page = true;
         if !ready {
             return;
         }
@@ -578,7 +630,7 @@ fn input(
         return;
     }
 
-    if pressed.focus == Focus::Paused {
+    if pressed.focus == Focus::Paused || std::mem::take(&mut hud.held_by_page) && pressed.focus == Focus::Menu && menu.owner.is_empty() {
         pressed.focus = Focus::Game;
     }
     let walks = ["forward", "back", "left", "right"].iter().any(|id| hud.did.is(id)) || hud.devices.stick != Vec2::ZERO;
@@ -852,6 +904,21 @@ fn carry_out(order: Do, hud: &mut Hud, orders: &mut Orders) {
         }
         Do::Quit => {
             orders.exit.write(AppExit::Success);
+            false
+        }
+        Do::Party(order) => {
+            // Opening from the title page starts the game first: the newest save, or else a new one.
+            let starts = order == PartyOrder::Open && orders.title.0;
+            if starts && orders.book.slots.iter().any(|s| s.good) {
+                orders.save.write(SaveRequest { load: true });
+            } else if starts {
+                orders.new_game.write(NewGame);
+            }
+            orders.ask.write(order);
+            starts
+        }
+        Do::GoTo(number) => {
+            hud.follow = Some(Follow { number, at: None });
             false
         }
     };
@@ -1256,6 +1323,8 @@ struct Around<'w, 's> {
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     looks_out: Res<'w, LooksOut>,
+    party: Res<'w, Party>,
+    eyes: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>,
     lines: Res<'w, MapLines>,
     grounds: Res<'w, MapGrounds>,
     names: Res<'w, MapNames>,
@@ -1316,6 +1385,7 @@ fn show(
     let now = time.elapsed_secs_f64();
     let side = if game.pad.0 { Side::Pad } else { Side::Keys };
 
+    follow_friend(hud, &game.party);
     // The route is kept up while a screen is open too, so that a new marker shows its line at once.
     let car = game.player.single().ok().and_then(|p| Some((game.cars.get(p.3?.car).ok()?, p.3?.seat)));
     if let Ok((body, ..)) = game.player.single() {
@@ -1596,7 +1666,9 @@ fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings,
         None => map.line_at(&lines, dot, w, h).map_or_else(|| ground_at(&game.grounds, map.world(dot, w, h)), |l| l.name.as_str()),
     };
     let status = [thing, place, &to].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  -  ");
+    let others = game.party.players.iter().filter(|p| !p.me);
     MapShown {
+        friends: others.map(|p| (flat(p.at), p.number, p.name.clone())).collect(),
         view: hud.pages.map,
         player: flat(body.at),
         face: Vec2::new(body.yaw.sin(), body.yaw.cos()),
@@ -1611,6 +1683,47 @@ fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings,
         status,
         hint: bindings.say(hint, side),
         contrast: settings.contrast,
+    }
+}
+
+/// How far off a friend's name is still written over them.
+const NAMED: f32 = 150.0;
+
+/// Names over the others and the score of the game between them.
+fn party_shown(game: &Around, (w, h): (i32, i32)) -> PartyShown {
+    let party = &*game.party;
+    if !party.live() {
+        return PartyShown::default();
+    }
+    let eye = game.eyes.iter().find(|(camera, _)| camera.is_active);
+    let names = party.players.iter().filter(|p| !p.me).filter_map(|p| {
+        let (camera, place) = eye?;
+        let head = p.at + Vec3::Y * 2.2;
+        if place.translation().distance(head) > NAMED {
+            return None;
+        }
+        let ndc = camera.world_to_ndc(place, head)?;
+        if ndc.x.abs() > 1.0 || ndc.y.abs() > 1.0 || !(0.0..=1.0).contains(&ndc.z) {
+            return None;
+        }
+        let (x, y) = ((ndc.x + 1.0) / 2.0 * w as f32, (1.0 - ndc.y) / 2.0 * h as f32);
+        Some((x.round() as i32, y.round() as i32, p.number, p.name.clone()))
+    });
+    PartyShown { names: names.collect(), scores: party.scores.clone(), seconds_left: party.seconds_left }
+}
+
+/// The player's marker goes after the friend it was put on, until somebody puts it elsewhere or takes it away.
+fn follow_friend(hud: &mut Hud, party: &Party) {
+    let Some(follow) = &mut hud.follow else { return };
+    let Some(friend) = party.player(follow.number) else {
+        hud.follow = None;
+        return;
+    };
+    let at = flat(friend.at);
+    if follow.at.is_some_and(|last| hud.gps.marker != Some(last)) {
+        hud.follow = None;
+    } else if follow.at.is_none_or(|last| last.distance(at) > 25.0) {
+        (follow.at, hud.gps.marker) = (Some(at), Some(at));
     }
 }
 
@@ -1635,6 +1748,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     if last.is_none() {
         hud.map_age = 0.0;
     }
+    let others: Vec<(Vec2, u8)> = game.party.players.iter().filter(|p| !p.me).map(|p| (flat(p.at), p.number)).collect();
     let map = last.unwrap_or_else(|| {
         SmallMap::new(
             places.map,
@@ -1653,6 +1767,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
                 grounds: &grounds(&game.grounds),
             },
         )
+        .with_friends(places.map, &others)
     });
     let part = |v: f32, full: f32| (v / full.max(1.0) * 100.0).ceil().clamp(0.0, 100.0) as u8;
     let vitals = Vitals { health: part(health.now, health.full), armour: part(health.armour, 100.0), flash: hud.flash > 0.0 && !steady };
@@ -1756,6 +1871,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     };
 
     let shown = Shown {
+        party: party_shown(game, (hud.canvas.width as i32, hud.canvas.height as i32)),
         map: Some(map),
         vitals: Some(vitals),
         stars,

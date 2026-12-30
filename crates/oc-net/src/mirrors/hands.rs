@@ -1,0 +1,200 @@
+//! Changing hands: the keeper's entity becomes a puppet, the other's puppet becomes kept, and the [`NetId`] stays.
+
+use super::{Going, Known, Mirrored, NET, flat};
+use crate::{
+    protocol::{Kept, NetId, SeenBy, Word},
+    seam::{Friends, HeardWord, Leave, SendWord, Side},
+};
+use bevy::{ecs::message::MessageCursor, platform::collections::HashMap, prelude::*};
+use oc_contract::{Body, Cast, Dead, Keeper, Motion, Owner, Pedals, Player, Release, Spared, Stalled, Unstarted, Vehicle};
+use serde_json::{Map, Value};
+
+/// What a mirror does not say about a thing and must go along when it changes hands. `pack` reads it off the game entity, `None` when
+/// there is nothing; `unpack` puts it on the new keeper's entity, and gets `None` to take off what the puppet should not have.
+#[derive(Clone, Copy)]
+struct Bag {
+    key: &'static str,
+    pack: fn(&World, Entity) -> Option<Value>,
+    unpack: fn(&mut World, Entity, Option<&Value>),
+}
+
+/// The registry of [`Word::Yours`]`::more`. Whoever knows more about a car or a person (fuel, locks, damage) adds it here, on every
+/// machine alike.
+#[derive(Resource)]
+pub struct Baggage(Vec<Bag>);
+impl Baggage {
+    /// A second entry with the same key takes the first one's place.
+    pub fn add(&mut self, key: &'static str, pack: fn(&World, Entity) -> Option<Value>, unpack: fn(&mut World, Entity, Option<&Value>)) {
+        self.0.retain(|b| b.key != key);
+        self.0.push(Bag { key, pack, unpack });
+    }
+    fn pack(&self, world: &World, entity: Entity) -> Option<String> {
+        let all: Map<String, Value> = self.0.iter().filter_map(|b| Some((b.key.to_string(), (b.pack)(world, entity)?))).collect();
+        (!all.is_empty()).then(|| Value::Object(all).to_string())
+    }
+    fn unpack(&self, world: &mut World, entity: Entity, more: Option<&str>) {
+        let all: Map<String, Value> = more.and_then(|m| serde_json::from_str(m).ok()).unwrap_or_default();
+        for bag in &self.0 {
+            (bag.unpack)(world, entity, all.get(bag.key));
+        }
+    }
+}
+
+/// A part that is there or not.
+fn there<T: Component>(world: &World, entity: Entity) -> Option<Value> {
+    world.get::<T>(entity).map(|_| Value::Bool(true))
+}
+fn put<T: Component + Default>(world: &mut World, entity: Entity, value: Option<&Value>) {
+    let mut entity = world.entity_mut(entity);
+    if value.is_some() {
+        entity.insert(T::default());
+    } else {
+        entity.remove::<T>();
+    }
+}
+
+impl Default for Baggage {
+    /// What `oc_contract` knows of a car.
+    fn default() -> Baggage {
+        let mut all = Baggage(Vec::new());
+        all.add("stalled", there::<Stalled>, put::<Stalled>);
+        all.add("unstarted", there::<Unstarted>, put::<Unstarted>);
+        all.add("spared", there::<Spared>, put::<Spared>);
+        all
+    }
+}
+
+/// [`Word::Yours`] for a thing whose puppet is not there yet: id, what goes with it, and until when it is waited for.
+#[derive(Resource, Default)]
+pub(super) struct Coming(pub Vec<(NetId, Option<String>, f64)>);
+
+/// The seconds a puppet may take to appear.
+const WAIT: f64 = 5.0;
+
+fn net(world: &World, entity: Entity) -> bool {
+    world.get::<Owner>(entity).is_some_and(|o| o.0 == NET)
+}
+
+/// Why `from` may not have the car, if so.
+fn refusal(world: &mut World, car: Option<Entity>, from: u8) -> Option<&'static str> {
+    let Some(car) = car.filter(|&c| !net(world, c)) else { return Some("It is not here to be had.") };
+    let Some(vehicle) = world.get::<Vehicle>(car) else { return Some("That cannot change hands.") };
+    if world.get::<Cast>(car).is_some() {
+        return Some("That cannot change hands.");
+    }
+    // Nobody alive there: it may be had.
+    let driver = vehicle.seats[0].filter(|&d| world.get::<Dead>(d).is_none())?;
+    // Only the asker's own people may be at the wheel; whom they pull out has left it by then.
+    let id = world.resource::<Known>().id(driver);
+    let theirs = net(world, driver)
+        && id.is_some_and(|id| {
+            let mut copies = world.query_filtered::<(&NetId, &Kept), Without<SeenBy>>();
+            copies.iter(world).find(|c| *c.0 == id).map_or(id.maker, |c| c.1.0) == from
+        });
+    (!theirs).then_some("Somebody else is at the wheel.")
+}
+
+/// Turns our entity into a puppet and drops its mirror.
+fn let_go(world: &mut World, entity: Entity) {
+    if let Some(mine) = world.resource_mut::<Mirrored>().all.remove(&entity) {
+        world.despawn(mine.mirror);
+    }
+    let mut e = world.entity_mut(entity);
+    e.insert((Owner(NET), Motion::Guided));
+    if let Some(mut pedals) = e.get_mut::<Pedals>() {
+        *pedals = Pedals::default();
+    }
+    // Who made it forgets it.
+    world.write_message(Release { entity, to: NET });
+}
+
+/// Gives a vehicle of ours to `to`, and with it the city's people who sit in it.
+fn give(world: &mut World, car: Entity, to: u8) {
+    let riders: Vec<Entity> = world.get::<Vehicle>(car).map_or_else(Vec::new, |v| v.seats.iter().flatten().copied().collect());
+    let riders = riders
+        .into_iter()
+        .filter(|&r| !net(world, r) && world.get::<Player>(r).is_none() && world.resource::<Mirrored>().all.contains_key(&r));
+    let all: Vec<Entity> = std::iter::once(car).chain(riders).collect();
+    for entity in all {
+        let Some(what) = world.resource::<Known>().id(entity) else { continue };
+        let more = world.resource::<Baggage>().pack(world, entity);
+        let_go(world, entity);
+        world.write_message(SendWord { to: Some(to), what: Word::Yours { what, more } });
+    }
+}
+
+/// Our puppet becomes ours to move. `false` when it is not there yet.
+fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
+    let Some(entity) = world.resource::<Known>().entity(what).filter(|&e| world.get::<Body>(e).is_some()) else {
+        return false;
+    };
+    if net(world, entity) {
+        world.entity_mut(entity).insert((Owner("core"), Motion::Free));
+        world.resource_scope(|world, baggage: Mut<Baggage>| baggage.unpack(world, entity, more));
+    }
+    true
+}
+
+/// Answers [`Word::Want`] and [`Word::Yours`], gives away what was left behind, and on [`Leave`] all that others still see.
+pub(super) fn change(world: &mut World, mut heard: Local<MessageCursor<HeardWord>>, mut leaving: Local<MessageCursor<Leave>>) {
+    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
+    let words: Vec<(u8, Word)> = heard
+        .read(world.resource::<Messages<HeardWord>>())
+        .filter(|h| matches!(h.what, Word::Want { .. } | Word::Yours { .. }))
+        .map(|h| (h.from, h.what.clone()))
+        .collect();
+    for (from, word) in words {
+        match word {
+            Word::Want { what } => {
+                let car = world.resource::<Known>().entity(what);
+                match (refusal(world, car, from), car) {
+                    (None, Some(car)) => give(world, car, from),
+                    (why, _) => {
+                        let why = why.unwrap_or_default().to_string();
+                        world.write_message(SendWord { to: Some(from), what: Word::Refused { what, why } });
+                    }
+                }
+            }
+            Word::Yours { what, more } => world.resource_mut::<Coming>().0.push((what, more, now + WAIT)),
+            _ => {}
+        }
+    }
+    let coming = std::mem::take(&mut world.resource_mut::<Coming>().0);
+    let still: Vec<_> = coming.into_iter().filter(|(what, more, until)| !take(world, *what, more.as_deref()) && now < *until).collect();
+    world.resource_mut::<Coming>().0 = still;
+
+    for (car, to) in std::mem::take(&mut world.resource_mut::<Going>().0) {
+        // Somebody may have got in since last frame.
+        if world.get::<Vehicle>(car).is_some_and(|v| v.seats.iter().all(Option::is_none)) && !net(world, car) {
+            give(world, car, to);
+        }
+    }
+    if leaving.read(world.resource::<Messages<Leave>>()).count() > 0 {
+        farewell(world);
+    }
+}
+
+/// Before we go: every empty car somebody else sees goes to the nearest of those.
+fn farewell(world: &mut World) {
+    if *world.resource::<Side>() == Side::Alone {
+        return;
+    }
+    let others: HashMap<u8, Vec3> = world.resource::<Friends>().0.iter().map(|f| (f.number, f.at)).collect();
+    let mine: Vec<(Entity, u8)> = world.resource::<Mirrored>().all.iter().map(|(&e, m)| (e, m.seen)).collect();
+    let mut gifts = Vec::new();
+    for (car, seen) in mine {
+        let Some(v) = world.get::<Vehicle>(car) else { continue };
+        if v.keeper == Keeper::Story || v.seats.iter().any(Option::is_some) || world.get::<Motion>(car) == Some(&Motion::Guided) {
+            continue;
+        }
+        let Some(at) = world.get::<Body>(car).map(|b| b.at) else { continue };
+        let nearest = (others.iter()).filter(|(n, _)| seen & (1 << **n) != 0).min_by(|a, b| flat(*a.1, at).total_cmp(&flat(*b.1, at)));
+        if let Some((&to, _)) = nearest {
+            gifts.push((car, to));
+        }
+    }
+    gifts.sort();
+    for (car, to) in gifts {
+        give(world, car, to);
+    }
+}
