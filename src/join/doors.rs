@@ -19,7 +19,7 @@ use crate::{
     stage::{Drawn, Patch, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
-use oc_contract::{Body, Clock, Person, Phase, PlaySound, Player, Role, Seated, Town, View, Wanted};
+use oc_contract::{Action, Body, Clock, Dead, Focus, Menu, Person, Phase, PlaySound, Player, Pressed, Prompt, Role, Say, Seated, Spoken, Town, View, Wanted};
 use oc_economy::{house, plugin::Holdings};
 use oc_interiors::{
     Kind,
@@ -35,7 +35,7 @@ impl Plugin for DoorsJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Doors>()
             .add_systems(Update, swing.in_set(Between::Answer).after(super::rooms::solids).run_if(resource_exists::<Town>))
-            .add_systems(Update, street.run_if(resource_exists::<Shared>));
+            .add_systems(Update, (street, knock).run_if(resource_exists::<Shared>));
     }
 }
 /// Hangs them in the picture.
@@ -299,5 +299,60 @@ mod tests {
             let solid = d.solid();
             assert!(solid.top() > d.low + size.y && solid.bottom() < d.low + 0.01);
         }
+    }
+}
+
+/// Where the player stands before a home's street door: outside it, at the height of the leaf and within reach.
+const KNOCK_REACH: f32 = 1.3;
+/// Seconds until the same door is knocked on again.
+const KNOCK_AGAIN: f64 = 6.0;
+const KNOCK_DAY: [&str; 4] = ["Who is it?", "We're not buying anything.", "Hang on, I'm coming.", "Oh, it's you. Not now."];
+const KNOCK_NIGHT: [&str; 2] = ["It's gone midnight. Go away.", "Nobody's answering. Try the morning."];
+
+/// At a home's street door, from outside: the player knocks. Somebody answers now and then, dry; the door stays shut to the player,
+/// who walks round, and only the residents go through it (see [`swing`]).
+fn knock(
+    doors: Res<Doors>,
+    clock: Res<Clock>,
+    (menu, mut pressed, mut prompt): (Res<Menu>, ResMut<Pressed>, ResMut<Prompt>),
+    player: Query<&Body, (With<Player>, Without<Seated>, Without<Dead>)>,
+    (mut sound, mut say): (MessageWriter<PlaySound>, MessageWriter<Say>),
+    mut last: Local<f64>,
+    mut answer: Local<Option<(f64, &'static str)>>,
+) {
+    if let Some((at, text)) = *answer
+        && clock.seconds > at
+    {
+        *answer = None;
+        say.write(Say { who: "Behind the door".into(), text: text.into(), seconds: 2.8, kind: Spoken::Street });
+    }
+    let Ok(me) = player.single() else { return };
+    if !menu.owner.is_empty() || pressed.focus != Focus::Game {
+        return;
+    }
+    let my = Vec2::new(me.at.x, me.at.z);
+    let Some(door) = doors.all().find(|d| {
+        let p = d.from(my);
+        d.is_street() && (me.at.y - d.low).abs() < 1.2 && p.x.abs() < d.half + 0.3 && (0.0..KNOCK_REACH).contains(&p.y)
+    }) else {
+        return;
+    };
+    if clock.seconds - *last < KNOCK_AGAIN {
+        return;
+    }
+    let line = "E  KNOCK";
+    prompt.offer(19, line);
+    if pressed.takes(Action::Interact, &prompt, line) {
+        *last = clock.seconds;
+        sound.write(PlaySound { name: "knock".into(), at: Some(me.at + Vec3::Y * 1.4), volume: 0.9, pitch: 1.0 });
+        // The same people live there every day, and are not always in: one door in four stays quiet.
+        let seed = (door.middle.x * 7.0 + door.middle.y * 3.0).abs() as usize;
+        let now = clock.day as usize * 3 + (clock.hour / 4.0) as usize;
+        let night = !(8.0..22.0).contains(&clock.hour);
+        *answer = match (seed + now) % 4 {
+            0 => None,
+            _ if night => Some((clock.seconds + 1.6, KNOCK_NIGHT[(seed + now) % KNOCK_NIGHT.len()])),
+            _ => Some((clock.seconds + 1.6, KNOCK_DAY[(seed + now / 2) % KNOCK_DAY.len()])),
+        };
     }
 }

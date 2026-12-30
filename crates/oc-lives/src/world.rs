@@ -283,6 +283,14 @@ impl Lives {
             town.index = local;
             towns.push(town);
         }
+        // An export without a town's walk nodes (an old Port-Wren-only snapshot) cannot place its residents.
+        if let Some(t) = towns.iter().position(|t| t.nodes.is_empty()) {
+            return Err(format!(
+                "{} has no pavement nodes in this city folder ({}); the towns need the full city, assets/city",
+                names[t].0,
+                port_wren.display()
+            ));
+        }
         let reach: Vec<Vec<bool>> = towns.iter().map(largest_component).collect();
         let mut places = Vec::new();
         let mut dropped = Vec::new();

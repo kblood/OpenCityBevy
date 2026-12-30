@@ -2407,6 +2407,28 @@ fn act(
             send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
             done = Some(true);
         }
+        "street" => {
+            // `street x z metres`: the nearest street door to (x, z), the player `metres` out in front of it, facing the wall.
+            match look.residents.as_deref() {
+                None => done = Some(true),
+                Some(shared) => {
+                    let r = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                    let p = Vec2::new(number(1, 0.0), number(2, 0.0));
+                    let metres = number(3, 5.0);
+                    match r.lives.doors.iter().min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))) {
+                        Some(e) => {
+                            let stand = e.at + e.out * metres;
+                            let back = e.at - stand;
+                            println!("play: street door at {:.1} {:.1} (out {:.2} {:.2}), standing {metres} m out", e.at.x, e.at.y, e.out.x, e.out.y);
+                            let at = Vec3::new(stand.x, e.ground, stand.y);
+                            send.teleport.write(Teleport { who: me_id, at, yaw: back.x.atan2(back.y) });
+                        }
+                        None => println!("play: no street door near {p}"),
+                    }
+                    done = Some(true);
+                }
+            }
+        }
         "walk" | "run" | "sneak" => {
             if word(0) == "sneak" {
                 hands.keys.push(KeyCode::KeyC);
