@@ -162,7 +162,7 @@ tested; "wired" means the game sends it now.
 | Gun on foot, trigger | Click at zones 3 to 7; strength 4 pistol, 5 rifle, 7 shotgun (light: at most 3) | A gun has a point where it fires; the click marks it. | Built and wired |
 | Gun, empty magazine | Trigger loose | Nothing pushes back on an empty gun. | Built and wired |
 | Shot | Short motor kick at the moment of the shot: pistol 0.45 strong for 0.07 s; shotgun 0.9 for 0.16 s | The kick is the shot, heavier for heavier guns. | Built and wired |
-| Automatic fire | A buzz (zone 3, amplitude 4, 20 hertz) instead of a click; a light kick each shot (0.3 strong, 0.05 s) | A machine gun does not click; it buzzes while the trigger is held. | Built; not wired to the game's rate of fire |
+| Automatic fire | A buzz (zone 3, amplitude 4, 20 hertz) instead of a click; a light kick each shot (0.3 strong, 0.05 s) | A machine gun does not click; it buzzes while the trigger is held. | Built and wired to the trigger (buzz); the rate of fire is fixed, not the gun's |
 | Bare hands, smoke, flare | Nothing | They are not weapons. | Built and wired |
 | Accelerator | Light spring from zone 6, strength 2 | A springy pedal says "this is the throttle". | Built and wired |
 | Accelerator at the limiter | Heavier | The speed is not on the car component yet. | Not done |
@@ -173,7 +173,7 @@ tested; "wired" means the game sends it now.
 | Kerb, grass, gravel | Rumble | Ground under the wheels. | Not done: no surface data reaches the pad yet |
 | Crash | Motor, as before (same thresholds) | The existing hit feel, now through the pad's own motors. | Built and wired |
 | Boat, plane, horse, bicycle | Something simple | Each has its own feel. | Not done |
-| Engine, passing lorry or car, road, train, helicopter, thunder, blast, footsteps (fine haptics) | A low tone in the voice coils, levels from the game (see "The mixer") | Hands and ears agree: the engine uses the same revs and load as oc-sound. | Mixer built; the sound device and the game wiring are not done |
+| Engine, passing lorry or car, road, train, helicopter, thunder, blast, footsteps (fine haptics) | A low tone in the voice coils, levels from the game (see "The mixer") | Hands and ears agree: the engine uses the same revs and load as oc-sound. | Mixer built and wired to the motors (see "What the game sends"); the voice coils are not built |
 | Controller feel (setting, 0 to 100 per cent) | Scales every motor, trigger and haptic level; never the light | Some pads are too much; the slider is the way to turn it down. | Built and wired |
 | Heartbeat when badly hurt | Two thumps per beat, faster and stronger the lower the health; silent above 30 per cent | A pulse tells the player they are losing. | Built and wired |
 | Police light | Red and blue, one flash each per second at most; normal when "Less flashing" is on | Wanted and seen by police. | Built and wired |
@@ -202,6 +202,40 @@ The fine haptics are a small mixer, written as pure functions so that each rule 
   voice coils are not reachable from Windows, so the feel is the plain rumble with the same levels.
 - **Voice coils.** The mixer renders stereo samples at 48 kHz for the left and right coil. Which channels of the pad's audio device
   are the coils is **not verified**; the mapping is not in the code yet.
+
+### What the game sends to the mixer
+
+The game side is `src/join/feelmix.rs`. Each frame it turns what the game knows into the mixer's `World`; the pad (`dualsense`) and a
+plain gamepad (`rumble`) both take the result as motors, scaled by "Controller feel". Nothing runs while the game stands still:
+in a menu, a pause, a film, when the player is dead, when the window is not in focus, or when no pad of either kind is there.
+
+| What happens in the game | What the mixer gets | Notes |
+|---|---|---|
+| The player sits in a car, bike, boat or aircraft | The engine: revs, load, damage (1 minus the car's shape), low tank (under 10 per cent), gear change | Revs and load come from oc-sound's engine (one per car; `drive::revs` is the shared scale). A bicycle's revs are its speed. Boats and aircraft use the car's gearbox here: oc-sound does not give them revs, so the ear and the hands agree for cars and bikes only. |
+| The engine is stalled, unstarted, or on fire and wrecked | No engine | Same as the ear, which goes silent. |
+| Another car or motorcycle passes within 40 m | The nearest one: distance, speed, heavy or not, sideways position | "Heavy" is oc-sound's diesel table (lorries, trucks, tractors). Side is by the player's facing: right is positive, pan goes to that side. |
+| The player's own car moves | Road speed | Cars, motorcycles and bicycles only. |
+| A rotor (helicopter, police or army) within 400 m | Its distance | Found by the `rotor` hum that oc-sound uses. |
+| Thunder (a flash from the sky) | Strength, fading by distance (nothing past 3 km), 1.5 s fade | From the sound's lightning message. |
+| An explosion (`Effect` of kind blast) | Size and distance, 0.6 s fade | Near is loud, far is a whisper. |
+| The player fires | A shot, 0.12 s fade | Beside the trigger's click and the kick. |
+| The player's car hits something hard | A crash, 0.35 s fade | Only the player's car (as the existing crash rumble). |
+| The player walks | A footstep every half second, 0.1 s fade | Faint: capped at 0.08 in the mix. |
+| Train | Not wired | The game has no trains. |
+
+The light bar: blue at full health, sliding to dim red below half health; the police flashes stay as before.
+
+The play log (`play.log` of a `--play` run) shows when the engine starts and stops, when a car passes (and on which side), and each
+shot, crash, blast and thunder: `MIX engine on`, `MIX passing on the right at 3.0 m`, `MIX shot`, and so on. A play can show that
+driving, a passing lorry and a shot reached the mixer by these lines.
+
+### What is not done
+
+- **Voice coils over the sound device:** not built. The mapping of the pad's audio channels to the two coils is not documented in a
+  source that agrees with itself (the Wine developer's list and the DS5Dongle project give different channel counts), so it is left out
+  rather than guessed. The motors carry the same mix, which is what a pad without the coils gets anyway.
+- **Accelerator at the limiter and brake lock:** still not in the game's data.
+- **Triggers on or off:** the setting "Adaptive triggers" has Off, Light and Full; Off is the switch.
 
 ## 4. Tests
 

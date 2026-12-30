@@ -269,6 +269,25 @@ pub fn car_layers(model: &str, rpm: f32, load: f32) -> [Layer; 7] {
     out
 }
 
+/// The engine's revs, 0 at idle to 1 at the top, of the car's rpm: the same scale the haptic mixer uses for the pad.
+pub fn revs(rpm: f32) -> f32 {
+    ((rpm - CAR.idle) / (CAR.top - CAR.idle)).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod revs_tests {
+    use super::*;
+
+    #[test]
+    fn revs_run_from_idle_to_the_top_and_stop_there() {
+        assert_eq!(revs(CAR.idle), 0.0);
+        assert_eq!(revs(CAR.top), 1.0);
+        assert_eq!(revs(0.0), 0.0);
+        assert_eq!(revs(20_000.0), 1.0);
+        assert!(revs(3000.0) > revs(2000.0));
+    }
+}
+
 /// The one loop of a heavy diesel vehicle, or `None` for the others. Its strength is multiplied by the engine's like the rest.
 pub fn heavy_layer(model: &str, rpm: f32) -> Option<Layer> {
     let deep = match model {

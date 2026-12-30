@@ -3821,6 +3821,37 @@ fn finish(play: &mut Play, send: &mut Send) {
 }
 
 /// `side`: the picture follows the script's aircraft or boat crew.
+/// The sources the pad's mixer hears, said in the play's log when one starts or stops: so a play shows that the engine, a passing
+/// lorry and a shot reached the hands. Only the edges are said, not every frame.
+fn mix_lines(play: ResMut<Play>, feel: Res<crate::join::feelmix::Feel>, clock: Res<Clock>, mut was: Local<crate::join::feelmix::Heard>) {
+    let now = feel.heard;
+    let before = *was;
+    let at = clock.seconds;
+    if now.engine != before.engine {
+        play.say(at, if now.engine { "MIX engine on" } else { "MIX engine off" });
+    }
+    if now.passing.is_some() != before.passing.is_some() {
+        match now.passing {
+            Some((right, distance)) => {
+                let side = if right { "right" } else { "left" };
+                play.say(at, format!("MIX passing on the {side} at {distance:.1} m"));
+            }
+            None => play.say(at, "MIX passing gone"),
+        }
+    }
+    for (on, was_on, what) in [
+        (now.shot, before.shot, "MIX shot"),
+        (now.crash, before.crash, "MIX crash"),
+        (now.blast, before.blast, "MIX blast"),
+        (now.thunder, before.thunder, "MIX thunder"),
+    ] {
+        if on && !was_on {
+            play.say(at, what);
+        }
+    }
+    *was = now;
+}
+
 fn look_aside(
     mut play: ResMut<Play>,
     riders: Query<&Rider>,
@@ -4103,6 +4134,7 @@ impl Plugin for PlayPlugin {
                 Update,
                 (
                     look_aside.after(Between::Drive).before(Phase::Contact).run_if(resource_exists::<Game>),
+                    mix_lines.after(crate::join::feelmix::mix).run_if(resource_exists::<Game>),
                     lap("input").after(Phase::Input).before(Between::Begin),
                     lap("think").after(Phase::Think).before(Between::Answer),
                     lap("answer").after(Between::Answer).before(Phase::Move),

@@ -33,6 +33,7 @@ pub mod encounters;
 pub mod errands;
 pub mod estate;
 pub mod farm;
+pub mod feelmix;
 pub mod fight;
 #[cfg(test)]
 mod fill;
@@ -186,7 +187,10 @@ impl Plugin for JoinPlugin {
             )
             .add_systems(Update, estate::story_end.in_set(Between::Begin))
             .insert_resource(chat::known())
-            .add_systems(Update, (chat::street.in_set(Between::Begin), chat::outcome.in_set(Between::Answer), chat::glances.in_set(Between::Answer)))
+            .add_systems(
+                Update,
+                (chat::street.in_set(Between::Begin), chat::outcome.in_set(Between::Answer), chat::glances.in_set(Between::Answer)),
+            )
             .add_message::<bevy::input::gamepad::GamepadRumbleRequest>()
             .add_systems(Update, rumble::rumble.in_set(Phase::Show).run_if(resource_exists::<Game>))
             .add_systems(Update, (talk::field_of_view, talk::chosen_views).in_set(Between::Begin).run_if(resource_exists::<Game>))
@@ -199,6 +203,8 @@ impl Plugin for JoinPlugin {
         app.add_plugins(citylife::CitylifeJoin);
         // The DualSense flag is read by the rumble on every target; the pad itself only exists on native.
         app.init_resource::<DualSense>();
+        // What the player feels, for the pad's motors and a plain gamepad alike; it stands still with the game.
+        app.add_plugins(feelmix::FeelMixJoin);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(dualsense::DualSenseJoin);
         app.add_plugins(errands::ErrandsJoin);

@@ -3,7 +3,7 @@
 //! `docs/DUALSENSE.md`.
 
 use crate::{
-    report::{NORMAL_LIGHT, NORMAL_PLAYERS, Output},
+    report::{NORMAL_PLAYERS, Output},
     trigger::Trigger,
 };
 
@@ -167,17 +167,25 @@ pub fn heartbeat(health: f32, now: f32) -> (u8, u8) {
     (to_byte(strong * 0.5), to_byte(strong))
 }
 
-/// The light bar: the normal colour, unless the police want the player and the setting for flashing lights allows it. Then it
-/// flashes red and blue, one flash of each every second at most.
+/// The light bar: the colour of the player's health (blue while it is above half, then sliding to a dim red at no health), and,
+/// when the police want the player and the setting for flashing lights allows it, red and blue flashes, one of each a second at most.
 pub fn light(scene: &Scene, flashing_allowed: bool, now: f32) -> [u8; 3] {
+    let base = health_light(scene.health);
     if !scene.wanted || !flashing_allowed {
-        return NORMAL_LIGHT;
+        return base;
     }
     match now.rem_euclid(1.0) {
         p if p < 0.2 => [255, 0, 0],
         p if (0.5..0.7).contains(&p) => [0, 0, 255],
-        _ => NORMAL_LIGHT,
+        _ => base,
     }
+}
+
+/// Blue at full health and below half it slides towards dim red: the pad shows how badly hurt the player is, without a word.
+pub fn health_light(health: f32) -> [u8; 3] {
+    let low = ((0.5 - health) / 0.5).clamp(0.0, 1.0);
+    let mix = |from: f32, to: f32| (from + (to - from) * low).round() as u8;
+    [mix(0.0, 160.0), 0, mix(255.0, 20.0)]
 }
 
 /// The whole output for this moment. `light_on` is the setting "Controller light"; off keeps the light normal. `feel` is the
@@ -216,6 +224,7 @@ fn scale_trigger(t: Trigger, k: f32) -> Trigger {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::report::NORMAL_LIGHT;
 
     fn foot(weapon: Option<Weapon>, loaded: u32) -> Scene {
         Scene { hand: Some(Hand { weapon, loaded }), health: 1.0, ..Scene::default() }
@@ -277,6 +286,19 @@ mod tests {
         };
         let (hurt, worse) = (beats(0.1), beats(0.02));
         assert!((11..=13).contains(&hurt) && worse > hurt, "beats in three seconds: {hurt} and {worse}");
+    }
+
+    #[test]
+    fn the_light_bar_shows_health_blue_when_well_and_red_when_near_death() {
+        assert_eq!(health_light(1.0), NORMAL_LIGHT);
+        assert_eq!(health_light(0.5), NORMAL_LIGHT);
+        let (half, dying) = (health_light(0.25), health_light(0.0));
+        assert!(half[0] > 0 && half[2] < 255, "sliding towards red at a quarter");
+        assert!(dying[0] > half[0] && dying[2] < half[2] && dying[0] > dying[2], "red at no health: {dying:?}");
+        // Police override the health colour in their flashes, and not between them.
+        let hurt_and_wanted = Scene { wanted: true, health: 0.0, ..Scene::default() };
+        assert_eq!(light(&hurt_and_wanted, true, 0.1), [255, 0, 0]);
+        assert_eq!(light(&hurt_and_wanted, true, 0.4), health_light(0.0));
     }
 
     #[test]

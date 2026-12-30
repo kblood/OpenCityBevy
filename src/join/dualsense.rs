@@ -2,7 +2,10 @@
 //! DualSense is plugged in, over USB or Bluetooth; without one nothing here does anything and no HID device is written to.
 //! Native builds only: the web build has no HID.
 
-use crate::{game::Game, join::rumble};
+use crate::{
+    game::Game,
+    join::{feelmix, rumble},
+};
 use bevy::prelude::*;
 use oc_contract::*;
 use oc_dualsense::{
@@ -43,6 +46,7 @@ pub fn drive(
     mut pad: Option<ResMut<PadLink>>,
     mut link: ResMut<DualSense>,
     mut shakes: ResMut<Shakes>,
+    mixed: Res<feelmix::Feel>,
     (mut crashes, mut wounds, mut shots): (MessageReader<Crash>, MessageReader<Hurt>, MessageReader<Fired>),
     healths: Query<&Health>,
     cars: Query<(&Pedals, &Vehicle, Has<Stalled>, Has<Unstarted>)>,
@@ -107,7 +111,13 @@ pub fn drive(
         });
         let health = healths.get(game.me).map(|h| if h.full > 0.0 { (h.now / h.full).clamp(0.0, 1.0) } else { 1.0 }).unwrap_or(1.0);
         let scene = Scene { hand, drive, health, wanted: wanted.is_some_and(|w| w.stars > 0 && w.seen) };
-        feel::output(&scene, level, settings.controller_light, !settings.no_flash, &shakes.0, now, settings.feel as f32 / 10.0)
+        // The mix of the world (engine, traffic, road, rotor, thunder, blasts, steps) is one more pulse, as long as this frame.
+        let mut pulses = shakes.0.clone();
+        if on_pad.0 && settings.rumble {
+            let (light, heavy) = mixed.motors;
+            pulses.push((Pulse { weak: light as f32 / 255.0, strong: heavy as f32 / 255.0, seconds: 0.1 }, now));
+        }
+        feel::output(&scene, level, settings.controller_light, !settings.no_flash, &pulses, now, settings.feel as f32 / 10.0)
     };
     pad.0.set(output);
 }
