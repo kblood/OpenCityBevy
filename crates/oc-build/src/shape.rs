@@ -7,6 +7,7 @@
 
 use crate::plots::{Plot, SETBACK};
 use crate::shells::{Build, GARAGE_SLOTS, Roof, Shell, Use};
+use glam::Vec2;
 use std::collections::VecDeque;
 
 pub const WALL: f32 = 0.2;
@@ -185,6 +186,29 @@ pub fn front_v(plot: &Plot) -> f32 {
 pub struct Shape {
     pub pieces: Vec<Piece>,
     pub places: Vec<Place>,
+    /// The rooms of a house, on every storey, for the light, the rain and the sound indoors.
+    pub spaces: Vec<Space>,
+}
+
+/// A room of a built house in the world: its corners on the ground and its heights.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Space {
+    /// `hall`, `left room`, `right room` or `back room`.
+    pub name: &'static str,
+    pub storey: u8,
+    pub usage: Use,
+    pub low: Vec2,
+    pub high: Vec2,
+    pub floor: f32,
+    pub ceiling: f32,
+}
+
+/// The corners of a box of the plot, in the world, from its own `u` and `v`.
+fn world_box(plot: &Plot, u: [f32; 2], v: [f32; 2]) -> (Vec2, Vec2) {
+    [(u[0], v[0]), (u[1], v[0]), (u[0], v[1]), (u[1], v[1])]
+        .into_iter()
+        .map(|(u, v)| plot.at(u, v))
+        .fold((Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)), |(low, high), c| (low.min(c), high.max(c)))
 }
 
 impl Shape {
@@ -269,11 +293,12 @@ fn stair_footprint(iu0: f32, iu1: f32, b0: f32, which: u8) -> [f32; 4] {
 pub fn shape(plot: &Plot, build: &Build) -> Shape {
     let mut pieces = Vec::new();
     let mut places = Vec::new();
+    let mut spaces = Vec::new();
     let (cw, cd) = (plot.wide, plot.deep);
     // The back wall of the shell: where the back garden starts. Without a shell nothing stands there, so the default depth is used.
     let vb = front_v(plot) + build.shell.unwrap_or(Shell::S).size().1;
     if let Some(shell) = build.shell {
-        house(plot, shell, build, &mut pieces, &mut places);
+        house(plot, shell, build, &mut pieces, &mut places, &mut spaces);
     }
     // Garage places: side walls, the back wall and a roof, open at the front.
     for (i, (sign, a, b)) in GARAGE_SLOTS.iter().enumerate().take(build.garages as usize) {
@@ -311,7 +336,7 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
     if build.pool {
         pool(vb, &mut pieces, &mut places);
     }
-    Shape { pieces, places }
+    Shape { pieces, places, spaces }
 }
 
 /// The frame round a window of a storey and its sill, on the outer face `face` of a wall. `dir` is -1 at the front, where the
@@ -340,7 +365,7 @@ fn side_window(out: &mut Vec<Piece>, tag: Tag, c: f32, y0: f32, face: f32, dir: 
     push(out, tag, Part::new(Role::Trim, sill_u, [y0 + 0.8, y0 + 0.9], [c - 0.66, c + 0.66], SILL_C));
 }
 
-fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places: &mut Vec<Place>) {
+fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places: &mut Vec<Place>, spaces: &mut Vec<Space>) {
     let (w, d) = shell.size();
     let (hw, vf) = (w / 2.0, front_v(plot));
     let vb = vf + d;
@@ -457,15 +482,31 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
     let rw = [hall + WALL, hw - WALL];
     places.push(Place { name: "front door".into(), u: 0.0, v: vf - 0.6, storey: 0 });
     places.push(Place { name: "hall".into(), u: 0.0, v: iv0 + 2.5, storey: 0 });
+    // The rooms in the world, for the light and the sound: the hall, the two front rooms and the back room, on each storey.
+    let usage = build.fitting.unwrap_or(if build.store { Use::Shop } else { Use::Home });
+    let rooms = [
+        ("hall", [-hall, hall], [iv0, b0]),
+        ("left room", lw, [iv0, fz]),
+        ("right room", rw, [iv0, fz]),
+        ("back room", [iu0, iu1], [b0, iv1]),
+    ];
     for s in 0..storeys {
+        let (floor, ceiling) = (s as f32 * STOREY, s as f32 * STOREY + HIGH);
+        for (name, u, v) in rooms {
+            let (low, high) = world_box(plot, u, v);
+            spaces.push(Space { name, storey: s, usage, low, high, floor, ceiling });
+        }
         places.push(Place { name: format!("left room {s}"), u: (lw[0] + lw[1]) / 2.0, v: iv0 + 3.0, storey: s });
         places.push(Place { name: format!("right room {s}"), u: (rw[0] + rw[1]) / 2.0, v: iv0 + 3.0, storey: s });
         places.push(Place { name: format!("back room {s}"), u: 0.0, v: b0 + 2.5, storey: s });
     }
     if let Some(usage) = build.fitting {
         fittings(usage, build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
-        if usage == Use::Home {
-            upper_home(out, places, storeys, [iu0, iu1, iv0, iv1, fz, b0, hall, hw]);
+        let upper = [iu0, iu1, iv0, iv1, fz, b0, hall, hw];
+        match usage {
+            Use::Home => upper_home(out, places, storeys, upper),
+            Use::Shop => upper_shop(out, places, storeys, upper),
+            Use::Club => upper_club(out, places, storeys, upper),
         }
     } else if build.store {
         store(build.store, [iu0, iu1, iv0, iv1, fz, b0, hall, hw], out, places);
@@ -687,23 +728,71 @@ fn upper_home(out: &mut Vec<Piece>, places: &mut Vec<Place>, storeys: u8, f: [f3
             Part::new(Role::Fitting, [lw0 + 0.1, lw0 + 0.7], [y0, y0 + 2.0], [fz - 0.9, fz - 0.3], WOOD_C),
         );
         // The table stands against the outer wall, so that the place of the room in its middle stays free.
-        let top = iv0 + 3.0;
-        let tu = rw1 - 0.6;
-        push(
-            out,
-            Tag::Fitting(Fit::Table),
-            Part::new(Role::Fitting, [tu - 0.4, tu + 0.4], [y0 + 0.72, y0 + 0.78], [top - 0.4, top + 0.4], WOOD_C),
-        );
-        push(
-            out,
-            Tag::Fitting(Fit::Table),
-            Part::new(Role::Fitting, [tu - 0.05, tu + 0.05], [y0, y0 + 0.72], [top - 0.05, top + 0.05], WOOD_C),
-        );
-        for at in [top - 0.8, top + 0.8] {
-            chair(out, tu, at, y0);
-        }
+        let (top, tu) = (iv0 + 3.0, rw1 - 0.6);
+        table_for_two(out, tu, top, y0);
         places.push(Place { name: format!("bed {s}"), u: lw0 + 1.5, v: iv0 + 1.8, storey: s });
         places.push(Place { name: format!("dining {s}"), u: tu - 0.9, v: top, storey: s });
+    }
+}
+
+/// A table with its top on a pedestal, and a chair at each end, of the storey that starts at `y0`.
+fn table_for_two(out: &mut Vec<Piece>, tu: f32, top: f32, y0: f32) {
+    push(
+        out,
+        Tag::Fitting(Fit::Table),
+        Part::new(Role::Fitting, [tu - 0.4, tu + 0.4], [y0 + 0.72, y0 + 0.78], [top - 0.4, top + 0.4], WOOD_C),
+    );
+    push(
+        out,
+        Tag::Fitting(Fit::Table),
+        Part::new(Role::Fitting, [tu - 0.05, tu + 0.05], [y0, y0 + 0.72], [top - 0.05, top + 0.05], WOOD_C),
+    );
+    for at in [top - 0.8, top + 0.8] {
+        chair(out, tu, at, y0);
+    }
+}
+
+/// The storerooms of a shop above the ground: shelves along both sides of the front rooms, and a desk for the books.
+fn upper_shop(out: &mut Vec<Piece>, places: &mut Vec<Place>, storeys: u8, f: [f32; 8]) {
+    let [_, _, iv0, _, fz, _, _, hw] = f;
+    let (lw0, rw1) = (-hw + WALL, hw - WALL);
+    for s in 1..storeys {
+        let y0 = s as f32 * STOREY;
+        push(
+            out,
+            Tag::Fitting(Fit::Shelves),
+            Part::new(Role::Fitting, [rw1 - 0.5, rw1 - 0.1], [y0, y0 + 2.0], [iv0 + 0.9, fz - 0.9], FITTING_C),
+        );
+        push(
+            out,
+            Tag::Fitting(Fit::Shelves),
+            Part::new(Role::Fitting, [lw0 + 0.1, lw0 + 0.5], [y0, y0 + 2.0], [iv0 + 0.9, fz - 0.9], FITTING_C),
+        );
+        // The desk stands against the front wall of the left room, clear of the room's middle, where its place is.
+        let (top, du) = (fz - 0.7, lw0 + 1.4);
+        push(
+            out,
+            Tag::Fitting(Fit::Table),
+            Part::new(Role::Fitting, [du - 0.6, du + 0.6], [y0 + 0.72, y0 + 0.78], [top - 0.4, top + 0.4], WOOD_C),
+        );
+        push(
+            out,
+            Tag::Fitting(Fit::Table),
+            Part::new(Role::Fitting, [du - 0.05, du + 0.05], [y0, y0 + 0.72], [top - 0.05, top + 0.05], WOOD_C),
+        );
+        places.push(Place { name: format!("stock {s}"), u: du, v: iv0 + 2.2, storey: s });
+    }
+}
+
+/// The lounge of a club above the ground: a table with two chairs in the right room.
+fn upper_club(out: &mut Vec<Piece>, places: &mut Vec<Place>, storeys: u8, f: [f32; 8]) {
+    let [_, _, iv0, _, _, _, _, hw] = f;
+    let rw1 = hw - WALL;
+    for s in 1..storeys {
+        let y0 = s as f32 * STOREY;
+        let (top, tu) = (iv0 + 3.0, rw1 - 0.6);
+        table_for_two(out, tu, top, y0);
+        places.push(Place { name: format!("lounge {s}"), u: tu - 0.9, v: top, storey: s });
     }
 }
 

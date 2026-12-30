@@ -377,6 +377,7 @@ play/end-curtain.txt 780
 play/build-buy.txt 300
 play/build-house.txt 300
 play/build-look.txt 300
+play/build-shop.txt 300
 play/over-the-bay.txt 780
 play/harrow-row-run.txt 600
 play/quiet-hands.txt 360

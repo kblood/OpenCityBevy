@@ -3732,6 +3732,13 @@ fn act(
                 Some(image) => {
                     // A frame first, so the picture shows this very moment.
                     if first {
+                        println!(
+                            "play: shot {} eye {:?} facing {:.2} walker {:?}",
+                            word(1),
+                            game.eye.place,
+                            game.eye.facing(),
+                            game.walker.position
+                        );
                         play.pending.fetch_add(1, Ordering::SeqCst);
                         let (path, pending) = (play.dir.join(format!("{}.png", word(1))), play.pending.clone());
                         commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
