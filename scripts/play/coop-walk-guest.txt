@@ -1,0 +1,90 @@
+# Playing together, step by step, the guest's half: see coop-walk-host.txt, which is started first.
+title off
+guard
+tap backspace
+friend seen 90
+say b-in
+
+# ---- side by side
+told a1 60
+say b1
+shot coop-walk-guest-01-side-by-side
+hold w 2
+shot coop-walk-guest-02-walking w
+wait 0.5
+friend face 1.5
+told a2 30
+say b2
+shot coop-walk-guest-03-face-to-face
+
+# ---- the host drives, the guest rides along
+told a-car 60
+friend car 10
+friend door
+wait 1.5
+reads 5 ride along
+tap e
+friend rides 10
+say b-rides
+told a3 30
+say b3
+shot coop-walk-guest-04-riding-along
+wait 2.5
+shot coop-walk-guest-05-driving-together
+told a-stopped 30
+out
+wait 1
+say b-out
+
+# ---- the guest drives
+wait 2
+steal parked
+wait 1
+say b-wheel
+told a-look 30
+hold w 2.5
+turn 0
+hold w+a 0.3
+hold w 2.5
+shot coop-walk-guest-06-at-the-wheel w
+hold space 3
+told a4 30
+out
+wait 1
+say b-parked
+
+# ---- far apart, each with a city of their own
+place 2000 -60 0
+friend beyond 1000 20
+friend life 60
+told a5 60
+say b5
+shot coop-walk-guest-07-alone-far-away
+tap m
+page 3 map
+wheel -8
+wait 0.5
+shot coop-walk-guest-08-map-far-apart
+tap escape
+told a6 60
+
+# ---- together again; first nobody can be hurt
+friend beside 1
+friend within 3 20
+say b-back
+told a7 60
+friend face 1
+tap fire 4
+wait 1
+say b-punched
+told a-ff 60
+friend beside 0.9
+wait 0.5
+friend face 1
+shot coop-walk-guest-09-before-the-blow
+say b-punching
+tap fire 4
+told a-hurt 60
+shot coop-walk-guest-10-after-the-blow
+say b-done
+wait 2

@@ -208,6 +208,24 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     g[0].get_in(hers);
     until(&mut g, "Ann sits in the car", |g| g[0].seat().is_some());
     until(&mut g, "Ben sees Ann in it", |g| g[1].of(&g[0], g[0].me).is_some_and(|p| g[1].app.world().get::<Seated>(p).is_some()));
+    // Ben rides along: at the passenger's side of her car the game offers it, and takes him along.
+    let car = g[1].of(&g[0], hers).expect("Ben has lost her car");
+    let body = *g[1].app.world().get::<Body>(car).unwrap();
+    g[1].teleport(body.at - Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 0.6), body.yaw);
+    until(&mut g, "Ben is offered the ride", |g| g[1].app.world().resource::<Prompt>().text == "E  RIDE ALONG");
+    tap(&mut g, 1, KeyCode::KeyE);
+    until(&mut g, "Ben sits beside her", |g| g[1].seat() == Some(car));
+    let from = g[1].here();
+    g[0].key(KeyCode::KeyW, ButtonState::Pressed);
+    run(&mut g, 2.0);
+    g[0].key(KeyCode::KeyW, ButtonState::Released);
+    g[0].key(KeyCode::Space, ButtonState::Pressed);
+    run(&mut g, 4.0);
+    g[0].key(KeyCode::Space, ButtonState::Released);
+    assert!(g[1].here().distance(from) > 3.0, "Ben was not taken along from {from}");
+    until(&mut g, "Ann sees him in the car", |g| g[0].of(&g[1], g[1].me).is_some_and(|p| g[0].app.world().get::<Seated>(p).is_some()));
+    g[1].get_out();
+    until(&mut g, "Ben gets out again", |g| g[1].seat().is_none());
     g[0].get_out();
     until(&mut g, "Ann gets out", |g| g[0].seat().is_none());
 

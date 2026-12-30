@@ -1,0 +1,87 @@
+# Playing together, step by step, the host's half: coop-walk-guest.txt runs beside it, as coop-host.txt tells. Each picture is
+# taken by both at the same moment: each says a word, waits for the other's, and takes it.
+title off
+guard
+tap backspace
+weather clear
+hour 13
+place 88.97 93 0
+told b-in 120
+friend within 30 30
+
+# ---- side by side
+friend beside 2
+wait 1
+say a1
+told b1 30
+shot coop-walk-host-01-side-by-side
+hold w 2
+shot coop-walk-host-02-walking w
+wait 0.5
+friend face 1.5
+say a2
+told b2 30
+shot coop-walk-host-03-face-to-face
+
+# ---- the host drives, the guest rides along
+steal parked
+wait 1
+say a-car
+told b-rides 60
+friend rides 10
+say a3
+told b3 30
+shot coop-walk-host-04-with-a-passenger
+hold w 2.5
+shot coop-walk-host-05-driving-together w
+hold space 3
+say a-stopped
+told b-out 40
+out
+wait 1
+
+# ---- the guest drives, the host watches the car go by
+told b-wheel 90
+friend car 10
+friend face 1
+say a-look
+friend smooth 8
+shot coop-walk-host-06-the-guest-drives
+say a4
+told b-parked 60
+
+# ---- far apart, each with a city of their own
+friend beyond 1000 90
+friend life 40
+say a5
+told b5 60
+shot coop-walk-host-07-alone-again
+tap m
+page 3 map
+wheel -8
+wait 0.5
+shot coop-walk-host-08-map-far-apart
+tap escape
+say a6
+
+# ---- together again; first nobody can be hurt
+told b-back 90
+friend within 5 30
+wait 1
+say a7
+told b-punched 40
+friend whole 2
+shot coop-walk-host-09-unhurt
+tap escape
+page 3 paused
+choose play together
+choose friends can hurt each other
+wait 0.5
+tap escape 2
+say a-ff
+told b-punching 40
+friend hurt 15
+shot coop-walk-host-10-hurt
+say a-hurt
+told b-done 40
+wait 2

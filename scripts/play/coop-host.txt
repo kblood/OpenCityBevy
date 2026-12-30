@@ -9,6 +9,8 @@ hour 13
 cash 1500
 place 88.97 93 0
 wait 5
+say a0
+told b-beside 60
 
 # ---- the page as it stands once the game is open: where friends join, and the terms
 tap escape
@@ -28,6 +30,7 @@ choose mark on the map
 reads 3 marked on the map
 tap escape 3
 wait 2
+friend face 1.5
 shot coop-host-04-friend-in-the-street
 
 tap m

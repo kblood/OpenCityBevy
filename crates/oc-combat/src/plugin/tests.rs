@@ -1605,3 +1605,20 @@ fn what_another_machine_keeps_loses_no_health_here_and_its_car_hurts_nobody() {
     s.send(Hurt { who: friend, by, amount: 20.0, how: Harm::Fist, at: Vec3::ZERO, push: Vec3::ZERO });
     assert!(s.crimes(0.2).is_empty());
 }
+
+/// From behind and unaware is how a takedown goes, which lays somebody down here and now: not a friend.
+#[test]
+fn a_friend_who_cannot_be_hurt_is_not_laid_down_from_behind() {
+    for shielded in [true, false] {
+        let mut s = Sim::new();
+        let friend = s.person(Role::Player, 0.0, 1.0);
+        s.app.world_mut().entity_mut(friend).insert(Owner(AFAR));
+        if shielded {
+            s.app.world_mut().entity_mut(friend).insert(Shielded);
+        }
+        s.run(0.5);
+        s.hold(&[Action::Melee]);
+        s.run(1.0);
+        assert_ne!(s.act(friend), Act::Limp, "shielded {shielded}");
+    }
+}
