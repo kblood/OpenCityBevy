@@ -6,6 +6,8 @@ tap backspace
 weather clear
 hour 13
 place 88.97 93 0
+# What is said before the guest is in is lost.
+friend seen 90
 wait 1
 say a0
 told b-in 120
