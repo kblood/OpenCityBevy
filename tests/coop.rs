@@ -269,6 +269,41 @@ fn until(g: &mut [City; 2], what: &str, done: impl Fn(&[City; 2]) -> bool) {
     fail(g, what);
 }
 
+/// Makes the place round the scene's car sure: every other vehicle within `radius` of it goes, with whoever of the city's sits in
+/// it. `keep` is the car as each game knows it. Where the street's parked cars stand is not what this test is about: one against a
+/// door and the game rightly answers that there is no room.
+fn clear(g: &mut [City; 2], keep: [Entity; 2], radius: f32) {
+    let at = g[0].at(keep[0]);
+    for (city, keep) in g.iter_mut().zip(keep) {
+        let world = city.app.world_mut();
+        let others: Vec<(Entity, Vec<Entity>)> = world
+            .query::<(Entity, &Vehicle, &Body, &Owner)>()
+            .iter(world)
+            .filter(|(e, _, b, o)| *e != keep && o.0 != "net" && b.at.distance(at) < radius)
+            .map(|(e, v, ..)| (e, v.seats.iter().flatten().copied().collect()))
+            .collect();
+        for (car, inside) in others {
+            if inside.iter().all(|&who| world.get::<Player>(who).is_none()) {
+                inside.into_iter().chain([car]).for_each(|e| _ = world.try_despawn(e));
+            }
+        }
+    }
+    run(g, 1.0);
+}
+
+/// Parks a car of the host's, `ahead` and to the `left` of the car `beside` as the host has it, the same way round, and waits until
+/// both games have it.
+fn park(g: &mut [City; 2], beside: Entity, ahead: f32, left: f32) {
+    let body = *g[0].app.world().get::<Body>(beside).unwrap();
+    let (sin, cos) = body.yaw.sin_cos();
+    let at = body.at + Vec3::new(sin, 0.0, cos) * ahead + Vec3::new(cos, 0.0, -sin) * left;
+    let world = g[0].app.world_mut();
+    let entity = world.spawn_empty().id();
+    let (owner, model, motion) = ("core", "vireo_coupe".into(), Motion::Still);
+    world.write_message(MakeCar { entity, owner, model, paint: 0, keeper: Keeper::Nobody, at, yaw: body.yaw, motion });
+    run(g, 1.0);
+}
+
 fn see_each_other(g: &[City; 2]) -> bool {
     let sees = |a: &City, b: &City| a.of(b, b.me).is_some_and(|e| a.at(e).distance(b.here()) < 1.5);
     sees(&g[0], &g[1]) && sees(&g[1], &g[0])
@@ -286,15 +321,13 @@ fn pull_out(g: &mut [City; 2], who: usize) {
     g[who].key(KeyCode::KeyW, ButtonState::Released);
 }
 
-#[test]
-fn two_whole_games_meet_walk_drive_part_and_meet_again() {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    if !assets.join("imported/city-export/layout.json").exists() {
-        println!("skipped: the city is not there");
-        return;
-    }
+/// The tests of this file, one at a time: each is two whole games.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A host and a guest who has joined, standing together.
+fn meet(assets: &Path) -> [City; 2] {
     let hub = MemoryHub::default();
-    let mut g = [City::new(&assets, &hub), City::new(&assets, &hub)];
+    let mut g = [City::new(assets, &hub), City::new(assets, &hub)];
     // A parked car may be locked, and breaking into it is the theft tests' business.
     for city in &mut g {
         city.app.world_mut().insert_resource(oc_theft::wants::NoGuards(true));
@@ -309,6 +342,36 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     until(&mut g, "Ben is put beside Ann", |g| g[1].here().distance(g[0].here()) < 8.0);
     run(&mut g, 3.0);
     until(&mut g, "they see each other", see_each_other);
+
+    g
+}
+
+/// A parked car that both have: the nearest of the host's that the guest has too, as each game knows it.
+fn parked_car(g: &mut [City; 2]) -> (Entity, Entity) {
+    let here = g[0].here();
+    let world = g[0].app.world_mut();
+    let mut parked: Vec<(Entity, f32)> = world
+        .query::<(Entity, &Vehicle, &Body, &Owner)>()
+        .iter(world)
+        .filter(|(_, v, b, o)| {
+            // A car, not a scooter: somebody rides along in it below.
+            v.keeper == Keeper::Civilian && v.seats[0].is_none() && b.velocity.length() < 0.1 && o.0 != "net" && b.half.x > 0.6
+        })
+        .map(|(e, _, b, _)| (e, b.at.distance(here)))
+        .collect();
+    parked.sort_by(|a, b| a.1.total_cmp(&b.1));
+    parked.iter().find_map(|&(e, _)| g[1].of(&g[0], e).map(|m| (e, m))).expect("no parked car that both have")
+}
+
+#[test]
+fn two_whole_games_meet_walk_drive_part_and_meet_again() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    if !assets.join("imported/city-export/layout.json").exists() {
+        println!("skipped: the city is not there");
+        return;
+    }
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = meet(&assets);
 
     // With a friend in, the pause page opens on both, and the city goes on behind it.
     for who in 0..2 {
@@ -333,28 +396,21 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     }
     until(&mut g, "Ann sees where Ben walked to", see_each_other);
 
-    // A parked car that both have: the nearest of Ann's that Ben has too.
-    let here = g[0].here();
-    let world = g[0].app.world_mut();
-    let mut parked: Vec<(Entity, f32)> = world
-        .query::<(Entity, &Vehicle, &Body, &Owner)>()
-        .iter(world)
-        .filter(|(_, v, b, o)| {
-            // A car, not a scooter: somebody rides along in it below.
-            v.keeper == Keeper::Civilian && v.seats[0].is_none() && b.velocity.length() < 0.1 && o.0 != "net" && b.half.x > 0.6
-        })
-        .map(|(e, _, b, _)| (e, b.at.distance(here)))
-        .collect();
-    parked.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let (hers, his) = parked.iter().find_map(|&(e, _)| g[1].of(&g[0], e).map(|m| (e, m))).expect("no parked car that both have");
+    let (hers, his) = parked_car(&mut g);
 
     // Ben drives it off, and Ann sees it go with him in it.
+    clear(&mut g, [hers, his], 30.0);
     g[1].beside(his);
     run(&mut g, 0.5);
     g[1].get_in(his);
     until(&mut g, "Ben sits in the car", |g| g[1].seat().is_some());
     let car = g[1].seat().unwrap();
     let from = g[1].at(car);
+    clear(&mut g, [hers, car], 20.0);
+    if std::env::var_os("COOP_PLACE").is_some_and(|p| p == "bumpers") {
+        park(&mut g, hers, 4.8, 0.0);
+        park(&mut g, hers, -4.8, 0.0);
+    }
     pull_out(&mut g, 1);
     g[1].key(KeyCode::Space, ButtonState::Pressed);
     run(&mut g, 4.0);
@@ -371,6 +427,9 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     until(&mut g, "Ben gets out", |g| g[1].seat().is_none());
     run(&mut g, 1.0);
     g[1].teleport(g[1].here() + Vec3::new(3.0, 0.0, 3.0), 0.0);
+    // Where Ben left it may be among others again.
+    let his = g[1].of(&g[0], hers).expect("Ben has lost her car");
+    clear(&mut g, [hers, his], 20.0);
     g[0].beside(hers);
     run(&mut g, 0.5);
     g[0].get_in(hers);
@@ -378,7 +437,11 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     until(&mut g, "Ben sees Ann in it", |g| g[1].of(&g[0], g[0].me).is_some_and(|p| g[1].app.world().get::<Seated>(p).is_some()));
     // Ben rides along: at the passenger's side of her car the game offers it, and takes him along.
     let car = g[1].of(&g[0], hers).expect("Ben has lost her car");
+    clear(&mut g, [hers, car], 20.0);
     let body = *g[1].app.world().get::<Body>(car).unwrap();
+    if std::env::var_os("COOP_PLACE").is_some_and(|p| p == "passenger") {
+        park(&mut g, hers, 0.0, -(body.half.x + 1.03 + 0.15));
+    }
     g[1].teleport(body.at - Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 0.6), body.yaw);
     until(&mut g, "Ben is offered the ride", |g| g[1].app.world().resource::<Prompt>().text == "E  RIDE ALONG");
     // The hunt for a fault of this scene stops here.
@@ -389,6 +452,7 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
         return;
     }
     let from = g[1].here();
+    clear(&mut g, [hers, car], 20.0);
     pull_out(&mut g, 0);
     g[0].key(KeyCode::Space, ButtonState::Pressed);
     run(&mut g, 4.0);
@@ -443,6 +507,7 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     // He left it far behind: what he has of it now is another copy.
     until(&mut g, "Ben has her car again", |g| g[1].of(&g[0], hers).is_some_and(|e| g[1].app.world().get::<Body>(e).is_some()));
     let car = g[1].of(&g[0], hers).unwrap();
+    clear(&mut g, [hers, car], 20.0);
     g[1].beside(car);
     run(&mut g, 1.0);
     g[1].get_in(car);
@@ -450,4 +515,66 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     until(&mut g, "the lock comes to Ben with the car", |g| locked(&g[1]));
     run(&mut g, 1.0);
     assert!(locked(&g[1]) && g[1].seat().is_none(), "Ben walked into a locked car");
+}
+
+#[test]
+fn a_car_with_no_room_beside_it_says_so_and_is_climbed_into_from_the_other_side() {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    if !assets.join("imported/city-export/layout.json").exists() {
+        println!("skipped: the city is not there");
+        return;
+    }
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = meet(&assets);
+    let (hers, his) = parked_car(&mut g);
+    clear(&mut g, [hers, his], 30.0);
+
+    // The car is the friend's: Ben has had it.
+    g[1].beside(his);
+    run(&mut g, 0.5);
+    g[1].get_in(his);
+    until(&mut g, "Ben sits in the car", |g| g[1].seat().is_some());
+    g[1].get_out();
+    until(&mut g, "Ben gets out", |g| g[1].seat().is_none());
+    g[1].teleport(g[1].here() + Vec3::new(8.0, 0.0, 8.0), 0.0);
+    run(&mut g, 1.0);
+    let his = g[1].of(&g[0], hers).expect("Ben has lost the car");
+    clear(&mut g, [hers, his], 20.0);
+
+    // Cars close along both sides of it. Ann is told why the key does nothing.
+    let body = *g[0].app.world().get::<Body>(hers).unwrap();
+    let (sin, cos) = body.yaw.sin_cos();
+    let (ahead, left) = (Vec3::new(sin, 0.0, cos), Vec3::new(cos, 0.0, -sin));
+    let close = body.half.x + 1.03 + 0.1;
+    park(&mut g, hers, 0.0, close);
+    park(&mut g, hers, 0.0, -close);
+    g[0].teleport(body.at + ahead * (body.half.z + 0.6), body.yaw);
+    run(&mut g, 0.5);
+    g[0].get_in(hers);
+    let told = |g: &[City; 2], what: &str| g[0].app.world().resource::<Told>().0.iter().any(|t| t == what);
+    until(&mut g, "Ann is told that there is no room", |g| told(g, "NO ROOM TO GET IN"));
+    assert!(g[0].seat().is_none());
+
+    // The one on the far side drives off; from there the key takes her in, over the other seat.
+    let gone: Vec<Entity> = {
+        let world = g[0].app.world_mut();
+        let mut q = world.query_filtered::<(Entity, &Body), With<Vehicle>>();
+        let far = body.at - left * close;
+        q.iter(world).filter(|c| c.0 != hers && c.1.at.distance(far) < 1.5).map(|c| c.0).collect()
+    };
+    assert_eq!(gone.len(), 1, "the car on the far side");
+    g[0].app.world_mut().despawn(gone[0]);
+    g[0].teleport(body.at - left * (body.half.x + 0.6), body.yaw);
+    run(&mut g, 0.5);
+    g[0].get_in(hers);
+    until(&mut g, "Ann sits in the car", |g| g[0].seat().is_some());
+
+    // Both doors shut in again while she sits: told once, and the key again climbs out.
+    park(&mut g, hers, 0.0, -close);
+    run(&mut g, 1.0);
+    tap(&mut g, 0, KeyCode::KeyF);
+    until(&mut g, "Ann is told to press again", |g| told(g, "NO ROOM AT THE DOORS \u{b7} F AGAIN: CLIMB OUT"));
+    assert!(g[0].seat().is_some());
+    tap(&mut g, 0, KeyCode::KeyF);
+    until(&mut g, "Ann climbs out", |g| g[0].seat().is_none());
 }
