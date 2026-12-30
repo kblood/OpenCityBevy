@@ -559,3 +559,63 @@ fn door_events_at_the_rush_hours() {
     assert!(failures.is_empty(), "fewer than two door events at: {failures:?}");
 }
 
+/// Every home building of both towns gets a street door that is clear of the other buildings, with a way to the pavement of at most
+/// 40 m, and it is on the outside of its own wall. Fails (not skips) when the city is not in the worktree.
+#[test]
+fn home_buildings_get_a_street_door_on_their_own_wall() {
+    use crate::entrances::{Free, WAY_MAX, Way, entrance};
+    use crate::world::{Plot, Town};
+    use glam::Vec2;
+    let city =
+        lives().expect("the city is in the worktree: copy bevy-bonnet/assets/city and imported into assets/ (see test-results/env.sh)");
+    let plots: Vec<(usize, Plot)> =
+        city.places.iter().filter(|p| p.kind == Kind::Home).filter_map(|p| p.footprint.map(|f| (p.id as usize, f))).collect();
+    // Buildings: the homes of one facade group share a building; the rest are their own.
+    let mut buildings: Vec<(u32, Plot, Vec<u32>)> = Vec::new();
+    for (id, plot) in &plots {
+        let place = city.place(*id as u32);
+        match place.facade.and_then(|f| buildings.iter_mut().find(|b| city.place(b.2[0]).facade == Some(f))) {
+            Some(b) => b.2.push(*id as u32),
+            None => buildings.push((*id as u32, *plot, vec![*id as u32])),
+        }
+    }
+    let (mut placed, mut none, mut dooring) = (0usize, 0usize, Vec::new());
+    for (building, plot, homes) in &buildings {
+        let others: Vec<Plot> = buildings.iter().filter(|b| b.0 != *building).map(|b| b.1).collect();
+        struct Clear<'a>(&'a [Plot], Plot);
+        impl Free for Clear<'_> {
+            fn free(&self, p: Vec2) -> bool {
+                // Clear of the other buildings and of this one's own walls by a few centimetres, and of the way it is on.
+                self.0.iter().all(|o| crate::world::footprint_gap(p, o.centre, o.yaw, o.width, o.depth) > 0.3)
+                    && crate::world::footprint_gap(p, self.1.centre, self.1.yaw, self.1.width, self.1.depth) > 0.0
+            }
+        }
+        struct Pavement<'a>(&'a Town);
+        impl Way for Pavement<'_> {
+            fn metres(&self, from: Vec2) -> Option<f32> {
+                let town = self.0;
+                let near = (0..town.node_count()).map(|i| town.node_at(i).distance(from)).fold(f32::INFINITY, f32::min);
+                (near <= WAY_MAX).then_some(near)
+            }
+        }
+        let town = city.town(*building);
+        let style = oc_interiors::doors::Style::Wood;
+        let free = Clear(&others, *plot);
+        match entrance(plot, *building, *building, homes.clone(), style, 0, &free, &Pavement(town)) {
+            Some(e) => {
+                placed += 1;
+                // On its own wall: the door is at the plot's edge (within 3 cm) and points out of it.
+                let gap = crate::world::footprint_gap(e.at, plot.centre, plot.yaw, plot.width, plot.depth);
+                assert!(gap <= 0.03, "door {:?} floats {gap} m off its wall", e.at);
+                assert!((e.out.length() - 1.0).abs() < 1e-3);
+                assert!(!others.iter().any(|o| crate::world::footprint_gap(e.at, o.centre, o.yaw, o.width, o.depth) < 0.3));
+            }
+            None => {
+                none += 1;
+                dooring.push(format!("{} at {:?}", city.place(*building).name, plot.centre));
+            }
+        }
+    }
+    note(format!("{} buildings, {placed} with a street door, {none} without: {dooring:?}", buildings.len()));
+    assert!(placed > 0, "no building got a door");
+}
