@@ -393,7 +393,8 @@ impl Lives {
             units.extend(std::iter::repeat_n(p.id, p.units.max(1)));
         }
         let seed = towns.iter().fold(0u32, |s, t| s ^ t.seed.rotate_left(13));
-        let doors = crate::entrances::city_doors(&solids, &towns, &reach, &places);
+        let front = crate::entrances::Frontage::new(&city);
+        let doors = crate::entrances::city_doors(&solids, &front, &towns, &reach, &places);
         // A home's door is its street door: its way and pavement node are the door's.
         for (i, e) in doors.iter().enumerate() {
             for &h in &e.homes {

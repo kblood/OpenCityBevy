@@ -574,9 +574,9 @@ fn signed(p: Vec2, c: &crate::world::Plot) -> f32 {
 /// Every home of both towns with a footprint is served by a street door on its own building's outer wall, the doors are on their
 /// walls (within 3 cm) and out of every solid box, and a door is shared by no more than its building's homes. Prints the homes
 /// without one. Fails (not skips) without the city.
-/// Every street door stands on a flat solid wall right behind it, over its whole width and height, with free ground for a metre in
-/// front and its foot on the ground: the real city, both towns. A door that fails is printed by name. Counting served homes does not
-/// show this; a door on a car park counts as served.
+/// Every street door stands on a flat solid wall right behind it, with free ground for a metre in front, nothing the city draws in front
+/// of it (the drawn boxes, scanned one by one here, not by the cells the door search uses), and the ground under its three points the
+/// same: the real city, both towns. A door that fails is printed by name.
 #[test]
 fn every_street_door_stands_on_a_drawn_wall() {
     let Some(city) = lives() else {
@@ -584,7 +584,14 @@ fn every_street_door_stands_on_a_drawn_wall() {
         return;
     };
     let pw = std::env::var_os("OC_CITY").map_or_else(|| root().join("assets/city"), PathBuf::from);
-    let world = oc_city::collide::World::from_city(&oc_city::export::City::read(&pw).expect("the city reads"));
+    let export = oc_city::export::City::read(&pw).expect("the city reads");
+    let world = oc_city::collide::World::from_city(&export);
+    let drawn: Vec<(Vec2, f32, Vec2, Vec2, f32, f32)> = export
+        .tiles
+        .iter()
+        .flat_map(|t| t.boxes.iter())
+        .map(|b| (Vec2::new(b.centre[0], b.centre[2]), b.yaw, Vec2::new(b.size[0], b.size[2]) / 2.0, Vec2::ZERO, b.centre[1] - b.size[1] / 2.0, b.centre[1] + b.size[1] / 2.0))
+        .collect();
     let mut failed = Vec::new();
     for e in &city.doors {
         let name = city.place(e.building).name.as_str();
@@ -593,21 +600,43 @@ fn every_street_door_stands_on_a_drawn_wall() {
         let floor = (1..=10).all(|k| {
             [-0.45, 0.0, 0.45].iter().all(|&s| crate::entrances::Clear(&world).free(e.at + t * s + e.out * (0.1 * k as f32)))
         });
-        let ground = world.ground(e.outside(), 0.3, 0.05);
-        let foot = (e.ground - ground).abs() <= 0.05;
-        if wall.is_none() || !floor || !foot {
+        // Nothing drawn in the strip in front of the wall, up to the lintel: a box whose footprint has a corner or a grid point there.
+        let in_front = drawn.iter().any(|&(c, yaw, half, _, low, high)| {
+            if !(low < 2.1 && high > 0.0) {
+                return false;
+            }
+            let (ax, az) = (Vec2::new(yaw.cos(), -yaw.sin()), Vec2::new(yaw.sin(), yaw.cos()));
+            let inside = |p: Vec2| (p - c).dot(ax).abs() <= half.x && (p - c).dot(az).abs() <= half.y;
+            // The wall itself: a box that holds the point just inside it.
+            if inside(e.at - e.out * 0.05) {
+                return false;
+            }
+            (0..=6).any(|i| {
+                (0..=6).any(|j| {
+                    let p = e.at + t * (-0.45 + 0.9 * i as f32 / 6.0) + e.out * (0.02 + 0.58 * j as f32 / 6.0);
+                    inside(p)
+                })
+            })
+        });
+        let ground: Vec<f32> = [-0.45, 0.0, 0.45]
+            .iter()
+            .map(|&s| world.ground(e.outside() + t * s, 0.3, 0.05))
+            .collect();
+        let level = ground.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &g| (lo.min(g), hi.max(g)));
+        let foot = level.1 - level.0 <= 0.05 && (e.ground - level.0).abs() <= 0.05;
+        if wall.is_none() || !floor || in_front || !foot {
             failed.push(format!(
-                "{name} at ({:.2},{:.2}): wall {}, free ground {}, foot on ground {}",
+                "{name} at ({:.2},{:.2}): wall {}, free ground {}, nothing drawn in front {}, foot on ground {}",
                 e.at.x,
                 e.at.y,
                 wall.is_some(),
                 floor,
+                !in_front,
                 foot
             ));
         }
     }
-    let served: usize = city.doors.len();
-    note(format!("{} street doors; {} fail the wall test: {:#?}", served, failed.len(), failed));
+    note(format!("{} street doors; {} fail the wall test: {:#?}", city.doors.len(), failed.len(), failed));
     assert!(failed.is_empty(), "street doors without a drawn wall behind them: {failed:#?}");
 }
 

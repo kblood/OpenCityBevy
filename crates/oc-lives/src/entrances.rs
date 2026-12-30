@@ -76,6 +76,130 @@ const WALL_START: f32 = 0.5;
 const WALL_DEPTH: f32 = 12.0;
 /// The nine rays of a door must meet the same wall within this.
 const WALL_FLAT: f32 = 0.05;
+/// The strip in front of a door that must be empty of the drawn city: from the wall out this far, up to the lintel.
+const FRONT_DEPTH: f32 = 0.6;
+/// Size of the cells the drawn boxes are sorted into, metres.
+const CELL: f32 = 8.0;
+
+/// One box of the drawn city, flat in the ground plane: its centre, its half sizes along its own axes, and its height.
+#[derive(Clone, Copy, Debug)]
+pub struct Brick {
+    centre: Vec2,
+    half: Vec2,
+    yaw: f32,
+    low: f32,
+    high: f32,
+}
+
+/// The boxes the city draws (walls, panes, signs, canopies, trim), in cells of [`CELL`] metres.
+#[derive(Default)]
+pub struct Frontage {
+    cells: std::collections::HashMap<(i32, i32), Vec<Brick>>,
+}
+
+impl Frontage {
+    /// Every box of every tile, as the export draws it.
+    pub fn new(city: &oc_city::export::City) -> Frontage {
+        let mut f = Frontage::default();
+        for tile in &city.tiles {
+            for b in &tile.boxes {
+                let c = Vec2::new(b.centre[0], b.centre[2]);
+                let brick = Brick {
+                    centre: c,
+                    half: Vec2::new(b.size[0], b.size[2]) / 2.0,
+                    yaw: b.yaw,
+                    low: b.centre[1] - b.size[1] / 2.0,
+                    high: b.centre[1] + b.size[1] / 2.0,
+                };
+                // A long box is filed under every cell its extent covers: its centre may lie far from the door it stands in front of.
+                let reach = brick.half.length();
+                let (lo, hi) = (cell(c - Vec2::splat(reach)), cell(c + Vec2::splat(reach)));
+                for cx in lo.0..=hi.0 {
+                    for cz in lo.1..=hi.1 {
+                        f.cells.entry((cx, cz)).or_default().push(brick);
+                    }
+                }
+            }
+        }
+        f
+    }
+
+    /// Whether nothing the city draws stands in front of the wall at `on` (facing `out`): no box reaches out from the wall plane into
+    /// the strip of [`FRONT_DEPTH`], across the door's width and up to its lintel. A box inside the wall does not count.
+    pub fn clear(&self, on: Vec2, out: Vec2) -> bool {
+        let t = along(out);
+        let reach = FRONT_DEPTH + 1.0;
+        let (lo, hi) = (cell(on - Vec2::splat(reach)), cell(on + Vec2::splat(reach)));
+        for cx in lo.0..=hi.0 {
+            for cz in lo.1..=hi.1 {
+                for b in self.cells.get(&(cx, cz)).into_iter().flatten() {
+                    // The wall itself is a box too: one that holds the point just inside the wall is the building, not a thing in front.
+                    if b.low < DOOR_HIGH && b.high > 0.0 && !inside(b, on - out * 0.05) && overlaps(b, on, t, out) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+fn cell(p: Vec2) -> (i32, i32) {
+    ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32)
+}
+
+/// Whether a point (in the ground plane) is in a box's footprint.
+pub(crate) fn inside(b: &Brick, p: Vec2) -> bool {
+    let (ax, az) = (Vec2::new(b.yaw.cos(), -b.yaw.sin()), Vec2::new(b.yaw.sin(), b.yaw.cos()));
+    let d = p - b.centre;
+    d.dot(ax).abs() <= b.half.x && d.dot(az).abs() <= b.half.y
+}
+
+/// Whether a box's footprint meets the door's strip, by sampling both: the box's corners and a grid over the strip.
+fn overlaps(b: &Brick, on: Vec2, t: Vec2, out: Vec2) -> bool {
+    let (ax, az) = (Vec2::new(b.yaw.cos(), -b.yaw.sin()), Vec2::new(b.yaw.sin(), b.yaw.cos()));
+    let inside_box = |p: Vec2| {
+        let d = p - b.centre;
+        d.dot(ax).abs() <= b.half.x && d.dot(az).abs() <= b.half.y
+    };
+    for u in [-1.0f32, 1.0] {
+        for v in [-1.0f32, 1.0] {
+            let corner = b.centre + ax * (u * b.half.x) + az * (v * b.half.y);
+            let (a, o) = ((corner - on).dot(t), (corner - on).dot(out));
+            if a.abs() <= HALF_DOOR && (FRONT_FROM..=FRONT_DEPTH).contains(&o) {
+                return true;
+            }
+        }
+    }
+    for i in 0..=6 {
+        for j in 0..=6 {
+            let a = -HALF_DOOR + 2.0 * HALF_DOOR * i as f32 / 6.0;
+            let o = FRONT_FROM + (FRONT_DEPTH - FRONT_FROM) * j as f32 / 6.0;
+            if inside_box(on + t * a + out * o) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// From the wall outwards, the strip starts this far out: a box flush with the wall, or sunk into it, is not in front of it.
+const FRONT_FROM: f32 = 0.02;
+
+/// Free ground for a door, and the drawn city in front of its wall: what the placement and the tests both ask.
+pub(crate) struct Face<'a> {
+    pub(crate) solids: &'a oc_city::collide::World,
+    pub(crate) front: &'a Frontage,
+}
+impl Free for Face<'_> {
+    fn free(&self, p: Vec2) -> bool {
+        Clear(self.solids).free(p)
+    }
+    fn wall(&self, at: Vec2, out: Vec2) -> Option<Vec2> {
+        let on = Clear(self.solids).wall(at, out)?;
+        self.front.clear(on, out).then_some(on)
+    }
+}
 
 /// The walk from a point outside a wall to the pavement.
 #[derive(Clone, Debug, PartialEq)]
@@ -273,6 +397,7 @@ impl Way for Pavement<'_> {
 /// The street doors of every home building of both towns: a building is the homes with one footprint. In order of their first home.
 pub fn city_doors(
     solids: &oc_city::collide::World,
+    front: &Frontage,
     towns: &[crate::world::Town],
     reach: &[Vec<bool>],
     places: &[crate::world::Place],
@@ -299,7 +424,7 @@ pub fn city_doors(
         let town = &towns[place.town];
         let own: Vec<Vec2> = (0..town.node_count()).map(|i| town.node_at(i)).collect();
         let way = Pavement { solids, own: &own, reach: &reach[place.town] };
-        let mut made = entrances(&plot, first, first, homes, style, colour, &Clear(solids), &way);
+        let mut made = entrances(&plot, first, first, homes, style, colour, &Face { solids, front }, &way);
         for e in &mut made {
             e.ground = solids.ground(e.outside(), 0.3, 0.05);
         }
