@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use oc_bodywork::{BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
 use crate::join::laundry_road::{flat, walk_to};
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role, Seated, Town, Unstarted, Vehicle, Walk};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role, Seated, Town, Unstarted, Vehicle, Walk};
 use oc_figures::wants::Glance;
 use oc_economy::backroom::BACKS;
 use oc_hacking::{
@@ -33,8 +33,12 @@ pub const BLOCK: f32 = 45.0;
 /// Seconds a car's boot is held open for the player, and a crossing kept to a hack's light.
 const BOOT_OPEN: f32 = 40.0;
 const HOLD: f32 = 20.0;
-/// Seconds a car on the road is held at the kerb, while its driver is told to wait.
-const STOPPED: f32 = 6.0;
+/// Seconds a car on the road stands while its driver gets out, looks at the engine and gets back in: about 25 s in all.
+const STOPPED: f32 = 25.0;
+/// The driver's part: seconds to get out before giving up on it, the look at the engine, and seconds to get back in.
+const GETS_OUT: f64 = 4.0;
+const LOOKS_AT_ENGINE: f64 = 6.0;
+const GETS_IN: f64 = 8.0;
 /// The horn that a hacked car sounds to draw its owner out.
 const HORN: &str = "horn_high";
 /// Seconds a passer-by looks at what a hack has shown them, and how far from a lamp that has gone out they look up at it, and how high
@@ -62,6 +66,41 @@ const ENGINE: u32 = 1;
 const LURE: u32 = 2;
 const BOOTED: u32 = 3;
 const STOP: u32 = 4;
+
+/// A car on the road was stopped by a hack: its driver gets out and looks at the engine.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct CarStopped {
+    pub car: Entity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Leave {
+    Out,
+    ToEngine,
+    Look,
+    Back,
+}
+
+/// A stopped car's driver, while they are out of it.
+#[derive(Clone, Copy, Debug)]
+struct Driver {
+    car: Entity,
+    who: Entity,
+    stage: Leave,
+    until: f64,
+}
+
+#[derive(Resource, Default)]
+pub struct Stopping(Option<Driver>);
+
+/// The point in front of the car where its driver stands to look at the engine.
+pub fn bonnet(car: Vec2, yaw: f32) -> Vec2 {
+    car + flat_ahead(yaw) * 2.5
+}
+
+fn flat_ahead(yaw: f32) -> Vec2 {
+    Vec2::new(yaw.sin(), yaw.cos())
+}
 
 /// A car's horn was sounded by a hack, at `at`.
 #[derive(Message, Clone, Copy, Debug)]
@@ -138,7 +177,12 @@ pub fn dark(blackout: &Blackout, at: Vec2) -> bool {
 pub struct HackingGlue;
 impl Plugin for HackingGlue {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Blackout>().add_message::<Honk>().init_resource::<Honking>().add_systems(
+        app.init_resource::<Blackout>()
+            .add_message::<Honk>()
+            .add_message::<CarStopped>()
+            .init_resource::<Honking>()
+            .init_resource::<Stopping>()
+            .add_systems(
             Update,
             (
                 row,
@@ -149,6 +193,7 @@ impl Plugin for HackingGlue {
                 lamps_out.after(effects),
                 look_up.after(effects),
                 honk.after(effects),
+                driver_out.after(effects),
             ),
         )
         .init_resource::<Glances>()
@@ -299,6 +344,7 @@ fn effects(
     mut panels: MessageWriter<OpenPanel>,
     mut sounds: MessageWriter<PlaySound>,
     mut honks: MessageWriter<Honk>,
+    mut stops: MessageWriter<CarStopped>,
 ) {
     for d in done.read() {
         let at = Vec2::new(d.at.x, d.at.z);
@@ -336,6 +382,7 @@ fn effects(
             (Kind::CarStop, Act::Stop) => {
                 let Some(car) = car else { continue };
                 waits.write(WaitThere { car, seconds: STOPPED });
+                stops.write(CarStopped { car });
             }
             (Kind::Signal, Act::GreenFor(axis)) => {
                 let along = match axis {
@@ -461,6 +508,84 @@ fn honk(
     honking.0 = (!done).then_some(w);
 }
 
+/// A car stopped on the road: its driver gets out, walks to the bonnet, looks at the engine, and gets back in. The car stands meanwhile.
+fn driver_out(
+    mut stops: MessageReader<CarStopped>,
+    mut stopping: ResMut<Stopping>,
+    clock: Res<Clock>,
+    vehicles: Query<&Vehicle>,
+    bodies: Query<&Body>,
+    mut releases: MessageWriter<Release>,
+    mut get_out: MessageWriter<GetOut>,
+    mut get_in: MessageWriter<GetIn>,
+    mut glances: ResMut<Glances>,
+    mut commands: Commands,
+    mut walks: Query<(&Body, &mut Walk)>,
+    seated: Query<(), With<Seated>>,
+) {
+    let now = clock.seconds;
+    let_go(&mut commands, &mut glances, now);
+    for s in stops.read() {
+        if stopping.0.is_some() {
+            continue;
+        }
+        let Some(who) = vehicles.get(s.car).ok().and_then(|v| v.seats[0]) else { continue };
+        get_out.write(GetOut { who, dive: false });
+        releases.write(Release { entity: who, to: WALKER });
+        stopping.0 = Some(Driver { car: s.car, who, stage: Leave::Out, until: now + GETS_OUT });
+    }
+    let Some(mut d) = stopping.0 else { return };
+    let Ok((body, mut walk)) = walks.get_mut(d.who) else {
+        stopping.0 = None;
+        return;
+    };
+    let (car, yaw) = match bodies.get(d.car) {
+        Ok(b) => (flat(b.at), b.yaw),
+        Err(_) => {
+            // The car is gone: the driver goes back to the crowd where they stand.
+            releases.write(Release { entity: d.who, to: CROWD });
+            stopping.0 = None;
+            return;
+        }
+    };
+    let at = flat(body.at);
+    let mut done = false;
+    match d.stage {
+        Leave::Out => {
+            *walk = Walk::default();
+            if !seated.contains(d.who) || now >= d.until {
+                d.stage = Leave::ToEngine;
+            }
+        }
+        Leave::ToEngine => {
+            let to = bonnet(car, yaw);
+            if walk_to(at, to, &mut walk) < 0.5 {
+                *walk = Walk::default();
+                d.stage = Leave::Look;
+                d.until = now + LOOKS_AT_ENGINE;
+                commands.entity(d.who).try_insert(Glance { at: Vec3::new(car.x, 0.8, car.y), lag: 0.2 });
+                glances.until.push((d.who, now + LOOKS_AT_ENGINE));
+            }
+        }
+        Leave::Look => {
+            *walk = Walk::default();
+            if now >= d.until {
+                get_in.write(GetIn { who: d.who, car: d.car, seat: 0, force: false });
+                d.stage = Leave::Back;
+                d.until = now + GETS_IN;
+            }
+        }
+        Leave::Back => {
+            *walk = Walk::default();
+            if now >= d.until || seated.contains(d.who) {
+                releases.write(Release { entity: d.who, to: CROWD });
+                done = true;
+            }
+        }
+    }
+    stopping.0 = (!done).then_some(d);
+}
+
 /// The blocks that are out are kept only while the hack's lamps are off in the world.
 fn lamps_out(hacks: Res<Hacks>, mut blackout: ResMut<Blackout>) {
     let live = |id: u32| hacks.world.live.iter().any(|l| l.target == id && l.what == What::DarkBlock);
@@ -567,6 +692,13 @@ mod tests {
     fn the_owner_stops_beside_the_car_on_their_own_side() {
         assert_eq!(beside(Vec2::ZERO, Vec2::new(10.0, 0.0)), Vec2::new(1.5, 0.0));
         assert_eq!(beside(Vec2::ZERO, Vec2::ZERO), Vec2::ZERO);
+    }
+
+    #[test]
+    fn the_driver_looks_at_the_engine_from_in_front_of_the_car() {
+        let p = bonnet(Vec2::ZERO, 0.0);
+        assert!(p.distance(Vec2::new(0.0, 2.5)) < 1e-4, "{p:?}");
+        assert!(STOPPED >= 20.0, "the wait is about 25 s, not a few seconds");
     }
 
     #[test]
