@@ -56,8 +56,13 @@ impl Plugin for SystemsPlugin {
         add!((oc_birds::plugin::BirdsPlugin,));
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
-        add!(oc_hacking::plugin::HackingPlugin);
-        add!(crate::hacking::HackingGlue);
+        // The hacking is switched on by `OPENCITY_EARLY=1` until it has been looked at; until then the robbery reads its default state.
+        if early() {
+            add!(oc_hacking::plugin::HackingPlugin);
+            add!(crate::hacking::HackingGlue);
+        } else {
+            app.init_resource::<oc_hacking::plugin::Hacks>();
+        }
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_theft::plugin::TheftPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
@@ -77,4 +82,9 @@ impl Plugin for SystemsPlugin {
         add!(oc_laundry::plugin::LaundryPlugin);
         add!(oc_rewatch::plugin::RewatchPlugin);
     }
+}
+
+/// Whether the things not yet looked at are on: `OPENCITY_EARLY=1`, as the play scripts named `hack-*` set it.
+pub fn early() -> bool {
+    oc_platform::env::var("OPENCITY_EARLY").is_ok_and(|v| v == "1")
 }

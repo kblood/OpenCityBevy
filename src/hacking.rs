@@ -61,7 +61,8 @@ pub fn places(rooms: &Rooms) -> Vec<Installation> {
             Vec3::new(g.x, room.floor + height, g.y)
         };
         let cam = world(back.camera.x, back.camera.y, back.camera.z);
-        let label = back.shop.to_string();
+        // The name the player reads on the shop's sign, not its id.
+        let label = oc_economy::shops::SHOPS.iter().find(|s| s.id == back.shop).map_or(back.shop, |s| s.name).to_string();
         out.push(Installation {
             target: Target::new(base, Kind::Camera, 2, Some(place), [cam.x, cam.z]),
             label: format!("{label} camera"),

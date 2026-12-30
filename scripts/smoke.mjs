@@ -130,7 +130,11 @@ const env = { ...process.env, ...(own ? {} : { CARGO_MANIFEST_DIR: root }) };
 if (own) delete env.CARGO_MANIFEST_DIR;
 // As on the first start after a shader changed: the driver may not bring anything it kept (Mesa, on Linux). That is what the script
 // first-picture is about; OPENCITY_SMOKE_COLD=1 does it for the route and for every script.
-const cold = name => (name === 'first-picture' || process.env.OPENCITY_SMOKE_COLD === '1' ? { ...env, MESA_SHADER_CACHE_DISABLE: 'true' } : env);
+// Scripts named `hack-*` play with the hacking switched on (`early()` in src/systems.rs), until it has been looked at.
+const cold = name => {
+  const base = name === 'first-picture' || process.env.OPENCITY_SMOKE_COLD === '1' ? { ...env, MESA_SHADER_CACHE_DISABLE: 'true' } : env;
+  return name.startsWith('hack') ? { ...base, OPENCITY_EARLY: '1' } : base;
+};
 // How busy the whole PC was, the game included: frame times from a loaded PC say little about the game.
 const ticks = () => cpus().reduce((sum, { times: t }) => [sum[0] + t.idle, sum[1] + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
 const before = ticks();

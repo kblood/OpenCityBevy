@@ -8,7 +8,7 @@
 use crate::{
     cameras::{Camera, Notice as CameraNotice, next_in},
     city,
-    gear::{Device, Kit, PLANT_PRICE, Short, Tool},
+    gear::{Device, Kit, PLANT_PRICE, Refusal, Short, Tool},
     puzzle::Arrow,
     session::{Breach, Outcome, Session, Told},
     target::{Act, Axis, Target},
@@ -27,6 +27,20 @@ const WATCH: f32 = 180.0;
 const TURN: f32 = 0.35;
 /// Metres from a plant's place within which a plant can be bought.
 const PLANT_NEAR: f32 = 15.0;
+/// How near a target must be for its greyed row to show in the menu, with the reason it cannot be used yet.
+const LOCKED_NEAR: f32 = 40.0;
+
+/// Why a hack cannot be done yet, in the words of the menu.
+pub fn why_text(why: Refusal) -> String {
+    match why {
+        Refusal::TooHard => "needs a better device".into(),
+        Refusal::NoSoftware(need) => {
+            let tool = [Tool::Doors, Tool::Cars, Tool::City].into_iter().find(|t| t.software() == need);
+            tool.map_or_else(|| "needs software".into(), |t| format!("needs {}", item_label(Item::Tool(t)).0))
+        }
+        Refusal::TooFar => "stand nearer".into(),
+    }
+}
 
 pub struct HackingPlugin;
 impl Plugin for HackingPlugin {
@@ -96,7 +110,16 @@ pub struct Hacks {
 /// What a row of the menu does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
-    Hack { installed: usize, act: Act },
+    Hack {
+        installed: usize,
+        act: Act,
+    },
+    /// A hack the phone cannot reach yet: shown greyed, with why.
+    Locked {
+        installed: usize,
+        act: Act,
+        why: Refusal,
+    },
     Buy(Item),
     Close,
 }
@@ -147,8 +170,14 @@ pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
     let here = Vec2::new(at.x, at.z);
     let mut out = Vec::new();
     for (i, inst) in installed.0.iter().enumerate() {
-        if hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))).is_ok() {
-            out.extend(inst.target.kind.acts().iter().map(|&act| Row::Hack { installed: i, act }));
+        let distance = here.distance(Vec2::from(inst.target.at));
+        match hacks.kit.reaches(&inst.target, distance) {
+            Ok(()) => out.extend(inst.target.kind.acts().iter().map(|&act| Row::Hack { installed: i, act })),
+            // Only what is near enough to be a choice: the rest of the city is not listed.
+            Err(why) if distance <= LOCKED_NEAR => {
+                out.extend(inst.target.kind.acts().iter().map(|&act| Row::Locked { installed: i, act, why }))
+            }
+            Err(_) => {}
         }
     }
     for device in [Device::Handset, Device::Rig] {
@@ -185,6 +214,9 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed) -> MenuRow {
                 right: if cooling { "cooling".into() } else { String::new() },
                 greyed: cooling,
             }
+        }
+        Row::Locked { installed: i, act, why } => {
+            MenuRow { text: format!("{}: {}", installed.0[i].label, act_label(act)), right: why_text(why), greyed: true }
         }
         Row::Buy(item) => {
             let (name, price) = item_label(item);
@@ -467,6 +499,9 @@ fn menu_keys(
             Row::Buy(item) => {
                 buy(hacks, item, wallet, notice);
                 draw(hacks, installed, at, menu, String::new());
+            }
+            Row::Locked { why, .. } => {
+                notice.write(Notice { text: format!("Not yet: {}.", why_text(why)), big: false, answer: true });
             }
             Row::Hack { installed: i, act } => {
                 let target = installed.0[i].target;

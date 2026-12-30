@@ -3573,8 +3573,15 @@ fn act(
             done = Some(true);
         }
         "give" => {
-            send.give.write(GiveWeapon { who: me_id, weapon: word(1).into(), rounds: number(2, 0.0) as u32 });
-            done = Some(true);
+            // A weapon, part or kit that the game knows; money is `cash`, not `give cash`. A name that is none of them fails the step.
+            let weapon = word(1);
+            let known = matches!(weapon, "medkit" | "armour" | "vest" | "plates" | "ammo")
+                || oc_combat::parts::part(weapon).is_some()
+                || oc_combat::weapons::find(weapon).is_some();
+            if known {
+                send.give.write(GiveWeapon { who: me_id, weapon: weapon.into(), rounds: number(2, 0.0) as u32 });
+            }
+            done = Some(known);
         }
         "cash" => {
             send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
