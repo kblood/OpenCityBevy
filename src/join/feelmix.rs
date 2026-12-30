@@ -304,8 +304,10 @@ mod tests {
         let (revs0, _, _) = wire_engine(&mut carried, car, Make::Car, 0.0, 0.0, 0.1);
         assert_eq!(revs0, 0.0, "idle to start with");
         let (mut revs, mut load, mut shifts): (f32, f32, f32) = (0.0, 0.0, 0.0);
-        for _ in 0..40 {
-            let (r, l, s) = wire_engine(&mut carried, car, Make::Car, 12.0, 1.0, 0.05);
+        for i in 0..40 {
+            // Pull away from standstill so the car climbs through its gears, as a drive does.
+            let speed = i as f32 * 0.8;
+            let (r, l, s) = wire_engine(&mut carried, car, Make::Car, speed, 1.0, 0.05);
             (revs, load, shifts) = (r.max(revs), l, shifts.max(s));
         }
         assert!(revs > 0.2 && load > 0.5, "revs {revs} load {load}: the car is pulling");
