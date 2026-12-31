@@ -1273,8 +1273,8 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     // ---- the season: crowns turn and the grass dries, out of doors only. Palms are not crowns, and with no season this is a no-op.
     if (!indoors && woods.a < 1.0) {
         if (in.code == CROWN && in.layer == LEAF && look.leaves.w > 0.0) {
-            let patch = 0.88 + 0.24 * noise(in.world.xz * 0.4 + in.world.y * 0.6);
-            base *= mix(vec3<f32>(1.0), look.leaves.rgb * patch, look.leaves.w * (1.0 - snowed));
+            let mottle = 0.88 + 0.24 * noise(in.world.xz * 0.4 + in.world.y * 0.6);
+            base *= mix(vec3<f32>(1.0), look.leaves.rgb * mottle, look.leaves.w * (1.0 - snowed));
         }
         if (in.layer == GRASS && look.grass.w > 0.0) {
             base *= mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed));
