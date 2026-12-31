@@ -34,10 +34,30 @@ pub fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aa
     (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
 }
 
-/// The Christmas strings of a tile: hidden until the sky says the lights are on (see `systems::christmas_lights`). Not made at all while
-/// the seasons are off.
+/// The Christmas strings of a tile: the wire and the dulled bulbs, hung on the last winter days (see `systems::christmas_lights`). `centre`
+/// and `radius` say where they are, so that they are only taken down or put up where nobody can see them.
 #[derive(Component)]
-pub struct Christmas;
+pub struct Christmas {
+    pub centre: Vec3,
+    pub radius: f32,
+}
+
+/// The lit bulbs of a tile's strings: shown from sunset to sunrise on the days the strings are up.
+#[derive(Component)]
+pub struct ChristmasLit;
+
+/// The tiles of the shopping streets: the streets whose lanes lie in the `downtown` district of the city's graph. Their strings go up.
+fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<String> {
+    let text = std::fs::read_to_string(folder.join("graph.json")).unwrap_or_default();
+    let graph: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    graph["lanes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|lane| lane["district"] == "downtown")
+        .filter_map(|lane| lane["tile"].as_str().map(str::to_string))
+        .collect()
+}
 
 /// Lamps, bins, benches, hydrants and thin trees: each is an entity, so that a car can take it away.
 fn street(
@@ -57,7 +77,10 @@ fn street(
         let patch = Patch { centre: place, detail, gone: false };
         commands.spawn((drawn, at, tag, patch, Thing(Hidden::key(place)), Visibility::Hidden));
     };
-    let mut lights = Vec::new();
+    // The Christmas strings: on the shopping streets and in the squares, and not at all with `OPENCITY_CHRISTMAS=0` (for the comparison).
+    let strings_on = seasons.0 && !oc_platform::env::var("OPENCITY_CHRISTMAS").is_ok_and(|v| v == "0");
+    let downtown = if strings_on { downtown_tiles(&town.folder) } else { Default::default() };
+    let (mut strung, mut lit, mut bulbs) = (Vec::new(), Vec::new(), 0);
     for tile in &town.city.tiles {
         for l in &tile.lamps {
             let (foot, bulb) = (Vec2::new(l.x, l.z), Vec3::from(l.bulb));
@@ -68,10 +91,19 @@ fn street(
             let at = Transform::from_xyz(l.x, 0.0, l.z).with_rotation(Quat::from_rotation_y(out.x.atan2(out.y)));
             put(drawn, at, foot, false);
         }
-        if seasons.0 {
-            let bulbs: Vec<Vec3> = tile.lamps.iter().map(|l| Vec3::from(l.bulb)).collect();
-            if let Some(strings) = citymesh::strings(&bulbs) {
-                lights.push(dress(&stage, &mut meshes, strings));
+        if strings_on {
+            let shopping = downtown.contains(&tile.key);
+            let on_square = |l: &crate::export::Lamp| citymesh::SQUARES.iter().any(|sq| sq.distance(Vec2::new(l.x, l.z)) == 0.0);
+            let lamps: Vec<(Vec3, Vec2)> = tile
+                .lamps
+                .iter()
+                .filter(|l| shopping || on_square(l))
+                .map(|l| (Vec3::from(l.bulb), Vec2::new(l.bulb[0] - l.x, l.bulb[2] - l.z)))
+                .collect();
+            for made in citymesh::strings(&lamps) {
+                bulbs += made.bulbs;
+                strung.push((dress(&stage, &mut meshes, made.hung), Christmas { centre: made.centre, radius: made.radius }));
+                lit.push(dress(&stage, &mut meshes, made.lit));
             }
         }
         for p in &tile.props {
@@ -87,8 +119,12 @@ fn street(
             put(dress(&stage, &mut meshes, citymesh::thin_tree(t)), Transform::IDENTITY, Vec2::new(t.x, t.z), false);
         }
     }
-    for drawn in lights {
-        commands.spawn((drawn, Transform::IDENTITY, Christmas, Visibility::Hidden));
+    if strings_on {
+        info!("christmas strings: {} chunks, {} bulbs, {} meshes added", strung.len(), bulbs, 2 * strung.len());
+    }
+    for ((drawn, christmas), lit) in strung.into_iter().zip(lit) {
+        commands.spawn((drawn, Transform::IDENTITY, christmas, Visibility::Hidden));
+        commands.spawn((lit, Transform::IDENTITY, ChristmasLit, Visibility::Hidden));
     }
 }
 

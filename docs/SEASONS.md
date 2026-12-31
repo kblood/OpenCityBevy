@@ -43,7 +43,7 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
 | Beaches: towels, game, bathers | towels half; game; no bathers | all | none | none |
 | Beaches: walkers (share) | 0.6, light clothes | 1.0, light clothes | 0.6, own clothes | 0.35, own clothes |
 | Animals | young deer, boar and birds (step 6) | | hunting season | |
-| Lights | | | | Christmas lights on the streets (step 5) |
+| Lights | | | | Christmas strings on the shopping streets and squares: up on the last three winter days, bulbs lit from sunset to sunrise |
 
 Numbers marked as "odds" are weights in the weather plan (`Rule.next`), not new weather.
 
@@ -67,7 +67,11 @@ Numbers marked as "odds" are weights in the weather plan (`Rule.next`), not new 
 - Daylight is a stretched sun: sunrise and sunset move with the season, and the dusk key moves with sunset.
 - The lock's default is Automatic; a save with no season is Automatic.
 - Autumn has the high sea; summer is calm. The swell factors are multipliers on the value that exists now.
-- Christmas lights come in winter only, from day 26 (the last four days of the season), so the first winter days look like winter.
+- Christmas strings are up on the last three winter days (game days 25, 26 and 27 of each 28-day year, counted from 0), and their bulbs are lit only from sunset to sunrise. Only the calendar sets this: a locked winter has them just on those days.
+- Where the strings are: the tiles of the `downtown` district (the shopping streets, from `graph.json`) and the lamps inside the two squares. Across the street, each lamp joins the opposite lamp that faces it, 5 to 30 m away; the lamps without one join their nearest lamp on the same side, within 28 m. The strings are cut into chunks of about 32 m, by the midpoint of each pair. A bulb about every 1.25 m, five colours in turn (warm white, red, green, blue, amber); the wire is near-black so it reads against the day sky, and the unlit bulbs are about 55% of their colour so they still show by day.
+- The strings hang all day on those days (dull bulbs). Each chunk's wire and bulbs go up and come down only while the chunk is out of view (behind the eye, or well to one side); the bulbs switch on at dusk, as the street lamps do.
+- Two meshes per chunk: the strung wire with dull bulbs, and the lit bulbs in the glow paint. The whole city adds 852 meshes and 13,008 bulbs. The debug variable `OPENCITY_CHRISTMAS=0` leaves them out, for the comparison pictures and frame times.
+- Not yet: a Christmas tree on a square, and lit garlands over shop fronts.
 - Snow odds apply only when Settings `Snow` is on (`Rare` or `Winter`); with `Off` winter has no snow at all.
 - Hunting season is autumn only, days 15–21; the existing `GAME` list stays as it is.
 - Young animals are spring only, days 1–7.

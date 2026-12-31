@@ -94,10 +94,15 @@ pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
     before + (after - before) * t
 }
 
-/// Whether the Christmas lights are on: in the last days of winter (days 25 to 27 of each year, counted from 0), and in the dark. Only the
-/// calendar makes them come: a locked winter has the lights only on those days. Off, never.
+/// Whether the Christmas strings are up: in the last days of winter (days 25 to 27 of each year, counted from 0). Only the calendar makes
+/// them come: a locked winter has them only on those days. Off, never.
+pub fn christmas_hung(on: bool, day: u32, lock: usize) -> bool {
+    on && season_now(day, lock) == Season::Winter && day % YEAR_DAYS >= 25
+}
+
+/// Whether the Christmas bulbs are lit: strung ([`christmas_hung`]) and in the dark, from sunset to sunrise.
 pub fn christmas(on: bool, day: u32, hour: f32, lock: usize) -> bool {
-    if !on || season_now(day, lock) != Season::Winter || day % YEAR_DAYS < 25 {
+    if !christmas_hung(on, day, lock) {
         return false;
     }
     let (rise, set) = window(on, day, hour, lock);
@@ -433,5 +438,7 @@ mod tests {
         assert!(!christmas(true, 10, 22.0, 4), "a locked winter has them only on the calendar days");
         assert!(christmas(true, last, 22.0, 4), "and on those days a locked winter has them");
         assert!(!christmas(false, last, 22.0, 0), "off, never");
+        assert!(christmas_hung(true, last, 0) && !christmas_hung(true, earlier, 0), "strung only in the last days");
+        assert!(christmas_hung(true, last, 0) && !christmas(true, last, 12.0, 0), "strung all day, lit only in the dark");
     }
 }

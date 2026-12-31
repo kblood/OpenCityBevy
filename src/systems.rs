@@ -36,18 +36,44 @@ fn season_beach(
     }
 }
 
-/// The Christmas strings, every frame: shown in the last winter days and in the dark, and never while the seasons are off.
+/// Whether a tile's strings cannot be seen from the eye: behind it, or off to one side past what the picture shows (about 40 degrees
+/// either way), with the tile's own radius allowed for.
+fn unseen(centre: Vec3, radius: f32, eye: Vec3, forward: Vec3) -> bool {
+    let d = centre - eye;
+    let along = d.dot(forward);
+    let side = (d - forward * along).length();
+    along < -radius || side > along.max(0.0) * 0.9 + radius
+}
+
+/// The Christmas strings, every frame. They go up and come down on the last winter days, but only where nobody can see them: a string in
+/// view keeps what it has until it is out of view. The bulbs are lit from sunset to sunrise on those days, as the street lamps are.
 fn christmas_lights(
     clock: Res<oc_contract::Clock>,
     on: Res<oc_hud::settings::SeasonsOn>,
     settings: Res<oc_hud::settings::Settings>,
-    mut lights: Query<&mut Visibility, With<crate::join::shapes::Christmas>>,
+    eyes: Query<&GlobalTransform, With<crate::stage::SceneCamera>>,
+    mut strung: Query<(&crate::join::shapes::Christmas, &mut Visibility), Without<crate::join::shapes::ChristmasLit>>,
+    mut lit: Query<&mut Visibility, With<crate::join::shapes::ChristmasLit>>,
 ) {
-    let shown =
-        if oc_sky::season::christmas(on.0, clock.day, clock.hour, settings.season) { Visibility::Visible } else { Visibility::Hidden };
-    for mut visibility in &mut lights {
-        if *visibility != shown {
+    let (day, hour, lock) = (clock.day, clock.hour, settings.season);
+    let hung = oc_sky::season::christmas_hung(on.0, day, lock);
+    let shown = if hung { Visibility::Visible } else { Visibility::Hidden };
+    // The view of the game: the scene camera, which draws the town into the picture the window shows.
+    let eye = eyes.iter().next().map(|at| (at.translation(), at.forward().as_vec3()));
+    let mut flipped = 0;
+    for (christmas, mut visibility) in &mut strung {
+        if *visibility != shown && eye.is_some_and(|(at, forward)| unseen(christmas.centre, christmas.radius, at, forward)) {
             *visibility = shown;
+            flipped += 1;
+        }
+    }
+    if flipped > 0 {
+        debug!("christmas strings: {flipped} chunks {}", if hung { "up" } else { "down" });
+    }
+    let lights = if oc_sky::season::christmas(on.0, day, hour, lock) { Visibility::Visible } else { Visibility::Hidden };
+    for mut visibility in &mut lit {
+        if *visibility != lights {
+            *visibility = lights;
         }
     }
 }

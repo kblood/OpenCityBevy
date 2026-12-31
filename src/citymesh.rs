@@ -254,45 +254,115 @@ pub fn searchlight() -> [(Mesh, Aabb); 3] {
     [lens, glare, beam]
 }
 
-/// Christmas strings between street lamps, in world space: each bulb is joined to its two nearest neighbours within `STRING_REACH`, and
-/// each string sags between them with small bulbs on it. The bulbs carry the lamp paint, so they glow as the street lamps do, and the
-/// wire is dark. `None` when no two bulbs are near enough.
-pub fn strings(bulbs: &[Vec3]) -> Option<(Mesh, Aabb)> {
-    const STRING_REACH: f32 = 28.0;
-    const SAG: f32 = 0.7;
-    const STEPS: usize = 4;
-    let near = |i: usize| -> Vec<usize> {
-        let mut by: Vec<(f32, usize)> = (0..bulbs.len()).filter(|&j| j != i).map(|j| (bulbs[i].distance(bulbs[j]), j)).collect();
-        by.retain(|(d, _)| *d <= STRING_REACH);
-        by.sort_by(|a, b| a.0.total_cmp(&b.0));
-        by.iter().take(2).map(|(_, j)| *j).collect()
-    };
-    let nearest: Vec<Vec<usize>> = (0..bulbs.len()).map(near).collect();
-    let mut b = Builder::default();
-    let wire = Paint::new(0x2a2a2a, Layer::Plain);
-    let bulb = Paint::new(0xffd27a, Layer::Plain).code(LAMP);
-    let mut any = false;
-    for (i, neighbours) in nearest.iter().enumerate() {
-        for &j in neighbours {
-            // Each pair once: from the lower index, or from the other end when that one does not reach back.
-            if j < i && nearest[j].contains(&i) {
-                continue;
-            }
-            any = true;
-            let (from, to) = (bulbs[i], bulbs[j]);
-            let point = |t: f32| from.lerp(to, t) - Vec3::Y * SAG * 4.0 * t * (1.0 - t);
-            let mut prev = from;
-            for step in 1..=STEPS {
-                let next = point(step as f32 / STEPS as f32);
-                let (mid, len) = ((prev + next) / 2.0, prev.distance(next));
-                let axes = Mat3::from_quat(Quat::from_rotation_arc(Vec3::Y, (next - prev).normalize_or_zero()));
-                b.cuboid(mid, Vec3::new(0.012, len / 2.0, 0.012), axes, 0x3f, wire, wire);
-                b.cuboid(next, Vec3::splat(0.07), Mat3::IDENTITY, 0x3f, bulb, bulb);
-                prev = next;
-            }
+/// Christmas strings between street lamps, in world space, grouped in chunks of 32 m by where each string lies, so that a chunk can go up
+/// or down while nobody sees it. Across the street, each lamp joins the opposite lamp that faces it (its arm points back at it) where
+/// there is one, 5 to 30 m away; otherwise the lamp joins its nearest lamp on the same side of the street, within 28 m. A bulb about
+/// every 1.25 m, five colours in turn. Each chunk has the wire and the dulled bulbs (one mesh, hung by day) and the lit bulbs (another, in
+/// the glow paint, shown only when the lights are on). Empty when no lamp has a partner.
+pub struct Strings {
+    pub hung: (Mesh, Aabb),
+    pub lit: (Mesh, Aabb),
+    pub bulbs: usize,
+    pub centre: Vec3,
+    pub radius: f32,
+}
+
+/// The five colours of the bulbs: warm white, red, green, blue and amber, in turn along a string.
+const BULB_COLOURS: [u32; 5] = [0xfff1c1, 0xff3b30, 0x34c759, 0x3a7bff, 0xffb020];
+
+/// A bulb's colour as it looks by day, unlit: the same hue, a little darker, so that it still reads against the sky.
+fn dulled(hex: u32) -> u32 {
+    let part = |shift: u32| ((hex >> shift) & 0xff) * 55 / 100;
+    (part(16) << 16) | (part(8) << 8) | part(0)
+}
+
+pub fn strings(lamps: &[(Vec3, Vec2)]) -> Vec<Strings> {
+    const REACH: f32 = 28.0;
+    const ACROSS: (f32, f32) = (5.0, 30.0);
+    const SPACING: f32 = 1.25;
+    const CHUNK: f32 = 32.0;
+    let flat = |v: Vec3| Vec2::new(v.x, v.z);
+    let mut pairs = std::collections::BTreeSet::new();
+    let mut across = vec![false; lamps.len()];
+    for (i, (bulb, arm)) in lamps.iter().enumerate() {
+        let arm = arm.normalize_or_zero();
+        let facing = lamps
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .filter_map(|(j, (other, other_arm))| {
+                let d = flat(*other - *bulb);
+                let len = d.length();
+                let dir = d / len.max(1e-3);
+                let ok = len >= ACROSS.0 && len <= ACROSS.1 && dir.dot(arm) > 0.7 && dir.dot(-other_arm.normalize_or_zero()) > 0.7;
+                ok.then_some((len, j))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, j)) = facing {
+            across[i] = true;
+            pairs.insert((i.min(j), i.max(j)));
         }
     }
-    any.then(|| b.finish())
+    for (i, (bulb, arm)) in lamps.iter().enumerate() {
+        if across[i] {
+            continue;
+        }
+        let arm = arm.normalize_or_zero();
+        let along = lamps
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .filter_map(|(j, (other, other_arm))| {
+                let len = bulb.distance(*other);
+                let same_side = arm.dot(other_arm.normalize_or_zero()) > 0.5;
+                (len <= REACH && same_side).then_some((len, j))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, j)) = along {
+            pairs.insert((i.min(j), i.max(j)));
+        }
+    }
+    // Each pair goes into the chunk where its middle lies.
+    let mut chunks: std::collections::BTreeMap<(i32, i32), Vec<(usize, usize)>> = Default::default();
+    for &(i, j) in &pairs {
+        let mid = (lamps[i].0 + lamps[j].0) / 2.0;
+        chunks.entry(((mid.x / CHUNK).floor() as i32, (mid.z / CHUNK).floor() as i32)).or_default().push((i, j));
+    }
+    chunks
+        .values()
+        .map(|chunk| {
+            let mut hung = Builder::default();
+            let mut lit = Builder::default();
+            let wire = Paint::new(0x1c1c1c, Layer::Plain);
+            let mut bulbs = 0;
+            let mut points = Vec::new();
+            for &(i, j) in chunk {
+                let (from, to) = (lamps[i].0, lamps[j].0);
+                points.extend([from, to]);
+                let steps = ((from.distance(to) / SPACING).ceil() as usize).max(2);
+                let sag = |t: f32| from.lerp(to, t) - Vec3::Y * 0.6 * 4.0 * t * (1.0 - t);
+                let mut prev = from;
+                for step in 1..=steps {
+                    let next = sag(step as f32 / steps as f32);
+                    let (mid, len) = ((prev + next) / 2.0, prev.distance(next));
+                    let axes = Mat3::from_quat(Quat::from_rotation_arc(Vec3::Y, (next - prev).normalize_or_zero()));
+                    hung.cuboid(mid, Vec3::new(0.035, len / 2.0, 0.035), axes, 0x3f, wire, wire);
+                    if step < steps {
+                        let colour = BULB_COLOURS[(bulbs + step) % BULB_COLOURS.len()];
+                        let dull = Paint::new(dulled(colour), Layer::Plain);
+                        let glow = Paint::new(colour, Layer::Plain).code(GLOW);
+                        hung.cuboid(next, Vec3::splat(0.11), Mat3::IDENTITY, 0x3f, dull, dull);
+                        lit.cuboid(next, Vec3::splat(0.11), Mat3::IDENTITY, 0x3f, glow, glow);
+                    }
+                    prev = next;
+                }
+                bulbs += steps - 1;
+            }
+            let centre = points.iter().copied().sum::<Vec3>() / points.len() as f32;
+            let radius = points.iter().map(|p| p.distance(centre)).fold(0.0, f32::max) + 4.0;
+            Strings { hung: hung.finish(), lit: lit.finish(), bulbs, centre, radius }
+        })
+        .collect()
 }
 
 /// The light in the air under street lamps with these bulbs, and round the bulbs: lines and points that the vertex shader spreads towards
