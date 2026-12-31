@@ -12,7 +12,7 @@ use crate::{
 };
 use glam::Vec2;
 use oc_people::{population::Visitor, streets::Streets};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The town a point is in: 0 Port Wren, 1 Larkhaven.
 pub fn town_at(p: Vec2) -> usize {
@@ -39,6 +39,8 @@ const ARRIVE_MAX: f32 = 90.0;
 const BORN_FROM: f32 = 60.0;
 /// A door is one the player can be near: within this many metres of them.
 const DOOR_NEAR: f32 = 60.0;
+/// A walk out of a door near the player is taken up for this many hours after the plan's own start (15 minutes): the resident comes out then.
+const DEPART: f32 = 0.25;
 /// Each indoor place of either town with its door in the game: the point outside the door and the point inside.
 /// Places with no interior door in the game (the houses without one) are left out, and a visitor there stands and goes.
 pub fn drawn_doors(lives: &Lives) -> HashMap<u32, (Vec2, Vec2)> {
@@ -118,6 +120,10 @@ pub struct Residents {
     pub watched: HashSet<u32>,
     /// Residents held at their door while it is watched, by the hour their walk stands at.
     held: BTreeMap<u32, f32>,
+    /// Residents who have come out of their door this day, by (day, number): once a day, and their day is not moved for it.
+    departed: BTreeSet<(u32, u32)>,
+    /// Diagnostic: `OC_NO_DEPART=1` turns the departures off, for the before run.
+    no_depart: bool,
 }
 
 impl Residents {
@@ -135,6 +141,8 @@ impl Residents {
             last_event: None,
             watched: HashSet::new(),
             held: BTreeMap::new(),
+            departed: BTreeSet::new(),
+            no_depart: std::env::var_os("OC_NO_DEPART").is_some(),
         }
     }
 
@@ -278,6 +286,46 @@ impl Residents {
             .collect()
     }
 
+    /// Residents whose walk out of a door near the player starts now (within [`DEPART`] of the plan's start): they come out of it in
+    /// sight, on the walk their plan has. Their day is not moved and they are not "met" by this, so each one can come out once a day
+    /// whoever has been near them before.
+    fn departures(&mut self, centre: Vec2, day: u32, h: f32) -> Vec<Visitor> {
+        let town = town_at(centre);
+        let (lives, doors) = (&self.lives, &self.doors);
+        let near_door =
+            |id: u32| lives.place(id).town == town && door_at(doors, lives, id).is_some_and(|(out, _)| out.distance(centre) <= DOOR_NEAR);
+        // A home with no known entrance whose door somebody sees now: nobody comes out of it (as in `visitor`).
+        let watched_unseen = |id: u32| {
+            let p = lives.place(id);
+            lives.street_shown && p.kind == Kind::Home && p.street.is_none() && !doors.contains_key(&id) && !lives.known_doors.contains_key(&id) && self.watched.contains(&id)
+        };
+        let mut out = Vec::new();
+        for (n, it) in self.near.plans_for(lives, day) {
+            if self.departed.contains(&(day, *n)) {
+                continue;
+            }
+            for l in it.legs.iter().filter(|l| l.walk && l.from <= h && h < l.from + DEPART) {
+                if !near_door(l.start) || lives.place(l.end).town != town || watched_unseen(l.start) || watched_unseen(l.end) {
+                    continue;
+                }
+                let (origin, dest) = (lives.place(l.start), lives.place(l.end));
+                let Some(route) = lives.town(l.start).links(origin.node, dest.node).filter(|r| !r.is_empty()) else { continue };
+                let Some(door) = door_at(doors, lives, l.start) else { continue };
+                out.push(Visitor {
+                    number: *n,
+                    seed: roll(lives.seed, *n, salt::LOOK),
+                    at: door.1,
+                    route,
+                    door: Some(door),
+                    yard: origin.yard.clone(),
+                    leaving: true,
+                });
+                break;
+            }
+        }
+        out
+    }
+
     /// The visitor for a walker, if their walk is on the game's streets.
     fn visitor(&self, streets: &Streets, town: usize, n: u32, at: Vec2, from: u32, to: u32, along: f32) -> Option<Visitor> {
         let dest = self.lives.place(to);
@@ -319,14 +367,21 @@ impl oc_people::population::Feed for Residents {
         let (events, rest): (Vec<_>, Vec<_>) =
             walking.into_iter().partition(|(_, _, from, _, along)| *along <= OUT && self.door(*from).is_some());
         let events: Vec<_> = events.into_iter().filter(|&(n, _, from, _, along)| !self.held(n, from, along, h)).collect();
-        let mut out: Vec<Visitor> =
-            events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect();
+        let mut out: Vec<Visitor> = if (6.0..22.0).contains(&h) && !self.no_depart { self.departures(centre, day, h) } else { Vec::new() };
+        out.extend(events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
         out.extend(self.arrivals(h, &numbers));
         out.extend(rest.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
+        // Nobody is offered twice in one frame: a resident who has come out of their door is not also a walker in the street.
+        let mut once = HashSet::new();
+        out.retain(|v| once.insert(v.number));
         if out.iter().any(|v| v.door.is_some_and(|(d, _)| d.distance(centre) <= DOOR_NEAR)) {
             self.last_event = Some(h);
         }
         out
+    }
+
+    fn came_out(&mut self, number: u32, day: u32) {
+        self.departed.insert((day, number));
     }
 
     fn way_on(&mut self, streets: &Streets, number: u32, at: Vec2, day: u32, hour: f32) -> Option<Visitor> {

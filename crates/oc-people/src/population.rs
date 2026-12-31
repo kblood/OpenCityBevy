@@ -99,6 +99,8 @@ const DOOR_HOLD: f64 = 1.0;
 /// Who is on their way at a time: the host asks with the city's day and the walking residents near the player.
 pub trait Feed: Send + Sync {
     fn visitors(&mut self, streets: &Streets, centre: Vec2, day: u32, hour: f32) -> Vec<Visitor>;
+    /// Somebody who came out of their own door has been let into the street: offered once, not again today.
+    fn came_out(&mut self, _number: u32, _day: u32) {}
     /// Where a frightened visitor goes on from, now: the way to where their day takes them next.
     fn way_on(&mut self, _streets: &Streets, _number: u32, _at: Vec2, _day: u32, _hour: f32) -> Option<Visitor> {
         None
@@ -165,6 +167,8 @@ pub struct Population {
     trace_at: f64,
     /// What the street did with the residents who came to it, this game minute: printed once a minute as `intake`.
     tally: Tally,
+    /// Diagnostic: `OC_HOMES_ROOM=1` keeps the old rule (residents only while the crowd is under its target), for before and after.
+    room_rule: bool,
 }
 
 /// Counts of the residents' intake in one game minute: offered by the feed, taken, and why each one was refused.
@@ -179,7 +183,18 @@ struct Tally {
     trouble: u32,
     solid: u32,
     seen: u32,
+    /// Taken within `NEAR` of the player, and of those, the ones who come out of their door.
+    near: u32,
+    out_of_door: u32,
+    /// Offers of somebody coming out of their door, and how many of those the allowance refused.
+    leaving: u32,
+    leaving_refused: u32,
 }
+
+/// How far inside their door a resident coming out is born, metres: out of sight behind the glass.
+const LEAVE_DEEP: f32 = 1.5;
+/// Residents who come out of their door this near the player are what the player can notice.
+const NEAR: f32 = 60.0;
 impl Population {
     pub fn new(seed: u64) -> Population {
         Population {
@@ -200,6 +215,7 @@ impl Population {
             trace: std::env::var_os("OC_RESIDENT_TRACE").is_some(),
             trace_at: 0.0,
             tally: Tally::default(),
+            room_rule: std::env::var_os("OC_HOMES_ROOM").is_some(),
         }
     }
 
@@ -291,28 +307,58 @@ impl Population {
         let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
         // Residents on their way come first; strangers only fill what is still missing. Residents have their own
         // allowance: a crowd already at its cap must not keep a resident from their own door.
-        let homes = (want / 4).max(2).saturating_sub(self.visiting.len());
+        // Who holds the allowance: the residents walking within `NEAR` of the player. Those far off, or stood at a door out of
+        // sight, do not take a place from the ones the player can see coming.
+        let visiting_near = self.visiting.iter().filter(|v| crowd.get(v.id).is_some_and(|m| m.at.distance(centre) <= NEAR)).count();
+        let (visiting_all, visiting_arrived, visiting_held) = (
+            self.visiting.len(),
+            self.visiting.iter().filter(|v| v.arrived).count(),
+            self.visiting.iter().filter(|v| crowd.get(v.id).is_some_and(|m| m.entry.as_ref().is_some_and(|e| e.done.is_some()))).count(),
+        );
+        let homes = if self.room_rule { want.saturating_sub(walkers) } else { (want / 4).max(2).saturating_sub(visiting_near) };
         let minute = (s.now / 60.0).floor() as i64;
         if minute != self.tally.minute {
             if self.tally.started {
                 let t = &self.tally;
                 println!(
-                    "intake minute {} offered {} taken {} refused: homes {} crowd {} trouble {} solid {} seen {} (homes {homes} visiting {} want {want} walkers {walkers} at {:.1},{:.1})",
-                    t.minute, t.offered, t.taken, t.no_room, t.crowd, t.trouble, t.solid, t.seen, self.visiting.len(), centre.x, centre.y
+                    "intake minute {} offered {} taken {} near60 {} out-of-door {} refused: homes {} crowd {} trouble {} solid {} seen {} leave-offered {} leave-refused {} | visiting {visiting_all} within60 {visiting_near} arrived {visiting_arrived} held {visiting_held} | homes {homes} want {want} walkers {walkers} at {:.1},{:.1}",
+                    t.minute, t.offered, t.taken, t.near, t.out_of_door, t.no_room, t.crowd, t.trouble, t.solid, t.seen, t.leaving, t.leaving_refused, centre.x, centre.y
                 );
             }
             self.tally = Tally { started: true, minute, ..Tally::default() };
         }
-        let offered = self.visitors(streets, centre, s.hour);
+        let mut offered = self.visitors(streets, centre, s.hour);
+        if !self.room_rule {
+            // The nearest doors first: the ones the player can see.
+            offered.sort_by(|a, b| a.at.distance_squared(centre).total_cmp(&b.at.distance_squared(centre)));
+        }
         self.tally.offered += offered.len() as u32;
-        for v in offered {
-            if births.iter().filter(|b| b.visit.is_some()).count() >= homes {
+        for mut v in offered {
+            // Somebody coming out of their door is born a little way inside it, where the glass does not show them: they walk out in sight.
+            if let (true, Some((out, inside))) = (v.leaving, v.door) {
+                v.at = inside + (inside - out).normalize_or_zero() * LEAVE_DEEP;
+            }
+            if v.leaving {
+                self.tally.leaving += 1;
+            }
+            // Somebody coming out of their own door is not held back by the allowance for those walking in: they are few, and the player sees them.
+            if !v.leaving && births.iter().filter(|b| b.visit.is_some()).count() >= homes {
                 self.tally.no_room += 1;
+                if v.leaving {
+                    self.tally.leaving_refused += 1;
+                }
                 continue;
             }
             let y = s.solids.ground(v.at, 1.0, 0.0);
             let crowded = |p: Vec2| p.distance_squared(v.at) < 2.4 * 2.4;
-            let crowd_here = crowd.minds.iter().any(|m| crowded(m.at)) || s.others.iter().any(|o| crowded(o.at)) || births.iter().any(|b| crowded(b.at));
+            // Somebody coming out of their door is born inside it, out of sight: only a body right at that spot stops them. A person
+            // standing at the door (a shopkeeper, say) must not stop every departure from it, so the others are not counted for them.
+            let crowd_here = if v.leaving {
+                let close = |p: Vec2| p.distance_squared(v.at) < 1.0;
+                crowd.minds.iter().any(|m| close(m.at)) || births.iter().any(|b| close(b.at))
+            } else {
+                crowd.minds.iter().any(|m| crowded(m.at)) || s.others.iter().any(|o| crowded(o.at)) || births.iter().any(|b| crowded(b.at))
+            };
             let trouble_here = crowd.trouble.around(v.at, SHY).is_some();
             let solid_here = in_solid(s.solids, v.at, y);
             let free = !crowd_here && !trouble_here && !solid_here;
@@ -341,6 +387,13 @@ impl Population {
                         v.yard.len()
                     );
                 }
+                if v.at.distance(centre) <= NEAR {
+                    self.tally.near += 1;
+                }
+                if v.leaving {
+                    self.tally.out_of_door += 1;
+                }
+                let (leaving, number) = (v.leaving, v.number);
                 births.push(Birth {
                     seed: v.seed,
                     criminal: false,
@@ -352,6 +405,9 @@ impl Population {
                     plays: None,
                     visit: Some(v),
                 });
+                if let (true, Some(feed)) = (leaving, self.feed.as_mut()) {
+                    feed.came_out(number, self.day);
+                }
                 self.tally.taken += 1;
             }
         }
