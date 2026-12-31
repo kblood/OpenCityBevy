@@ -5,6 +5,7 @@ use crate::{
     fireworks::{self, CLIMB, RACK, shell},
     games::{self, Court, Game},
     hours::{Days, When, wet},
+    places,
     places::*,
     poses, shapes, volley, wheel,
 };
@@ -552,4 +553,97 @@ fn everybody_gets_to_their_court_in_the_real_city() {
         }
     }
     assert!(stuck.is_empty(), "{stuck:#?}");
+}
+
+/// The spots of the beach that the season lets be used on a day, at a share.
+fn beach_used(day: u32, share: f32) -> Vec<Spot> {
+    let beach = places::venues().into_iter().find(|v| v.id == "beach").expect("the beach");
+    slots(&beach, day, share).into_iter().map(|s| beach.spots[s]).collect()
+}
+fn count(spots: &[Spot], what: fn(Does) -> bool) -> usize {
+    spots.iter().filter(|s| what(s.does)).count()
+}
+fn towel(d: Does) -> bool {
+    matches!(d, Does::Lie | Does::Low { .. })
+}
+fn bather(d: Does) -> bool {
+    matches!(d, Does::Swim | Does::Wade { .. })
+}
+fn game(d: Does) -> bool {
+    matches!(d, Does::Volley(_))
+}
+fn lifeguard(d: Does) -> bool {
+    matches!(d, Does::Guard)
+}
+
+/// At the usual share (summer) every place keeps every spot, so nothing changes from before the seasons.
+#[test]
+fn the_usual_share_keeps_every_spot_of_every_place() {
+    for venue in places::venues() {
+        for day in 0..28 {
+            assert_eq!(slots(&venue, day, 1.0), (0..venue.spots.len()).collect::<Vec<_>>(), "{} day {day}", venue.id);
+        }
+    }
+}
+
+/// Winter has no towels, bathers, volleyball or lifeguard on the beach, on any day.
+#[test]
+fn winter_has_no_towels_bathers_game_or_lifeguard() {
+    for day in 0..28 {
+        let spots = beach_used(day, 0.1);
+        assert_eq!(count(&spots, towel), 0, "towels on day {day}");
+        assert_eq!(count(&spots, bather), 0, "bathers on day {day}");
+        assert_eq!(count(&spots, game), 0, "volleyball on day {day}");
+        assert_eq!(count(&spots, lifeguard), 0, "lifeguard on day {day}");
+    }
+}
+
+/// The volleyball game is all four of its players or none, at every share.
+#[test]
+fn the_game_is_all_four_or_none() {
+    for share in [0.0, 0.1, 0.2, 0.25, 0.5, 0.9, 1.0] {
+        for day in 0..28 {
+            let games = count(&beach_used(day, share), game);
+            assert!(games == 0 || games == 4, "{games} players at share {share} on day {day}");
+            assert_eq!(games == 4, share >= places::GAME_FROM, "share {share} day {day}");
+        }
+    }
+}
+
+/// Autumn has a few towels on the sand, but no game and no bathers; spring has about half the towels and no bathers.
+#[test]
+fn autumn_and_spring_thin_the_beach() {
+    let total = count(&beach_used(0, 1.0), towel);
+    let autumn: usize = (0..28).map(|day| count(&beach_used(day, 0.25), towel)).sum::<usize>() / 28;
+    let spring: usize = (0..28).map(|day| count(&beach_used(day, 0.5), towel)).sum::<usize>() / 28;
+    assert!(autumn > 0 && autumn < total / 2, "a few towels in autumn: {autumn} of {total}");
+    assert!(spring > autumn && spring < total, "about half in spring: {spring} of {total}");
+    for day in 0..28 {
+        for share in [0.25, 0.5] {
+            let spots = beach_used(day, share);
+            assert_eq!(count(&spots, bather), 0, "bathers at share {share}");
+            assert_eq!(count(&spots, lifeguard), if share >= places::GAME_FROM { 1 } else { 0 }, "lifeguard at share {share}");
+        }
+        assert_eq!(count(&beach_used(day, 0.25), game), 0, "no game in autumn");
+    }
+}
+
+/// The same day gives the same choice of spots, and the choice changes from one day to another.
+#[test]
+fn the_same_day_gives_the_same_spots() {
+    let beach = places::venues().into_iter().find(|v| v.id == "beach").expect("the beach");
+    for day in 0..10 {
+        assert_eq!(slots(&beach, day, 0.5), slots(&beach, day, 0.5), "day {day}");
+    }
+    let choices: Vec<Vec<usize>> = (0..10).map(|day| slots(&beach, day, 0.5)).collect();
+    assert!(choices.iter().any(|c| *c != choices[0]), "the choice is not the same every day");
+}
+
+/// In winter the walkers wear their own clothes, and in summer the light ones they have always had.
+#[test]
+fn winter_walkers_wear_their_own_clothes() {
+    let beach = places::venues().into_iter().find(|v| v.id == "beach").expect("the beach");
+    let walker = beach.spots.iter().find(|s| matches!(s.does, Does::Talk)).expect("a walker");
+    assert_eq!(places::dressed(&beach, walker, 0.1), Wear::Own);
+    assert_eq!(places::dressed(&beach, walker, 1.0), Wear::Light);
 }

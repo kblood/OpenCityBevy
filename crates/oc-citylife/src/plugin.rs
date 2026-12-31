@@ -85,8 +85,10 @@ struct Live {
     near: bool,
     /// From the player to its edge.
     far: f32,
-    /// So many of its spots are filled.
+    /// So many of its spots are filled, of those the season lets be used (`slots`, in order).
     grant: usize,
+    /// The spots the season lets be used, in order: see `places::slots`.
+    slots: Vec<usize>,
     /// Until then people may simply be there, and whether the player came so suddenly that even those in sight may.
     fresh: f64,
     sudden: bool,
@@ -116,6 +118,10 @@ impl Live {
         Vec3::new(self.venue.gate.x, self.gate, self.venue.gate.y)
     }
 }
+
+/// The season's share of the beach's usual crowd, written each frame by the root (see `places::slots`). Absent is 1, the usual.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct BeachSeason(pub f32);
 
 #[derive(Resource, Default)]
 pub(crate) struct Places {
@@ -157,6 +163,7 @@ fn open(town: Res<Town>, mut places: ResMut<Places>, mut built: ResMut<Built>) {
         marks: std::iter::once(&venue.id).chain(venue.stalls).map(|id| format!("{OWNER}/{id}")).collect(),
         set: venue.set.and_then(|key| sets.iter().position(|s| s.key == key)).map(|i| (i, sets[i].middle(), sets[i].reach())),
         waits: 0.0,
+        slots: (0..venue.spots.len()).collect(),
         venue,
         marked: false,
         due: false,
@@ -209,6 +216,7 @@ struct Signs<'w> {
 fn tend(
     mut commands: Commands,
     (town, clock, weather, view, plenty): (Res<Town>, Res<Clock>, Res<Weather>, Res<View>, Option<Res<Plenty>>),
+    beach: Option<Res<BeachSeason>>,
     mut places: ResMut<Places>,
     mut signs: Signs,
     me: Me,
@@ -250,8 +258,10 @@ fn tend(
     let mut asks = Vec::with_capacity(4);
     let (mut lamps, mut stalls) = (Vec::new(), Vec::new());
     let dark = hours::dark(clock.hour);
+    let share = beach.as_deref().map_or(1.0, |b| b.0);
     for (i, l) in places.live.iter_mut().enumerate() {
         let v = &l.venue;
+        l.slots = places::slots(v, clock.day, share);
         let due = v.when.open(clock.day, clock.hour);
         let dry = v.roof || !places.wet;
         let begins = due && !l.due && !first;
@@ -277,7 +287,9 @@ fn tend(
         }
         // What only stands here for a while comes and goes unseen, and not before the last guest has left.
         if let Some((set, middle, reach)) = l.set {
-            let want = due && (dry || signs.built.up[set]);
+            // The parasols and their towels are folded away when the season has no towels.
+            let towels = v.set != Some("parasols") || share >= places::TOWELS_FROM;
+            let want = due && (dry || signs.built.up[set]) && towels;
             if want == signs.built.up[set] {
                 l.waits = now;
             } else {
@@ -297,7 +309,7 @@ fn tend(
         let ready = l.ready(&signs.built.up);
         l.grant = 0;
         if near && ready {
-            asks.push((i, l.far, v.spots.len()));
+            asks.push((i, l.far, l.slots.len()));
         }
 
         let sounds = ready && l.far < 140.0;
@@ -472,6 +484,7 @@ type Free = (Without<Guest>, Without<Seated>, Without<Dead>, Without<Player>);
 fn fill(
     mut commands: Commands,
     (town, clock, view, wheel): (Res<Town>, Res<Clock>, Res<View>, Res<ride::Wheel>),
+    beach: Option<Res<BeachSeason>>,
     mut places: ResMut<Places>,
     me: Me,
     guests: Query<&Guest>,
@@ -490,6 +503,7 @@ fn fill(
     // One and the same passer-by is not asked twice.
     let mut asked = false;
     let (foot, most) = (places.foot, places.most.0);
+    let share = beach.as_deref().map_or(1.0, |b| b.0);
     let mut made = 0;
     for i in 0..places.live.len() {
         let l = &mut places.live[i];
@@ -498,7 +512,8 @@ fn fill(
         }
         let fresh = now < l.fresh;
         let mut came = false;
-        for s in 0..l.grant.min(l.venue.spots.len()) {
+        for k in 0..l.grant.min(l.slots.len()) {
+            let s = l.slots[k];
             if total >= most || made >= 3 || came && !fresh {
                 break;
             }
@@ -535,7 +550,7 @@ fn fill(
                 continue;
             };
             let mut e = commands.spawn(Guest::new(i, s, seed, state, now, false));
-            match spot.wear {
+            match places::dressed(&l.venue, &spot, share) {
                 Wear::Own => {}
                 // Whoever starts out as a runner keeps the light clothes.
                 Wear::Light => {

@@ -19,20 +19,16 @@ fn season_swell(
     }
 }
 
-/// The sand between the quay and the edge of the chart, from the north to the mole: where the season thins or fills the crowd.
-const BEACH: (Vec2, Vec2) =
-    (Vec2::new(oc_water::water::QUAY, oc_water::water::NORTH), Vec2::new(oc_water::water::EDGE, oc_water::water::MOLE));
-
 /// The beach's share of the usual crowd for the season, every frame: 1 while the seasons are off (see `early()`).
 fn season_beach(
     clock: Res<oc_contract::Clock>,
     on: Res<oc_hud::settings::SeasonsOn>,
     settings: Res<oc_hud::settings::Settings>,
-    mut beach: ResMut<oc_people::population::Beach>,
+    mut beach: ResMut<oc_citylife::plugin::BeachSeason>,
 ) {
     let share = oc_sky::season::beach_share(on.0, clock.day, settings.season);
-    if beach.share != share {
-        beach.share = share;
+    if beach.0 != share {
+        beach.0 = share;
     }
 }
 
@@ -78,7 +74,7 @@ impl Plugin for SystemsPlugin {
         let on = early();
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
-            .insert_resource(oc_people::population::Beach { min: BEACH.0, max: BEACH.1, share: 1.0 })
+            .insert_resource(oc_citylife::plugin::BeachSeason(1.0))
             .add_systems(Update, (season_lock, season_swell, season_beach, picture_start));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {

@@ -16,14 +16,12 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
 - **Hunting.** `oc-hunting/src/kinds.rs` `GAME`: deer, boar, rabbit and others with `limit` (bag per day). `Hunt` in
   `oc-hunting/src/plugin.rs` holds the season state. Animals belong to others (`oc-animals`, `oc-beasts`, `oc-birds`), told via `Season`.
 - **Sea.** `oc-water` holds the swell; the numbers are read in step 2, not yet measured here. No oc-missions test reads the sea, so the swell is not checked in a mission test. The autumn swell has not been tried in a boat mission beyond the play run of `boat-anchor.txt` with `OPENCITY_SEASON=Autumn` (it passed, no failed steps).
-- **Beaches and crowds.** `oc-leisure` (places), `oc-people`, `oc-economy`; the crowd size is set by Settings `STREETS`
-  (`Automatic`, `Full`, `Fewer`). Where beach crowds are counted, read for step 4: `oc-people/src/population.rs` `wanted()` gives
-  the walkers wanted at a place as `FULL (110) x Streets::busy(at) x out_walking(hour, rain)`. `busy` (`streets.rs`) is by district:
-  midrise 0.85, park 0.78, suburb 0.65, corridor or industrial 0.5, docks 0.42, highway 0, and anything else 1.0.
-  The beach is a box, the sand between the quay and the chart edge, from the north to the mole (`src/systems.rs` `BEACH`, from
-  the `oc-water` constants). The root system `season_beach` sets `oc_people::population::Beach.share` each frame from
-  `oc_sky::season::beach_share`; `Population::step` multiplies the usual crowd by it when the player stands in the box. Off, the share is 1.
-  Summer is the usual crowd (1.0, the same as the seasons-off picture); the other seasons thin it. Summer clothes are a later change.
+- **Beaches and crowds.** The crowd on the street is not changed by the seasons: `oc-people` `wanted()` is as before. The beach
+  people are in `oc-citylife` (`places.rs` `beach()`: towels under the parasols, the volleyball game, the lifeguard, bathers, the
+  walkers). The root writes `oc_citylife::plugin::BeachSeason` each frame from `oc_sky::season::beach_share` (summer 1; absent is 1,
+  the usual). `places::slots` picks which spots may be used: towels and walkers by a stable choice per spot and day below the share;
+  the game and the lifeguard from 0.5 (all four players or none); bathers from 1 (summer only). Walkers wear their own clothes under
+  0.2 (winter). Parasols come down under 0.2. Those who leave do it by the walk they already take; nobody vanishes in sight.
 - **Foliage.** The trees are `oc-city` `export::Tree` with colours from the city export; the tint shader is not found yet. Step 3 starts
   by finding where a tree's colour is set, and it must be a tint on what is there (no new textures or meshes per tree).
 - **Early.** `src/systems.rs` `early()`: true in debug builds and when `OPENCITY_EARLY=1`. New plugins are added behind it.
