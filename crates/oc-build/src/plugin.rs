@@ -380,6 +380,10 @@ pub struct Van {
     /// Set when the work is over: it leaves once its crew is in, or after `LEFT_WAIT` seconds.
     pub leaving: bool,
     pub left_at: f64,
+    /// The day a car hit it and it turned Free: it is no longer driven, and it goes once its crew is gone and it is another day.
+    pub lost: Option<u32>,
+    /// Seconds it has waited for a car on its way.
+    pub waited: f32,
 }
 
 /// One of the crew on foot. Riding, the person sits in the van. Walking, they go to their spot. Working, they stay there.
@@ -409,6 +413,14 @@ const DOOR_OUT: f32 = 0.8;
 const ASK_EVERY: f64 = 1.0;
 /// How long the van waits for the crew to get in before it goes anyway.
 const LEFT_WAIT: f64 = 60.0;
+/// A van waits for a car on its way, and after `CREEP_AFTER` seconds of it creeps on at `CREEP_SPEED`. After `GIVE_UP` seconds of
+/// waiting it goes away out of sight, if nobody sees it; a van is never taken away in sight.
+const CREEP_AFTER: f32 = 8.0;
+const CREEP_SPEED: f32 = 1.5;
+const GIVE_UP: f32 = 30.0;
+/// How near a car may come to the van, and how far ahead in seconds the van looks for one.
+const CLEAR: f32 = 4.5;
+const LOOK: f32 = 2.0;
 /// How near a point counts as reached, in metres.
 const ARRIVED: f32 = 0.05;
 const REACHED: f32 = 0.5;
@@ -458,18 +470,21 @@ fn clear_approach(town: Option<&Town>, plot: &Plot, park: Vec3, far: Vec3) -> Op
     None
 }
 
-/// Whether a moving car is on the van's way from `at` to `to`, or close enough to reach it in the next moments. A van does not
-/// steer, so it waits for the car to go by: a car hitting it turns it loose from its drive, and the crew in it are hurt.
-fn road_ahead(road: &[Vec3], at: Vec3, to: Vec3) -> bool {
-    let fwd = Vec2::new(to.x - at.x, to.z - at.z).normalize_or_zero();
-    if fwd == Vec2::ZERO {
+/// Whether a car on the road comes within `CLEAR` metres of the van on its way from `at` to `to`, in the next `LOOK` seconds, going
+/// by where it is and how fast it goes. A van does not steer, so it waits for the car: a car that hits it turns it loose from its
+/// drive, and the crew in it are hurt. A car on another level does not count.
+fn road_ahead(road: &[(Vec3, Vec3)], at: Vec3, to: Vec3) -> bool {
+    let left = Vec2::new(to.x - at.x, to.z - at.z);
+    let len = left.length();
+    if len <= ARRIVED {
         return false;
     }
-    let side = Vec2::new(-fwd.y, fwd.x);
-    road.iter().any(|c| {
-        let rel = Vec2::new(c.x - at.x, c.z - at.z);
-        let ahead = rel.dot(fwd);
-        ahead > -3.0 && ahead < 12.0 && rel.dot(side).abs() < 3.5
+    let dir = left / len;
+    let steps = 8;
+    (0..=steps).any(|s| {
+        let t = LOOK * s as f32 / steps as f32;
+        let van = Vec2::new(at.x, at.z) + dir * (VAN_SPEED * t).min(len);
+        road.iter().any(|(c, v)| (c.y - at.y).abs() < 2.0 && (Vec2::new(c.x, c.z) + Vec2::new(v.x, v.z) * t).distance(van) < CLEAR)
     })
 }
 
@@ -614,12 +629,10 @@ fn crew(
     mut make_person: MessageWriter<MakePerson>,
     mut get_in: MessageWriter<GetIn>,
     mut get_out: MessageWriter<GetOut>,
-    mut vans: Query<(Entity, &mut Van, Option<&mut Body>)>,
+    mut vans: Query<(Entity, &mut Van, Option<&mut Body>, Option<&Motion>)>,
     mut hands: Query<(Entity, &mut Hand, &Body, &mut Walk, Has<Seated>), Without<Van>>,
-    moving: Query<(&Body, &Motion), Without<Van>>,
+    cars: Query<(&Body, &Motion, Option<&Vehicle>), Without<Van>>,
 ) {
-    // The cars on the road that move, where a van must not drive into them.
-    let road: Vec<Vec3> = moving.iter().filter(|(_, m)| **m != Motion::Still).map(|(b, _)| b.at).collect();
     let (now, dt) = (clock.seconds, clock.dt);
     let working = (DAY_START..DAY_END).contains(&clock.hour);
     let town = town.as_deref();
@@ -631,21 +644,36 @@ fn crew(
             wanted.insert(i, scene.workers.len());
         }
     }
-    let on_plot: BTreeSet<usize> = vans.iter().filter(|(_, v, _)| !v.leaving).map(|(_, v, _)| v.plot).collect();
+    let on_plot: BTreeSet<usize> = vans.iter().filter(|(_, v, _, _)| !v.leaving).map(|(_, v, _, _)| v.plot).collect();
     // Whose crew is not in yet, so that the van waits for them.
     let mut out_of_van: BTreeSet<Entity> = BTreeSet::new();
     let mut have: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let mut aboard: BTreeSet<Entity> = BTreeSet::new();
     for (_, hand, _, _, seated) in hands.iter() {
         have.insert((hand.plot, hand.index));
+        aboard.insert(hand.van);
         if hand.stance != Stance::Riding || !seated {
             out_of_van.insert(hand.van);
         }
     }
+    // The vehicles that drive or stand on the road, not the ones parked asleep: where each is, and how it goes.
+    let road: Vec<(Vec3, Vec3)> =
+        cars.iter().filter(|(_, m, v)| v.is_some() && **m != Motion::Still).map(|(b, _, _)| (b.at, b.velocity)).collect();
 
     // The vans: drive them, and take them away once they are gone.
-    let mut here: BTreeMap<Entity, (Vec3, f32, bool, usize)> = BTreeMap::new();
-    for (entity, mut van, body) in vans.iter_mut() {
+    let mut here: BTreeMap<Entity, (Vec3, f32, bool, usize, bool)> = BTreeMap::new();
+    for (entity, mut van, body, motion) in vans.iter_mut() {
         let Some(mut body) = body else { continue };
+        // A car has hit it, so it has turned Free (see `Motion::Guided`), and it is not driven any more. Its crew get out where it
+        // stands and go on; it goes out of sight once nobody is in it and it is another day.
+        if motion.is_some_and(|m| *m != Motion::Guided) {
+            let day = *van.lost.get_or_insert(clock.day);
+            here.insert(entity, (body.at, body.yaw, false, van.plot, true));
+            if !aboard.contains(&entity) && clock.day > day && unseen(view, town, body.at) {
+                commands.entity(entity).try_despawn();
+            }
+            continue;
+        }
         if wanted.contains_key(&van.plot) {
             van.leaving = false;
         } else if !van.leaving {
@@ -655,26 +683,44 @@ fn crew(
         let target = if van.leaving { van.spawn } else { van.park };
         let may_go = !van.leaving || !out_of_van.contains(&entity) || now - van.left_at > LEFT_WAIT;
         let left = Vec2::new(target.x - body.at.x, target.z - body.at.z);
-        if may_go && left.length() > ARRIVED && !road_ahead(&road, body.at, target) {
-            let dir = left.normalize();
-            let step = (VAN_SPEED * dt).min(left.length());
-            body.at += Vec3::new(dir.x, 0.0, dir.y) * step;
-            body.yaw = yaw_of(dir);
-            body.velocity = Vec3::new(dir.x, 0.0, dir.y) * VAN_SPEED;
+        let dist = left.length();
+        if may_go && dist > ARRIVED {
+            // A van does not steer: it waits while a car is on its way. After a long wait it creeps on slowly, and if it has waited
+            // longer still and nobody sees it, it goes away out of sight (the crew with it).
+            let blocked = road_ahead(&road, body.at, target);
+            van.waited = if blocked { van.waited + dt } else { 0.0 };
+            if van.waited >= GIVE_UP && unseen(view, town, body.at) {
+                commands.entity(entity).try_despawn();
+                continue;
+            }
+            if blocked && van.waited < CREEP_AFTER {
+                body.velocity = Vec3::ZERO;
+            } else {
+                let speed = if blocked { CREEP_SPEED } else { VAN_SPEED };
+                let dir = left / dist;
+                let step = (speed * dt).min(dist);
+                body.at += Vec3::new(dir.x, 0.0, dir.y) * step;
+                body.yaw = yaw_of(dir);
+                body.velocity = Vec3::new(dir.x, 0.0, dir.y) * speed;
+            }
         } else {
             body.velocity = Vec3::ZERO;
         }
         let arrived = Vec2::new(target.x - body.at.x, target.z - body.at.z).length() <= ARRIVED;
-        here.insert(entity, (body.at, body.yaw, arrived && !van.leaving, van.plot));
+        if van.leaving && arrived {
+            commands.entity(entity).try_despawn();
+        }
+        here.insert(entity, (body.at, body.yaw, arrived && !van.leaving, van.plot, false));
     }
-    // A van is wanted where its plot has no van yet, and a van may come only where nobody sees it.
+    // A van is wanted where its plot has no van yet, and a van may come only where nobody sees it: not where it is made, nor on
+    // any part of the way in.
     for (i, plot) in PLOTS.iter().enumerate() {
         if !wanted.contains_key(&i) || on_plot.contains(&i) {
             continue;
         }
         let (park, spawn) = van_spots(plot);
         let Some(spawn) = clear_approach(town, plot, park, spawn) else { continue };
-        if !unseen(view, town, spawn) {
+        if !(0..=4).all(|k| unseen(view, town, spawn.lerp(park, k as f32 / 4.0))) {
             continue;
         }
         let yaw = yaw_of(Vec2::new(park.x - spawn.x, park.z - spawn.z));
@@ -689,12 +735,12 @@ fn crew(
             yaw,
             motion: Motion::Guided,
         });
-        commands.entity(entity).insert(Van { plot: i, park, spawn, leaving: false, left_at: now });
+        commands.entity(entity).insert(Van { plot: i, park, spawn, leaving: false, left_at: now, lost: None, waited: 0.0 });
     }
 
     // The crew: each one who is wanted and has nobody, comes out of the van; who is not wanted goes back in.
     for (&i, &n) in wanted.iter() {
-        let Some((&van, &(at, yaw, parked, _))) = here.iter().find(|(_, (_, _, _, p))| *p == i) else { continue };
+        let Some((&van, &(at, yaw, parked, _, _))) = here.iter().find(|(_, (_, _, _, p, lost))| *p == i && !*lost) else { continue };
         if !parked {
             continue;
         }
@@ -723,17 +769,24 @@ fn crew(
     // The people on foot, and in the van.
     for (entity, mut hand, body, mut walk, seated) in hands.iter_mut() {
         *walk = Walk::default();
-        let Some(&(van_at, van_yaw, parked, plot)) = here.get(&hand.van) else {
+        let Some(&(van_at, van_yaw, parked, plot, lost)) = here.get(&hand.van) else {
             commands.entity(entity).try_despawn();
             continue;
         };
-        let leaving = !wanted.contains_key(&plot) || wanted.get(&plot).is_some_and(|n| hand.index >= *n);
+        // Once a car has hit the van, its crew do not board it again: they get out, go on with the work, and go out of sight when
+        // the work is over.
+        if lost && !wanted.contains_key(&plot) && unseen(view, town, body.at) {
+            commands.entity(entity).try_despawn();
+            continue;
+        }
+        let leaving = !lost && (!wanted.contains_key(&plot) || wanted.get(&plot).is_some_and(|n| hand.index >= *n));
+        let parked = parked || lost;
         let spot = ground(&PLOTS[hand.plot], stages::spot(&PLOTS[hand.plot], hand.index));
         let seat_door = door(van_at, van_yaw, hand.index);
         match hand.stance {
             Stance::Riding => {
                 if !seated {
-                    hand.stance = Stance::Boarding;
+                    hand.stance = if lost { Stance::Walking } else { Stance::Boarding };
                 } else if !leaving && parked && now >= hand.ask_at {
                     hand.ask_at = now + ASK_EVERY;
                     get_out.write(GetOut { who: entity, dive: false });
@@ -838,7 +891,7 @@ mod tests {
             .add_message::<GetOut>()
             .init_resource::<Seen>()
             .add_plugins(BuildPlugin)
-            .add_systems(Update, (game_core, walk).after(crew));
+            .add_systems(Update, (game_core, walk, drive_cars).after(crew));
         let s = frame::sign_spot(&PLOTS[cellar()]);
         app.world_mut().spawn((Player, Body { at: Vec3::new(s[0], 0.0, s[1]), ..default() }));
         app
@@ -1055,6 +1108,14 @@ mod tests {
         }
     }
 
+    /// Moves the cars along their velocity, as the traffic does in the game.
+    fn drive_cars(mut cars: Query<&mut Body, (With<Vehicle>, Without<Van>)>, clock: Res<Clock>) {
+        for mut body in cars.iter_mut() {
+            let step = body.velocity * clock.dt;
+            body.at += step;
+        }
+    }
+
     fn walk(mut people: Query<(&mut Body, &Walk)>, clock: Res<Clock>) {
         for (mut body, w) in people.iter_mut() {
             body.at += Vec3::new(w.way.x, 0.0, w.way.y) * w.speed * clock.dt;
@@ -1120,6 +1181,136 @@ mod tests {
         run_clock(&mut app, 18.5, 0.1, 1200);
         assert_eq!(crew_count(&mut app), (0, 0), "everyone has got back in and gone by six");
         assert!(app.world().resource::<Seen>().get_in >= wanted, "they got back in");
+    }
+
+    fn van_of(app: &mut App) -> Option<Entity> {
+        app.world_mut().query::<(Entity, &Van)>().iter(app.world()).map(|(e, _)| e).next()
+    }
+
+    fn at_of(app: &App, e: Entity) -> Vec3 {
+        app.world().get::<Body>(e).expect("a body").at
+    }
+
+    /// A car on the road that moves at `velocity` (and does not steer), as the traffic makes it.
+    fn car(app: &mut App, at: Vec3, velocity: Vec3, motion: Motion) -> Entity {
+        app.world_mut().spawn((Vehicle::default(), motion, Body { at, yaw: 0.0, velocity, half: Vec3::new(1.2, 0.8, 3.8) })).id()
+    }
+
+    /// Where the van's way in runs, from its spawn to its park, and a point beside it, `aside` metres off.
+    fn way_in(plot: &Plot, aside: f32) -> (Vec3, Vec3, Vec3) {
+        let (park, spawn) = van_spots(plot);
+        let dir = (park - spawn).normalize();
+        let side = Vec3::new(-dir.z, 0.0, dir.x);
+        (spawn, park, spawn.lerp(park, 0.4) + side * aside)
+    }
+
+    /// The plots whose van has no straight way in from out of sight. At `works-road` every way in is blocked by a solid 7.85 m off the
+    /// park, so no crew comes there until the plot or its way in is changed. Known, not fixed.
+    const NO_WAY_IN: [&str; 1] = ["works-road"];
+
+    #[test]
+    fn every_plot_has_a_way_in_for_the_van_but_works_road() {
+        let Some(town) = real_town() else { return };
+        for plot in PLOTS.iter() {
+            let (park, far) = van_spots(plot);
+            let way = clear_approach(Some(&town), plot, park, far);
+            if NO_WAY_IN.contains(&plot.id) {
+                assert!(way.is_none(), "{} has a way in now: take it off NO_WAY_IN", plot.id);
+                continue;
+            }
+            let spawn = way.unwrap_or_else(|| panic!("{} has no way in for the van", plot.id));
+            let d = (spawn - park).with_y(0.0).length();
+            eprintln!("van way in {}: {d:.1} m", plot.id);
+            assert!(d >= 8.0, "{}: {d}", plot.id);
+        }
+    }
+
+    #[test]
+    fn a_van_waits_for_a_car_crossing_its_way_and_then_goes_on() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 8.0, 0.1, 3);
+        let van = van_of(&mut app).expect("the van is made");
+        // The van reaches the middle of its way in two seconds: a car that comes across there at the same time meets it.
+        let (spawn, park, mid) = way_in(&PLOTS[cellar()], 0.0);
+        let dir = (park - spawn).normalize();
+        let side = Vec3::new(-dir.z, 0.0, dir.x);
+        car(&mut app, mid + side * 20.0, -side * 10.0, Motion::Guided);
+        // The car comes across in the next few seconds: the van must wait for it at some point, not necessarily at the end.
+        let mut longest = 0.0f32;
+        for _ in 0..30 {
+            run_clock(&mut app, 8.0, 0.1, 1);
+            longest = longest.max(app.world().get::<Van>(van).unwrap().waited);
+        }
+        assert!(longest > 0.0, "the van waits for the car");
+        run_clock(&mut app, 8.0, 0.1, 300);
+        let d = (at_of(&app, van) - park).with_y(0.0).length();
+        assert!(d < 0.5, "once the car is by, the van goes on to its park ({d} m off)");
+    }
+
+    #[test]
+    fn a_car_standing_in_the_way_does_not_hold_the_van_for_ever() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 8.0, 0.1, 3);
+        let van = van_of(&mut app).expect("the van is made");
+        let (_, park, mid) = way_in(&PLOTS[cellar()], 0.0);
+        car(&mut app, mid, Vec3::ZERO, Motion::Guided);
+        run_clock(&mut app, 8.0, 0.1, 900);
+        let d = (at_of(&app, van) - park).with_y(0.0).length();
+        assert!(d < 0.5, "it creeps past the stopped car and gets to its park ({d} m off)");
+    }
+
+    #[test]
+    fn a_steady_stream_of_cars_still_gets_the_crew_to_work_that_morning() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 8.0, 0.1, 3);
+        assert!(van_of(&mut app).is_some(), "the van is made");
+        let (spawn, park, mid) = way_in(&PLOTS[cellar()], 0.0);
+        let dir = (park - spawn).normalize();
+        let side = Vec3::new(-dir.z, 0.0, dir.x);
+        for k in 0..10 {
+            car(&mut app, mid + side * (8.0 + 10.0 * k as f32), -side * 10.0, Motion::Guided);
+        }
+        run_clock(&mut app, 8.0, 0.1, 400);
+        let working = hands_now(&mut app).iter().filter(|h| h.stance == Stance::Working).count();
+        let wanted = app.world().resource::<Yard>().save.scene(&PLOTS[cellar()]).map_or(0, |s| s.workers.len());
+        assert!(working > 0 && working == wanted, "the crew are at work by ten ({working} of {wanted})");
+    }
+
+    #[test]
+    fn a_van_that_a_car_has_hit_is_left_to_its_crew_and_goes_another_day() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 8.0, 0.1, 400);
+        let van = van_of(&mut app).expect("the van is on the plot");
+        // A car has hit it: it turns Free, and nobody drives it any more.
+        app.world_mut().entity_mut(van).insert(Motion::Free);
+        let hit_at = at_of(&app, van);
+        run_clock(&mut app, 8.0, 0.1, 80);
+        assert_eq!(at_of(&app, van), hit_at, "a van that is hit is not driven on");
+        let hands = hands_now(&mut app);
+        assert!(!hands.is_empty(), "its crew are still here");
+        assert!(hands.iter().all(|h| matches!(h.stance, Stance::Walking | Stance::Working)), "they got out and go on with the work");
+        // Still the same day: no new van while this one is there.
+        assert_eq!(crew_count(&mut app).0, 1, "no new van the same day");
+        // Another day, out of sight, and the work is over: the wreck and its crew go.
+        app.world_mut().resource_mut::<Clock>().day += 1;
+        // Looking from well beyond the van, the way it faces: the wreck and the crew are all behind the viewer.
+        app.world_mut().insert_resource(View { eye: Vec3::new(hit_at.x, 1.7, hit_at.z + 30.0), forward: Vec3::Z });
+        run_clock(&mut app, 18.5, 0.1, 1200);
+        assert_eq!(crew_count(&mut app), (0, 0), "the wreck and its crew are gone out of sight");
+    }
+
+    #[test]
+    fn the_van_and_its_crew_are_gone_once_the_work_day_is_over() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 8.0, 0.1, 400);
+        assert_eq!(crew_count(&mut app).0, 1, "the van is on the plot in the morning");
+        run_clock(&mut app, 18.5, 0.1, 1200);
+        assert_eq!(crew_count(&mut app), (0, 0), "the van and its crew are gone after the work day");
     }
 
     #[test]
