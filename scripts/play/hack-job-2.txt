@@ -30,14 +30,16 @@ choose Quay Credit Bank alarm box: Alarm off
 solve
 reads 10 Done.
 shot 03-alarm-off
+# A clean hack is seen by nobody: no star comes after it, not even a few seconds on.
+wait 5
+nostars
 # The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
 wait 3
 tap escape
 wait 1
 walk 58.5 138.5 90
 tap e
-wait 2
-tap e
 won 60
+nostars
 shot 04-won
 state

@@ -28,6 +28,9 @@ choose Quay Credit Bank camera: Put on loop
 solve
 reads 10 Done.
 shot 05-on-loop
+# A clean hack is seen by nobody: no star comes after it.
+wait 5
+nostars
 # The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
 wait 3
 tap escape
@@ -35,5 +38,6 @@ wait 1
 walk 58.5 138.5 90
 tap e
 won 60
+nostars
 shot 06-won
 state

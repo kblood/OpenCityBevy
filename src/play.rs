@@ -3732,6 +3732,11 @@ fn act(
                 play.status(&w, cash);
             }
         }
+        // The player has no star now. Logged as `STARS now n`, next to the changes of the stars that the log already tells.
+        "nostars" => {
+            play.say(now, format!("STARS now {}", look.wanted.stars));
+            done = Some(look.wanted.stars == 0);
+        }
         "stars" => {
             // `SetStars` only ever adds some.
             let stars = number(1, 1.0) as u8;

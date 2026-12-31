@@ -100,8 +100,9 @@ a camera was looped: saves stay minimal). A plant is saved as "planted at place 
 ## Messages between crates
 
 - `oc-hacking` (rules) writes nothing; the plugin (feature `game`) reads `Pressed` and `AppOpened`.
-- Writes: `oc_contract::Alarm` (Siren, at the place), `oc_contract::Crime` (only for a crime that was really done: alarm off, door
-  opened), `oc_economy::wants::Witnessed` (a keeper's call), `oc_theft::wants::Traced` (a car's tracker).
+- Writes: `oc_contract::Alarm` (Siren, at the place: a traced hack on a door or alarm, or a diverted alarm), `oc_contract::Crime`
+  (only for a crime that is really done: a car's act, or a traced hack at a place; a clean hack at a place writes none, since nobody
+  sees what a phone does), `oc_economy::wants::Witnessed` (a keeper's call), `oc_theft::wants::Traced` (a car's tracker).
 - A loop is read by `oc-police` through the `Looped` resource: a camera on loop writes no `Pictured`.
 - Traffic: `oc-hacking` writes a `Override` request, which `oc-traffic` reads each frame (no change is made by `oc-hacking` itself).
 - Co-op (later): the state lives in messages and resources that can be sent: `Session`, `Looped`, `Planted`, `Owned`.
