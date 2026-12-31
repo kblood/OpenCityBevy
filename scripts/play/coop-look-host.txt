@@ -1,0 +1,31 @@
+# Playing together: two things to be seen alike on both machines, a dog on its lead and a burnt-out car. The host's half;
+# coop-look-guest.txt runs beside it, as coop-host.txt tells.
+title off
+guard
+tap backspace
+weather clear
+hour 13
+place 237 275 0
+wait 6
+friend seen 240
+told g-there 120
+
+animal dog 30
+wait 1
+say h-dog
+shot coop-look-host-01-dog
+told g-dog 60
+
+place 331 275 90
+wait 1
+say h-moved
+wait 3
+told g-car 60
+alight near
+say h-alight
+wait 50
+alight look
+wait 1
+shot coop-look-host-02-burnt-out
+say h-burnt
+told g-burnt 60

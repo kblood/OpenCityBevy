@@ -31,6 +31,9 @@ shot coop-walk-host-03-face-to-face
 steal parked
 wait 1
 say a-car
+told b-in 60
+wait 0.7
+shot coop-walk-host-door
 told b-rides 60
 friend rides 10
 say a3

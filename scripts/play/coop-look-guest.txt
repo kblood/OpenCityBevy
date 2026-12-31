@@ -1,0 +1,26 @@
+# Playing together: the guest's half, see coop-look-host.txt, which is started first.
+title off
+guard
+tap backspace
+friend seen 240
+place 237 278 0
+wait 3
+say g-there
+
+told h-dog 120
+friend beside 1.5
+wait 1
+animal dog 10
+wait 1
+shot coop-look-guest-01-dog
+say g-dog
+
+told h-moved 90
+wait 1
+friend beside 2
+say g-car
+told h-burnt 120
+alight look
+wait 1
+shot coop-look-guest-02-burnt-out
+say g-burnt

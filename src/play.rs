@@ -153,7 +153,8 @@
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `speaks seconds text` (a spoken line for the HUD, nobody says it aloud),
-//!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was),
+//!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was), `alight near` (the nearest
+//!   car within 30 m), `alight look` (turns to that car), `census label` (a line in the log: how many people live and how many cars there are),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
@@ -3262,14 +3263,36 @@ fn act(
             done = Some(true);
         }
         "alight" => {
-            if let Some(car) = seated.map(|s| s.car) {
+            // `alight near`: the nearest car round somebody on foot, and they turn to it; `alight look` only turns to it.
+            let near = |c: &&Wagon| c.at.distance(w.me.at) < 30.0;
+            let nearest = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            let nearest = nearest.filter(|_| matches!(word(1), "near" | "look"));
+            if let Some(c) = nearest {
+                play.look(&w, &mut hands, c.at);
+                println!("play: alight: the car at {:.1}", c.at);
+            }
+            let car = if word(1) == "near" { nearest.map(|c| c.id) } else { seated.map(|s| s.car) };
+            if let Some(car) = car.filter(|_| word(1) != "look") {
                 commands.queue(move |world: &mut bevy::prelude::World| {
                     if let Some(mut damage) = world.get_mut::<oc_vehicles::damage::Damage>(car) {
                         damage.ignite();
                     }
                 });
             }
-            done = Some(seated.is_some());
+            done = Some(if word(1) == "look" { nearest.is_some() } else { car.is_some() });
+        }
+        // `census label`: how many live here and how many cars there are, the friends' among them, for the log.
+        "census" => {
+            let living = w.people.iter().filter(|p| !p.dead).count();
+            let close = w.people.iter().filter(|p| !p.dead && p.at.distance(w.me.at) < 150.0).count();
+            let of = |owner: &str| look.owned.iter().filter(|(_, o)| o.0 == owner).count();
+            let (traffic, friends) = (of(oc_traffic::wants::TRAFFIC), of("net"));
+            println!(
+                "play: census {}: {living} living, {close} of them within 150 m; {} cars, {traffic} of traffic, {friends} of friends",
+                word(1),
+                look.owned.iter().count()
+            );
+            done = Some(true);
         }
         "size" => {
             let size = number(1, 2.0) as usize;
