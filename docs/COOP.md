@@ -61,6 +61,14 @@ binds there too. A play between two machines asks for the network with `--lan`. 
 
 `protocol.rs`, `seam.rs`, `Turf` and this page belong to everybody: change them only by adding, in a commit of its own, and say so.
 
+## Handing over
+
+Nothing that somebody can see goes away because of who was keeping it. When a player is moved far at once (more than 80 m in a frame:
+the hospital, a taxi ride) or leaves, the people and vehicles their game keeps go to the nearest other player who sees them, as they
+are. When a friend's connection is lost, each game keeps the mirrors it is the nearest to. What nobody sees goes. What was given
+away and is not heard of again within a few seconds goes too. Not handed over: the cast of a mission, a story's cars, and a car with
+the leaving player in it.
+
 ## The first version: what is left out on purpose
 
 - One mission list and one saved game: the host's. A guest brings nothing, and what they keep (their purse) is in the host's save. A
@@ -69,8 +77,5 @@ binds there too. A play between two machines asks for the network with `--lan`. 
   there; the only mode yet is `Free`.
 - Films are shown to the host only; a guest sees a line about it.
 - Rooms, boats, aircraft and horses come after streets, cars and weapons.
-- Known limit, and the first thing to do next: when a friend is moved a long way at once (back to life at the hospital, a taxi
-  ride), the people and vehicles their game was keeping near you vanish, even while you are looking at them. The plan: whoever still
-  sees them takes them over.
 - When seasons are switched on, the host's season must be sent to the guests, and with it the swell that boats feel.
 - Over the internet the host opens one UDP port in the router, or all use a network like Tailscale. No server of ours.

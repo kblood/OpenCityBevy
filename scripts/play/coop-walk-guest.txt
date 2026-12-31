@@ -1,6 +1,8 @@
 # Playing together, step by step, the guest's half: see coop-walk-host.txt, which is started first.
 title off
 guard
+# No officer who happens by takes anybody off in the middle of it.
+unseen
 tap backspace
 told a0 90
 friend beside 2

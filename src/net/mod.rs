@@ -285,7 +285,9 @@ fn show(
         friends.0.iter().map(player).collect()
     };
     let addresses = match state {
-        PartyState::Open if party.state != PartyState::Open && !ask.local => local_addresses(),
+        // A game that only this machine hears can still be joined from it.
+        PartyState::Open if ask.local => vec!["127.0.0.1".into()],
+        PartyState::Open if party.state != PartyState::Open => local_addresses(),
         PartyState::Open => party.addresses.clone(),
         _ => Vec::new(),
     };
