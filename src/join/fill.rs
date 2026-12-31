@@ -464,7 +464,7 @@ fn one_gets_from_the_street_to_every_place_of_a_mission() {
     let streets = Streets::read(&map.folder).unwrap();
     let [feet, wheels] = [0.34, 1.05].map(|radius| Reached::new(&map.full, radius, &map.roads));
     let (mut all, mut wrong) = (0, Vec::new());
-    for (id, mission) in Mission::read_all(&assets().join("missions")).unwrap() {
+    for (id, mission) in Mission::read_with_hacks(&assets().join("missions")).unwrap() {
         for (what, place, ground) in mission.places() {
             // Beyond the last street the ways are walked in `wilds.rs`, and through the water one swims.
             let Some(p) = place.at(&streets).filter(|p| p.abs().max_element() < 600.0 && sea::still(*p).is_none()) else { continue };
@@ -494,7 +494,7 @@ fn whatever_is_to_be_looked_at_can_be_seen() {
     let (world, streets) = (&map.full, Streets::read(&map.folder).unwrap());
     let feet = Reached::new(world, 0.34, &map.roads);
     let (mut all, mut wrong) = (0, Vec::new());
-    for (id, mission) in Mission::read_all(&assets().join("missions")).unwrap() {
+    for (id, mission) in Mission::read_with_hacks(&assets().join("missions")).unwrap() {
         for (n, goal) in mission.goals.iter().enumerate() {
             let What::Look { at, height, far, .. } = &goal.what else { continue };
             let spot = at.at(&streets).unwrap();
