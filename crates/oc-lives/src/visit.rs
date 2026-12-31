@@ -428,6 +428,11 @@ pub fn route(lives: &Lives, streets: &Streets, at: Vec2, dest: &Place) -> Option
     best.map(|(_, route)| route)
 }
 
+/// The seed a resident is drawn with when they are in the street: the same number has the same look, as the visitor's.
+pub fn look_seed(lives: &Lives, number: u32) -> u32 {
+    roll(lives.seed, number, salt::LOOK)
+}
+
 /// The nearest resident within `radius` whose walk or place `want` takes, at the day and hour.
 pub fn nearest_where(
     feed: &mut Residents,
@@ -437,10 +442,22 @@ pub fn nearest_where(
     hour: f32,
     want: impl Fn(&Where, &Lives) -> bool,
 ) -> Option<u32> {
+    nearest_where_n(feed, centre, radius, day, hour, |_, here, lives| want(here, lives))
+}
+
+/// As [`nearest_where`], and `want` is told the resident's number too.
+pub fn nearest_where_n(
+    feed: &mut Residents,
+    centre: Vec2,
+    radius: f32,
+    day: u32,
+    hour: f32,
+    want: impl Fn(u32, &Where, &Lives) -> bool,
+) -> Option<u32> {
     let numbers = feed.near.near_point(&feed.lives, &feed.shifts, centre, radius, day, hour);
     let (lives, shifts) = (&feed.lives, &feed.shifts);
     let now = |n: u32| where_is(lives, &lives.resident(n), day, hour_for(shifts, n, hour));
-    numbers.into_iter().filter(|n| want(&now(*n), lives)).min_by(|a, b| {
+    numbers.into_iter().filter(|n| want(*n, &now(*n), lives)).min_by(|a, b| {
         let at = |n: &u32| now(*n).at().distance(centre);
         at(a).total_cmp(&at(b))
     })

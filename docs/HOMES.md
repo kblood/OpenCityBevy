@@ -94,3 +94,23 @@ Frame time, `q.py --alone`, same script, alternating (p50 of the 5 s `fast` samp
 - street doors on: 3.89, 4.04, 3.14 ms; median 3.89 ms (averages 3.95, 4.11, 3.27)
 - `OPENCITY_NO_STREET_DOORS=1`: 4.28, 4.23, 3.11 ms; median 4.23 ms (averages 4.84, 4.32, 3.23)
 No cost from the doors shows here, but the spread between runs is as large as the difference.
+
+## Drawn residents, jump check and series (release build, 2026-12-31)
+
+Play: `scripts/play/home-doors.txt` on `lane-doors-play8` (pictures and log in `C:/Devstuff/GameDev/temp/lane-doors-play8/`). Binary: release build with the sit-to-stand change of the working tree at the time (see "not done" below for the change that was reverted afterwards).
+
+Fault 2, the search. `resident out|home` now takes only residents with a drawn figure: the figure's `Person.seed` equals `visit::look_seed` (the visitor's look seed). `out` also needs the home door within 25 m of the player and in front of the camera; the search is from the player's own position, not the last question asked. The watch (`resident watch out|in NAME`) uses the same filter and waits up to five minutes; each door had three tries.
+
+Result: no drawn resident came out of the Key Lime door (7:30) or left Gulfstar (17:30) in 30 minutes of watching. Drawn residents were seen only at a bench (x -263.9, z 101.5). So the picture series out and in is NOT captured. The check runs; the residents at these doors are simply not drawn in the window.
+
+Fault 3, drawn or abstract. The jump check logs each drawn resident who moves more than a walk allows between two frames (`3·dt + 0.3` m) while within 40 m of the player. It fires, and the play fails on it ("drawn resident jumps", allowed 0). Every jump found is on the same bench, all drawn residents of the bench in `Sit` or `Move`:
+- sit-down: 0.64 m, then the figure is in `Sit`
+- stand-up: 0.56-0.60 m, the figure is in `Move`
+
+Cause (`crates/oc-people/src/mind/life.rs` `sit`, and `crates/oc-people/src/plugin.rs` `sit`): the mind walks to `b.at + front·0.68` and the seat is set to `b.at + front·0.08`. `sit` moves `Body.at` to the seat when the figure sits, and back to the mind's walking spot when it stands; the difference is the 0.6 m snap. The jump is real, drawn and in sight, so it is a game bug. Not fixed: walking to the seat point makes two co-op tests fail (nobody reaches the bench spot), and removing only the stand-up snap leaves the second jump. Proper fix: glide `Body.at` to the seat over about 0.6 m at walking pace on sit and stand (Guided motion), with the mind's position kept in step.
+
+Knock: four knocks at Key Lime 17:30 (`pw-knock-answer-1..4`). No answer line in the log in any of them. The door is open in `pw-knock-answer-4` with nobody in the doorway. Not answered in this run.
+
+Co-op cap test: `two_players_150_m_apart_stay_under_the_cap` fails: 155 for a cap of 122 (+25% is 152). The cause is the rule that nobody is born in sight: `no_resident_appears_or_vanishes_in_sight` passes only with that rule, and with the older in-sight fill the cap passes. Not changed; the co-op owner has to choose.
+
+Not done: the picture series out and in (no drawn resident at these doors); the answered knock; the glide fix for the bench jump.

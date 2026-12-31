@@ -240,7 +240,7 @@ use oc_air::{
 };
 use oc_contract::*;
 use oc_hud::wants::{AtTitle, NewGame, PointAt};
-use oc_lives::{Residents, Where, visit, where_is};
+use oc_lives::{Lives, Residents, Where, visit, where_is};
 use oc_missions::{
     drive::{Driver, Feet as Pedals, Held as HeldBy, Pose},
     map::Map,
@@ -273,6 +273,8 @@ struct Man {
     seated: Option<Seated>,
     dead: bool,
     health: f32,
+    /// The seed the figure is drawn with: a resident in the street has their own look seed.
+    seed: u32,
 }
 #[derive(Clone)]
 struct Wagon {
@@ -499,6 +501,14 @@ impl World<'_> {
     }
 }
 
+/// Whether the home's door is within 25 m of the player and in front of the camera.
+fn near_door(lives: &Lives, place: u32, w: &World) -> bool {
+    let door = lives.place(place).door;
+    let to = door - w.at();
+    let facing = Vec2::new(w.view.forward.x, w.view.forward.z).normalize_or_zero();
+    to.length() <= 25.0 && to.normalize_or_zero().dot(facing) > 0.0
+}
+
 #[derive(Default)]
 struct Hands {
     keys: Vec<KeyCode>,
@@ -508,6 +518,49 @@ struct Hands {
     /// Buttons of a pad by their names in the settings file, and its left stick, y up.
     pad: Vec<&'static str>,
     stick: Vec2,
+}
+
+/// What the residents in the street do, as the game draws them: the drawn figure of each resident is found by their look seed.
+#[derive(Default)]
+struct Visitors {
+    /// The look seed of every resident who lives in the city, and their number.
+    numbers: Option<HashMap<u32, u32>>,
+    /// Where each drawn figure of a resident was last seen, and when.
+    last: HashMap<Entity, (Vec3, f64)>,
+    /// Drawn residents who moved farther in one frame than a walk allows, while in sight. Must stay 0.
+    jumps: u32,
+    /// `resident watch`: the door and the body, every frame, from the start of the watch.
+    watch: Vec<Sample>,
+    watch_at: f64,
+    inside_at: Option<f64>,
+    pictures: u32,
+}
+
+/// One frame of `resident watch`: the door's gate (0 shut, 1 open), the body's distance from the door, and
+/// whether the resident is inside.
+#[derive(Clone, Copy)]
+struct Sample {
+    gate: f32,
+    dist: f32,
+    inside: bool,
+}
+
+/// Whether a door went as it should. `out`: the gate shut, then open with the body at the threshold (within 1.2 m), and shut
+/// again once they are out on the pavement. `in`: the resident out on the pavement first, then the gate open at the threshold,
+/// and shut again behind them once they are inside.
+fn door_went(which: &str, samples: &[Sample]) -> (bool, String) {
+    let Some(p) = samples.iter().position(|s| s.gate > 0.3 && s.dist <= 1.2) else {
+        return (false, "the gate never opened with them at the threshold".into());
+    };
+    let shut_before = samples[..p].iter().any(|s| s.gate < 0.05);
+    let (fine, what) = match which {
+        "out" => (samples[p..].iter().any(|s| s.dist >= 2.0), samples[p..].iter().any(|s| s.gate < 0.05 && s.dist >= 1.2)),
+        _ => (samples[..p].iter().any(|s| s.dist >= 2.0 && !s.inside), samples[p..].iter().any(|s| s.inside && s.gate < 0.05)),
+    };
+    let ok = shut_before && fine && what;
+    let note =
+        format!("shut before {shut_before}, at the pavement {fine}, shut again {what}, body {:.2} m at the open gate", samples[p].dist);
+    (ok, note)
 }
 
 #[derive(Resource)]
@@ -620,6 +673,8 @@ pub(crate) struct Play {
     shakes: bool,
     done: bool,
     failed: Vec<String>,
+    /// The residents in the street as the picture draws them, and the watch of their doors.
+    vis: Visitors,
     /// The chained script being played: its mission, all its steps, how often it was tried, and how many steps had failed before it.
     chapter: (String, Vec<String>, u32, usize),
     /// The messages so far, with their times.
@@ -848,7 +903,13 @@ impl Play {
             },
         };
         if self.resident.is_none() {
-            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, oc_lives::near::hour_for(&r.shifts, number, hour))));
+            self.say(
+                w.clock.seconds,
+                format!(
+                    "play: {verb} #{number}: {}",
+                    visit::describe(&r.lives, number, day, oc_lives::near::hour_for(&r.shifts, number, hour))
+                ),
+            );
         }
         self.resident = Some(number);
         let lives = &r.lives;
@@ -884,10 +945,134 @@ impl Play {
         None
     }
 
+    /// `resident watch out|in NAME`: follows one drawn resident at their own door, a picture every half second, and judges the door
+    /// (see [`door_went`]). True when it is over.
+    fn resident_watch(
+        &mut self,
+        w: &World,
+        shared: &Mutex<Residents>,
+        doors: Option<&crate::join::doors::Doors>,
+        commands: &mut Commands,
+        image: Option<Handle<Image>>,
+        which: &str,
+        name: &str,
+        t: f32,
+    ) -> Option<bool> {
+        let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((_, day, hour)) = r.last else {
+            self.say(w.clock.seconds, "play: the street has not asked yet");
+            return Some(false);
+        };
+        let now = w.clock.seconds;
+        let number = match self.resident {
+            Some(n) => n,
+            None => {
+                let drawn: HashSet<u32> = w.people.iter().filter(|m| !m.dead).map(|m| m.seed).collect();
+                let want = |n: u32, here: &Where, lives: &oc_lives::Lives| {
+                    drawn.contains(&visit::look_seed(lives, n))
+                        && match (which, here) {
+                            ("out", Where::Walking { from, along, .. }) => {
+                                lives.place(*from).kind == oc_lives::Kind::Home && *along <= 2.5 && near_door(lives, *from, w)
+                            }
+                            ("in", Where::Walking { to, .. }) => lives.place(*to).kind == oc_lives::Kind::Home && near_door(lives, *to, w),
+                            _ => false,
+                        }
+                };
+                match visit::nearest_where_n(&mut r, w.at(), visit::RING, day, hour, want) {
+                    Some(n) => {
+                        self.vis.watch.clear();
+                        (self.vis.pictures, self.vis.inside_at, self.vis.watch_at) = (0, None, now);
+                        self.resident = Some(n);
+                        self.say(
+                            now,
+                            format!(
+                                "play: watch {which} #{n}: {}",
+                                visit::describe(&r.lives, n, day, oc_lives::near::hour_for(&r.shifts, n, hour))
+                            ),
+                        );
+                        n
+                    }
+                    None if t >= 300.0 => {
+                        self.say(now, format!("play: nobody to watch for `resident watch {which}` within the ring in five minutes"));
+                        return Some(false);
+                    }
+                    None => return None,
+                }
+            }
+        };
+        let lives = &r.lives;
+        let here = where_is(lives, &lives.resident(number), day, oc_lives::near::hour_for(&r.shifts, number, hour));
+        let home = lives.resident(number).home;
+        let door = lives.place(home).door;
+        let at = here.at();
+        let inside = matches!(here, Where::Inside { .. });
+        drop(r);
+        let gate = doors.and_then(|d| d.open_at(Vec3::new(door.x, 1.0, door.y))).unwrap_or(0.0);
+        let (dist, since) = (at.distance(door), now - self.vis.watch_at);
+        if inside && self.vis.inside_at.is_none() {
+            self.vis.inside_at = Some(now);
+        }
+        self.vis.watch.push(Sample { gate, dist, inside });
+        if since >= 0.5 * f64::from(self.vis.pictures) {
+            self.picture(commands, image.as_ref(), &format!("{name}-{:02}", self.vis.pictures));
+            self.vis.pictures += 1;
+        }
+        let gone = self.vis.inside_at.is_some_and(|i| now - i >= 6.0);
+        if !(gone || (which == "out" && dist >= 6.0) || since >= 40.0) {
+            return None;
+        }
+        let (ok, note) = door_went(which, &self.vis.watch);
+        self.say(
+            now,
+            format!(
+                "play: watch {which} #{number}: {} samples, {} pictures, {note}: {}",
+                self.vis.watch.len(),
+                self.vis.pictures,
+                if ok { "PASS" } else { "FAIL" }
+            ),
+        );
+        self.resident = None;
+        Some(ok)
+    }
+
+    /// A picture of the frame now, as `shot` takes it, under `name` in the output folder.
+    fn picture(&self, commands: &mut Commands, image: Option<&Handle<Image>>, name: &str) {
+        let Some(image) = image else { return };
+        self.pending.fetch_add(1, Ordering::SeqCst);
+        let (path, pending) = (self.dir.join(format!("{name}.png")), self.pending.clone());
+        commands.spawn(Screenshot::image(image.clone())).observe(move |shot: On<ScreenshotCaptured>| {
+            smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                if let Err(e) = written {
+                    println!("play: {e}");
+                }
+            });
+        });
+    }
+
+    /// Every drawn resident is checked each frame: moved no farther than a walk allows since the last frame, while in sight.
+    fn watch_motion(&mut self, people: &[Man], me: Vec2, now: f64, shared: Option<&Mutex<Residents>>) {
+        let Some(shared) = shared else { return };
+        if self.vis.numbers.is_none() {
+            let r = shared.lock().unwrap_or_else(|e| e.into_inner());
+            self.vis.numbers = Some(r.lives.residents().map(|n| (visit::look_seed(&r.lives, n), n)).collect());
+        }
+        for m in people.iter().filter(|m| !m.dead && m.seated.is_none()) {
+            let Some(number) = self.vis.numbers.as_ref().and_then(|n| n.get(&m.seed).copied()) else { continue };
+            let Some((was, then)) = self.vis.last.insert(m.id, (m.at, now)) else { continue };
+            let dt = now - then;
+            let moved = f64::from(Vec2::new(m.at.x - was.x, m.at.z - was.z).length());
+            let allowed = 3.0 * dt + 0.3;
+            if dt > 0.0 && dt < 1.0 && moved > allowed && flat(m.at).distance(me) <= 40.0 {
+                self.vis.jumps += 1;
+                self.say(now, format!("play: JUMP #{number} moved {moved:.2} m in {dt:.2} s, a walk allows {allowed:.2} m, at x {:.1} z {:.1}, doing {:?}, dead {}", m.at.x, m.at.z, m.act, m.dead));
+            }
+        }
+    }
+
     /// The `resident home`, `out` and `door` steps: see the notes at the `resident` verb. True when it is over.
     fn resident_stand(&mut self, w: &World, hands: &mut Hands, shared: &Mutex<Residents>, verb: &str, metres: f32, t: f32) -> Option<bool> {
         let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
-        let Some((centre, day, hour)) = r.last else {
+        let Some((_, day, hour)) = r.last else {
             self.say(w.clock.seconds, "play: the street has not asked yet");
             return Some(false);
         };
@@ -898,12 +1083,19 @@ impl Play {
                 return Some(false);
             }
             None => {
-                let want = |here: &Where, lives: &oc_lives::Lives| match (verb, here) {
-                    ("home", Where::Walking { to, .. }) => lives.place(*to).kind == oc_lives::Kind::Home,
-                    ("out", Where::Walking { from, along, .. }) => lives.place(*from).kind == oc_lives::Kind::Home && *along <= 2.5,
-                    _ => false,
+                // Only somebody drawn in the street, nearest the player; for `out`, a home whose door is in view and within 25 m.
+                let drawn: HashSet<u32> = w.people.iter().filter(|m| !m.dead).map(|m| m.seed).collect();
+                let want = |n: u32, here: &Where, lives: &oc_lives::Lives| {
+                    drawn.contains(&visit::look_seed(lives, n))
+                        && match (verb, here) {
+                            ("home", Where::Walking { to, .. }) => lives.place(*to).kind == oc_lives::Kind::Home,
+                            ("out", Where::Walking { from, along, .. }) => {
+                                lives.place(*from).kind == oc_lives::Kind::Home && *along <= 2.5 && near_door(lives, *from, w)
+                            }
+                            _ => false,
+                        }
                 };
-                match visit::nearest_where(&mut r, centre, visit::RING, day, hour, want) {
+                match visit::nearest_where_n(&mut r, w.at(), visit::RING, day, hour, want) {
                     Some(n) => n,
                     None if t >= 120.0 => {
                         self.say(w.clock.seconds, format!("play: nobody for `resident {verb}` within the ring in two minutes"));
@@ -914,7 +1106,13 @@ impl Play {
             }
         };
         if self.resident != Some(number) {
-            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, oc_lives::near::hour_for(&r.shifts, number, hour))));
+            self.say(
+                w.clock.seconds,
+                format!(
+                    "play: {verb} #{number}: {}",
+                    visit::describe(&r.lives, number, day, oc_lives::near::hour_for(&r.shifts, number, hour))
+                ),
+            );
         }
         self.resident = Some(number);
         let lives = &r.lives;
@@ -2057,6 +2255,7 @@ fn act(
             seated: seated.copied(),
             dead,
             health: health.map_or(0.0, |h| h.now),
+            seed: person.seed,
         };
         if player {
             (me, velocity) = (Some(man), body.velocity);
@@ -2138,6 +2337,7 @@ fn act(
 
     play.prowl.watch(&mut look.folk, me.at, now);
     play.range.watch(&people);
+    play.watch_motion(&people, flat(me.at), now, look.residents.as_deref().map(|s| &*s.0));
     play.told.watch(&mut look.tale, &look.goal, now);
     play.told.air(&mut look.tale, me.at, look.wanted.stars, now);
 
@@ -2305,6 +2505,10 @@ fn act(
             let arg = number(2, if word(1) == "find" { 0.0 } else { 30.0 });
             done = match look.residents.as_deref() {
                 None => Some(true),
+                Some(shared) if word(1) == "watch" => {
+                    let image = output.as_ref().and_then(|o| o.image.clone());
+                    play.resident_watch(&w, &shared.0, look.doors.as_deref(), &mut commands, image, word(2), word(3), t)
+                }
                 Some(shared) if matches!(word(1), "home" | "out" | "door") => {
                     play.resident_stand(&w, &mut hands, &shared.0, word(1), arg, t)
                 }
@@ -4371,6 +4575,9 @@ fn finish(play: &mut Play, send: &mut Send) {
     for f in &faults {
         println!("ENGINE FAULT {} times: {}", f.times, f.text);
     }
+    if play.vis.jumps > 0 {
+        play.failed.push(format!("{} drawn resident jumps", play.vis.jumps));
+    }
     let dead = play.officers.values().filter(|d| **d).count();
     println!(
         "play: {} steps failed {:?}, {} errors, {} officers seen, {dead} died, {} police cars, {:.0} s",
@@ -4690,6 +4897,7 @@ impl Plugin for PlayPlugin {
                 shakes: false,
                 done: false,
                 failed: Vec::new(),
+                vis: Visitors::default(),
                 chapter: Default::default(),
                 heard: Vec::new(),
                 fast: None,
