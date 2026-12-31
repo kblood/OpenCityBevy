@@ -4059,6 +4059,62 @@ fn act(
                 done = Some(ok);
             }
         }
+        "hazards" => {
+            // `hazards on|off`: the hazard lights of the car nearest the player (within 8 m), and whether its driver is out of it. `on`
+            // wants the lights on and the seat empty; `off` the lights out and the driver back in. Waits up to 60 s, and says what it saw.
+            let want_on = word(1) == "on";
+            let near = w
+                .cars
+                .iter()
+                .filter(|c| c.at.distance(w.me.at) < 8.0)
+                .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            match near {
+                None => done = (t > 60.0).then_some(false),
+                Some(c) => {
+                    let (lights, driver_in) = (c.vehicle.blinker, c.vehicle.seats[0].is_some());
+                    let ok = if want_on { lights == 2 && !driver_in } else { lights == 0 && driver_in };
+                    if ok || t > 60.0 {
+                        let verdict = if ok { "as expected" } else { "NOT as expected" };
+                        let driver = if driver_in { "in the car" } else { "out" };
+                        let line = format!("play: hazards {} at {t:.1} s: blinker {lights}, driver {driver}: {verdict}", word(1));
+                        println!("{line}");
+                        record(&line);
+                        done = Some(ok);
+                    }
+                }
+            }
+        }
+        "signal" => {
+            // `signal ns|ew green|red [x z]`: the lamps of the crossing nearest x, z (152.24, 252.68 by default), as traffic set them.
+            // North and south are the z approaches, east and west the x ones. Waits up to 120 s; the line says what the lamps showed.
+            let (axis, want) = (word(1), word(2));
+            let at = Vec2::new(number(3, 152.24), number(4, 252.68));
+            let pair = if axis == "ns" { [2, 3] } else { [0, 1] };
+            let crossing = look.lights.junctions.iter().min_by(|a, b| a.at.distance(at).total_cmp(&b.at.distance(at)));
+            match crossing {
+                None => {
+                    record("play: signal: no crossing with lights near the place");
+                    done = Some(false);
+                }
+                Some(j) => {
+                    let shown = pair.map(|i| j.lamps[i]);
+                    let ok = shown.iter().all(|&l| match want {
+                        "green" => l == oc_traffic::wants::Lamp::Green,
+                        _ => l == oc_traffic::wants::Lamp::Red,
+                    });
+                    if ok || t > 120.0 {
+                        let verdict = if ok { "as expected" } else { "NOT as expected" };
+                        let line = format!(
+                            "play: signal {axis} {want} at {:.2}, {:.2}: {:?} {:?} at {t:.1} s: {verdict}",
+                            j.at.x, j.at.y, shown[0], shown[1]
+                        );
+                        println!("{line}");
+                        record(&line);
+                        done = Some(ok);
+                    }
+                }
+            }
+        }
         "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);

@@ -226,8 +226,6 @@ impl Plugin for HackingGlue {
                     nearby.run_if(resource_exists::<Rooms>).before(oc_hacking::plugin::serve),
                     // The hack's message is read in the frame it is written: `nearby` drops the installation once the phone is shut.
                     landed.after(oc_hacking::plugin::announce),
-
-
                     effects.after(landed),
                     lamps_out.after(effects),
                     blocks_out.after(lamps_out),
@@ -865,6 +863,7 @@ mod tests {
         waits: Vec<WaitThere>,
         holds: Vec<SignalHold>,
         sounds: Vec<PlaySound>,
+        stops: usize,
     }
 
     fn tally(
@@ -873,11 +872,38 @@ mod tests {
         mut waits: MessageReader<WaitThere>,
         mut holds: MessageReader<SignalHold>,
         mut sounds: MessageReader<PlaySound>,
+        mut stops: MessageReader<CarStopped>,
     ) {
         seen.panels.extend(panels.read().copied());
         seen.waits.extend(waits.read().copied());
         seen.holds.extend(holds.read().copied());
         seen.sounds.extend(sounds.read().cloned());
+        seen.stops += stops.read().count();
+    }
+
+    /// Plays a connection out the way the player does: the arrow the puzzle asks for, one a frame, until the connection ends.
+    fn press_out(app: &mut App) {
+        let mut frames = 0;
+        while app.world().resource::<oc_hacking::plugin::Hacks>().session.is_some() {
+            frames += 1;
+            assert!(frames < 3000, "the connection ends");
+            let arrow = {
+                let hacks = app.world().resource::<oc_hacking::plugin::Hacks>();
+                hacks.session.as_ref().and_then(|s| s.puzzle()).and_then(|p| p.next())
+            };
+            let just = arrow
+                .map(|a| match a {
+                    oc_hacking::puzzle::Arrow::Up => oc_contract::Action::Up,
+                    oc_hacking::puzzle::Arrow::Down => oc_contract::Action::Down,
+                    oc_hacking::puzzle::Arrow::Left => oc_contract::Action::Left,
+                    oc_hacking::puzzle::Arrow::Right => oc_contract::Action::Right,
+                })
+                .into_iter()
+                .collect();
+            app.world_mut().resource_mut::<oc_contract::Pressed>().just = just;
+            app.update();
+            app.world_mut().resource_mut::<oc_contract::Pressed>().just.clear();
+        }
     }
 
     fn hack(app: &mut App, target: u32, kind: Kind, act: Act) {
@@ -1048,37 +1074,40 @@ mod tests {
         let target = Target::new(SIGNALS, Kind::Signal, 2, None, [1.0, 2.0]);
         let session = oc_hacking::session::Session::new(target, Act::GreenFor(HackAxis::NorthSouth), 7).expect("a session for this gear");
         app.world_mut().resource_mut::<oc_hacking::plugin::Hacks>().session = Some(session);
-        // The player presses the arrow the puzzle asks for, one a frame, until the connection ends.
-        let mut frames = 0;
-        while app.world().resource::<oc_hacking::plugin::Hacks>().session.is_some() {
-            frames += 1;
-            assert!(frames < 3000, "the connection ends");
-            let arrow = {
-                let hacks = app.world().resource::<oc_hacking::plugin::Hacks>();
-                hacks.session.as_ref().and_then(|s| s.puzzle()).and_then(|p| p.next())
-            };
-            let just = arrow
-                .map(|a| match a {
-                    oc_hacking::puzzle::Arrow::Up => oc_contract::Action::Up,
-                    oc_hacking::puzzle::Arrow::Down => oc_contract::Action::Down,
-                    oc_hacking::puzzle::Arrow::Left => oc_contract::Action::Left,
-                    oc_hacking::puzzle::Arrow::Right => oc_contract::Action::Right,
-                })
-                .into_iter()
-                .collect();
-            app.world_mut().resource_mut::<oc_contract::Pressed>().just = just;
-            app.update();
-            app.world_mut().resource_mut::<oc_contract::Pressed>().just.clear();
-        }
+        press_out(&mut app);
         // The connection ended in the frame it was carried out: the crossing is held then, not a frame later.
         assert_eq!(app.world().resource::<Seen>().holds.len(), 1, "the crossing is held in the frame the hack goes in");
         app.update();
         assert_eq!(app.world().resource::<Seen>().holds.len(), 1, "and it is still one hold a frame later");
     }
 
+    /// The same hand-off for a car on the road: its stop is carried out in the frame the connection ends, so the car's hazards go on
+    /// in that frame, with its driver out of it.
+    #[test]
+    fn a_finished_car_stop_on_the_road_puts_its_hazards_on_in_its_own_frame() {
+        let mut app = real_app();
+        let driver = app.world_mut().spawn((Body::default(), Walk::default())).id();
+        let car = app
+            .world_mut()
+            .spawn((
+                Body { at: Vec3::new(1.0, 0.0, 2.0), ..default() },
+                Motion::Guided,
+                Vehicle { keeper: Keeper::Civilian, model: "mote_hatch".into(), seats: [Some(driver), None, None, None], ..default() },
+            ))
+            .id();
+        app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
+        app.world_mut().spawn((Player, Body { at: Vec3::new(1.0, 0.0, 2.0), ..default() }, oc_contract::Act::Move));
+        let id = CARS.wrapping_add(car.index().index().wrapping_mul(8)).wrapping_add(STOP);
+        let target = Target::new(id, Kind::CarStop, 3, None, [1.0, 2.0]);
+        let session = oc_hacking::session::Session::new(target, Act::Stop, 7).expect("a session for this gear");
+        app.world_mut().resource_mut::<oc_hacking::plugin::Hacks>().session = Some(session);
+        press_out(&mut app);
+        assert_eq!(app.world().resource::<Seen>().stops, 1, "the car is stopped in the frame the hack goes in");
+        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, HAZARDS, "and its hazards are on in that frame");
+    }
+
     #[test]
     fn a_hack_on_a_car_that_is_no_longer_there_does_nothing() {
-
         let mut app = glue();
         hack(&mut app, CARS + 40, Kind::ParkedCar, Act::Unlock);
         assert!(app.world().resource::<Seen>().panels.is_empty());
