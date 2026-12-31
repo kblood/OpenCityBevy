@@ -12,7 +12,7 @@ use crate::{
 };
 use glam::Vec2;
 use oc_people::{population::Visitor, streets::Streets};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The town a point is in: 0 Port Wren, 1 Larkhaven.
 pub fn town_at(p: Vec2) -> usize {
@@ -105,19 +105,19 @@ pub struct Residents {
     /// Debug: no resident comes into the street while this is set (the costs runs with and without them).
     pub off: bool,
     /// Newcomers on their way: by number, the trip is under way from `start` for `hours` (see [`Arrival`]).
-    arrival: HashMap<u32, Arrival>,
+    arrival: BTreeMap<u32, Arrival>,
     /// The pavement nodes of a town that are 40-90 m on foot from a door's node, by town and node: worked out once.
-    birth_nodes: HashMap<(usize, usize), Vec<usize>>,
+    birth_nodes: BTreeMap<(usize, usize), Vec<usize>>,
     /// Residents the player has been near: their days are theirs for good.
     met: HashSet<u32>,
     /// The hour of the last door event seen; with none for 45 seconds, the next new person is one.
     last_event: Option<f32>,
     /// Residents whose day has been moved, by hours: picked once, when they were due out of a door near the player.
-    pub shifts: HashMap<u32, f32>,
+    pub shifts: BTreeMap<u32, f32>,
     /// The homes without a known entrance whose door somebody sees now, by place. Set by the game each frame; none by default.
     pub watched: HashSet<u32>,
     /// Residents held at their door while it is watched, by the hour their walk stands at.
-    held: HashMap<u32, f32>,
+    held: BTreeMap<u32, f32>,
 }
 
 impl Residents {
@@ -128,13 +128,13 @@ impl Residents {
             doors: HashMap::new(),
             last: None,
             off: false,
-            shifts: HashMap::new(),
-            arrival: HashMap::new(),
-            birth_nodes: HashMap::new(),
+            shifts: BTreeMap::new(),
+            arrival: BTreeMap::new(),
+            birth_nodes: BTreeMap::new(),
             met: HashSet::new(),
             last_event: None,
             watched: HashSet::new(),
-            held: HashMap::new(),
+            held: BTreeMap::new(),
         }
     }
 
@@ -419,4 +419,22 @@ pub fn describe(lives: &Lives, number: u32, day: u32, hour: f32) -> String {
         "#{number} {} ({:?}, {}): at x {:.1} z {:.1}, {now}, door x {:.1} z {:.1}; home {home}; job {job}",
         r.name, r.group, r.age, at.x, at.y, door.x, door.y
     )
+}
+
+#[cfg(test)]
+mod order {
+    use super::*;
+
+    /// Several arrivals under way at the same hour come out by number, whatever order they were put in: the crowd takes its newcomers
+    /// from the front of this list, so an order that changes between two runs would bring different people in.
+    #[test]
+    fn arrivals_come_out_by_number() {
+        let Some((mut feed, _streets)) = crate::tests::fresh_feed() else { return };
+        let arrival = |start: f32| Arrival { start, hours: 1.0, birth: Vec2::ZERO, route: Vec::new(), door: (Vec2::ZERO, Vec2::X), yard: Vec::new(), place: 0 };
+        for n in [907, 12, 455, 3, 288, 61] {
+            feed.arrival.insert(n, arrival(10.0));
+        }
+        let got: Vec<u32> = feed.arrivals(10.5, &HashSet::new()).into_iter().map(|v| v.number).collect();
+        assert_eq!(got, vec![3, 12, 61, 288, 455, 907]);
+    }
 }

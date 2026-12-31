@@ -539,7 +539,7 @@ fn larkhaven_houses_stand_where_their_boxes_are() {
 }
 
 /// A feed of its own, with the city of both towns: the feed keeps state, so each test has one.
-fn fresh_feed() -> Option<(crate::Residents, oc_people::streets::Streets)> {
+pub(crate) fn fresh_feed() -> Option<(crate::Residents, oc_people::streets::Streets)> {
     let pw = export_folder();
     let lh = root().join("towns/larkhaven");
     if !pw.join("graph.json").is_file() || !lh.join("graph.json").is_file() {

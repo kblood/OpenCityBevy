@@ -7,7 +7,7 @@ use crate::{
     world::Lives,
 };
 use glam::Vec2;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// Grid cell size, metres.
 const CELL: f32 = 50.0;
@@ -31,7 +31,7 @@ pub struct Near {
 }
 
 /// The hour a resident's own day is at, when the city's hour is `hour`: their day may have been moved by a shift.
-pub fn hour_for(shifts: &HashMap<u32, f32>, n: u32, hour: f32) -> f32 {
+pub fn hour_for(shifts: &BTreeMap<u32, f32>, n: u32, hour: f32) -> f32 {
     (hour - shifts.get(&n).copied().unwrap_or(0.0)).rem_euclid(24.0)
 }
 
@@ -62,7 +62,7 @@ impl Near {
     /// The residents out of doors within `radius` metres of the place's door at that day and hour, by number, with no shifts.
     pub fn near(&mut self, lives: &Lives, place: u32, radius: f32, day: u32, hour: f32) -> Vec<u32> {
         let door = lives.place(place).door;
-        self.near_point(lives, &HashMap::new(), door, radius, day, hour)
+        self.near_point(lives, &BTreeMap::new(), door, radius, day, hour)
     }
 
     /// Forget the grid, so the next question is asked of everybody again: a day has been shifted.
@@ -71,7 +71,7 @@ impl Near {
     }
 
     /// The residents out of doors within `radius` metres of `point` at that day and hour, by number. `shifts` moves a resident's day.
-    pub fn near_point(&mut self, lives: &Lives, shifts: &HashMap<u32, f32>, point: Vec2, radius: f32, day: u32, hour: f32) -> Vec<u32> {
+    pub fn near_point(&mut self, lives: &Lives, shifts: &BTreeMap<u32, f32>, point: Vec2, radius: f32, day: u32, hour: f32) -> Vec<u32> {
         let minute = (hour.rem_euclid(24.0) * 60.0).floor() as u32;
         let stale = self.grid.as_ref().is_none_or(|g| g.day != day || g.minute != minute);
         if stale {
