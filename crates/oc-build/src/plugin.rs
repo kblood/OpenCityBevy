@@ -140,10 +140,13 @@ pub fn nearest(here: Vec2, reach: f32) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-/// A box of the plot frame, in the world, for the boxes of the game.
+/// A box of the plot frame, in the world, for the boxes of the game. The floors and the treads of the stairs are solid too: the
+/// game's ground is the top of a solid box, so a tread that is not solid is not a step. A tread is a step the player can climb
+/// (see `STEP_UP`), so it does not stop the walk; the floors hold the people up on the storeys.
 pub fn block(plot: &Plot, part: &Part) -> wants::Block {
     let b = frame::placed(plot, part);
-    wants::Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: part.colour, solid: part.role.blocks() }
+    let solid = part.role.blocks() || matches!(part.role, crate::shape::Role::Slab | crate::shape::Role::Stair);
+    wants::Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: part.colour, solid }
 }
 
 /// Sends the signs once, with the boxes of the plots that have them.
@@ -1295,6 +1298,30 @@ mod tests {
         let dir = (park - spawn).normalize();
         let side = Vec3::new(-dir.z, 0.0, dir.x);
         (spawn, park, spawn.lerp(park, 0.4) + side * aside)
+    }
+
+    /// The walk up the first flight is up the solid treads: the game's ground under each tread is the tread's top, so the player
+    /// rises a tread at a time (a tread that is not solid was no step at all, and the player walked the flight at ground level).
+    #[test]
+    fn the_stair_treads_are_the_ground_the_player_climbs() {
+        let plot = PLOTS[cellar()];
+        let s = crate::shape::shape(&plot, &Build { floors: 1, ..candidate() });
+        let boxes: Vec<oc_city::collide::Obb> = s
+            .parts()
+            .map(|p| block(&plot, p))
+            .filter(|b| b.solid)
+            .map(|b| {
+                oc_city::collide::Obb::new(Vec3::from_array(b.centre), Vec3::from_array(b.size), b.yaw, 0.0, oc_city::collide::Kind::Solid)
+            })
+            .collect();
+        let world = oc_city::collide::World::from_boxes(boxes);
+        let treads: Vec<&crate::shape::Part> = s.parts().filter(|p| p.role == crate::shape::Role::Stair).collect();
+        assert_eq!(treads.len(), crate::shape::STEPS, "one flight of treads");
+        for part in treads {
+            let c = Vec3::from_array(frame::placed(&plot, part).centre);
+            let g = world.ground(Vec2::new(c.x, c.z), part.max[1] + 0.3, 0.0);
+            assert!((g - part.max[1]).abs() < 1e-3, "the tread at {c:?} stands at {g} m, not {} m", part.max[1]);
+        }
     }
 
     /// The plots whose van has no straight way in from out of sight. At `works-road` every way in is blocked by a solid 7.85 m off the
