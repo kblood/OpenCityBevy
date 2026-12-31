@@ -4,7 +4,7 @@
 
 use crate::join::rob::{clear, seen};
 use bevy::prelude::*;
-use oc_contract::{Body, Town, View};
+use oc_contract::{Body, Phase, Town, View};
 use oc_lives::{Lives, Residents, visit};
 use oc_net::puppets::Puppet;
 use oc_people::{
@@ -47,15 +47,17 @@ impl oc_people::population::Feed for Feed {
 impl Plugin for LivesPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Folder(self.assets.clone()));
-        app.add_systems(Update, attach);
-        app.add_systems(Update, ask);
-        app.add_systems(Update, watch);
+        // The residents' shared lock is not seen by Bevy, so these order themselves against `Think`, which asks the same residents:
+        // attach sets the feed, watch writes the watched homes (street, in doors.rs, is put after watch before Think as well).
+        app.add_systems(Update, (attach, watch).chain().before(Phase::Think));
+        // The debug key reads the residents after everything else has answered this frame.
+        app.add_systems(Update, ask.in_set(Phase::Show));
     }
 }
 
 /// Each frame: the homes without a known entrance whose door somebody sees now, for the residents to wait on. The player's picture is
 /// as it is everywhere; a friend's body counts as looking every way from its eyes within 110 m, with a clear line.
-fn watch(shared: Option<Res<Shared>>, town: Option<Res<Town>>, view: Option<Res<View>>, friends: Query<&Body, With<Puppet>>) {
+pub(crate) fn watch(shared: Option<Res<Shared>>, town: Option<Res<Town>>, view: Option<Res<View>>, friends: Query<&Body, With<Puppet>>) {
     let (Some(shared), Some(town), Some(view)) = (shared, town, view) else { return };
     let eyes: Vec<Vec3> = friends.iter().map(|b| b.at + Vec3::Y * 1.6).collect();
     let mut residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -90,7 +92,7 @@ pub(crate) fn watched_doors(
 }
 
 /// Once the people are in the game, the residents come with them. Runs once.
-fn attach(
+pub(crate) fn attach(
     mut done: Local<bool>,
     folder: Res<Folder>,
     people: Option<ResMut<People>>,

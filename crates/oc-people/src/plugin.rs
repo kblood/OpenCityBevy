@@ -62,7 +62,7 @@ impl Plugin for PeoplePlugin {
         let ready = resource_exists::<Town>.and_then(ready);
         app.add_systems(Update, ((treat, hear).chain().run_if(ready), pick_up).chain().in_set(Phase::React));
         app.add_message::<Saving>().add_message::<Restored>();
-        app.add_systems(Update, lives_saves);
+        app.add_systems(Update, lives_saves.in_set(Phase::React));
     }
 }
 

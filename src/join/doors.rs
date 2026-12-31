@@ -35,7 +35,10 @@ impl Plugin for DoorsJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Doors>()
             .add_systems(Update, swing.in_set(Between::Answer).after(super::rooms::solids).run_if(resource_exists::<Town>))
-            .add_systems(Update, (street, knock).run_if(resource_exists::<Shared>));
+            // The street doors join the doors once the residents are in: after the lives' attach and watch (both before Think, which asks
+            // the same residents), and before Think, so that `swing` (Answer) and `knock` (Think) see them.
+            .add_systems(Update, street.after(crate::lives::watch).before(Phase::Think).run_if(resource_exists::<Shared>))
+            .add_systems(Update, knock.in_set(Phase::Think).run_if(resource_exists::<Shared>));
     }
 }
 /// Hangs them in the picture.
