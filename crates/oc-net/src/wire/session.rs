@@ -20,21 +20,26 @@ fn another_version(host: &str, yours: &str) -> String {
     format!("Not the same version of OpenCity. The host has {host}; you have {yours}. Both must have the same.")
 }
 
-/// All that a host knows of another game is the protocol it speaks. Protocol 1 was spoken up to 0.5.86.
+/// All that a host knows of another game is the protocol it speaks. Protocol 1 was spoken up to 0.5.86, 2 by 0.5.87 only.
 fn older_or_newer(theirs: u32, ours: u32) -> &'static str {
     match theirs {
         1 => "0.5.86 or earlier",
+        2 => "0.5.87",
         t if t < ours => "an older one",
         _ => "a newer one",
     }
 }
 
-/// A host of 0.5.86 or earlier speaks of protocols; say it as the newer ones do.
+/// A host of 0.5.86 or earlier speaks of protocols, and one before this game cannot know its version: the guest, who does, says it.
 fn plainly(why: String, game: &str) -> String {
-    if game.is_empty() || !why.contains("theirs speaks protocol 1,") {
+    if game.is_empty() {
         return why;
     }
-    format!("Not the same version of OpenCity. The host has 0.5.86 or earlier; you have {game}. Both must have the same.")
+    if why.contains("theirs speaks protocol 1,") {
+        return format!("Not the same version of OpenCity. The host has 0.5.86 or earlier; you have {game}. Both must have the same.");
+    }
+    let yours = format!("you have {game}.");
+    why.replace("you have a newer one.", &yours).replace("you have an older one.", &yours)
 }
 
 const EVERY: f64 = 0.5;
@@ -590,5 +595,16 @@ mod tests {
         let shown = plainly(old.into(), "0.5.87");
         assert!(shown.contains("The host has 0.5.86 or earlier; you have 0.5.87."), "{shown}");
         assert_eq!(plainly("The game is full.".into(), "0.5.87"), "The game is full.");
+    }
+
+    /// Both ways between 0.5.87, which speaks protocol 2, and the next: the guest reads both versions.
+    #[test]
+    fn a_guest_reads_both_versions_whichever_is_older() {
+        // A host of 0.5.87 refuses a newer guest in these words; the guest puts its own version in.
+        let shown = plainly(another_version("0.5.87", "a newer one"), "0.5.88");
+        assert!(shown.contains("The host has 0.5.87; you have 0.5.88."), "{shown}");
+        // A newer host knows protocol 2 by name, and a guest of 0.5.87 shows the sentence as it comes.
+        let shown = another_version("0.5.88", older_or_newer(2, 3));
+        assert!(shown.contains("The host has 0.5.88; you have 0.5.87."), "{shown}");
     }
 }
