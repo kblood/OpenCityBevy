@@ -2295,7 +2295,15 @@ fn act(
                 shown += usize::from(inside);
                 println!(
                     "play: crew {} plot {} stance {:?} at {:.2} {:.2} {:.2} in picture {} day {} hour {:.2}",
-                    hand.index, hand.plot, hand.stance, at.translation.x, at.translation.y, at.translation.z, inside, look.clock.day, look.clock.hour
+                    hand.index,
+                    hand.plot,
+                    hand.stance,
+                    at.translation.x,
+                    at.translation.y,
+                    at.translation.z,
+                    inside,
+                    look.clock.day,
+                    look.clock.hour
                 );
             }
             println!("play: crew {total} on the plot, {shown} in the picture (need {need})");
