@@ -320,10 +320,23 @@ const WARM: u32 = 0xffd9a0;
 /// Where people reach the beach, and where the promenade meets the street.
 const BEACH_GATE: Vec2 = Vec2::new(604.0, -205.0);
 
-/// The beach's share of the usual crowd, from the season (`oc_sky::season::beach_share`: summer 1). From these shares on, the towels
-/// and the parasols are out, the lifeguard and the volleyball game are on, and bathers go into the water; under [`TOWELS_FROM`]
-/// the walkers wear their own clothes.
-pub const TOWELS_FROM: f32 = 0.2;
+/// The beach's season, as the places see it (`oc_sky::season`): the share of the usual towels, parasols, games and bathers, the share
+/// of the usual walkers, and whether the walkers wear their own clothes. The usual beach is all 1 and light clothes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shore {
+    pub towels: f32,
+    pub walkers: f32,
+    pub plain: bool,
+}
+impl Default for Shore {
+    fn default() -> Shore {
+        Shore { towels: 1.0, walkers: 1.0, plain: false }
+    }
+}
+
+/// From these shares on: the towels and the parasols are out from spring to summer only, the lifeguard and the volleyball game
+/// are on, and bathers go into the water in summer only.
+pub const TOWELS_FROM: f32 = 0.5;
 pub const GAME_FROM: f32 = 0.5;
 pub const WATER_FROM: f32 = 1.0;
 /// The key of the beach's stable choices, so they are not those of another place.
@@ -331,26 +344,26 @@ const BEACH_KEY: u64 = 0x6265_6163;
 
 /// The spots of a place that the season lets be used, in order. The beach thins its towels and walkers by a stable choice per spot
 /// and day, and takes its game and lifeguard all or none; every other place keeps all of its spots at any share.
-pub fn slots(venue: &Venue, day: u32, share: f32) -> Vec<usize> {
+pub fn slots(venue: &Venue, day: u32, shore: Shore) -> Vec<usize> {
     let beach = venue.id == "beach";
-    venue.spots.iter().enumerate().filter(|(s, spot)| !beach || used_on_beach(*s, spot, day, share)).map(|(s, _)| s).collect()
+    venue.spots.iter().enumerate().filter(|(s, spot)| !beach || used_on_beach(*s, spot, day, shore)).map(|(s, _)| s).collect()
 }
 
-fn used_on_beach(s: usize, spot: &Spot, day: u32, share: f32) -> bool {
+fn used_on_beach(s: usize, spot: &Spot, day: u32, shore: Shore) -> bool {
     let pick = || hours::share(&[day as u64, BEACH_KEY, s as u64]);
     match spot.does {
-        Does::Lie | Does::Low { .. } => share >= TOWELS_FROM && pick() < share,
-        Does::Jog { .. } | Does::Talk => pick() < share,
-        Does::Swim | Does::Wade { .. } => share >= WATER_FROM && pick() < share,
-        Does::Volley(_) | Does::Guard => share >= GAME_FROM,
+        Does::Lie | Does::Low { .. } => shore.towels >= TOWELS_FROM && pick() < shore.towels,
+        Does::Jog { .. } | Does::Talk => pick() < shore.walkers,
+        Does::Swim | Does::Wade { .. } => shore.towels >= WATER_FROM && pick() < shore.towels,
+        Does::Volley(_) | Does::Guard => shore.towels >= GAME_FROM,
         _ => true,
     }
 }
 
-/// What a spot's people wear: on the beach in winter (under [`TOWELS_FROM`]) the walkers wear their own clothes, not the light ones.
-pub fn dressed(venue: &Venue, spot: &Spot, share: f32) -> Wear {
+/// What a spot's people wear: on the beach in autumn and winter the walkers wear their own clothes, not the light ones.
+pub fn dressed(venue: &Venue, spot: &Spot, shore: Shore) -> Wear {
     match spot.does {
-        Does::Jog { .. } | Does::Talk if venue.id == "beach" && share < TOWELS_FROM => Wear::Own,
+        Does::Jog { .. } | Does::Talk if venue.id == "beach" && shore.plain => Wear::Own,
         _ => spot.wear,
     }
 }

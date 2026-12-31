@@ -26,9 +26,13 @@ fn season_beach(
     settings: Res<oc_hud::settings::Settings>,
     mut beach: ResMut<oc_citylife::plugin::BeachSeason>,
 ) {
-    let share = oc_sky::season::beach_share(on.0, clock.day, settings.season);
-    if beach.0 != share {
-        beach.0 = share;
+    let shore = oc_citylife::places::Shore {
+        towels: oc_sky::season::beach_share(on.0, clock.day, settings.season),
+        walkers: oc_sky::season::walkers_share(on.0, clock.day, settings.season),
+        plain: oc_sky::season::plain_walkers(on.0, clock.day, settings.season),
+    };
+    if beach.0 != shore {
+        beach.0 = shore;
     }
 }
 
@@ -74,7 +78,7 @@ impl Plugin for SystemsPlugin {
         let on = early();
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
-            .insert_resource(oc_citylife::plugin::BeachSeason(1.0))
+            .insert_resource(oc_citylife::plugin::BeachSeason::default())
             .add_systems(Update, (season_lock, season_swell, season_beach, picture_start));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {

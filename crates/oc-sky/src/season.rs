@@ -107,6 +107,23 @@ pub fn beach_share(on: bool, day: u32, lock: usize) -> f32 {
     }
 }
 
+/// The share of the usual walkers on the beach in a season: a cold beach still has some life. Off, 1.
+pub fn walkers_share(on: bool, day: u32, lock: usize) -> f32 {
+    if !on {
+        return 1.0;
+    }
+    match season_now(day, lock) {
+        Season::Spring | Season::Autumn => 0.6,
+        Season::Summer => 1.0,
+        Season::Winter => 0.35,
+    }
+}
+
+/// Whether the beach walkers wear their own clothes, not the light ones: in autumn and winter. Off, no.
+pub fn plain_walkers(on: bool, day: u32, lock: usize) -> bool {
+    on && matches!(season_now(day, lock), Season::Autumn | Season::Winter)
+}
+
 /// How a season dresses the trees and the grass, as the shader has it: a tint to multiply the colour by, and how much of it
 /// applies in the fourth number (0 is none, and the picture is today's). Leaves are the crowns of trees; palms are never tinted.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -380,5 +397,18 @@ mod tests {
         assert!(beach_share(true, spring, 0) < 1.0 && beach_share(true, spring, 0) > beach_share(true, autumn, 0));
         assert!(beach_share(true, autumn, 0) > beach_share(true, winter, 0), "fewer in winter than autumn");
         assert!(beach_share(true, winter, 0) > 0.0, "a few in winter, not none");
+    }
+
+    /// The walkers keep the beach alive in a cold season: 0.6 in spring and autumn, 0.35 in winter, all in summer and off.
+    #[test]
+    fn the_walkers_stay_on_a_cold_beach_in_their_own_clothes() {
+        let (spring, summer, autumn, winter) = (0, SEASON_DAYS, 2 * SEASON_DAYS, 3 * SEASON_DAYS);
+        assert_eq!(walkers_share(false, winter, 0), 1.0);
+        assert_eq!(walkers_share(true, summer, 0), 1.0);
+        assert_eq!(walkers_share(true, spring, 0), 0.6);
+        assert_eq!(walkers_share(true, autumn, 0), 0.6);
+        assert_eq!(walkers_share(true, winter, 0), 0.35);
+        assert!(!plain_walkers(false, autumn, 0) && !plain_walkers(true, spring, 0) && !plain_walkers(true, summer, 0));
+        assert!(plain_walkers(true, autumn, 0) && plain_walkers(true, winter, 0), "own clothes in autumn and winter");
     }
 }

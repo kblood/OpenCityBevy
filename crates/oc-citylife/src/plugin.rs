@@ -119,9 +119,9 @@ impl Live {
     }
 }
 
-/// The season's share of the beach's usual crowd, written each frame by the root (see `places::slots`). Absent is 1, the usual.
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct BeachSeason(pub f32);
+/// The beach's season, written each frame by the root (see `places::Shore`). Absent is the usual beach.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct BeachSeason(pub places::Shore);
 
 #[derive(Resource, Default)]
 pub(crate) struct Places {
@@ -258,10 +258,10 @@ fn tend(
     let mut asks = Vec::with_capacity(4);
     let (mut lamps, mut stalls) = (Vec::new(), Vec::new());
     let dark = hours::dark(clock.hour);
-    let share = beach.as_deref().map_or(1.0, |b| b.0);
+    let shore = beach.as_deref().map_or_else(places::Shore::default, |b| b.0);
     for (i, l) in places.live.iter_mut().enumerate() {
         let v = &l.venue;
-        l.slots = places::slots(v, clock.day, share);
+        l.slots = places::slots(v, clock.day, shore);
         let due = v.when.open(clock.day, clock.hour);
         let dry = v.roof || !places.wet;
         let begins = due && !l.due && !first;
@@ -288,7 +288,7 @@ fn tend(
         // What only stands here for a while comes and goes unseen, and not before the last guest has left.
         if let Some((set, middle, reach)) = l.set {
             // The parasols and their towels are folded away when the season has no towels.
-            let towels = v.set != Some("parasols") || share >= places::TOWELS_FROM;
+            let towels = v.set != Some("parasols") || shore.towels >= places::TOWELS_FROM;
             let want = due && (dry || signs.built.up[set]) && towels;
             if want == signs.built.up[set] {
                 l.waits = now;
@@ -503,7 +503,7 @@ fn fill(
     // One and the same passer-by is not asked twice.
     let mut asked = false;
     let (foot, most) = (places.foot, places.most.0);
-    let share = beach.as_deref().map_or(1.0, |b| b.0);
+    let shore = beach.as_deref().map_or_else(places::Shore::default, |b| b.0);
     let mut made = 0;
     for i in 0..places.live.len() {
         let l = &mut places.live[i];
@@ -550,7 +550,7 @@ fn fill(
                 continue;
             };
             let mut e = commands.spawn(Guest::new(i, s, seed, state, now, false));
-            match places::dressed(&l.venue, &spot, share) {
+            match places::dressed(&l.venue, &spot, shore) {
                 Wear::Own => {}
                 // Whoever starts out as a runner keeps the light clothes.
                 Wear::Light => {

@@ -1,0 +1,17 @@
+# The beach walkers in a cold season: they talk by the stall and jog along the sand, in their own clothes.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Autumn node scripts/smoke.mjs --play scripts/play/beach-walkers.txt --out test-results/beach-walkers-autumn
+title off
+tap backspace
+guard
+weather clear
+
+hour 12
+place 612 -222 20
+wait 4
+shot w1-by-the-stall
+place 628 -214 60
+wait 4
+shot w2-the-joggers
+place 640 -200 40
+wait 4
+shot w3-along-the-sand

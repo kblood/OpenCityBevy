@@ -16,12 +16,16 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
 - **Hunting.** `oc-hunting/src/kinds.rs` `GAME`: deer, boar, rabbit and others with `limit` (bag per day). `Hunt` in
   `oc-hunting/src/plugin.rs` holds the season state. Animals belong to others (`oc-animals`, `oc-beasts`, `oc-birds`), told via `Season`.
 - **Sea.** `oc-water` holds the swell; the numbers are read in step 2, not yet measured here. No oc-missions test reads the sea, so the swell is not checked in a mission test. The autumn swell has not been tried in a boat mission beyond the play run of `boat-anchor.txt` with `OPENCITY_SEASON=Autumn` (it passed, no failed steps).
-- **Beaches and crowds.** The crowd on the street is not changed by the seasons: `oc-people` `wanted()` is as before. The beach
-  people are in `oc-citylife` (`places.rs` `beach()`: towels under the parasols, the volleyball game, the lifeguard, bathers, the
-  walkers). The root writes `oc_citylife::plugin::BeachSeason` each frame from `oc_sky::season::beach_share` (summer 1; absent is 1,
-  the usual). `places::slots` picks which spots may be used: towels and walkers by a stable choice per spot and day below the share;
-  the game and the lifeguard from 0.5 (all four players or none); bathers from 1 (summer only). Walkers wear their own clothes under
-  0.2 (winter). Parasols come down under 0.2. Those who leave do it by the walk they already take; nobody vanishes in sight.
+- **Beaches and crowds.** The street crowd is not changed by the seasons: `oc-people` `wanted()` is as before. The beach people are
+  in `oc-citylife` (`places.rs` `beach()`: towels under the parasols, the volleyball game, the lifeguard, bathers, the walkers). The
+  root writes `oc_citylife::plugin::BeachSeason` each frame from `oc_sky::season` (`beach_share`, `walkers_share`, `plain_walkers`);
+  absent or summer is the usual beach. `places::slots` picks the spots that may be used:
+  - towels and parasols: spring (half, a stable choice per spot and day) and summer; folded in autumn and winter;
+  - the game and the lifeguard: spring and summer, the four players all or none;
+  - bathers: summer only;
+  - walkers: a stable share per spot and day, 0.6 in spring and autumn, 0.35 in winter, all in summer; in autumn and winter they
+    wear their own clothes.
+  Those who leave walk off by the way they already take; the parasols come down only when nobody is on them, out of sight.
 - **Foliage.** The trees are `oc-city` `export::Tree` with colours from the city export; the tint shader is not found yet. Step 3 starts
   by finding where a tree's colour is set, and it must be a tint on what is there (no new textures or meshes per tree).
 - **Early.** `src/systems.rs` `early()`: true in debug builds and when `OPENCITY_EARLY=1`. New plugins are added behind it.
@@ -36,7 +40,8 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
 | Trees (not palms) | light green, flowers | full green | yellow, orange, brown | bare, grey-brown |
 | Palms | green all year (no change) | | | |
 | Sea height (swell, scale of the existing value) | 1.0 | 0.8 (calm) | 1.4 (high) | 1.2 |
-| Beaches (share of the usual crowd) | 0.5 | 1.0 (the usual) | 0.25 | 0.1 (a few) |
+| Beaches: towels, game, bathers | towels half; game; no bathers | all | none | none |
+| Beaches: walkers (share) | 0.6, light clothes | 1.0, light clothes | 0.6, own clothes | 0.35, own clothes |
 | Animals | young deer, boar and birds (step 6) | | hunting season | |
 | Lights | | | | Christmas lights on the streets (step 5) |
 
