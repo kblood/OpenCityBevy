@@ -100,6 +100,10 @@ pub struct Hacks {
     pub watching: Option<(usize, f32)>,
     /// What the menu shows, row by row.
     pub rows: Vec<Row>,
+    /// The page of the app that is open.
+    pub page: Page,
+    /// The things the first page lists, nearest first. Fixed while that page is open.
+    pub listed: Vec<u32>,
     /// Counts the connections, for their seeds.
     pub seeds: u64,
     /// The places whose footage was wiped since the last picture taken there: nothing of it is told to anybody.
@@ -108,20 +112,31 @@ pub struct Hacks {
     pub landed: Vec<Hacked>,
 }
 
-/// What a row of the menu does.
+/// The page of the app that is open: the things in reach, one thing's acts, or the shop.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Page {
+    /// The first page: the things in reach, nearest first.
+    #[default]
+    Things,
+    /// One thing's acts, by its target id.
+    Thing(u32),
+    /// The gear for sale.
+    Shop,
+}
+
+/// What a row of the menu does. A row names what it is by identity (a target id), never by its place in the list: the list is
+/// made anew each time it is drawn, and a thing that drives by must not move the row under the cursor.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
-    Hack {
-        installed: usize,
-        act: Act,
-    },
-    /// A hack the phone cannot reach yet: shown greyed, with why.
-    Locked {
-        installed: usize,
-        act: Act,
-        why: Refusal,
-    },
+    /// A thing of the first page.
+    Thing { id: u32 },
+    /// One act of the thing whose page is open.
+    Act { id: u32, act: Act },
     Buy(Item),
+    /// Opens the shop's page.
+    Shop,
+    /// Back to the first page.
+    Back,
     Close,
 }
 
@@ -166,80 +181,145 @@ fn item_label(item: Item) -> (&'static str, i64) {
     }
 }
 
-/// The rows in reach from `at`, the gear still to buy, and a plant for each place near by.
-pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
+/// How many things the first page lists, nearest first.
+const NEAREST: usize = 10;
+
+/// The things near enough to be listed, nearest first, at most [`NEAREST`]: in reach or greyed.
+fn near_ids(installed: &Installed, at: Vec3) -> Vec<u32> {
+    let here = Vec2::new(at.x, at.z);
+    let mut near: Vec<(f32, u32)> = installed
+        .0
+        .iter()
+        .map(|i| (here.distance(Vec2::from(i.target.at)), i.target.id))
+        .filter(|(d, _)| *d <= LOCKED_NEAR)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().take(NEAREST).map(|(_, id)| id).collect()
+}
+
+fn thing(installed: &Installed, id: u32) -> Option<&Installation> {
+    installed.0.iter().find(|i| i.target.id == id)
+}
+
+/// The longest name of a thing on the first page: with the distance it fits the menu at 960 by 540.
+const LABEL_MAX: usize = 24;
+
+/// The name cut to `max` characters, with an ellipsis when it is longer.
+fn fit(name: &str, max: usize) -> String {
+    if name.chars().count() <= max {
+        name.to_string()
+    } else {
+        let head: String = name.chars().take(max - 1).collect();
+        format!("{head}…")
+    }
+}
+
+/// The gear the shop has for sale: the devices and software not yet bought, and a plant for each place near by.
+fn shop_items(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Item> {
     let here = Vec2::new(at.x, at.z);
     let mut out = Vec::new();
-    for (i, inst) in installed.0.iter().enumerate() {
-        let distance = here.distance(Vec2::from(inst.target.at));
-        match hacks.kit.reaches(&inst.target, distance) {
-            Ok(()) => out.extend(inst.target.kind.acts().iter().map(|&act| Row::Hack { installed: i, act })),
-            // Only what is near enough to be a choice: the rest of the city is not listed.
-            Err(why) if distance <= LOCKED_NEAR => {
-                out.extend(inst.target.kind.acts().iter().map(|&act| Row::Locked { installed: i, act, why }))
-            }
-            Err(_) => {}
-        }
-    }
     for device in [Device::Handset, Device::Rig] {
         let rig_ready = device != Device::Rig || hacks.kit.device == Some(Device::Handset);
         if device > hacks.kit.best() && rig_ready {
-            out.push(Row::Buy(Item::Device(device)));
+            out.push(Item::Device(device));
         }
     }
     for tool in [Tool::Doors, Tool::Cars, Tool::City] {
         if !hacks.kit.tools.contains(&tool) {
-            out.push(Row::Buy(Item::Tool(tool)));
+            out.push(Item::Tool(tool));
         }
     }
     for inst in &installed.0 {
         if let Some(place) = inst.target.place
             && here.distance(Vec2::from(inst.target.at)) <= PLANT_NEAR
             && !hacks.kit.plants.contains(&place)
-            && !out.contains(&Row::Buy(Item::Plant(place)))
+            && !out.contains(&Item::Plant(place))
         {
-            out.push(Row::Buy(Item::Plant(place)));
+            out.push(Item::Plant(place));
+        }
+    }
+    out
+}
+
+/// The rows of the page that is open. The first page lists the things it listed when it was opened, so nothing moves under
+/// the cursor; a thing that has gone out of reach is still there, greyed.
+pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
+    let mut out = Vec::new();
+    match hacks.page {
+        Page::Things => {
+            out.extend(hacks.listed.iter().map(|&id| Row::Thing { id }));
+            out.push(Row::Shop);
+        }
+        Page::Thing(id) => {
+            if let Some(inst) = thing(installed, id) {
+                out.extend(inst.target.kind.acts().iter().map(|&act| Row::Act { id, act }));
+            }
+            out.push(Row::Back);
+        }
+        Page::Shop => {
+            out.extend(shop_items(hacks, installed, at).into_iter().map(Row::Buy));
+            out.push(Row::Back);
         }
     }
     out.push(Row::Close);
     out
 }
 
-fn row_text(row: &Row, hacks: &Hacks, installed: &Installed) -> MenuRow {
+fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRow {
+    let here = Vec2::new(at.x, at.z);
+    let plain = |text: String| MenuRow { text, right: String::new(), greyed: false };
     match *row {
-        Row::Hack { installed: i, act } => {
-            let inst = &installed.0[i];
-            let cooling = !hacks.world.ready(&inst.target, act);
-            MenuRow {
-                text: format!("{}: {}", inst.label, act_label(act)),
-                right: if cooling { "cooling".into() } else { String::new() },
-                greyed: cooling,
+        Row::Thing { id } => match thing(installed, id) {
+            Some(inst) => {
+                let dist = here.distance(Vec2::from(inst.target.at));
+                let text = format!("{} · {:.0} m", fit(&inst.label, LABEL_MAX), dist);
+                match hacks.kit.reaches(&inst.target, dist) {
+                    Ok(()) => MenuRow { text, right: String::new(), greyed: false },
+                    Err(Refusal::TooFar) => MenuRow { text, right: "out of reach".into(), greyed: true },
+                    Err(why) => MenuRow { text, right: why_text(why), greyed: true },
+                }
             }
-        }
-        Row::Locked { installed: i, act, why } => {
-            MenuRow { text: format!("{}: {}", installed.0[i].label, act_label(act)), right: why_text(why), greyed: true }
+            None => MenuRow { text: "Gone out of reach".into(), right: "out of reach".into(), greyed: true },
+        },
+        Row::Act { id, act } => {
+            let label = act_label(act).to_string();
+            let Some(inst) = thing(installed, id) else {
+                return MenuRow { text: label, right: "out of reach".into(), greyed: true };
+            };
+            match hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))) {
+                Err(Refusal::TooFar) => MenuRow { text: label, right: "out of reach".into(), greyed: true },
+                Err(why) => MenuRow { text: label, right: why_text(why), greyed: true },
+                Ok(()) if !hacks.world.ready(&inst.target, act) => MenuRow { text: label, right: "cooling".into(), greyed: true },
+                Ok(()) => plain(label),
+            }
         }
         Row::Buy(item) => {
             let (name, price) = item_label(item);
             MenuRow { text: format!("Buy {name}"), right: format!("${price}"), greyed: false }
         }
-        Row::Close => MenuRow { text: "Put the phone away".into(), right: String::new(), greyed: false },
+        Row::Shop => plain("Shop".into()),
+        Row::Back => plain("Back".into()),
+        Row::Close => plain("Put the phone away".into()),
     }
 }
 
-/// Fills the menu with the rows from `hacks.rows`, and the note under them.
+/// Fills the menu with the rows of the page that is open, and the note under them.
 fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, note: String) {
     hacks.rows = rows(hacks, installed, at);
     hacks.chosen = hacks.chosen.min(hacks.rows.len().saturating_sub(1));
-    let note = if hacks.rows.len() <= 1 && note.is_empty() {
-        "Nothing in reach from here. Stand nearer, or plant a box at a place.".into()
-    } else {
-        note
+    let (title, default_note) = match hacks.page {
+        Page::Things => (
+            "Hacking".to_string(),
+            if hacks.listed.is_empty() { "Nothing in reach from here. Stand nearer, or plant a box at a place.".to_string() } else { String::new() },
+        ),
+        Page::Thing(id) => (thing(installed, id).map_or_else(|| "Gone".into(), |i| i.label.clone()), String::new()),
+        Page::Shop => ("Shop".to_string(), String::new()),
     };
+    let note = if note.is_empty() { default_note } else { note };
     *menu = Menu {
         owner: KEY.into(),
-        title: "Hacking".into(),
-        rows: hacks.rows.iter().map(|r| row_text(r, hacks, installed)).collect(),
+        title,
+        rows: hacks.rows.iter().map(|r| row_text(r, hacks, installed, at)).collect(),
         chosen: hacks.chosen,
         note,
         beside: false,
@@ -372,8 +452,11 @@ fn connection(
         if let Some(report) = report {
             carry_out(&report, hacks, who, at, wallet, crimes, alarms, summons, notice);
         }
-        pressed.focus = if hacks.open { Focus::Menu } else { Focus::Game };
-        if !hacks.open {
+        // A finished hack closes the app, so that its effect can be seen.
+        if hacks.open {
+            close(hacks, menu, pressed);
+        } else {
+            pressed.focus = Focus::Game;
             *menu = Menu::default();
         }
         return true;
@@ -475,7 +558,7 @@ fn watch(
     };
 }
 
-/// The app's menu: Up and Down choose, Accept does the row, Back puts the phone away.
+/// The app's menu: Up and Down choose, Accept does the row, Back goes to the first page, and from there puts the phone away.
 fn menu_keys(
     hacks: &mut Hacks,
     installed: &Installed,
@@ -486,7 +569,11 @@ fn menu_keys(
     notice: &mut MessageWriter<Notice>,
 ) {
     if pressed.now(Action::Back) {
-        close(hacks, menu, pressed);
+        if hacks.page == Page::Things {
+            close(hacks, menu, pressed);
+        } else {
+            go(hacks, Page::Things, installed, at, menu);
+        }
         return;
     }
     let n = hacks.rows.len().max(1);
@@ -497,15 +584,24 @@ fn menu_keys(
         let Some(row) = hacks.rows.get(hacks.chosen).copied() else { return };
         match row {
             Row::Close => close(hacks, menu, pressed),
+            Row::Back => go(hacks, Page::Things, installed, at, menu),
+            Row::Shop => go(hacks, Page::Shop, installed, at, menu),
+            Row::Thing { id } => go(hacks, Page::Thing(id), installed, at, menu),
             Row::Buy(item) => {
                 buy(hacks, item, wallet, notice);
                 draw(hacks, installed, at, menu, String::new());
             }
-            Row::Locked { why, .. } => {
-                notice.write(Notice { text: format!("Not yet: {}.", why_text(why)), big: false, answer: true });
-            }
-            Row::Hack { installed: i, act } => {
-                let target = installed.0[i].target;
+            Row::Act { id, act } => {
+                let Some(inst) = thing(installed, id) else {
+                    notice.write(Notice { text: "Out of reach.".into(), big: false, answer: true });
+                    return;
+                };
+                let target = inst.target;
+                if let Err(why) = hacks.kit.reaches(&target, at_distance(&target, at)) {
+                    let text = if why == Refusal::TooFar { "Out of reach.".to_string() } else { format!("Not yet: {}.", why_text(why)) };
+                    notice.write(Notice { text, big: false, answer: true });
+                    return;
+                }
                 if !hacks.world.ready(&target, act) {
                     notice.write(Notice { text: "That is still cooling down.".into(), big: false, answer: true });
                     return;
@@ -516,12 +612,28 @@ fn menu_keys(
     }
 }
 
-/// Opens the app: the cameras are copied once, and the menu shows what is in reach.
+fn at_distance(target: &Target, at: Vec3) -> f32 {
+    Vec2::new(at.x, at.z).distance(Vec2::from(target.at))
+}
+
+/// Shows a page of the app. The first page lists the things in reach again, nearest first.
+fn go(hacks: &mut Hacks, page: Page, installed: &Installed, at: Vec3, menu: &mut Menu) {
+    if page == Page::Things {
+        hacks.listed = near_ids(installed, at);
+    }
+    hacks.page = page;
+    hacks.chosen = 0;
+    draw(hacks, installed, at, menu, String::new());
+}
+
+/// Opens the app: the cameras are copied once, and the first page lists the things in reach.
 fn open_app(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, pressed: &mut Pressed) {
     hacks.open = true;
     if hacks.cameras.is_empty() {
         hacks.cameras = installed.0.iter().filter_map(|i| i.camera.clone()).collect();
     }
+    hacks.page = Page::Things;
+    hacks.listed = near_ids(installed, at);
     hacks.chosen = 0;
     pressed.focus = Focus::Menu;
     pressed.just.clear();
@@ -530,6 +642,7 @@ fn open_app(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu,
 
 fn close(hacks: &mut Hacks, menu: &mut Menu, pressed: &mut Pressed) {
     hacks.open = false;
+    hacks.page = Page::Things;
     *menu = Menu::default();
     pressed.focus = Focus::Game;
     pressed.just.clear();
@@ -715,5 +828,79 @@ fn saves(
     }
     if restored.read().count() > 0 {
         hacks.kit = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+    use crate::target::Kind;
+
+    fn thing_at(id: u32, kind: Kind, x: f32) -> Installation {
+        Installation { target: Target::new(id, kind, 1, None, [x, 0.0]), label: format!("Thing {id}"), camera: None }
+    }
+
+    fn installed(n: u32) -> Installed {
+        Installed((1..=n).map(|i| thing_at(i, Kind::Lights, i as f32)).collect())
+    }
+
+    #[test]
+    fn the_first_page_lists_the_nearest_ten_only() {
+        let inst = installed(25);
+        let ids = near_ids(&inst, Vec3::ZERO);
+        assert_eq!(ids.len(), NEAREST);
+        assert_eq!(ids[0], 1, "nearest first");
+        assert!(ids.windows(2).all(|w| w[0] < w[1]), "ordered by distance");
+    }
+
+    #[test]
+    fn a_thing_out_of_reach_is_greyed_and_the_rows_do_not_move() {
+        let mut hacks = Hacks::default();
+        let mut inst = installed(3);
+        open_for_test(&mut hacks, &inst);
+        let before = hacks.listed.clone();
+        // Thing 1 drives away: it must stay on the list, greyed, and the other rows keep their order.
+        inst.0[0].target.at = [500.0, 0.0];
+        draw(&mut hacks, &inst, Vec3::ZERO, &mut Menu::default(), String::new());
+        assert_eq!(hacks.listed, before, "the list is fixed while the page is open");
+        assert_eq!(hacks.rows[0], Row::Thing { id: 1 });
+    }
+
+    #[test]
+    fn the_thing_page_lists_its_acts_by_id() {
+        let mut hacks = Hacks::default();
+        let inst = installed(2);
+        hacks.page = Page::Thing(2);
+        let rows = rows(&hacks, &inst, Vec3::ZERO);
+        assert!(rows.iter().any(|r| matches!(r, Row::Act { id: 2, .. })));
+        assert!(rows.iter().all(|r| !matches!(r, Row::Act { id: 1, .. })));
+        assert_eq!(rows.last(), Some(&Row::Close));
+    }
+
+    #[test]
+    fn every_label_fits_the_page_at_960_by_540() {
+        // The menu is about 300 px wide at 960x540: about 36 characters of text and 20 of the right-hand column.
+        let mut hacks = Hacks::default();
+        let inst = Installed(vec![Installation {
+            target: Target::new(9, Kind::Lights, 1, None, [1.0, 0.0]),
+            label: "Traffic lights at the very long junction by the quay".into(),
+            camera: None,
+        }]);
+        hacks.listed = vec![9];
+        draw(&mut hacks, &inst, Vec3::ZERO, &mut Menu::default(), String::new());
+        let mut menu = Menu::default();
+        draw(&mut hacks, &inst, Vec3::ZERO, &mut menu, String::new());
+        for row in &menu.rows {
+            assert!(row.text.chars().count() <= 36, "label too long: {}", row.text);
+            assert!(row.right.chars().count() <= 20, "right column too long: {}", row.right);
+        }
+    }
+
+    fn open_for_test(hacks: &mut Hacks, inst: &Installed) {
+        hacks.page = Page::Things;
+        hacks.listed = near_ids(inst, Vec3::ZERO);
+        hacks.chosen = 0;
+        let mut menu = Menu::default();
+        draw(hacks, inst, Vec3::ZERO, &mut menu, String::new());
     }
 }
