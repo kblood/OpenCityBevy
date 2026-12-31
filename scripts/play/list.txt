@@ -25,6 +25,8 @@ play/laundry-bag-2-courier.txt 600
 play/laundry-bag-3-robbery.txt 300
 play/laundry-bag-4-bribe-no.txt 200
 play/laundry-bag-4-bribe-yes.txt 200
+play/laundry-bag-4-too-little.txt 200
+play/laundry-bag-4-nobody.txt 200
 play/laundry-bag-5-raid.txt 300
 play/wardrobe.txt 360
 play/faces-cars.txt 240
