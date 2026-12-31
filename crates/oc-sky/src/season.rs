@@ -94,6 +94,21 @@ pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
     before + (after - before) * t
 }
 
+/// Whether the Christmas strings are up: in the last days of winter (days 25 to 27 of each year, counted from 0). Only the calendar makes
+/// them come: a locked winter has them only on those days. Off, never.
+pub fn christmas_hung(on: bool, day: u32, lock: usize) -> bool {
+    on && season_now(day, lock) == Season::Winter && day % YEAR_DAYS >= 25
+}
+
+/// Whether the Christmas bulbs are lit: strung ([`christmas_hung`]) and in the dark, from sunset to sunrise.
+pub fn christmas(on: bool, day: u32, hour: f32, lock: usize) -> bool {
+    if !christmas_hung(on, day, lock) {
+        return false;
+    }
+    let (rise, set) = window(on, day, hour, lock);
+    hour < rise || hour >= set
+}
+
 /// The share of the usual people on the beach in a season: summer is the usual crowd, winter only a few. Off, 1.
 pub fn beach_share(on: bool, day: u32, lock: usize) -> f32 {
     if !on {
@@ -410,5 +425,20 @@ mod tests {
         assert_eq!(walkers_share(true, winter, 0), 0.35);
         assert!(!plain_walkers(false, autumn, 0) && !plain_walkers(true, spring, 0) && !plain_walkers(true, summer, 0));
         assert!(plain_walkers(true, autumn, 0) && plain_walkers(true, winter, 0), "own clothes in autumn and winter");
+    }
+
+    #[test]
+    fn the_christmas_lights_are_only_in_the_last_winter_days_and_in_the_dark() {
+        let (last, earlier) = (25 + 28 * 3, 21 + 28 * 3);
+        assert!(christmas(true, last, 22.0, 0), "late winter, at night");
+        assert!(christmas(true, last + 2, 3.0, 0), "and in the small hours");
+        assert!(!christmas(true, last, 12.0, 0), "not by day");
+        assert!(!christmas(true, earlier, 22.0, 0), "not in the first winter days");
+        assert!(!christmas(true, last, 22.0, 2), "a locked summer has none");
+        assert!(!christmas(true, 10, 22.0, 4), "a locked winter has them only on the calendar days");
+        assert!(christmas(true, last, 22.0, 4), "and on those days a locked winter has them");
+        assert!(!christmas(false, last, 22.0, 0), "off, never");
+        assert!(christmas_hung(true, last, 0) && !christmas_hung(true, earlier, 0), "strung only in the last days");
+        assert!(christmas_hung(true, last, 0) && !christmas(true, last, 12.0, 0), "strung all day, lit only in the dark");
     }
 }

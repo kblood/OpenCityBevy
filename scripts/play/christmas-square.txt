@@ -1,0 +1,32 @@
+# The Christmas strings in the second square (centre 2304 0, 850 m ground), from its middle looking west, by day, at dusk and at night, and the frame times at
+# night. The play turns away once the winter day is set, so the strings can go up out of view, and turns back for the pictures.
+# Run with the lights and without them (OPENCITY_CHRISTMAS=0), at the same spot, day and hour:
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Winter node scripts/smoke.mjs --play scripts/play/christmas-square.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+day 26
+hour 12
+place 2304 0 270
+turn 180 0
+wait 3
+turn 180 0
+wait 1
+shot 01-day
+strings near
+hour 17.5
+wait 2
+shot 02-dusk
+hour 22
+wait 3
+shot 03-night
+strings near lit
+frames 10 night-high
+quality 0
+wait 1
+shot 04-night-low
+frames 10 night-low
+state

@@ -2,6 +2,8 @@
 # taken by both at the same moment: each says a word, waits for the other's, and takes it.
 title off
 guard
+# No officer who happens by takes anybody off in the middle of it.
+unseen
 tap backspace
 weather clear
 hour 13

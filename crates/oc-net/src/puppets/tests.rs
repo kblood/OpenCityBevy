@@ -762,3 +762,43 @@ fn a_puppet_car_is_told_of_the_dents_and_of_new_ones() {
     run(&mut app, 0.1);
     assert_eq!(get::<crate::mirrors::Marked>(&app, what).0.held, 0);
 }
+
+#[test]
+fn what_a_friend_who_is_gone_kept_near_us_is_ours_and_the_friend_is_not() {
+    for playing in [true, false] {
+        let mut app = app();
+        app.insert_resource(Friends(vec![Friend { number: 1, name: "Ada".into(), ping: 20, at: Vec3::ZERO, yaw: 0.0 }]));
+        app.world_mut().spawn((Player, Body::default()));
+        let walker = person_mirror(&mut app, 1, Vec3::new(20.0, 0.0, 0.0), shown());
+        let ada = person_mirror(&mut app, 2, Vec3::ZERO, ShownPerson { role: Role::Player, player: Some(1), ..shown() });
+        let far = car_mirror(&mut app, 3, Vec3::new(900.0, 0.0, 0.0));
+        run(&mut app, 0.2);
+        let (who, she, car) = (puppet(&app, 1), puppet(&app, 2), puppet(&app, 3));
+        // The line is cut: no word, only silence.
+        app.insert_resource(Friends::default());
+        if !playing {
+            app.insert_resource(Side::Alone);
+        }
+        for m in [walker, ada, far] {
+            app.world_mut().despawn(m);
+        }
+        run(&mut app, 2.0);
+        assert!(app.world().get_entity(who).is_ok() && !has::<Puppet>(&app, who), "playing: {playing}");
+        assert_eq!((get::<Owner>(&app, who).0, get::<Motion>(&app, who)), ("people", Motion::Free));
+        assert!(app.world().get_entity(she).is_err() && app.world().get_entity(car).is_err());
+    }
+}
+
+#[test]
+fn what_was_given_away_and_is_never_heard_of_again_goes() {
+    let mut app = app();
+    let mirror = car_mirror(&mut app, 1, Vec3::ZERO);
+    run(&mut app, 0.1);
+    let heard_of = puppet(&app, 1);
+    let lost = app.world_mut().spawn((Numbered(id(2)), Owner(NET))).id();
+    run(&mut app, 2.0);
+    assert!(app.world().get_entity(lost).is_ok(), "the word may still be on its way");
+    run(&mut app, 1.5);
+    assert!(app.world().get_entity(lost).is_err());
+    assert!(app.world().get_entity(heard_of).is_ok() && app.world().get_entity(mirror).is_ok());
+}
