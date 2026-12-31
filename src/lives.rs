@@ -25,6 +25,13 @@ pub struct LivesPlugin {
 #[derive(Resource)]
 struct Folder(PathBuf);
 
+/// Each known door of the city as (outside, inside), for the tests that stand at one.
+pub fn doors(app: &App) -> Vec<(Vec2, Vec2)> {
+    let Some(shared) = app.world().get_resource::<Shared>() else { return Vec::new() };
+    let residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+    residents.doors.values().copied().collect()
+}
+
 /// The residents, shared with the debug key.
 #[derive(Resource, Clone)]
 pub(crate) struct Shared(pub(crate) Arc<Mutex<Residents>>);
@@ -112,7 +119,10 @@ fn attach(
     let started = std::time::Instant::now();
     match Lives::load_with(&port_wren, &pavement.0, &folder.0.join("../towns/larkhaven")) {
         Ok(lives) => {
-            let (pw, lh) = (lives.places.iter().filter(|p| p.town == 0 && p.kind == oc_lives::Kind::Home).count(), lives.places.iter().filter(|p| p.town == 1 && p.kind == oc_lives::Kind::Home).count());
+            let (pw, lh) = (
+                lives.places.iter().filter(|p| p.town == 0 && p.kind == oc_lives::Kind::Home).count(),
+                lives.places.iter().filter(|p| p.town == 1 && p.kind == oc_lives::Kind::Home).count(),
+            );
             info!(
                 "lives: {} households loaded: Port Wren {pw} homes, Larkhaven {lh} homes; read in {:.0} ms",
                 lives.households(),
@@ -167,11 +177,11 @@ mod tests {
         let mut feed = Residents::new(lives);
         feed.doors = visit::drawn_doors(&feed.lives);
         let mut came = [0usize; 2];
-        for town in 0..2 {
+        for (town, came) in came.iter_mut().enumerate() {
             let centre = feed.lives.places.iter().find(|p| p.town == town && p.kind == Kind::Home).map(|p| p.door).expect("a home");
             for day in 1..=5u32 {
                 for hour in [7.5f32, 8.25, 12.0, 17.5, 18.5] {
-                    came[town] += feed.visitors(&streets, centre, day, hour).len();
+                    *came += feed.visitors(&streets, centre, day, hour).len();
                 }
             }
         }

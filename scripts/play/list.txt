@@ -386,4 +386,11 @@ play/save-far.txt 120
 play/feel.txt 300
 play/films-seek.txt 300
 play/home-doors.txt 1200
+play/hack-cameras.txt 240
+play/hack-building.txt 300
+play/people-ambrose.txt 780
+play/people-agatha.txt 780
 play/laundry-bag.txt 420
+play/hack-job-1.txt 300
+play/hack-job-2.txt 300
+play/hack-job-3.txt 300

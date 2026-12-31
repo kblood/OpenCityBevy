@@ -913,3 +913,25 @@ fn the_sounder_works_from_the_helm_and_puts_the_wreck_under_the_keel_on_the_map(
     assert!(echo(&app).unwrap().deep > 30.0 && app.world().resource::<Dive>().knows(6));
     assert!(app.world().resource::<Blips>().0.contains_key("water.wreck.6"));
 }
+
+#[test]
+fn a_drifting_boat_is_not_cleared_away_from_under_a_friend() {
+    let (mut app, me) = app();
+    // A boat that has left its berth and is going nowhere: nothing but somebody near it keeps it.
+    let (car, mut craft, _) = boats(&mut app)
+        .into_iter()
+        .find(|(_, c, v)| c.home.is_some() && c.course.is_none() && v.seats.iter().all(Option::is_none))
+        .unwrap();
+    craft.boat.at.x += 40.0;
+    craft.home = None;
+    craft.yours = false;
+    let at = craft.boat.at;
+    app.world_mut().entity_mut(car).insert(craft);
+    app.world_mut().get_mut::<Body>(me).unwrap().at = at + Vec3::X * 1000.0;
+    app.insert_resource(Turf { me: at + Vec3::X * 1000.0, others: vec![(at + Vec3::Z * 20.0, 0.0)] });
+    run(&mut app, 90);
+    assert!(app.world().get_entity(car).is_ok(), "the boat went with a friend beside it");
+    app.world_mut().remove_resource::<Turf>();
+    run(&mut app, 60);
+    assert!(app.world().get_entity(car).is_err());
+}

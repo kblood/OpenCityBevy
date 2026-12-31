@@ -113,7 +113,11 @@ impl Places {
         if !s.aside() {
             // A radio subtitle at the bottom takes the place of a line: the key prompt goes up one line while one shows.
             // Only for a prompt with no bar and no wheel: the bar's place is the line above the prompt, and the wheel has the room.
-            let up = if s.wheel.is_some() || s.bar.is_some() || s.prompt.is_empty() || spoken(self.lines, &s.line).is_empty() { 0 } else { LINE };
+            let up = if s.wheel.is_some() || s.bar.is_some() || s.prompt.is_empty() || spoken(self.lines, &s.line).is_empty() {
+                0
+            } else {
+                LINE
+            };
             if self.hint(s).len() < 2 {
                 return [self.bar, Area { y: self.prompt.y - up, ..self.prompt }, self.lines];
             }

@@ -13,6 +13,7 @@ use oc_economy::{
     places::flat,
     wants as economy,
 };
+use oc_hacking::plugin::Hacks;
 use oc_people::wants::Masked;
 use oc_police::wants as police;
 use oc_theft::{
@@ -305,6 +306,7 @@ impl Out<'_> {
 fn doors(
     (town, clock): (Res<Town>, Res<Clock>),
     mut r: ResMut<Robberies>,
+    hacks: Res<Hacks>,
     (mut pressed, mut prompt): (ResMut<Pressed>, ResMut<Prompt>),
     player: Query<&Body, (With<Player>, Without<Seated>, Without<Dead>)>,
     staff: Query<(&Body, &Person), (Without<Player>, Without<Dead>)>,
@@ -314,7 +316,7 @@ fn doors(
 ) {
     r.fill();
     let busy = r.job.is_some();
-    for (back, p) in BACKS.iter().zip(&mut r.places) {
+    for (k, (back, p)) in BACKS.iter().zip(&mut r.places).enumerate() {
         let me = player.single().ok().map(|b| flat(b.at));
         let far = me.map_or(f32::MAX, |m| m.distance(back.door_at()));
         p.wait(back, far > NEAR, clock.dt);
@@ -330,6 +332,7 @@ fn doors(
             let watched = staff.iter().any(|(b, who)| who.role == Role::Shopkeeper && flat(b.at).distance(counter) < 14.0);
             if p.now.rings <= 0.0
                 && !p.alarm_off
+                && !crate::hacking::alarm_off(&hacks, k)
                 && !watched
                 && let Ok(by) = who.single()
             {
@@ -365,6 +368,7 @@ fn work(
     mut rob: ResMut<Robberies>,
     (mut pressed, mut menu, mut prompt): (ResMut<Pressed>, ResMut<Menu>, ResMut<Prompt>),
     mut working: ResMut<Working>,
+    hacks: Res<Hacks>,
     mut player: Query<Hero, With<Player>>,
     mut opened: MessageReader<economy::SafeOpened>,
     mut out: Out,
@@ -431,7 +435,7 @@ fn work(
                     let glass = back.case.as_ref().map_or(body.at, |c| back.point(c.stand.hands, low));
                     out.play("glass", glass, 1.0, 1.0);
                     out.crime.write(Crime { kind: CrimeKind::Burglary, by: me, victim: None, at: body.at });
-                    if !p.alarm_off {
+                    if !p.alarm_off && !crate::hacking::alarm_off(&hacks, i) {
                         out.note("THE ALARM RINGS");
                     }
                 }
@@ -679,14 +683,21 @@ fn fuses(
 }
 
 /// The camera over the counter keeps what it sees of a crime, as long as the recorder runs.
-fn camera(town: Res<Town>, mut r: ResMut<Robberies>, mut crimes: MessageReader<Crime>, player: Query<(Entity, &Body), With<Player>>) {
+fn camera(
+    town: Res<Town>,
+    mut r: ResMut<Robberies>,
+    mut hacks: ResMut<Hacks>,
+    mut crimes: MessageReader<Crime>,
+    player: Query<(Entity, &Body), With<Player>>,
+) {
     let Ok((me, body)) = player.single() else { return crimes.clear() };
     let mine = crimes.read().filter(|c| c.by == me).count() > 0;
     if !mine {
         return;
     }
-    for (back, p) in BACKS.iter().zip(&mut r.places) {
-        if p.recorder_off || p.now.picture {
+    for (k, (back, p)) in BACKS.iter().zip(&mut r.places).enumerate() {
+        // A camera on loop, by the hacking app, keeps nothing of the player.
+        if p.recorder_off || p.now.picture || crate::hacking::looped(&hacks, k) {
             continue;
         }
         let eye = back.point(back.camera, floor(&town, back));
@@ -695,12 +706,17 @@ fn camera(town: Res<Town>, mut r: ResMut<Robberies>, mut crimes: MessageReader<C
         p.now.picture = to.length() < CAMERA_SEES
             && flat(to).normalize_or_zero().dot(looks) > CAMERA_WIDE
             && clear(&town, eye + to.normalize_or_zero() * 0.4, body.at + Vec3::Y * 1.3);
+        if p.now.picture {
+            // Fresh footage: what was wiped before is gone, and this is kept.
+            hacks.wiped.retain(|&w| w != k as u32 + 1);
+        }
     }
 }
 
 /// The keeper's call is over. With a picture the police know more than the keeper could tell.
 fn told(
     mut r: ResMut<Robberies>,
+    hacks: Res<Hacks>,
     mut calls: MessageReader<economy::Witnessed>,
     masked: Option<Res<Masked>>,
     looks: Res<police::Appearance>,
@@ -710,9 +726,10 @@ fn told(
     clock: Res<Clock>,
 ) {
     for c in calls.read() {
-        for (back, p) in BACKS.iter().zip(&mut r.places) {
-            // The keeper tells where the robber went, which may be out in the street.
-            if !p.now.picture || back.shop().counter.distance(flat(c.crime.at)) > 45.0 || masked.as_ref().is_some_and(|m| m.0) {
+        for (k, (back, p)) in BACKS.iter().zip(&mut r.places).enumerate() {
+            // The keeper tells where the robber went, which may be out in the street. Footage wiped since is told of as nothing.
+            let blank = crate::hacking::wiped(&hacks, k);
+            if !p.now.picture || blank || back.shop().counter.distance(flat(c.crime.at)) > 45.0 || masked.as_ref().is_some_and(|m| m.0) {
                 continue;
             }
             if let Some(wears) = looks.0
@@ -733,16 +750,23 @@ fn told(
 }
 
 /// The doors and the lamps, as they are now; and what the keepers may know.
-fn draw(town: Res<Town>, mut r: ResMut<Robberies>, mut blocks: MessageWriter<economy::Blocks>, mut rooms: ResMut<economy::BackRooms>) {
-    let now = r.places.iter().map(|p| economy::BackRoom {
+fn draw(
+    town: Res<Town>,
+    mut r: ResMut<Robberies>,
+    hacks: Res<Hacks>,
+    mut blocks: MessageWriter<economy::Blocks>,
+    mut rooms: ResMut<economy::BackRooms>,
+) {
+    let now = r.places.iter().enumerate().map(|(k, p)| economy::BackRoom {
         open: p.open || p.missing > 0.95,
-        hushed: p.alarm_off,
+        hushed: p.alarm_off || crate::hacking::alarm_off(&hacks, k),
         noise: p.now.noise || p.now.rings > RINGS - 1.0 || p.now.fuse.is_some_and(|f| f < 0.1),
     });
     rooms.set_if_neq(economy::BackRooms(now.collect()));
     let r = r.bypass_change_detection();
-    for (back, p) in BACKS.iter().zip(&mut r.places) {
-        let on = [!p.alarm_off, !p.recorder_off].map(i32::from);
+    for (k, (back, p)) in BACKS.iter().zip(&mut r.places).enumerate() {
+        let quiet = p.alarm_off || crate::hacking::alarm_off(&hacks, k);
+        let on = [!quiet, !p.recorder_off].map(i32::from);
         let lit = p.now.fuse.is_some_and(|f| f % 0.5 > 0.25);
         let look = [
             (p.now.door * 40.0) as i32,
@@ -760,7 +784,7 @@ fn draw(town: Res<Town>, mut r: ResMut<Robberies>, mut blocks: MessageWriter<eco
         let low = floor(&town, back);
         let mut list = back.leaf(p.now.door, low);
         list.extend(back.safe_door(p.now.safe, low));
-        list.push(back.lamp(back.alarm.hands + Vec3::new(0.0, 0.15, 0.09), !p.alarm_off, low));
+        list.push(back.lamp(back.alarm.hands + Vec3::new(0.0, 0.15, 0.09), !quiet, low));
         list.push(back.lamp(back.recorder.hands + Vec3::new(0.15, -0.09, -0.06), !p.recorder_off, low));
         list.push(back.lamp(back.camera + Vec3::new(0.0, -0.09, -0.08), !p.recorder_off, low));
         list.extend(back.goods(p.broken, 1.0 - p.taken, low));

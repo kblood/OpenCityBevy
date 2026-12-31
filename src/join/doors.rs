@@ -19,7 +19,10 @@ use crate::{
     stage::{Drawn, Patch, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
-use oc_contract::{Action, Body, Clock, Dead, Focus, Menu, Person, Phase, PlaySound, Player, Pressed, Prompt, Role, Say, Seated, Spoken, Town, View, Wanted};
+use oc_contract::{
+    Action, Body, Clock, Dead, Focus, Menu, Person, Phase, PlaySound, Player, Pressed, Prompt, Role, Say, Seated, Spoken, Town, View,
+    Wanted,
+};
 use oc_economy::{house, plugin::Holdings};
 use oc_interiors::{
     Kind,
@@ -274,42 +277,6 @@ fn turn(doors: Res<Doors>, mut leaves: Query<(&Hangs, &mut Transform)>, mut move
     moved.iter_mut().zip(&doors.0).for_each(|(was, d)| *was = d.leaf);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Nobody sees or shoots through a shut door, but whoever looks for a way knows that it opens.
-    #[test]
-    fn a_way_leads_through_a_shut_door() {
-        let all = doors::doors(&Rooms::default().0);
-        let d = &all[0];
-        let mut world = World::from_boxes(vec![d.solid()]);
-        let (from, to) = (d.middle + Vec2::Y * d.out * 2.0, d.middle - Vec2::Y * d.out * 2.0);
-        let (eye, way) = (Vec3::new(from.x, d.low + 1.4, from.y), Vec3::NEG_Z * d.out);
-        let feet = Vec3::new(from.x, d.low, from.y);
-        assert!(world.sweep(eye, way, 4.0, 0.05) < 2.1);
-        assert!(oc_police::nav::clear(&world, feet, to, &[]));
-        // A wall in the same place is another matter.
-        let mut wall = d.solid();
-        wall.gives = false;
-        world.put(1, wall);
-        assert!(!oc_police::nav::clear(&world, feet, to, &[]));
-    }
-
-    /// What is drawn is no larger than what stands in the way, and cheap.
-    #[test]
-    fn doors_are_as_large_as_their_solids_and_cheap() {
-        for d in doors::doors(&Rooms::default().0) {
-            let size = d.size();
-            let least = if d.style == Style::Lift { 0.5 } else { 0.8 };
-            assert!(size.x > least && size.x < 1.3 && size.y > 2.0 && size.y < 2.9, "{size}");
-            assert!(mesh(&d, false).triangles() < 90);
-            let solid = d.solid();
-            assert!(solid.top() > d.low + size.y && solid.bottom() < d.low + 0.01);
-        }
-    }
-}
-
 /// Where the player stands before a home's street door: outside it, at the height of the leaf and within reach.
 const KNOCK_REACH: f32 = 1.3;
 /// Seconds until the same door is knocked on again.
@@ -362,5 +329,41 @@ fn knock(
             _ if night => Some((clock.seconds + 1.6, KNOCK_NIGHT[(seed + now) % KNOCK_NIGHT.len()])),
             _ => Some((clock.seconds + 1.6, KNOCK_DAY[(seed + now / 2) % KNOCK_DAY.len()])),
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nobody sees or shoots through a shut door, but whoever looks for a way knows that it opens.
+    #[test]
+    fn a_way_leads_through_a_shut_door() {
+        let all = doors::doors(&Rooms::default().0);
+        let d = &all[0];
+        let mut world = World::from_boxes(vec![d.solid()]);
+        let (from, to) = (d.middle + Vec2::Y * d.out * 2.0, d.middle - Vec2::Y * d.out * 2.0);
+        let (eye, way) = (Vec3::new(from.x, d.low + 1.4, from.y), Vec3::NEG_Z * d.out);
+        let feet = Vec3::new(from.x, d.low, from.y);
+        assert!(world.sweep(eye, way, 4.0, 0.05) < 2.1);
+        assert!(oc_police::nav::clear(&world, feet, to, &[]));
+        // A wall in the same place is another matter.
+        let mut wall = d.solid();
+        wall.gives = false;
+        world.put(1, wall);
+        assert!(!oc_police::nav::clear(&world, feet, to, &[]));
+    }
+
+    /// What is drawn is no larger than what stands in the way, and cheap.
+    #[test]
+    fn doors_are_as_large_as_their_solids_and_cheap() {
+        for d in doors::doors(&Rooms::default().0) {
+            let size = d.size();
+            let least = if d.style == Style::Lift { 0.5 } else { 0.8 };
+            assert!(size.x > least && size.x < 1.3 && size.y > 2.0 && size.y < 2.9, "{size}");
+            assert!(mesh(&d, false).triangles() < 90);
+            let solid = d.solid();
+            assert!(solid.top() > d.low + size.y && solid.bottom() < d.low + 0.01);
+        }
     }
 }

@@ -536,6 +536,11 @@ impl Turf {
     pub fn fills_flat(turf: Option<&Turf>, at: Vec2) -> bool {
         Self::fills(turf, Vec3::new(at.x, 0.0, at.y))
     }
+    /// Is another player within `reach` metres of a place on the ground? Their machine shows what stands there, so it may not be
+    /// cleared away as out of sight. Alone never.
+    pub fn friend_within(turf: Option<&Turf>, at: Vec2, reach: f32) -> bool {
+        turf.is_some_and(|t| t.others.iter().any(|o| Vec2::new(o.0.x, o.0.z).distance_squared(at) <= reach * reach))
+    }
 }
 
 /// On somebody at a fixed post (a shopkeeper, a ranger) whom every machine makes for itself, so that its own counter and jobs work
@@ -1088,6 +1093,33 @@ pub struct Died {
     pub by: Option<Entity>,
     pub how: Harm,
 }
+/// A hack went in on a target of the city, by the Hacking app. `act` is the act's name, one of [`HACK_ACTS`]. **Written by the
+/// hacking app**; the missions read it for their `hack` goals.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hacked {
+    pub target: u32,
+    pub act: &'static str,
+}
+
+/// The names of the acts of the Hacking app, as the missions write them in `hack` goals.
+pub const HACK_ACTS: [&str; 15] = [
+    "watch",
+    "loop",
+    "wipe",
+    "unlock",
+    "lock",
+    "alarm off",
+    "divert",
+    "lights out",
+    "green",
+    "all red",
+    "payout",
+    "start",
+    "lure",
+    "open boot",
+    "stop",
+];
+
 /// Something people nearby notice.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Alarm {

@@ -1,12 +1,12 @@
 //! The rules on the real city: both towns, read from disk. Without the city in the worktree the tests say so and pass.
 
+use crate::entrances::Free;
 use crate::{
     day::{Where, plan, where_is},
     near::{Near, near_by_hand},
     people::{Shift, roll},
     world::{DOOR_NEAR, Kind, Lives, Place, WALK, WAY_MAX, footprint_gap},
 };
-use crate::entrances::Free;
 use glam::Vec2;
 use std::{path::PathBuf, sync::OnceLock};
 
@@ -623,16 +623,24 @@ fn every_street_door_stands_on_a_drawn_wall() {
         .tiles
         .iter()
         .flat_map(|t| t.boxes.iter())
-        .map(|b| (Vec2::new(b.centre[0], b.centre[2]), b.yaw, Vec2::new(b.size[0], b.size[2]) / 2.0, Vec2::ZERO, b.centre[1] - b.size[1] / 2.0, b.centre[1] + b.size[1] / 2.0))
+        .map(|b| {
+            (
+                Vec2::new(b.centre[0], b.centre[2]),
+                b.yaw,
+                Vec2::new(b.size[0], b.size[2]) / 2.0,
+                Vec2::ZERO,
+                b.centre[1] - b.size[1] / 2.0,
+                b.centre[1] + b.size[1] / 2.0,
+            )
+        })
         .collect();
     let mut failed = Vec::new();
     for e in &city.doors {
         let name = city.place(e.building).name.as_str();
         let wall = crate::entrances::wall_distances(&world, e.at, e.out);
         let t = Vec2::new(-e.out.y, e.out.x);
-        let floor = (1..=10).all(|k| {
-            [-0.45, 0.0, 0.45].iter().all(|&s| crate::entrances::Clear(&world).free(e.at + t * s + e.out * (0.1 * k as f32)))
-        });
+        let floor = (1..=10)
+            .all(|k| [-0.45, 0.0, 0.45].iter().all(|&s| crate::entrances::Clear(&world).free(e.at + t * s + e.out * (0.1 * k as f32))));
         // Nothing drawn in the strip in front of the wall, up to the lintel: a box whose footprint has a corner or a grid point there.
         let in_front = drawn.iter().any(|&(c, yaw, half, _, low, high)| {
             if !(low < 2.1 && high > 0.0) {
@@ -651,10 +659,7 @@ fn every_street_door_stands_on_a_drawn_wall() {
                 })
             })
         });
-        let ground: Vec<f32> = [-0.45, 0.0, 0.45]
-            .iter()
-            .map(|&s| world.ground(e.outside() + t * s, 0.3, 0.05))
-            .collect();
+        let ground: Vec<f32> = [-0.45, 0.0, 0.45].iter().map(|&s| world.ground(e.outside() + t * s, 0.3, 0.05)).collect();
         let level = ground.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &g| (lo.min(g), hi.max(g)));
         let foot = level.1 - level.0 <= 0.05 && (e.ground - level.0).abs() <= 0.05;
         if wall.is_none() || !floor || in_front || !foot {
@@ -843,7 +848,10 @@ fn drawn_entrances_get_no_street_door() {
     }
     for (t, name) in ["Port Wren", "Larkhaven"].iter().enumerate() {
         let c = counts[t];
-        eprintln!("note: {name}: {} homes, {} with a street door, {} with a drawn entrance, {} with neither (out of sight)", c[0], c[1], c[2], c[3]);
+        eprintln!(
+            "note: {name}: {} homes, {} with a street door, {} with a drawn entrance, {} with neither (out of sight)",
+            c[0], c[1], c[2], c[3]
+        );
     }
     assert!(failures.is_empty(), "homes with a drawn entrance and a street door: {failures:?}");
 }
@@ -864,7 +872,6 @@ fn gate_off_is_the_rule_from_before_the_street_doors() {
     assert_eq!(checked, lives.places.len(), "every place is checked");
 }
 
-
 /// Visitors through the doors of the homes with no known entrance, over five days, from the first twelve of them as the player.
 fn out_of_unseen_doors(feed: &mut crate::Residents, streets: &oc_people::streets::Streets, homes: &[(u32, Vec2)]) -> usize {
     use oc_people::population::Feed;
@@ -874,7 +881,11 @@ fn out_of_unseen_doors(feed: &mut crate::Residents, streets: &oc_people::streets
             let mut hour = 6.0f32;
             while hour < 22.0 {
                 // Only the ones coming out (`leaving`): walks home to a door are not held yet (see the report).
-                count += feed.visitors(streets, centre, day, hour).iter().filter(|v| v.leaving && v.door.is_some_and(|(d, _)| d.distance(centre) < 0.01)).count();
+                count += feed
+                    .visitors(streets, centre, day, hour)
+                    .iter()
+                    .filter(|v| v.leaving && v.door.is_some_and(|(d, _)| d.distance(centre) < 0.01))
+                    .count();
                 hour += 0.25;
             }
         }

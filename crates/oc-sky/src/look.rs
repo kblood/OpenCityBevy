@@ -251,7 +251,12 @@ impl Key {
 
 /// The look at an hour in some air. Continuous over the whole day, midnight included.
 pub fn look(hour: f32, air: &Air) -> Look {
-    let sun = sun(hour);
+    look_in(hour, air, (6.0, 18.0))
+}
+
+/// The look with the sun up at `daylight.0` and down at `daylight.1` (see [`crate::season::daylight`]). With 6 and 18 it is [`look`].
+pub fn look_in(hour: f32, air: &Air, daylight: (f32, f32)) -> Look {
+    let sun = sun(crate::season::sun_hour(hour, daylight));
     let moon = Vec3::new(-sun.x, -sun.y, sun.z);
     let high = sun.y;
     let keys = [NIGHT, BLUE, DUSK.mix(DAWN, smooth(-0.3, 0.3, sun.x)), GOLD, DAY];

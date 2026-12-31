@@ -53,6 +53,7 @@ fn stand_there(
     mut blips: ResMut<Blips>,
     (mut build, mut make, mut hint): (MessageWriter<Blocks>, MessageWriter<MakeCar>, MessageWriter<Hint>),
     turf: Option<Res<Turf>>,
+    standing: Query<&Body, With<Vehicle>>,
 ) {
     let ground = |p: Vec2| town.solids.ground(p, 1.0, 0.0);
     if !cycling.built {
@@ -75,7 +76,7 @@ fn stand_there(
     let here = Vec2::new(body.at.x, body.at.z);
     for (i, s) in STANDS.iter().enumerate() {
         let d = here.distance(s.at.into());
-        if d > FAR {
+        if d > FAR && !Turf::friend_within(turf.as_deref(), s.at.into(), FAR) {
             for e in cycling.out[i].take().into_iter().flatten().flatten() {
                 if owners.get(e).is_ok_and(|o| o.0 == OWNER) {
                     commands.entity(e).try_despawn();
@@ -85,8 +86,12 @@ fn stand_there(
             let day = filled(i, clock.day);
             cycling.out[i] = Some(std::array::from_fn(|slot| {
                 let b = day[slot]?;
-                let entity = commands.spawn_empty().id();
                 let p = s.point(SLOTS[slot], 0.0);
+                // A friend who was here before has brought theirs, and they show on this machine.
+                if turf.is_some() && standing.iter().any(|body| Vec2::new(body.at.x - p.x, body.at.z - p.y).length() < 0.6) {
+                    return None;
+                }
+                let entity = commands.spawn_empty().id();
                 make.write(MakeCar {
                     entity,
                     owner: OWNER,

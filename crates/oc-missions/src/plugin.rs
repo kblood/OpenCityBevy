@@ -52,7 +52,8 @@ pub struct MissionsPlugin;
 
 impl Plugin for MissionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SetWanted>()
+        app.add_message::<Hacked>()
+            .add_message::<SetWanted>()
             .add_message::<Ignite>()
             .add_message::<Douse>()
             .init_resource::<Rings>()
@@ -215,6 +216,8 @@ struct Heard {
     hideouts: Vec<HideoutNews>,
     /// The army's depot raised the alarm.
     depot: bool,
+    /// The hacks that went in this frame, by the Hacking app: the target and the act's name.
+    hacked: Vec<(u32, &'static str)>,
     /// What came of asking for the player's own car.
     fetched: Vec<CarFetched>,
 }
@@ -241,12 +244,17 @@ impl Desk {
         !self.shut.contains(id) && self.missions.get(id).is_some_and(|m| m.open(&self.done))
     }
 
-    pub fn read(city: &Path) -> Result<Desk, String> {
+    /// `hacks` adds the hacking jobs, which are only there while the hacking is on.
+    pub fn read(city: &Path, hacks: bool) -> Result<Desk, String> {
         let map = Map::read(city)?;
         let folder = folder(city).ok_or("no assets/missions folder")?;
         let jobs = oc_platform::fs::read_to_string(folder.join("work/jobs.json")).map_err(|e| format!("work/jobs.json: {e}"))?;
         let jobs = serde_json::from_str(&jobs).map_err(|e| format!("work/jobs.json: {e}"))?;
-        Ok(Desk { missions: Mission::read_all(&folder)?, fares: crate::taxi::fares(&map), map, jobs, ..default() })
+        let mut missions = Mission::read_all(&folder)?;
+        if hacks {
+            missions.extend(Mission::read_hacks(&folder)?);
+        }
+        Ok(Desk { missions, fares: crate::taxi::fares(&map), map, jobs, ..default() })
     }
 }
 
@@ -275,8 +283,12 @@ impl Desk {
     }
 }
 
-fn open(town: Res<Town>, mut commands: Commands) {
-    let mut desk = Desk::read(&town.folder).unwrap_or_else(|why| {
+/// Put in by the game while the hacking is on: its jobs are then given out, otherwise they are not there at all.
+#[derive(Resource)]
+pub struct HackingJobs;
+
+fn open(town: Res<Town>, hacks: Option<Res<HackingJobs>>, mut commands: Commands) {
+    let mut desk = Desk::read(&town.folder, hacks.is_some()).unwrap_or_else(|why| {
         error!("no missions: {why}");
         Desk::default()
     });
@@ -350,6 +362,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     heard.reserved.clear();
     heard.hideouts.clear();
     heard.depot = false;
+    heard.hacked.clear();
     heard.fetched.clear();
 }
 
@@ -438,6 +451,7 @@ fn hear(
     (mut reserved, mut fetched): (MessageReader<Reserved>, MessageReader<CarFetched>),
     mut hideouts: MessageReader<HideoutNews>,
     (mut depot, mut starts, mut begins): (MessageReader<DepotAlarm>, MessageReader<StartAt>, MessageReader<Begin>),
+    mut hacked: MessageReader<Hacked>,
 ) {
     let heard = &mut desk.heard;
     if let Some(s) = setbacks.read().last() {
@@ -457,6 +471,7 @@ fn hear(
     heard.hideouts.extend(hideouts.read().cloned());
     heard.fetched.extend(fetched.read().copied());
     heard.depot |= depot.read().count() > 0;
+    heard.hacked.extend(hacked.read().map(|h| (h.target, h.act)));
     heard.begin = begins.read().last().cloned().or(heard.begin.take());
     heard.start_at = starts.read().last().cloned().or(heard.start_at.take());
 }

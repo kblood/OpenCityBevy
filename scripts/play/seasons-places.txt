@@ -1,0 +1,29 @@
+# The grass, the palms and a far view in each season, at noon, High and Low. Run once per season with OPENCITY_EARLY=1 and
+# OPENCITY_SEASON=Spring|Summer|Autumn|Winter, as seasons-street.txt. Farm: open grass; funfair by the beach: palms next to crowns;
+# the far view: the avenue from the Plaza, the crowns down the street.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+hour 12
+quality 2
+place -806 422 0
+wait 2
+shot high-farm
+quality 0
+wait 1
+shot low-farm
+quality 2
+place 576 -125 0
+wait 2
+shot high-palms
+quality 0
+wait 1
+shot low-palms
+quality 2
+place 250 256 90
+turn 180 0
+wait 2
+shot high-far
+state

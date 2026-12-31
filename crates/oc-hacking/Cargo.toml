@@ -1,0 +1,22 @@
+[package]
+name = "oc-hacking"
+description = "Hacking: targets and their security, the gear that reaches them, a short puzzle, the trace, and what a hack does to a place, a car or the city"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The phone's Hacking app and the world's effects. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract", "dep:serde_json"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+oc-contract = { workspace = true, optional = true }
+serde.workspace = true
+serde_json = { workspace = true, optional = true }
+
+[lints]
+workspace = true

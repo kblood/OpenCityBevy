@@ -1,0 +1,335 @@
+//! The seasons: one pure rule from the game day (and the lock in the settings) to the season, and the daylight each season has.
+//!
+//! A year is 28 game days: four seasons of seven days each, spring first. A game day is still [`crate::look::DAY_SECONDS`] real
+//! seconds: the seasons change the length of the light, not of the days. Without the feature (`early()` off) the day is the old
+//! fixed one, 6 to 18: see [`daylight`].
+
+/// Game days in one season.
+pub const SEASON_DAYS: u32 = 7;
+/// Game days in one year.
+pub const YEAR_DAYS: u32 = SEASON_DAYS * 4;
+
+/// The four seasons, in the order of the year.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Season {
+    Spring,
+    Summer,
+    Autumn,
+    Winter,
+}
+
+/// The lock in the settings, by index into [`LOCKS`]: 0 is Automatic, which follows the calendar.
+pub const LOCKS: [&str; 5] = ["Automatic", "Spring", "Summer", "Autumn", "Winter"];
+
+/// The season of a game day, counted from 0 (the first day of spring).
+pub fn season_of_day(day: u32) -> Season {
+    match (day % YEAR_DAYS) / SEASON_DAYS {
+        0 => Season::Spring,
+        1 => Season::Summer,
+        2 => Season::Autumn,
+        _ => Season::Winter,
+    }
+}
+
+/// The season now: the calendar's, unless the lock names one. `lock` is an index into [`LOCKS`]; anything past its end is Automatic.
+pub fn season_now(day: u32, lock: usize) -> Season {
+    match lock {
+        1 => Season::Spring,
+        2 => Season::Summer,
+        3 => Season::Autumn,
+        4 => Season::Winter,
+        _ => season_of_day(day),
+    }
+}
+
+/// Sunrise and sunset in hours of the day, for a season. `None` is the old fixed day: the sun up at 6 and down at 18.
+pub fn daylight(season: Option<Season>) -> (f32, f32) {
+    match season {
+        None => (6.0, 18.0),
+        Some(Season::Spring) => (6.0, 18.5),
+        Some(Season::Summer) => (4.5, 19.5),
+        Some(Season::Autumn) => (6.5, 17.5),
+        Some(Season::Winter) => (7.5, 16.5),
+    }
+}
+
+/// The sunrise and sunset for a moment. Off, the old day. Locked, the locked season's day. Automatic, the calendar's season, and on the
+/// first day of a season the window moves smoothly from the last season's over that day (never a jump at midnight).
+pub fn window(on: bool, day: u32, hour: f32, lock: usize) -> (f32, f32) {
+    if !on {
+        return daylight(None);
+    }
+    if lock != 0 || !day.is_multiple_of(SEASON_DAYS) {
+        return daylight(Some(season_now(day, lock)));
+    }
+    let before = daylight(Some(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS)));
+    let after = daylight(Some(season_of_day(day)));
+    let t = (hour / 24.0).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    (before.0 + (after.0 - before.0) * t, before.1 + (after.1 - before.1) * t)
+}
+
+/// How high the sea runs in a season, as a factor on the swell: calm in summer, high in autumn.
+pub fn swell_factor(season: Season) -> f32 {
+    match season {
+        Season::Spring => 1.0,
+        Season::Summer => 0.8,
+        Season::Autumn => 1.4,
+        Season::Winter => 1.2,
+    }
+}
+
+/// The sea's swell factor for a moment, blended like [`window`]. Off, 1.
+pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
+    if !on {
+        return 1.0;
+    }
+    if lock != 0 || !day.is_multiple_of(SEASON_DAYS) {
+        return swell_factor(season_now(day, lock));
+    }
+    let before = swell_factor(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS));
+    let after = swell_factor(season_of_day(day));
+    let t = (hour / 24.0).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    before + (after - before) * t
+}
+
+/// How a season dresses the trees and the grass, as the shader has it: a tint to multiply the colour by, and how much of it
+/// applies in the fourth number (0 is none, and the picture is today's). Leaves are the crowns of trees; palms are never tinted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dress {
+    pub leaves: [f32; 4],
+    pub grass: [f32; 4],
+    /// How many crown texels fall away, 0 to 1: bare trees in winter, so one sees through them.
+    pub bare: f32,
+    /// The share of the meadow's flowers that are out, 0 to 1: every flower is 1 (summer, and off), none is 0 (winter).
+    pub bloom: f32,
+}
+
+/// Nothing changes: the picture of a season that is off, and of summer, which is the green the city was made in.
+pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0, bloom: 1.0 };
+
+/// The dress of a season. Spring is light new green, autumn yellow and orange, winter thin brown crowns and dry tan grass.
+pub fn dress_of(season: Season) -> Dress {
+    match season {
+        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0, bloom: 1.0 },
+        Season::Summer => PLAIN,
+        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0, bloom: 0.2 },
+        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.19, 0.95, 1.45, 1.0], bare: 0.8, bloom: 0.0 },
+    }
+}
+
+/// The dress for a moment, blended like [`window`]: off, [`PLAIN`]; locked, the season's; automatic, blended over the first day.
+pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
+    if !on {
+        return PLAIN;
+    }
+    if lock != 0 || !day.is_multiple_of(SEASON_DAYS) {
+        return dress_of(season_now(day, lock));
+    }
+    let before = dress_of(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS));
+    let after = dress_of(season_of_day(day));
+    let t = (hour / 24.0).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    let mix = |a: [f32; 4], b: [f32; 4]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+    Dress {
+        leaves: mix(before.leaves, after.leaves),
+        grass: mix(before.grass, after.grass),
+        bloom: before.bloom + (after.bloom - before.bloom) * t,
+        bare: before.bare + (after.bare - before.bare) * t,
+    }
+}
+
+/// The hour as the sun sees it: sunrise is 6 and sunset 18, however long the day is. The day is stretched or squeezed in
+/// its two parts, so the sun moves at a steady pace in each; the night is stretched the other way. Continuous at both ends.
+pub fn sun_hour(hour: f32, (rise, set): (f32, f32)) -> f32 {
+    let day_len = set - rise;
+    let night_len = 24.0 - day_len;
+    let since = (hour - rise).rem_euclid(24.0);
+    if since < day_len { 6.0 + since * 12.0 / day_len } else { 18.0 + (since - day_len) * 12.0 / night_len }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::sun;
+
+    /// The same place of the sun: hours are a day apart at most, so 24 and 0 are the same moment.
+    fn same_sun(a: f32, b: f32) -> bool {
+        sun(a).distance(sun(b)) < 1e-3
+    }
+
+    #[test]
+    fn a_year_is_four_seasons_of_seven_days() {
+        let seasons: Vec<Season> = (0..YEAR_DAYS).map(season_of_day).collect();
+        assert_eq!(seasons[0], Season::Spring);
+        assert_eq!(seasons[6], Season::Spring);
+        assert_eq!(seasons[7], Season::Summer);
+        assert_eq!(seasons[14], Season::Autumn);
+        assert_eq!(seasons[21], Season::Winter);
+        assert_eq!(season_of_day(YEAR_DAYS), Season::Spring, "the year starts again");
+        assert_eq!(season_of_day(YEAR_DAYS * 9 + 15), Season::Autumn);
+    }
+
+    #[test]
+    fn the_lock_wins_and_automatic_follows_the_calendar() {
+        assert_eq!(season_now(8, 0), Season::Summer);
+        assert_eq!(season_now(8, 4), Season::Winter, "locked on Winter in summer");
+        assert_eq!(season_now(22, 1), Season::Spring);
+        assert_eq!(season_now(0, 99), Season::Spring, "past the end is Automatic");
+        assert_eq!(LOCKS.len(), 5);
+    }
+
+    #[test]
+    fn the_old_day_is_untouched() {
+        // Automatic without the feature: 6 and 18 as before, so the sun is exactly the old one.
+        assert_eq!(daylight(None), (6.0, 18.0));
+        for step in 0..240 {
+            let hour = step as f32 / 10.0;
+            assert!(same_sun(sun_hour(hour, (6.0, 18.0)), hour), "hour {hour}");
+        }
+    }
+
+    #[test]
+    fn the_sun_rises_at_six_and_sets_at_eighteen_in_every_season() {
+        for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
+            let window = daylight(Some(season));
+            assert!(same_sun(sun_hour(window.0, window), 6.0), "{season:?} rise");
+            assert!(same_sun(sun_hour(window.1, window), 18.0), "{season:?} set");
+            assert!(same_sun(sun_hour(window.0 + 24.0, window), 6.0), "{season:?} wraps");
+        }
+    }
+
+    #[test]
+    fn the_old_window_gives_the_old_look_and_winter_mornings_are_darker() {
+        use crate::look::{Air, look, look_in};
+        let air = Air::default();
+        for step in 0..48 {
+            let hour = step as f32 / 2.0;
+            assert_eq!(look_in(hour, &air, (6.0, 18.0)), look(hour, &air), "hour {hour}");
+        }
+        // At seven in winter the sun is still low (sunrise is at half past seven); in spring it is already up.
+        let winter = look_in(7.0, &air, daylight(Some(Season::Winter)));
+        let spring = look_in(7.0, &air, daylight(Some(Season::Spring)));
+        assert!(winter.night > spring.night, "winter {} spring {}", winter.night, spring.night);
+    }
+
+    #[test]
+    fn the_window_is_the_old_day_until_the_seasons_are_on() {
+        for day in 0..YEAR_DAYS * 2 {
+            for lock in 0..LOCKS.len() {
+                assert_eq!(window(false, day, 12.0, lock), (6.0, 18.0), "day {day} lock {lock}");
+            }
+        }
+        assert_eq!(window(true, 8, 12.0, 0), daylight(Some(Season::Summer)));
+        assert_eq!(window(true, 8, 12.0, 4), daylight(Some(Season::Winter)), "the lock counts once they are on");
+        assert_eq!(window(true, 10, 3.0, 4), daylight(Some(Season::Winter)), "a lock has no blend");
+    }
+
+    #[test]
+    fn the_window_changes_over_a_day_and_never_jumps() {
+        // Walk through a whole year in steps of a tenth of an hour: each step moves the window by a little, midnight included.
+        let mut last = window(true, 0, 0.0, 0);
+        let mut worst: f32 = 0.0;
+        for step in 1..(YEAR_DAYS as usize * 240) {
+            let (day, hour) = ((step / 240) as u32, (step % 240) as f32 / 10.0);
+            let now = window(true, day, hour, 0);
+            worst = worst.max((now.0 - last.0).abs()).max((now.1 - last.1).abs());
+            last = now;
+        }
+        assert!(worst < 0.1, "biggest change in a tenth of an hour: {worst}");
+        // The first day of summer starts as spring ended and finishes as summer.
+        assert_eq!(window(true, 7, 0.0, 0), daylight(Some(Season::Spring)));
+        assert_eq!(window(true, 7, 24.0, 0), daylight(Some(Season::Summer)));
+    }
+
+    #[test]
+    fn the_swell_follows_the_season_and_is_one_when_off() {
+        assert_eq!(swell(false, 14, 12.0, 0), 1.0);
+        assert_eq!(swell(true, 8, 12.0, 0), 0.8, "summer is calm");
+        assert_eq!(swell(true, 17, 12.0, 0), 1.4, "autumn runs high");
+        assert_eq!(swell(true, 24, 12.0, 0), 1.2, "winter");
+        assert_eq!(swell(true, 9, 12.0, 4), 1.2, "locked on Winter in summer");
+        // The first day of autumn starts from the summer's factor and ends at the autumn's, with no jump at midnight.
+        assert!((swell(true, 14, 0.0, 0) - 0.8).abs() < 1e-6 && (swell(true, 14, 24.0, 0) - 1.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn summer_days_are_longer_and_winter_days_shorter() {
+        let (rise, set) = daylight(Some(Season::Summer));
+        let (wrise, wset) = daylight(Some(Season::Winter));
+        assert!(set - rise > 12.0 && wset - wrise < 12.0);
+    }
+
+    #[test]
+    fn the_sun_hour_is_continuous_across_sunrise_and_sunset() {
+        let window = daylight(Some(Season::Autumn));
+        let mut last = sun_hour(0.0, window);
+        for step in 1..=2400 {
+            let hour = step as f32 / 100.0;
+            let now = sun_hour(hour, window);
+            let jump = (now - last).abs().min(24.0 - (now - last).abs());
+            assert!(jump < 0.05, "jump {jump} at {hour}");
+            last = now;
+        }
+    }
+
+    /// Off, and in summer, the trees and the grass are as they were: no tint at all.
+    #[test]
+    fn the_dress_is_plain_off_and_in_summer() {
+        assert_eq!(dress(false, 3, 12.0, 0), PLAIN);
+        assert_eq!(dress(true, 8, 12.0, 0), PLAIN);
+        assert_eq!(dress_of(Season::Summer), PLAIN);
+        assert_eq!(dress(true, 8, 12.0, 2), PLAIN, "a summer lock");
+        // A locked autumn is autumn at every hour, and the leaves are yellow and orange.
+        assert_eq!(dress(true, 0, 3.0, 3), dress_of(Season::Autumn));
+        assert!(dress_of(Season::Autumn).leaves[0] > 1.5 && dress_of(Season::Autumn).leaves[2] < 0.5);
+    }
+
+    /// On the first day of a season the dress moves from the last season's over the day, and never jumps at a step of the hour.
+    #[test]
+    fn the_dress_blends_over_the_first_day_and_never_jumps() {
+        assert_eq!(dress(true, 7, 0.0, 0), dress_of(Season::Spring), "summer's first day starts as spring");
+        assert_eq!(dress(true, 7, 24.0, 0), dress_of(Season::Summer));
+        let mut last = dress(true, 7, 0.0, 0);
+        for step in 1..=240 {
+            let now = dress(true, 7, step as f32 / 10.0, 0);
+            for i in 0..4 {
+                assert!((now.leaves[i] - last.leaves[i]).abs() < 0.05, "leaves jump at {}", step as f32 / 10.0);
+                assert!((now.grass[i] - last.grass[i]).abs() < 0.05, "grass jump at {}", step as f32 / 10.0);
+            }
+            last = now;
+        }
+    }
+
+    /// Palms are no crowns, so the dress has nothing for them, and winter's crowns stay a little tinted (bare, but not grey stone).
+    #[test]
+    fn winter_is_a_thin_brown_crown() {
+        let winter = dress_of(Season::Winter);
+        assert!(winter.leaves[3] > 0.0, "some tint");
+        assert!(winter.leaves[0] / winter.leaves[1] < 1.8, "grey-brown, not salmon: red over green by less than 1.8");
+        assert!(winter.bare > 0.0, "some of the crown falls away");
+        // Pale straw, not orange: blue is up with red, and red stays near green (today's 1.9 / 1.05 / 0.6 fails both).
+        assert!(winter.grass[2] > winter.grass[0], "winter grass keeps blue, not orange: {:?}", winter.grass);
+        assert!(winter.grass[0] / winter.grass[1] < 1.3, "winter grass: red near green, {:?}", winter.grass);
+    }
+
+    /// Every flower in spring and summer, few in autumn, none in winter; the off picture is every flower.
+    #[test]
+    fn the_flowers_come_out_by_season() {
+        assert_eq!(PLAIN.bloom, 1.0, "off: every flower, as before");
+        assert_eq!(dress_of(Season::Spring).bloom, 1.0);
+        assert_eq!(dress_of(Season::Summer).bloom, 1.0);
+        let autumn = dress_of(Season::Autumn).bloom;
+        assert!(autumn > 0.0 && autumn < 0.5, "few in autumn: {autumn}");
+        assert_eq!(dress_of(Season::Winter).bloom, 0.0, "none in winter");
+    }
+
+    /// Autumn grass is a tired gold-green, not neon yellow: blue is at least level with green (today's 0.55 fails).
+    #[test]
+    fn autumn_grass_is_tired_not_neon() {
+        let autumn = dress_of(Season::Autumn);
+        assert!(autumn.grass[2] >= autumn.grass[1] * 0.9, "autumn grass keeps blue: {:?}", autumn.grass);
+        assert!(autumn.grass[0] / autumn.grass[1] < 1.25, "autumn grass: red near green: {:?}", autumn.grass);
+    }
+}

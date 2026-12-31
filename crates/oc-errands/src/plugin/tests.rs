@@ -186,6 +186,19 @@ impl Game {
     }
 }
 
+/// The bonnet of a car is offered at 21 (src/inspect.rs): beside Ambrose or Agatha, E talks to them, not the car.
+#[test]
+fn the_talk_is_read_before_the_bonnet_beside_it() {
+    let mut prompt = Prompt::default();
+    prompt.offer(21, "E  OPEN THE BONNET");
+    prompt.offer(menus::RANK, format!("{}AGATHA", menus::HINT));
+    assert_eq!(prompt.text, "E  TALK TO AGATHA");
+    let mut other = Prompt::default();
+    other.offer(menus::RANK, format!("{}AGATHA", menus::HINT));
+    other.offer(21, "E  OPEN THE BONNET");
+    assert_eq!(other.text, "E  TALK TO AGATHA", "the order of the offers does not matter");
+}
+
 #[test]
 fn everybody_is_where_their_day_says_and_only_when_the_player_is_near() {
     let mut game = Game::new();

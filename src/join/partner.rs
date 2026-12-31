@@ -10,7 +10,12 @@ mod outings;
 mod piers;
 mod wheel;
 
-use super::{lifts::Lifts, rob::{clear, seen}, rooms::Rooms, sitting::Sitting};
+use super::{
+    lifts::Lifts,
+    rob::{clear, seen},
+    rooms::Rooms,
+    sitting::Sitting,
+};
 use crate::doors::Entering;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;

@@ -2,6 +2,7 @@
 //! guest must not touch. The plan is in `docs/COOP.md`. Alone none of it does anything.
 
 mod baggage;
+mod marks;
 mod twins;
 
 use crate::game::Game;
@@ -52,10 +53,14 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         seam::add(app);
-        app.add_plugins((MirrorsPlugin, PuppetsPlugin, DeedsPlugin, baggage::BaggagePlugin));
+        app.add_plugins((MirrorsPlugin, PuppetsPlugin, DeedsPlugin, baggage::BaggagePlugin, marks::MarksPlugin));
         app.add_message::<Teleport>();
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(oc_net::wire::WirePlugin).add_systems(Update, slow.run_if(not(seam::alone)));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            app.world_mut().resource_mut::<oc_net::wire::WireSettings>().game = env!("CARGO_PKG_VERSION").into();
+        }
         app.add_systems(Update, baggage::holds.run_if(not(seam::alone)).before(MirrorsSystems).after(oc_contract::Phase::Show));
         app.add_systems(Update, twins::one_of_two.run_if(not(seam::alone)).after(oc_contract::Phase::Show).before(MirrorsSystems));
         app.init_resource::<Party>().init_resource::<NetAsk>().add_message::<PartyOrder>();

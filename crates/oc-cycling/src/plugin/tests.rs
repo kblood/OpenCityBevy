@@ -106,6 +106,34 @@ fn bicycles_come_when_the_player_is_near_and_go_when_far() {
     assert_eq!((g.heard().made.len(), g.owners().len()), (6, 3));
 }
 
+/// The other player, standing on the ground there.
+fn friend(g: &mut Game, x: f32, z: f32) {
+    g.app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(Vec3::new(x, 0.0, z), 0.0)] });
+}
+
+#[test]
+fn bicycles_do_not_go_from_before_a_friend() {
+    let [x, z] = STANDS[0].at;
+    let mut g = Game::new(Vec2::new(x, z + 60.0));
+    friend(&mut g, x, z + 20.0);
+    g.go(x, z + 600.0);
+    assert_eq!(g.owners().len(), 3);
+    friend(&mut g, x, z + 600.0);
+    g.run(1.2);
+    assert_eq!(g.owners().len(), 0);
+}
+
+#[test]
+fn a_stand_that_a_friend_filled_is_not_filled_twice() {
+    let [x, z] = STANDS[0].at;
+    let mut g = Game::new(Vec2::new(x, z + 600.0));
+    friend(&mut g, x, z + 600.0);
+    let p = STANDS[0].point(SLOTS[0], 0.0);
+    g.app.world_mut().spawn((Body { at: Vec3::new(p.x, 0.0, p.y), ..default() }, Vehicle::default(), Owner("net")));
+    g.go(x, z + 60.0);
+    assert_eq!(g.heard().made.len(), 2);
+}
+
 #[test]
 fn whoever_rides_away_keeps_the_bicycle_and_the_place_is_filled_later() {
     let [x, z] = STANDS[0].at;

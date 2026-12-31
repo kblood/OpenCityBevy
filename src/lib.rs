@@ -13,6 +13,7 @@ pub mod farewell;
 pub mod faults;
 pub mod game;
 pub mod glass;
+pub mod hacking;
 pub mod headless;
 pub mod inspect;
 pub mod join;

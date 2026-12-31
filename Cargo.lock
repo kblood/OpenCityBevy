@@ -6301,6 +6301,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-hacking"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hideouts"
 version = "0.1.0"
 dependencies = [
@@ -6426,6 +6436,7 @@ dependencies = [
  "lightyear",
  "oc-contract",
  "oc-figures",
+ "oc-vehicles",
  "serde",
  "serde_json",
 ]
@@ -6747,7 +6758,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "opencity-bevy"
-version = "0.5.86"
+version = "0.5.87"
 dependencies = [
  "bevy",
  "indexmap",
@@ -6777,6 +6788,7 @@ dependencies = [
  "oc-finds",
  "oc-fuel",
  "oc-gators",
+ "oc-hacking",
  "oc-hideouts",
  "oc-horses",
  "oc-hud",

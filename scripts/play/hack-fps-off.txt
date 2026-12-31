@@ -1,0 +1,12 @@
+# Frame times with the picture off: the same place as hack-fps-on, with nothing watched.
+early
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+cash 1000
+place 89.97 149 0
+wait 3
+fast 15
+state

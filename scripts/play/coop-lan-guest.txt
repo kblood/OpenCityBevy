@@ -7,6 +7,15 @@ friend beside 2
 wait 1
 say b0
 
+# ---- each puts on a top of their own colour, and sees the other's; then the guest changes again
+dress aa3322
+friend wears 2233aa 60
+friend face 1
+shot g1-clothes
+wait 3
+dress 22aa44
+wait 2
+
 # ---- the guest walks
 told a-walk 60
 say b-walk
@@ -27,23 +36,38 @@ told a-stood 30
 friend wire 20
 say b-quiet
 
-# ---- the host drives
-told a-drive 60
+# ---- the host drives, the guest rides along
+told a-car 60
 friend car 10
+friend door
+wait 1.5
+reads 5 ride along
+tap e
+friend rides 10
+say b-rides
+told a-ride 30
+say b-look
 friend smooth 4
-told a-halt 30
-say b-saw
-
-# ---- the guest drives
-told a-watch 60
-wait 2
-steal parked
+told a-stopped 30
+shot g3-riding
+out
 wait 1
-say b-drive
-hold s 2.5
+say b-out
+
+# ---- the guest takes the wheel of the same car, the host rides along
+told a-yours 40
+stars 0
+tap f
+wait 5
+say b-wheel
+told a-in 60
+wait 0.5
+hold w 3.5
+shot g4-driving w
 hold space 3
-say b-halt
-told a-saw 40
+say b-stopped
+told a-out 40
+stars 0
 out
 wait 1
 say b-done

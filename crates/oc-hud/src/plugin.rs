@@ -295,6 +295,7 @@ struct Orders<'w, 's> {
     film_keys: ResMut<'w, FilmKeys>,
     intro: MessageWriter<'w, WatchIntro>,
     party: Res<'w, Party>,
+    seasons: Option<Res<'w, crate::settings::SeasonsOn>>,
     ask: MessageWriter<'w, PartyOrder>,
     real: Res<'w, Time<Real>>,
 }
@@ -387,6 +388,7 @@ fn input(
     if hud.pages.party != *orders.party {
         hud.pages.party = orders.party.clone();
     }
+    hud.pages.seasons = orders.seasons.as_ref().is_some_and(|on| on.0);
     write_letters(&mut hands, &menu, &mut hud.devices.keys);
     if let Some(side) = used {
         pad.set_if_neq(OnPad(side == Side::Pad));

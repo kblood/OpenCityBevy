@@ -1,0 +1,43 @@
+# Playing together: the guest's half, see coop-stay-host.txt, which is started first.
+title off
+guard
+tap backspace
+friend seen 240
+place 237 278 0
+wait 3
+say g-there
+
+# ---- passers-by
+told p-go 200
+watch people 30
+shot coop-stay-guest-01-host-gone
+told p-back 400
+kept 1
+say p-seen
+
+# ---- the rolling car
+place 337 275 0
+wait 4
+watch cars 130 still
+say r-there
+told r-now 60
+moved 8 15
+kept 1
+shot coop-stay-guest-02-rolled
+say r-seen
+
+# ---- the stand, the walkers and the scene
+place 237 275 180
+wait 3
+watch cars 15 tallow 3
+kept 1
+say c-there
+told c-watch 120
+watch people 45
+say c-watching
+wait 20
+kept 1
+shot coop-stay-guest-03-after-the-host-left
+watch cars 15 tallow 3
+say c-seen
+told done 120

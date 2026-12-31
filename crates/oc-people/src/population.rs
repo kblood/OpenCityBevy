@@ -19,6 +19,8 @@ pub const LEVELS: [f32; 3] = [60.0, FULL, 150.0];
 /// People appear this far off, and go when they are farther than [`GONE`].
 const RING: (f32, f32) = (30.0, 95.0);
 const GONE: f32 = 110.0;
+/// Nobody goes so near a friend, whatever stands between: their camera looks over and round what their body cannot.
+const BY_A_FRIEND: f32 = 45.0;
 /// After a jump across the city there is no time to walk in from afar.
 const FILL: f32 = 12.0;
 const BODIES: usize = 8;
@@ -142,6 +144,10 @@ pub struct Birth {
 pub struct Population {
     /// How many are about where and when it is fullest: one of [`LEVELS`].
     pub full: f32,
+    /// Where the other players are, when friends play together. Alone none.
+    pub friends: Vec<Vec3>,
+    /// Who was taken away within [`GONE`] of a friend, and why: for the log.
+    pub told: Vec<String>,
     luck: Luck,
     next: f64,
     /// Fill the street at once until then.
@@ -165,40 +171,19 @@ pub struct Population {
     /// Debug: `OC_RESIDENT_TRACE=1` prints each visitor's birth, their place once a second, and when they go.
     trace: bool,
     trace_at: f64,
-    /// What the street did with the residents who came to it, this game minute: printed once a minute as `intake`.
-    tally: Tally,
-    /// Diagnostic: `OC_HOMES_ROOM=1` keeps the old rule (residents only while the crowd is under its target), for before and after.
-    room_rule: bool,
 }
 
-/// Counts of the residents' intake in one game minute: offered by the feed, taken, and why each one was refused.
-#[derive(Default)]
-struct Tally {
-    started: bool,
-    minute: i64,
-    offered: u32,
-    taken: u32,
-    no_room: u32,
-    crowd: u32,
-    trouble: u32,
-    solid: u32,
-    seen: u32,
-    /// Taken within `NEAR` of the player, and of those, the ones who come out of their door.
-    near: u32,
-    out_of_door: u32,
-    /// Offers of somebody coming out of their door, and how many of those the allowance refused.
-    leaving: u32,
-    leaving_refused: u32,
-}
-
-/// How far inside their door a resident coming out is born, metres: out of sight behind the glass.
-const LEAVE_DEEP: f32 = 1.5;
+/// How far inside their door a resident coming out is born, metres: out of sight behind the glass, and no farther than 1 m from the
+/// door line, so that the first sight of them is at the door.
+const LEAVE_DEEP: f32 = 0.8;
 /// Residents who come out of their door this near the player are what the player can notice.
 const NEAR: f32 = 60.0;
 impl Population {
     pub fn new(seed: u64) -> Population {
         Population {
             full: FULL,
+            friends: Vec::new(),
+            told: Vec::new(),
             luck: Luck(seed),
             next: 0.0,
             fill: 0.0,
@@ -214,8 +199,6 @@ impl Population {
             dead: BTreeSet::new(),
             trace: std::env::var_os("OC_RESIDENT_TRACE").is_some(),
             trace_at: 0.0,
-            tally: Tally::default(),
-            room_rule: std::env::var_os("OC_HOMES_ROOM").is_some(),
         }
     }
 
@@ -302,7 +285,9 @@ impl Population {
         let want = (usual * self.full / FULL).round() as usize;
         self.leave(crowd, s, streets, eye, want);
 
-        let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
+        // Who was left beside a friend far from here does not fill this street.
+        let here = |m: &Mind| self.friends.is_empty() || m.at.distance(centre) <= GONE;
+        let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead() && here(m)).count();
         let (walkers, robbers) = (alive(false), alive(true));
         let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
         // Residents on their way come first; strangers only fill what is still missing. Residents have their own
@@ -310,43 +295,17 @@ impl Population {
         // Who holds the allowance: the residents walking within `NEAR` of the player. Those far off, or stood at a door out of
         // sight, do not take a place from the ones the player can see coming.
         let visiting_near = self.visiting.iter().filter(|v| crowd.get(v.id).is_some_and(|m| m.at.distance(centre) <= NEAR)).count();
-        let (visiting_all, visiting_arrived, visiting_held) = (
-            self.visiting.len(),
-            self.visiting.iter().filter(|v| v.arrived).count(),
-            self.visiting.iter().filter(|v| crowd.get(v.id).is_some_and(|m| m.entry.as_ref().is_some_and(|e| e.done.is_some()))).count(),
-        );
-        let homes = if self.room_rule { want.saturating_sub(walkers) } else { (want / 4).max(2).saturating_sub(visiting_near) };
-        let minute = (s.now / 60.0).floor() as i64;
-        if minute != self.tally.minute {
-            if self.tally.started {
-                let t = &self.tally;
-                println!(
-                    "intake minute {} offered {} taken {} near60 {} out-of-door {} refused: homes {} crowd {} trouble {} solid {} seen {} leave-offered {} leave-refused {} | visiting {visiting_all} within60 {visiting_near} arrived {visiting_arrived} held {visiting_held} | homes {homes} want {want} walkers {walkers} at {:.1},{:.1}",
-                    t.minute, t.offered, t.taken, t.near, t.out_of_door, t.no_room, t.crowd, t.trouble, t.solid, t.seen, t.leaving, t.leaving_refused, centre.x, centre.y
-                );
-            }
-            self.tally = Tally { started: true, minute, ..Tally::default() };
-        }
+        let homes = (want / 4).max(2).saturating_sub(visiting_near);
         let mut offered = self.visitors(streets, centre, s.hour);
-        if !self.room_rule {
-            // The nearest doors first: the ones the player can see.
-            offered.sort_by(|a, b| a.at.distance_squared(centre).total_cmp(&b.at.distance_squared(centre)));
-        }
-        self.tally.offered += offered.len() as u32;
+        // The nearest doors first: the ones the player can see.
+        offered.sort_by(|a, b| a.at.distance_squared(centre).total_cmp(&b.at.distance_squared(centre)));
         for mut v in offered {
             // Somebody coming out of their door is born a little way inside it, where the glass does not show them: they walk out in sight.
             if let (true, Some((out, inside))) = (v.leaving, v.door) {
                 v.at = inside + (inside - out).normalize_or_zero() * LEAVE_DEEP;
             }
-            if v.leaving {
-                self.tally.leaving += 1;
-            }
             // Somebody coming out of their own door is not held back by the allowance for those walking in: they are few, and the player sees them.
             if !v.leaving && births.iter().filter(|b| b.visit.is_some()).count() >= homes {
-                self.tally.no_room += 1;
-                if v.leaving {
-                    self.tally.leaving_refused += 1;
-                }
                 continue;
             }
             let y = s.solids.ground(v.at, 1.0, 0.0);
@@ -363,36 +322,8 @@ impl Population {
             let solid_here = in_solid(s.solids, v.at, y);
             let free = !crowd_here && !trouble_here && !solid_here;
             // Nobody sees a resident come into being: they appear out of sight, as the rest do.
-            if !free {
-                if crowd_here {
-                    self.tally.crowd += 1;
-                } else if trouble_here {
-                    self.tally.trouble += 1;
-                } else {
-                    self.tally.solid += 1;
-                }
-            } else if !eye.misses(s.solids, v.at, y) {
-                self.tally.seen += 1;
-            } else {
+            if free && eye.misses(s.solids, v.at, y) {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
-                if self.trace {
-                    println!(
-                        "trace t{:.1} #{} born at ({:.2},{:.2}) hidden true leaving {} door {:?} yard {}",
-                        s.now,
-                        v.number,
-                        v.at.x,
-                        v.at.y,
-                        v.leaving,
-                        v.door,
-                        v.yard.len()
-                    );
-                }
-                if v.at.distance(centre) <= NEAR {
-                    self.tally.near += 1;
-                }
-                if v.leaving {
-                    self.tally.out_of_door += 1;
-                }
                 let (leaving, number) = (v.leaving, v.number);
                 births.push(Birth {
                     seed: v.seed,
@@ -408,7 +339,6 @@ impl Population {
                 if let (true, Some(feed)) = (leaving, self.feed.as_mut()) {
                     feed.came_out(number, self.day);
                 }
-                self.tally.taken += 1;
             }
         }
         let short = want.saturating_sub(walkers + births.iter().filter(|b| b.visit.is_some()).count()).min(if filling { 14 } else { 4 });
@@ -449,7 +379,17 @@ impl Population {
 
     fn leave(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye, want: usize) {
         let mut gone: Vec<Id> = Vec::new();
-        let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y);
+        // A friend has no camera here: they see whoever is near them with nothing in between.
+        let friends = &self.friends;
+        let watched = |m: &Mind| {
+            let head = Vec3::new(m.at.x, m.y + 1.4, m.at.y);
+            let near = |f: &&Vec3| Vec2::new(f.x, f.z).distance(m.at) < GONE;
+            friends
+                .iter()
+                .filter(near)
+                .any(|f| Vec2::new(f.x, f.z).distance(m.at) < BY_A_FRIEND || s.solids.is_clear(*f + Vec3::Y * 1.6, head, |_| false))
+        };
+        let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y) && !watched(m);
         // Visitors: the dead stay dead; at their door they go in when nobody sees, and a frightened one goes on from where it is.
         let mut kept = Vec::new();
         for mut v in std::mem::take(&mut self.visiting) {
@@ -508,8 +448,16 @@ impl Population {
             gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
         }
         // Two at a time: nobody should turn round and find the street empty.
-        let mut surplus = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).count().saturating_sub(want + want / 10).min(2);
-        for m in crowd.minds.iter().filter(|m| !m.dead()) {
+        let here = |m: &Mind| friends.is_empty() || m.at.distance(s.player.at) <= GONE;
+        let counted = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal && here(m)).count();
+        let mut surplus = counted.saturating_sub(want + want / 10).min(2);
+        let mut walking: Vec<&Mind> = crowd.minds.iter().filter(|m| !m.dead()).collect();
+        if !friends.is_empty() {
+            // The farthest from everybody goes first.
+            let away = |m: &Mind| friends.iter().fold(m.at.distance(s.player.at), |d, f| d.min(Vec2::new(f.x, f.z).distance(m.at)));
+            walking.sort_by(|a, b| away(b).total_cmp(&away(a)));
+        }
+        for m in walking {
             let distance = m.at.distance(s.player.at);
             let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down)
                 || matches!(m.doing, Doing::Breaks(_) | Doing::GetsIn(_));
@@ -524,12 +472,25 @@ impl Population {
             } else {
                 distance > GONE || m.stuck >= 8 || too_many
             };
-            if go && (distance > GONE * 1.3 || hidden(m)) {
+            if go && !watched(m) && (distance > GONE * 1.3 || hidden(m)) {
                 gone.push(m.id);
                 surplus = surplus.saturating_sub(1);
             }
         }
         for id in gone {
+            if let Some(m) = crowd.get(id) {
+                let theirs = friends.iter().map(|f| Vec2::new(f.x, f.z).distance(m.at)).fold(f32::MAX, f32::min);
+                if theirs <= GONE {
+                    let here = m.at.distance(s.player.at);
+                    let why = match () {
+                        _ if m.dead() => "a body that has lain its time",
+                        _ if here > GONE => "too far from this player",
+                        _ if m.stuck >= 8 => "stuck",
+                        _ => "one too many",
+                    };
+                    self.told.push(format!("{why}, at {:.0}, {here:.0} m from this player, {theirs:.0} m from a friend", m.at));
+                }
+            }
             crowd.remove(id);
             crowd.deeds.push(Deed::Leaves { who: id });
         }

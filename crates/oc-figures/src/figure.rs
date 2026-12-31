@@ -13,7 +13,6 @@ use crate::{
     rig::*,
     sculpt::{Batch, Shape},
     swim::{Afloat, Swim, Way},
-    wants::Lifted,
 };
 use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::World;
@@ -260,7 +259,8 @@ pub struct Figure {
     stray: Option<Stray>,
     pub limp: Option<Limp>,
     /// Others lift them.
-    pub lifted: Option<Lifted>,
+    #[cfg(feature = "game")]
+    pub lifted: Option<crate::wants::Lifted>,
     /// Getting up: the clip, and how far the lying body was from where the person is.
     rising: Option<&'static str>,
     shift: Vec3,
@@ -380,6 +380,7 @@ impl Figure {
             fade: None,
             stray: None,
             limp: None,
+            #[cfg(feature = "game")]
             lifted: None,
             rising: None,
             shift: Vec3::ZERO,
@@ -487,6 +488,7 @@ impl Figure {
 
     pub fn update(&mut self, n: &Now) {
         self.goes_on(n);
+        #[cfg(feature = "game")]
         if let Some(l) = self.lifted {
             // From how they lie now. What they do on the ground goes on under it.
             let mut pose = self.pose;

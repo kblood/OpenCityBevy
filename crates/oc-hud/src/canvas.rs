@@ -560,3 +560,37 @@ impl Canvas {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{cut, width};
+
+    /// A choice's words are cut in the menu when they are wider than its row: every pick of every mission must fit the menu's text room
+    /// (220 dots, the panel of 240 less its margins, see `SheetPlaces::text_room` in pages.rs), so none is cut in the middle of a sentence.
+    #[test]
+    fn every_choice_of_every_mission_fits_the_menu() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+        let room = 220;
+        let mut wide = Vec::new();
+        let mut picks = 0;
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            for goal in file["goals"].as_array().into_iter().flatten() {
+                for pick in goal["picks"].as_array().into_iter().flatten() {
+                    let text = pick["text"].as_str().unwrap();
+                    picks += 1;
+                    let dots = width(text);
+                    if dots > room {
+                        wide.push(format!("{}: {text:?} is {dots} dots wide, cut to {:?}", path.display(), cut(text, room)));
+                    }
+                }
+            }
+        }
+        assert!(picks > 0, "no choices found in {}", folder.display());
+        assert!(wide.is_empty(), "{} of {picks} choices are too wide:\n{}", wide.len(), wide.join("\n"));
+    }
+}

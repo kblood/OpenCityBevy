@@ -122,8 +122,6 @@ pub struct Residents {
     held: BTreeMap<u32, f32>,
     /// Residents who have come out of their door this day, by (day, number): once a day, and their day is not moved for it.
     departed: BTreeSet<(u32, u32)>,
-    /// Diagnostic: `OC_NO_DEPART=1` turns the departures off, for the before run.
-    no_depart: bool,
 }
 
 impl Residents {
@@ -142,7 +140,6 @@ impl Residents {
             watched: HashSet::new(),
             held: BTreeMap::new(),
             departed: BTreeSet::new(),
-            no_depart: std::env::var_os("OC_NO_DEPART").is_some(),
         }
     }
 
@@ -297,7 +294,12 @@ impl Residents {
         // A home with no known entrance whose door somebody sees now: nobody comes out of it (as in `visitor`).
         let watched_unseen = |id: u32| {
             let p = lives.place(id);
-            lives.street_shown && p.kind == Kind::Home && p.street.is_none() && !doors.contains_key(&id) && !lives.known_doors.contains_key(&id) && self.watched.contains(&id)
+            lives.street_shown
+                && p.kind == Kind::Home
+                && p.street.is_none()
+                && !doors.contains_key(&id)
+                && !lives.known_doors.contains_key(&id)
+                && self.watched.contains(&id)
         };
         let mut out = Vec::new();
         for (n, it) in self.near.plans_for(lives, day) {
@@ -367,7 +369,7 @@ impl oc_people::population::Feed for Residents {
         let (events, rest): (Vec<_>, Vec<_>) =
             walking.into_iter().partition(|(_, _, from, _, along)| *along <= OUT && self.door(*from).is_some());
         let events: Vec<_> = events.into_iter().filter(|&(n, _, from, _, along)| !self.held(n, from, along, h)).collect();
-        let mut out: Vec<Visitor> = if (6.0..22.0).contains(&h) && !self.no_depart { self.departures(centre, day, h) } else { Vec::new() };
+        let mut out: Vec<Visitor> = if (6.0..22.0).contains(&h) { self.departures(centre, day, h) } else { Vec::new() };
         out.extend(events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
         out.extend(self.arrivals(h, &numbers));
         out.extend(rest.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
@@ -485,7 +487,15 @@ mod order {
     #[test]
     fn arrivals_come_out_by_number() {
         let Some((mut feed, _streets)) = crate::tests::fresh_feed() else { return };
-        let arrival = |start: f32| Arrival { start, hours: 1.0, birth: Vec2::ZERO, route: Vec::new(), door: (Vec2::ZERO, Vec2::X), yard: Vec::new(), place: 0 };
+        let arrival = |start: f32| Arrival {
+            start,
+            hours: 1.0,
+            birth: Vec2::ZERO,
+            route: Vec::new(),
+            door: (Vec2::ZERO, Vec2::X),
+            yard: Vec::new(),
+            place: 0,
+        };
         for n in [907, 12, 455, 3, 288, 61] {
             feed.arrival.insert(n, arrival(10.0));
         }
