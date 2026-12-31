@@ -1749,6 +1749,7 @@ struct Look<'w, 's> {
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
     view: Res<'w, View>,
+    walkers: Option<Res<'w, oc_citylife::plugin::WalkerCount>>,
     held: Res<'w, Held>,
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
@@ -3396,7 +3397,15 @@ fn act(
                 word(1),
                 look.owned.iter().count()
             );
+            if let Some(c) = look.walkers.as_deref() {
+                println!("play: walkers {}: {} alive, {} within 40 m, nearest ahead {:.1} m", word(1), c.alive, c.near, c.nearest);
+            }
             done = Some(true);
+        }
+        // `walker metres limit`: waits until a beach walker stands ahead of the eye within those metres; fails at the limit.
+        "walker" => {
+            let near = look.walkers.as_deref().is_some_and(|c| c.nearest <= number(1, 25.0));
+            done = if near { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
         }
         "size" => {
             let size = number(1, 2.0) as usize;

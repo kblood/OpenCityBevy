@@ -712,12 +712,19 @@ fn lit_through(green: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u3
 
 // Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
 // comes back every eight metres. In High the grass close by stands up. `grain` is the texel.
-fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32, tint: vec3<f32>) -> vec3<f32> {
+// The season's grass: a tint over the colour, and where desat is above 0 part of it turned to grey first, so that green grass and
+// red earth both come out the same straw. With desat 0 it is the tint, as it was before.
+fn season_grass(c: vec3<f32>, tint: vec3<f32>, desat: f32) -> vec3<f32> {
+    let lum = dot(c, vec3<f32>(0.3, 0.59, 0.11));
+    return mix(c * tint, vec3<f32>(lum) * tint, desat);
+}
+
+fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32, tint: vec3<f32>, desat: f32) -> vec3<f32> {
     let mid = noise(at * 0.17 + 7.0) * 0.65 + noise(at * 0.61) * 0.35;
     let dry = smoothstep(0.35, 0.75, noise(at * 0.021) * 0.55 + mid * 0.45);
     var c = grass * mix(vec3<f32>(0.90, 0.99, 0.86), vec3<f32>(1.07, 1.01, 0.89), dry);
     // The season's tint goes on the grass alone: before the worn earth and the flowers, which keep their own colour.
-    c *= tint;
+    c = season_grass(c, tint, desat);
     c *= 1.0 + (mid - 0.5) * 0.30 + (noise(at * 2.1) - 0.5) * 0.28 * (1.0 - smoothstep(35.0, 110.0, distance));
     let worn = smoothstep(0.66, 0.84, noise(at * 0.23 + 31.0) * 0.62 + noise(at * 1.3) * 0.38) * (0.75 - 0.5 * smoothstep(30.0, 120.0, distance));
     c = mix(c, vec3<f32>(0.52, 0.47, 0.35) * (0.75 + 0.5 * grain), worn);
@@ -1273,7 +1280,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
                 base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
             }
         } else if (in.layer == GRASS) {
-            base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)));
+            base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)), look.bare.z * (1.0 - snowed));
         } else if (in.layer == EARTH && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
             base = waste(base, texel.g, in.world.xz, distance);
         }
@@ -1289,7 +1296,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
         // Where the meadow is drawn, its tint is already in: the rich ground above. The rest of the grass (Low) gets it here.
         let meadowed = rich > 0.5 && snowed < 0.97 && n.y > 0.7;
         if (in.layer == GRASS && look.grass.w > 0.0 && !meadowed) {
-            base *= mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed));
+            base = season_grass(base, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)), look.bare.z * (1.0 - snowed));
         }
     }
 

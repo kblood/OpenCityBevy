@@ -94,6 +94,36 @@ pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
     before + (after - before) * t
 }
 
+/// The share of the usual people on the beach in a season: summer is the usual crowd, winter only a few. Off, 1.
+pub fn beach_share(on: bool, day: u32, lock: usize) -> f32 {
+    if !on {
+        return 1.0;
+    }
+    match season_now(day, lock) {
+        Season::Spring => 0.5,
+        Season::Summer => 1.0,
+        Season::Autumn => 0.25,
+        Season::Winter => 0.1,
+    }
+}
+
+/// The share of the usual walkers on the beach in a season: a cold beach still has some life. Off, 1.
+pub fn walkers_share(on: bool, day: u32, lock: usize) -> f32 {
+    if !on {
+        return 1.0;
+    }
+    match season_now(day, lock) {
+        Season::Spring | Season::Autumn => 0.6,
+        Season::Summer => 1.0,
+        Season::Winter => 0.35,
+    }
+}
+
+/// Whether the beach walkers wear their own clothes, not the light ones: in autumn and winter. Off, no.
+pub fn plain_walkers(on: bool, day: u32, lock: usize) -> bool {
+    on && matches!(season_now(day, lock), Season::Autumn | Season::Winter)
+}
+
 /// How a season dresses the trees and the grass, as the shader has it: a tint to multiply the colour by, and how much of it
 /// applies in the fourth number (0 is none, and the picture is today's). Leaves are the crowns of trees; palms are never tinted.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,18 +134,20 @@ pub struct Dress {
     pub bare: f32,
     /// The share of the meadow's flowers that are out, 0 to 1: every flower is 1 (summer, and off), none is 0 (winter).
     pub bloom: f32,
+    /// How much of the grass and ground turns to grey before the tint, 0 to 1: winter's earth and grass both come out straw.
+    pub desat: f32,
 }
 
 /// Nothing changes: the picture of a season that is off, and of summer, which is the green the city was made in.
-pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0, bloom: 1.0 };
+pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0, bloom: 1.0, desat: 0.0 };
 
 /// The dress of a season. Spring is light new green, autumn yellow and orange, winter thin brown crowns and dry tan grass.
 pub fn dress_of(season: Season) -> Dress {
     match season {
-        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0, bloom: 1.0 },
+        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0, bloom: 1.0, desat: 0.0 },
         Season::Summer => PLAIN,
-        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0, bloom: 0.2 },
-        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.19, 0.95, 1.45, 1.0], bare: 0.8, bloom: 0.0 },
+        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0, bloom: 0.2, desat: 0.0 },
+        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.05, 1.00, 1.00, 1.0], bare: 0.8, bloom: 0.0, desat: 0.6 },
     }
 }
 
@@ -136,6 +168,7 @@ pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
         leaves: mix(before.leaves, after.leaves),
         grass: mix(before.grass, after.grass),
         bloom: before.bloom + (after.bloom - before.bloom) * t,
+        desat: before.desat + (after.desat - before.desat) * t,
         bare: before.bare + (after.bare - before.bare) * t,
     }
 }
@@ -310,8 +343,29 @@ mod tests {
         assert!(winter.leaves[0] / winter.leaves[1] < 1.8, "grey-brown, not salmon: red over green by less than 1.8");
         assert!(winter.bare > 0.0, "some of the crown falls away");
         // Pale straw, not orange: blue is up with red, and red stays near green (today's 1.9 / 1.05 / 0.6 fails both).
-        assert!(winter.grass[2] > winter.grass[0], "winter grass keeps blue, not orange: {:?}", winter.grass);
+        assert!(winter.desat > 0.0, "winter grass and earth turn grey before the tint: {:?}", winter);
         assert!(winter.grass[0] / winter.grass[1] < 1.3, "winter grass: red near green, {:?}", winter.grass);
+    }
+
+    /// The shader's grass step, in Rust, to test the ground colour: a tint over the colour, part of it turned to grey first.
+    /// This is before the grade (the pictures measure after it), so the bands are wide; they guard that the winter ground is
+    /// straw and not pink. Earth is the worn colour of the meadow.
+    #[cfg(test)]
+    fn tinted(c: [f32; 3], t: [f32; 4], desat: f32) -> [f32; 3] {
+        let lum = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+        std::array::from_fn(|i| c[i] * t[i] + (lum * t[i] - c[i] * t[i]) * desat)
+    }
+
+    /// Winter's ground before the grade: red a little over green, blue below green, and less red than without the grey.
+    #[test]
+    fn the_winter_ground_is_straw_before_the_grade() {
+        let earth = [0.52, 0.47, 0.35];
+        let winter = dress_of(Season::Winter);
+        let out = tinted(earth, winter.grass, winter.desat);
+        let plain = tinted(earth, winter.grass, 0.0);
+        assert!(out[0] / out[1] > 1.0 && out[0] / out[1] < 1.3, "red a little over green: {out:?}");
+        assert!(out[2] / out[1] < 0.9, "blue below green: {out:?}");
+        assert!(out[0] / out[1] < plain[0] / plain[1], "the grey pulls red down: {out:?} against {plain:?}");
     }
 
     /// Every flower in spring and summer, few in autumn, none in winter; the off picture is every flower.
@@ -331,5 +385,30 @@ mod tests {
         let autumn = dress_of(Season::Autumn);
         assert!(autumn.grass[2] >= autumn.grass[1] * 0.9, "autumn grass keeps blue: {:?}", autumn.grass);
         assert!(autumn.grass[0] / autumn.grass[1] < 1.25, "autumn grass: red near green: {:?}", autumn.grass);
+    }
+
+    /// Off, and in summer, the beach is the usual crowd; spring and autumn thin it, winter leaves only a few.
+    #[test]
+    fn the_beach_is_the_usual_crowd_in_summer_and_thin_in_winter() {
+        let (spring, summer, autumn, winter) = (0, SEASON_DAYS, 2 * SEASON_DAYS, 3 * SEASON_DAYS);
+        assert_eq!(beach_share(false, winter, 0), 1.0, "off is the usual");
+        assert_eq!(beach_share(true, summer, 0), 1.0, "summer is the usual");
+        assert_eq!(beach_share(true, spring, 2), 1.0, "a summer lock is the usual, whatever the day");
+        assert!(beach_share(true, spring, 0) < 1.0 && beach_share(true, spring, 0) > beach_share(true, autumn, 0));
+        assert!(beach_share(true, autumn, 0) > beach_share(true, winter, 0), "fewer in winter than autumn");
+        assert!(beach_share(true, winter, 0) > 0.0, "a few in winter, not none");
+    }
+
+    /// The walkers keep the beach alive in a cold season: 0.6 in spring and autumn, 0.35 in winter, all in summer and off.
+    #[test]
+    fn the_walkers_stay_on_a_cold_beach_in_their_own_clothes() {
+        let (spring, summer, autumn, winter) = (0, SEASON_DAYS, 2 * SEASON_DAYS, 3 * SEASON_DAYS);
+        assert_eq!(walkers_share(false, winter, 0), 1.0);
+        assert_eq!(walkers_share(true, summer, 0), 1.0);
+        assert_eq!(walkers_share(true, spring, 0), 0.6);
+        assert_eq!(walkers_share(true, autumn, 0), 0.6);
+        assert_eq!(walkers_share(true, winter, 0), 0.35);
+        assert!(!plain_walkers(false, autumn, 0) && !plain_walkers(true, spring, 0) && !plain_walkers(true, summer, 0));
+        assert!(plain_walkers(true, autumn, 0) && plain_walkers(true, winter, 0), "own clothes in autumn and winter");
     }
 }
