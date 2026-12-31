@@ -23,32 +23,20 @@ pub static AGATHA: Person = Person {
         "My knees are the only thing in Larkhaven that move more slowly than he does.",
     ],
     after: &[
-        (
-            "mr-dunstable",
-            "Mr Dunstable is home, with lettuce, and he is writing a letter of his own. It's mostly leaves.",
-        ),
+        ("mr-dunstable", "Mr Dunstable is home, with lettuce, and he is writing a letter of his own. It's mostly leaves."),
         ("council-letter/signed", "Dorrit Vane signed the form in green. Mr Dunstable is now officially a pedestrian."),
         ("council-letter/torn", "The form went in the bin on the quay. Mr Dunstable has found a new hiding place. It is the bin."),
     ],
     knows: &[
-        (
-            "ambrose",
-            "Ambrose Tulley rents out deckchairs and has never sat in one. He says it's a matter of principle, and of the chairs.",
-        ),
-        (
-            "dolores",
-            "Dolores Finch at the motor inn lets Mr Dunstable sleep in the yard. He's been promoted to night porter.",
-        ),
-        (
-            "emeric",
-            "Emeric Stout keeps pigeons, and says a tortoise is only a pigeon that has given up on flying and on everything else.",
-        ),
+        ("ambrose", "Ambrose Tulley rents out deckchairs and has never sat in one. He says it's a matter of principle, and of the chairs."),
+        ("dolores", "Dolores Finch at the motor inn lets Mr Dunstable sleep in the yard. He's been promoted to night porter."),
+        ("emeric", "Emeric Stout keeps pigeons, and says a tortoise is only a pigeon that has given up on flying and on everything else."),
     ],
     quests: &[
         Quest {
             id: "mr-dunstable",
             name: "Find Mr Dunstable",
-            offer: "He's gone under the hedge by the bench, and he won't come out for lettuce. Find him and carry him home before the council does.",
+            offer: "He's gone under the tree by the bench, and he won't come out for lettuce. Find him and carry him home before the council does.",
             ends: &[("mr-dunstable", "Mr Dunstable is home, with lettuce, and a letter from the council he has chosen not to read.")],
         },
         Quest {
@@ -57,7 +45,10 @@ pub static AGATHA: Person = Person {
             offer: "The council says Mr Dunstable is a hazard on the highway. I need a form signed by the harbour office, and I'd rather not go in there alone.",
             ends: &[
                 ("council-letter/signed", "Dorrit signed the form in green ink. There is now a sign by the bench, with a tortoise on it."),
-                ("council-letter/torn", "The form went in a bin on the quay. The tortoise it concerned climbed in after it, looking pleased."),
+                (
+                    "council-letter/torn",
+                    "The form went in a bin on the quay. The tortoise it concerned climbed in after it, looking pleased.",
+                ),
             ],
         },
     ],
@@ -70,7 +61,7 @@ pub static AGATHA: Person = Person {
     gone: "Agatha Crewe is dead. Mr Dunstable sat by the bench all that morning, and nobody could make him move.",
     day: [
         spot(2380.0, 13.0, EAST, Stand, "on the bench across from Second Tide, with Mr Dunstable at her feet"),
-        spot(2378.0, 18.0, NORTH, Stand, "by the hedge on the hospital side of the street, watching it closely"),
+        spot(2377.0, 12.6, NORTH, Stand, "by the tree on the hospital side of the street, watching it closely"),
         spot(2352.0, 14.0, EAST, Umbrella, "under an umbrella, by the railings of the pawn shop lane"),
         spot(2366.0, 8.0, SOUTH, Call, "on the telephone at her window, rehearsing the council"),
     ],
@@ -82,10 +73,7 @@ pub static SCENES: &[Scene] = &[
         id: "lettuce",
         when: After("mr-dunstable"),
         at: [2388.0, 14.5],
-        bricks: &[
-            brick(2388.0, 14.5, 0.0, [0.3, 0.03, 0.3], LETTUCE).airy(),
-            brick(2388.6, 14.9, 0.0, [0.25, 0.03, 0.25], LETTUCE).airy(),
-        ],
+        bricks: &[brick(2388.0, 14.5, 0.0, [0.3, 0.03, 0.3], LETTUCE).airy(), brick(2388.6, 14.9, 0.0, [0.25, 0.03, 0.25], LETTUCE).airy()],
         folk: &[],
     },
     Scene {
