@@ -45,7 +45,10 @@ pub static OSRIC: Person = Person {
             "The Ledger Motor Inn sends me what its guests forget. Dolores Finch packs it, at night. She folds socks like letters.",
         ),
         ("hattie", "Hattie Quince at the Kettle Corner Shop once handed in a penny. One penny. I framed the form."),
-        ("ambrose", "Ambrose Tulley lost a deckchair on the number nine. It came to me. It is still on the list, under Deckchair, sulking."),
+        (
+            "ambrose",
+            "Ambrose Tulley lost a deckchair on the number nine. It came to me. It is still on the list, under Deckchair, sulking.",
+        ),
     ],
     quests: &[
         Quest {

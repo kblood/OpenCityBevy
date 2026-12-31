@@ -9,7 +9,7 @@ use oc_missions::{
     mission::{Mission, Place, What},
     places::Places,
 };
-use oc_water::{water::Sea, wants::Footing};
+use oc_water::{wants::Footing, water::Sea};
 use std::path::Path;
 
 /// The first of the line of four: the seaplane in Over the Bay.
