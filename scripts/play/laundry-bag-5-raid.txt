@@ -58,8 +58,10 @@ shot 11-following-8s
 # inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
 officers inside 90 barber
 shot 12-officers-inside
-# the raid leaves: the officers come out and go back to the cars, which drive off
-watch raid 240 80 8
+# the raid leaves: the officers come out at the door and go back to the cars, which drive off. The player stands on the pavement 8 m
+# from the door, facing it, so that the door and the way out of it are in the picture.
+place 88.97 90 0
+turn 0 0.1
 shot 13-coming-out
 wait 4
 shot 14-going-back
