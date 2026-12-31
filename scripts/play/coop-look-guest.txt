@@ -8,10 +8,8 @@ wait 3
 say g-there
 
 told h-dog 120
-friend beside 1.5
-wait 1
-animal dog 10
-wait 1
+animal dog 30 near
+wait 1.5
 shot coop-look-guest-01-dog
 say g-dog
 
@@ -19,8 +17,22 @@ told h-moved 90
 wait 1
 friend beside 2
 say g-car
-told h-burnt 120
+told h-alight 120
 alight look
 wait 1
-shot coop-look-guest-02-burnt-out
+shot coop-look-guest-02-burning
+say g-burning
+told h-burnt 60
+wait 1
+alight look
+shot coop-look-guest-03-burnt-out
 say g-burnt
+
+told h-beside 120
+friend beside 4
+wait 1
+say g-look
+told h-tap 60
+wait 0.6
+shot coop-look-guest-04-getting-in
+say g-saw

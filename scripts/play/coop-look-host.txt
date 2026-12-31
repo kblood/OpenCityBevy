@@ -11,9 +11,7 @@ friend seen 240
 told g-there 120
 
 animal dog 30 near
-wait 2
-animal dog 10
-wait 1
+wait 1.5
 say h-dog
 shot coop-look-host-01-dog
 told g-dog 60
@@ -24,10 +22,27 @@ say h-moved
 wait 3
 told g-car 60
 alight near
+wait 8
 say h-alight
-wait 50
-alight look
-wait 1
-shot coop-look-host-02-burnt-out
+shot coop-look-host-02-burning
+told g-burning 60
+alight wreck
+wait 2
 say h-burnt
+shot coop-look-host-03-burnt-out
 told g-burnt 60
+
+# The host gets into a parked car while the guest looks on.
+place 88.97 93 0
+wait 2
+steal parked
+wait 1
+out
+wait 3
+say h-beside
+told g-look 90
+tap f
+say h-tap
+wait 0.6
+shot coop-look-host-04-getting-in
+told g-saw 60

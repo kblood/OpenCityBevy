@@ -69,4 +69,8 @@ binds there too. A play between two machines asks for the network with `--lan`. 
   there; the only mode yet is `Free`.
 - Films are shown to the host only; a guest sees a line about it.
 - Rooms, boats, aircraft and horses come after streets, cars and weapons.
+- Known limit, and the first thing to do next: when a friend is moved a long way at once (back to life at the hospital, a taxi
+  ride), the people and vehicles their game was keeping near you vanish, even while you are looking at them. The plan: whoever still
+  sees them takes them over.
+- When seasons are switched on, the host's season must be sent to the guests, and with it the swell that boats feel.
 - Over the internet the host opens one UDP port in the router, or all use a network like Tailscale. No server of ours.

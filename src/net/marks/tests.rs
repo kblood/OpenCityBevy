@@ -91,3 +91,13 @@ fn a_friends_wreck_is_sooty_here_and_a_mended_one_is_not() {
     app.update();
     assert_eq!(app.world().get::<Damage>(puppet).unwrap().soot(), 0.0);
 }
+
+#[test]
+fn a_friend_is_seen_to_get_in_and_out_but_not_to_have_been_sitting() {
+    let car = Entity::from_raw_u32(7).unwrap();
+    let seat = Some((car, 1));
+    assert_eq!(got_in_or_out(None, seat), None);
+    assert_eq!(got_in_or_out(Some(None), seat), seat);
+    assert_eq!(got_in_or_out(Some(seat), seat), None);
+    assert_eq!(got_in_or_out(Some(seat), None), seat);
+}

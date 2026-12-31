@@ -2568,11 +2568,11 @@ fn act(
             match own.or(stray).or_else(gator).or_else(fish) {
                 // One may still come.
                 None => done = (t > if word(2).is_empty() { 4.0 } else { 20.0 }).then_some(false),
-                // `animal dog 20 near`: set down 5 m from it.
+                // `animal dog 20 near`: set down 5 m from it, looking a little past it so that nobody's own back hides it.
                 Some(b) if word(3) == "near" => {
                     let at = flat(b.at) + (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X) * 5.0;
                     let way = flat(b.at) - at;
-                    place = Some((at, way.x.atan2(way.y)));
+                    place = Some((at, way.x.atan2(way.y) + 0.45));
                     done = Some(true);
                 }
                 Some(b) if word(2).is_empty() => {
@@ -3272,19 +3272,25 @@ fn act(
             done = Some(true);
         }
         "alight" => {
-            // `alight near`: the nearest car round somebody on foot, and they turn to it; `alight look` only turns to it.
+            // `alight near`: the nearest car round somebody on foot, and they turn to it; `alight wreck` has it burnt out at once, and
+            // `alight look` only turns to it.
             let near = |c: &&Wagon| c.at.distance(w.me.at) < 30.0;
             let nearest = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
-            let nearest = nearest.filter(|_| matches!(word(1), "near" | "look"));
+            let nearest = nearest.filter(|_| matches!(word(1), "near" | "wreck" | "look"));
             if let Some(c) = nearest {
                 play.look(&w, &mut hands, c.at);
                 println!("play: alight: the car at {:.1}", c.at);
             }
-            let car = if word(1) == "near" { nearest.map(|c| c.id) } else { seated.map(|s| s.car) };
+            let car = if matches!(word(1), "near" | "wreck") { nearest.map(|c| c.id) } else { seated.map(|s| s.car) };
             if let Some(car) = car.filter(|_| word(1) != "look") {
+                let wrecks = word(1) == "wreck";
                 commands.queue(move |world: &mut bevy::prelude::World| {
+                    let model = world.get::<oc_contract::Vehicle>(car).map(|v| v.model.clone());
                     if let Some(mut damage) = world.get_mut::<oc_vehicles::damage::Damage>(car) {
-                        damage.ignite();
+                        match model.filter(|_| wrecks) {
+                            Some(model) => damage.wreck(oc_vehicles::facts::of(&model)),
+                            None => damage.ignite(),
+                        }
                     }
                 });
             }
