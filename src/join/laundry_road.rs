@@ -50,6 +50,8 @@ pub const FOOT_MAX: f32 = 120.0;
 pub const FOOT_MAX_NO_DOOR: f32 = 150.0;
 /// The way on foot is worked out on a grid of this cell size, with this much room around the kerb and the door.
 const CELL: f32 = 0.75;
+/// How many squares out a walker looks for free ground when the square they stand in is not free.
+const SQUEEZE: i32 = 4;
 const MARGIN: f32 = 25.0;
 /// A way ends within this of the door, where the ground is free and the line to the door is clear.
 const NEAR_DOOR: f32 = 1.5;
@@ -262,6 +264,24 @@ fn centre(c: (i32, i32)) -> Vec2 {
     Vec2::new(c.0 as f32, c.1 as f32) * CELL
 }
 
+/// The square itself when it is free, else the nearest free square within [`SQUEEZE`] squares (rings out from it). None when there is none.
+fn nearest_free(solids: &World, ground: &mut Ground, c: (i32, i32)) -> Option<(i32, i32)> {
+    for r in 0..=SQUEEZE {
+        for dz in -r..=r {
+            for dx in -r..=r {
+                if dx.abs().max(dz.abs()) != r {
+                    continue;
+                }
+                let n = (c.0 + dx, c.1 + dz);
+                if ground.free(solids, n) {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Which cells of the grid are free for a walker with the real radius. Kept across the ways worked out for one front, since they
 /// share their ground.
 #[derive(Default)]
@@ -284,7 +304,8 @@ pub fn grid_way(streets: &Streets, solids: &World, ground: &mut Ground, from: Ve
     }
     let (lo, hi) = (cell_of(from.min(to) - Vec2::splat(MARGIN)), cell_of(from.max(to) + Vec2::splat(MARGIN)));
     let inside = |c: (i32, i32)| c.0 >= lo.0 && c.0 <= hi.0 && c.1 >= lo.1 && c.1 <= hi.1;
-    let start = cell_of(from);
+    // A walker who stands in a squeeze (beside a car, a kerb or a wall) starts from the nearest free square, a few squares off.
+    let start = nearest_free(solids, ground, cell_of(from))?;
     let goal = |c: (i32, i32)| centre(c).distance(to) < NEAR_DOOR && clear(solids, centre(c), to);
     let guess = |c: (i32, i32)| (centre(c).distance(to) - NEAR_DOOR).max(0.0);
     let mut best: HashMap<(i32, i32), f32> = HashMap::from([(start, 0.0)]);

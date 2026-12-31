@@ -316,6 +316,7 @@ fn start(
                         stuck: false,
                     })
                     .collect();
+                info!("raid {front}: {} car spots at the door {door:?}: {:?}", cars.len(), cars.iter().map(|p| p.spot).collect::<Vec<_>>());
                 if !cars.is_empty() {
                     runs.raids.push(Raid {
                         front,
@@ -596,6 +597,7 @@ fn raid(
     for (ri, raid) in runs.raids.iter_mut().enumerate() {
         let nothing_made = raid.cars.iter().all(|p| p.made.is_none());
         if now - raid.since > RAID_GIVE_UP || (nothing_made && !near(me, raid.door)) {
+            info!("raid {}: given up at {:.0} s, nothing made: {nothing_made}", raid.front, now - raid.since);
             gone_raids.push(ri);
             continue;
         }
