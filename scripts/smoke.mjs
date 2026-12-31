@@ -28,6 +28,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rm
 import { cpus, freemem, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { raidVerdict } from './raid-check.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -403,9 +404,12 @@ function play({ file, seconds: limit, name, round, args: more = [], cores }, min
       for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|CARD|BLOCKS|COSTS of a frame|uality(:| is) |^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       for (const [, fault] of text.matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
       const verdict = text.match(/^play: .*$/gm)?.at(-1) ?? `no verdict, exit ${code}`;
-      past.scripts[name] = { ok: code === 0, exit: code, seconds: (Date.now() - from) / 1000, verdict };
+      // A raid play is only a pass when every car it sent left with its crew seated and was seen away (see raid-check.mjs).
+      const raid = /laundry-bag-5-raid/.test(name) ? raidVerdict(text) : { ok: true, checks: [] };
+      for (const c of raid.checks) console.log(`smoke: ${name} raid ${c.ok ? 'ok' : 'FAIL'} ${c.name}: ${c.detail}`);
+      past.scripts[name] = { ok: code === 0 && raid.ok, exit: code, seconds: (Date.now() - from) / 1000, verdict };
       remember();
-      console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
+      console.log(`smoke: ${name} ${code === 0 && raid.ok ? 'PASS' : 'FAIL'}, exit ${code}`);
       done();
     };
     let failed;

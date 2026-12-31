@@ -243,6 +243,8 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
                 Stage::Leave => format!("They leave. {name} is shut for two days."),
             }
         }
+        // No dirty stock in the back room, nothing to name: the money in the player's pocket is taken on the arrest, not here.
+        Event::Seized { front, dirty: 0, clean } => format!("The police took {} of the till at {}.", dollars(*clean), name_of(l, front)),
         Event::Seized { front, dirty, clean } => {
             format!("The police took {} in dirty money and {} of the till at {}.", dollars(*dirty), dollars(*clean), name_of(l, front))
         }

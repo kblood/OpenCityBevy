@@ -267,6 +267,8 @@ struct Patrol {
     part: CarPart,
     asked: f64,
     done: bool,
+    /// When the car and its crew were made; a crew member still missing after this has gone for good.
+    made_at: f64,
     /// Each officer's way on foot to the front.
     ways: [Option<Way>; 2],
     /// What each officer does on foot (see [`Duty`]).
@@ -496,6 +498,7 @@ fn start(
                         made: None,
                         part: CarPart::Coming,
                         asked: 0.0,
+                        made_at: 0.0,
                         done: false,
                         ways: [None, None],
                         duty: [Duty::ToDoor; 2],
@@ -1009,6 +1012,7 @@ fn raid(
                         motion: Motion::Free,
                     });
                     p.made = Some((car, crew));
+                    p.made_at = now;
                     p.asked = now;
                     info!("raid {}: car made at {:?} with officers {:?} and {:?}", raid.front, p.spot, crew[0], crew[1]);
                 }
@@ -1026,7 +1030,14 @@ fn raid(
                     Ok((body, _, seated, _)) => crew_at[k] = (flat(body.at), seated || dead.get(who).is_ok()),
                     // A given-up officer who is gone from the city: the car goes without him, which is an error (see the leaving).
                     Err(_) if p.duty[k] == Duty::Gone => crew_at[k] = (Vec2::ZERO, true),
-                    Err(_) => all_made = false,
+                    // Made a moment ago, and not in the city yet: wait for him.
+                    Err(_) if !missing_for_good(p.made_at, now) => all_made = false,
+                    // Made, and now missing: he has gone for good, so the car goes without him, once logged.
+                    Err(_) => {
+                        error!("raid {}: car {pi} officer {k} was made and is no longer in the city; the car goes without him", raid.front);
+                        p.duty[k] = Duty::Gone;
+                        crew_at[k] = (Vec2::ZERO, true);
+                    }
                 }
             }
             if !all_made {
@@ -1136,7 +1147,7 @@ fn raid(
                                 if p.duty.contains(&Duty::Gone) {
                                     error!("raid {}: car {pi} leaves with an officer given up", raid.front);
                                 }
-                                info!("raid {}: car and its officers are away", raid.front);
+                                info!("raid {}: car {pi} and its officers are away", raid.front);
                                 p.done = true;
                                 continue;
                             }
@@ -1351,8 +1362,8 @@ fn raid(
             }
             if p.part != before {
                 info!(
-                    "raid {}: car {:?} -> {:?} (officers at {:?} and {:?}, stage {:?})",
-                    raid.front, before, p.part, crew_at[0].0, crew_at[1].0, stage
+                    "raid {}: car {pi} {:?} -> {:?} (officers at {:?} and {:?}, seated {} and {}, stage {:?})",
+                    raid.front, before, p.part, crew_at[0].0, crew_at[1].0, crew_at[0].1, crew_at[1].1, stage
                 );
             }
             if asked {
@@ -1377,6 +1388,11 @@ fn report_at_doors(runs: Res<Runs>, mut at_doors: ResMut<AtDoors>) {
 /// The arrest is over when the player has gone from the door, or once the wish has landed and the player is no longer wanted.
 fn release_due(stars: u8, since_wish: f64, near: bool) -> bool {
     !near || (stars == 0 && since_wish > WISH_LANDS)
+}
+
+/// Whether a crew member who is not in the city has gone for good: a moment after the car and crew were made, he may still be on his way in.
+fn missing_for_good(made_at: f64, now: f64) -> bool {
+    now >= made_at + 1.0
 }
 
 /// The officers are inside, the player is at the front with dirty money on them, and nobody has asked yet.
@@ -1521,5 +1537,11 @@ mod tests {
         assert!(near(Some(Vec2::ZERO), Vec2::new(100.0, 0.0)));
         assert!(!near(Some(Vec2::ZERO), Vec2::new(400.0, 0.0)), "too far");
         assert!(!near(None, Vec2::ZERO), "no player, nothing is acted out");
+    }
+
+    #[test]
+    fn a_crew_member_missing_just_after_being_made_is_waited_for_but_one_missing_later_has_gone() {
+        assert!(!missing_for_good(10.0, 10.5), "made a moment ago: not in the city yet, wait");
+        assert!(missing_for_good(10.0, 11.0), "still missing a second on: gone for good, the car goes without him");
     }
 }

@@ -523,6 +523,8 @@ struct Cop {
     /// Which corner of its cabin is theirs.
     corner: u32,
     dead_since: Option<f64>,
+    /// Laundry's wished officer: the raid owns him until the arrest is over (see `arrest_end`), so the clean-up keeps him.
+    raid: bool,
 }
 
 impl Cop {
@@ -551,6 +553,7 @@ impl Cop {
             lift: None,
             corner: 0,
             dead_since: None,
+            raid: false,
         }
     }
 }
@@ -884,7 +887,9 @@ fn arrest_wish(
         asked = true;
         if cops.get(wish.officer).is_err() {
             police.count += 1;
-            commands.entity(wish.officer).try_insert(Cop::new(police.count, wish.officer, 0, None));
+            let mut cop = Cop::new(police.count, wish.officer, 0, None);
+            cop.raid = true;
+            commands.entity(wish.officer).try_insert(cop);
         }
     }
     if let Some(stars) = wished_stars(asked, wanted.stars) {
@@ -918,6 +923,7 @@ mod wish_tests {
         app.world_mut().resource_mut::<Messages<oc_contract::ArrestWish>>().write(oc_contract::ArrestWish { officer, who: player });
         app.update();
         assert!(app.world().get::<Cop>(officer).is_some(), "the officer who is asked is a cop");
+        assert!(app.world().get::<Cop>(officer).is_some_and(|c| c.raid), "and the raid owns him until the arrest ends");
         assert!(app.world().get::<Cop>(player).is_none());
     }
 
