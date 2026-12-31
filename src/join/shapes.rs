@@ -192,6 +192,10 @@ fn build_paint(colour: u32, size: Vec3, at: Vec3) -> (Paint, Paint) {
         s::WOOD_C | s::DOOR_C | s::PANEL_C | s::POST_C => (plain(Layer::Boards), plain(Layer::Boards)),
         s::CEIL_C => (plain(Layer::Plates), plain(Layer::Plates)),
         s::MIXER_C => (plain(Layer::Plain), plain(Layer::Plain)),
+        // The garden is flat colour, not concrete: a lawn, a path and a drive are large slabs that would fall back to it.
+        c if matches!(c, oc_build::frame::GRASS_C | oc_build::frame::PATH_C | oc_build::frame::DRIVE_C) => {
+            (plain(Layer::Plain), plain(Layer::Plain))
+        }
         s::LAMP_C => {
             let p = plain(Layer::Plain).code(LAMP);
             (p, p)

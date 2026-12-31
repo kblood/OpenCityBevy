@@ -70,6 +70,41 @@ pub fn hedges(plot: &Plot, walls: [bool; 2]) -> Vec<Part> {
         .collect()
 }
 
+pub const GRASS_C: u32 = 0x5f9e45;
+pub const PATH_C: u32 = 0xc9bfa6;
+pub const DRIVE_C: u32 = 0x6b6e73;
+const LAWN_HIGH: f32 = 0.02;
+const PATH_HALF: f32 = 0.8;
+
+/// The garden of a built house: grass in front of and behind it, a path from the pavement to the door, a drive to the garage
+/// and hedges along the front and the back. The side hedges come from `hedges`. Walked over, so the lawn and the path are slabs.
+pub fn garden(plot: &Plot, shell_deep: f32, garages: u8) -> Vec<Part> {
+    use crate::plots::DRIVE_HALF;
+    use crate::shape::{Role, front_v};
+    let (hw, hd) = (plot.wide / 2.0, plot.deep / 2.0);
+    let front = front_v(plot);
+    let back = front + shell_deep;
+    let mut out = vec![Part { role: Role::Slab, min: [-hw, -0.02, -hd], max: [hw, LAWN_HIGH, front], colour: GRASS_C }];
+    if back < hd - 0.6 {
+        out.push(Part { role: Role::Slab, min: [-hw, -0.02, back], max: [hw, LAWN_HIGH, hd], colour: GRASS_C });
+    }
+    // The drive runs from the pavement to the garage; without a garage only the path reaches the door.
+    let gap = if garages > 0 { DRIVE_HALF } else { PATH_HALF };
+    if garages > 0 {
+        out.push(Part { role: Role::Slab, min: [-DRIVE_HALF, -0.02, -hd], max: [DRIVE_HALF, LAWN_HIGH + 0.01, -hd + 4.0], colour: DRIVE_C });
+    }
+    out.push(Part { role: Role::Slab, min: [-PATH_HALF, -0.02, -hd], max: [PATH_HALF, LAWN_HIGH + 0.02, front], colour: PATH_C });
+    // Hedges along the front, broken where the drive and the path come through, and across the back if the house leaves room.
+    let front_hedge = [(-hw + 0.1, -gap - 0.2), (gap + 0.2, hw - 0.1)];
+    for (a, b) in front_hedge {
+        out.push(Part { role: Role::Boundary, min: [a, 0.0, -hd + 0.1], max: [b, HEDGE_HIGH, -hd + 0.5], colour: HEDGE_C });
+    }
+    if back < hd - 0.6 {
+        out.push(Part { role: Role::Boundary, min: [-hw + 0.5, 0.0, hd - 0.5], max: [hw - 0.5, HEDGE_HIGH, hd - 0.1], colour: HEDGE_C });
+    }
+    out
+}
+
 /// The four strips round a plot's edge that show it is for sale or being built on: 0.3 m wide, just inside the edge.
 pub fn outline(plot: &Plot, colour: u32) -> Vec<Part> {
     use crate::shape::Role;

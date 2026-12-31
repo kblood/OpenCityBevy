@@ -319,8 +319,9 @@ fn close(yard: &mut Yard, menu: &mut Menu, pressed: &mut Pressed) {
 pub fn standing(save: &Save, plot: &Plot) -> Vec<Part> {
     let build = save.build(plot);
     let mut parts = standing_house(save, plot);
-    if build.shell.is_some() {
+    if let Some(shell) = build.shell {
         parts.extend(frame::hedges(plot, [build.walls.left, build.walls.right]));
+        parts.extend(frame::garden(plot, shell.size().1, build.garages));
     }
     parts
 }
