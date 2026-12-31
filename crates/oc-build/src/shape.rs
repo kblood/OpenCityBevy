@@ -402,6 +402,14 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         wall_along_u(out, tag, [vb - WALL, vb], [-hw, hw], y, &[], WALL_C, false);
         wall_along_v(out, tag, [-hw, -hw + WALL], [vf, vb], y, &[], WALL_C, false);
         wall_along_v(out, tag, [hw - WALL, hw], [vf, vb], y, &[], WALL_C, false);
+        // The slab of the storey above stops inside the outer walls, so the band between this wall's top and that floor is closed here.
+        if s + 1 < storeys {
+            let band = [y0 + HIGH, y0 + STOREY];
+            wall_along_u(out, tag, [vf, vf + WALL], [-hw, hw], band, &[], WALL_C, false);
+            wall_along_u(out, tag, [vb - WALL, vb], [-hw, hw], band, &[], WALL_C, false);
+            wall_along_v(out, tag, [-hw, -hw + WALL], [vf, vb], band, &[], WALL_C, false);
+            wall_along_v(out, tag, [hw - WALL, hw], [vf, vb], band, &[], WALL_C, false);
+        }
         for x in [-win, win] {
             push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vf - 0.02, vf], GLASS_C));
             push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vb, vb + 0.02], GLASS_C));

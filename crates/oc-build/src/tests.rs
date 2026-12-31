@@ -292,3 +292,81 @@ fn from_every_place_every_way_up_and_round_something_is_hit() {
     assert!(checked > 20, "only {checked} places were looked from");
     assert!(faults.is_empty(), "{} open rays:\n{}", faults.len(), faults[..faults.len().min(20)].join("\n"));
 }
+
+#[test]
+fn every_room_of_every_shell_is_closed_on_every_side_and_up() {
+    // From the middle of each room, on each storey, of each shell on each plot, under each roof: rays up and round at several heights
+    // must meet a wall, a floor, a ceiling, a roof, a door or a window. A ray that meets nothing shows the sky through a gap.
+    let mut rays = vec![[0.0, 1.0, 0.0]];
+    for a in 0..16 {
+        let az = a as f32 * std::f32::consts::TAU / 16.0;
+        for el in [0.0f32, 30.0, 60.0, 85.0] {
+            let el = el.to_radians();
+            rays.push([el.cos() * az.sin(), el.sin(), el.cos() * az.cos()]);
+        }
+    }
+    let mut faults = Vec::new();
+    let mut checked = 0;
+    for p in PLOTS {
+        for shell in Shell::ALL.into_iter().filter(|s| shell_fits(&p, *s)) {
+            for floors in 0..=2u8 {
+                for roof in [Roof::Flat, Roof::Pitched] {
+                    let b = Build { floors, roof: Some(roof), fitting: Some(Use::Home), store: false, garages: 0, shell: Some(shell), ..Build::default() };
+                    if !allowed(&p, &b) {
+                        continue;
+                    }
+                    let s = shape(&p, &b);
+                    for pl in s.places.iter().filter(|pl| pl.name.contains("room") || pl.name == "hall") {
+                        checked += 1;
+                        let eye = [pl.u, pl.storey as f32 * crate::shape::STOREY + 1.6, pl.v];
+                        for d in &rays {
+                            if !s.parts().any(|part| meets(eye, *d, part.min, part.max)) {
+                                faults.push(format!("{} {:?} {roof:?} floors {floors} {}: open to {d:?}", p.id, shell, pl.name));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 20, "only {checked} rooms were looked from");
+    assert!(faults.is_empty(), "{} open rays:\n{}", faults.len(), faults[..faults.len().min(30)].join("\n"));
+}
+
+#[test]
+fn the_outer_walls_reach_the_floor_above() {
+    // The slab of a storey stops inside the outer walls. Between a wall's top and the floor above there must be wall, on every side, on
+    // every storey that has one above it: otherwise the sky shows through the joint.
+    let mut faults = Vec::new();
+    for p in PLOTS {
+        for shell in Shell::ALL.into_iter().filter(|s| shell_fits(&p, *s)) {
+            for floors in 1..=2u8 {
+                let b = Build { floors, fitting: Some(Use::Home), store: false, garages: 0, ..roofed(shell) };
+                let s = shape(&p, &b);
+                let walls: Vec<_> = s.parts().filter(|x| x.role == Role::Wall).collect();
+                let ground: Vec<_> = walls.iter().filter(|x| x.min[1] < 0.01).collect();
+                let (mut x0, mut x1, mut z0, mut z1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+                for w in &ground {
+                    x0 = x0.min(w.min[0]);
+                    x1 = x1.max(w.max[0]);
+                    z0 = z0.min(w.min[2]);
+                    z1 = z1.max(w.max[2]);
+                }
+                let (mx, mz) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0);
+                for st in 0..floors {
+                    let y = st as f32 * crate::shape::STOREY + crate::shape::HIGH + 0.1;
+                    for q in [[x0 + 0.1, mz], [x1 - 0.1, mz], [mx, z0 + 0.1], [mx, z1 - 0.1]] {
+                        let inside = walls.iter().any(|w| {
+                            let c = [q[0], y, q[1]];
+                            (0..3).all(|i| c[i] >= w.min[i] && c[i] <= w.max[i])
+                        });
+                        if !inside {
+                            faults.push(format!("{} {:?} floors {floors} storey {st}: no wall at {q:?} height {y:.2}", p.id, shell));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{} open joints:\n{}", faults.len(), faults[..faults.len().min(30)].join("\n"));
+}
