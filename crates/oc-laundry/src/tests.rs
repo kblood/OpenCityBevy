@@ -323,6 +323,8 @@ fn a_warrant_counts_two_hours_and_waits_while_the_player_has_stars() {
 
 #[test]
 fn a_raid_is_acted_out_one_stage_an_hour() {
+    // The officers are at the door from the first hour on, so the stages come as the rules count them.
+    let at_door = Sight { crew_at_door: vec!["volt".into()], ..Sight::default() };
     let mut l = Laundry::new(1);
     l.set_fronts(&[biz("volt", 1200)]);
     own(&mut l, "net-shed");
@@ -334,7 +336,7 @@ fn a_raid_is_acted_out_one_stage_an_hour() {
     let mut lost = None;
     // Heat 100 is set before the first hour: the warrant is at once, so the raid comes in the first hour.
     for h in 0..8u8 {
-        for e in l.hour(h, &quiet()) {
+        for e in l.hour(h, &at_door) {
             match e {
                 Event::Raid { stage, .. } => stages.push((h, stage)),
                 Event::Seized { dirty, clean, .. } => lost = Some((h, dirty, clean)),
@@ -593,7 +595,7 @@ fn nothing_is_made_or_lost_over_200_random_days_but_the_thirty_percent_and_what_
         let near = if rng.percent(30) { vec![ids[(rng.next_u64() % 4) as usize].to_string()] } else { vec![] };
         let patrols = if rng.percent(40) { vec![ids[(rng.next_u64() % 4) as usize].to_string()] } else { vec![] };
         let at = if rng.percent(20) { Some(ids[(rng.next_u64() % 4) as usize].to_string()) } else { None };
-        let sight = Sight { stars: sight_stars, player_at: at, near, patrols };
+        let sight = Sight { stars: sight_stars, player_at: at, near, patrols, crew_at_door: vec![] };
 
         // Hiring, taking places, planning and unplanning, now and then.
         if rng.percent(10) {
@@ -883,4 +885,30 @@ fn a_play_fixes_the_next_draw_both_ways() {
     l.next_refusal = Some(false);
     let b = l.bribe(Officer::Patrol, "volt", 2, 0, 0).unwrap();
     assert_eq!((b.outcome, b.dirty, l.dirty), (Outcome::Paid, 200, 100));
+}
+
+#[test]
+fn the_officers_are_waited_for_at_the_door_but_not_for_long() {
+    fn raid_go_in_hour(at_door: Option<u8>) -> Option<u8> {
+        let mut l = Laundry::new(1);
+        l.set_fronts(&[biz("volt", 1200)]);
+        own(&mut l, "net-shed");
+        let c = l.hire_courier();
+        l.day(&quiet());
+        l.plan("net-shed", "volt", &[18], Some(c)).unwrap();
+        l.fronts[0].heat = 100;
+        for h in 0..12u8 {
+            let sight = match at_door {
+                Some(from) if h >= from => Sight { crew_at_door: vec!["volt".into()], ..Sight::default() },
+                _ => quiet(),
+            };
+            if l.hour(h, &sight).iter().any(|e| matches!(e, Event::Raid { stage: Stage::GoIn, .. })) {
+                return Some(h);
+            }
+        }
+        None
+    }
+    let hold = crate::police::HOLD_HOURS;
+    assert_eq!(raid_go_in_hour(None), Some(2 + hold), "nobody at the door: the raid waits {hold} hours, then goes on anyway");
+    assert_eq!(raid_go_in_hour(Some(3)), Some(3), "the officers are at the door in hour 3: the notice comes then");
 }

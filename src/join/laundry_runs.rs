@@ -22,7 +22,7 @@ use oc_figures::wants::Lies;
 use oc_hideouts::layout::LAYOUTS;
 use oc_laundry::{
     Event, Stage,
-    plugin::{Laundering, Outbound},
+    plugin::{AtDoors, Laundering, Outbound},
 };
 use oc_people::plugin::Pavement;
 use oc_police::{force, roads::Roads};
@@ -68,7 +68,7 @@ impl Plugin for LaundryRuns {
             .and_then(resource_exists::<Traffic>)
             .and_then(resource_exists::<Pavement>);
         app.init_resource::<Runs>();
-        app.add_systems(Update, (start, courier, raid).chain().in_set(Phase::Think).run_if(ready));
+        app.add_systems(Update, (start, courier, raid, report_at_doors).chain().in_set(Phase::Think).run_if(ready));
     }
 }
 
@@ -141,6 +141,18 @@ enum CarPart {
     Leaving,
 }
 
+/// What one officer of a raid does on foot, whatever the rules' stage: to the door, in to the counter, and, when the raid leaves, out
+/// again and back to the car.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Duty {
+    #[default]
+    ToDoor,
+    Inside,
+    Searching,
+    Out,
+    ToCar,
+}
+
 /// An officer of a laundry raid (for the play's `watch raid`; nothing else reads it).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct RaidOfficer;
@@ -159,6 +171,8 @@ struct Patrol {
     done: bool,
     /// Each officer's way on foot to the front.
     ways: [Option<Way>; 2],
+    /// What each officer does on foot (see [`Duty`]).
+    duty: [Duty; 2],
     /// An officer found no way in: the car goes back with them.
     stuck: bool,
 }
@@ -174,6 +188,8 @@ struct Raid {
     since: f64,
     /// The officers have been asked to arrest the player (once).
     wished: bool,
+    /// An officer of the raid is at the door: the rules may let the officers go in.
+    at_door: bool,
 }
 
 /// The runs and raids on the road now: entities of the laundry, and only those.
@@ -324,6 +340,7 @@ fn start(
                         asked: 0.0,
                         done: false,
                         ways: [None, None],
+                        duty: [Duty::ToDoor; 2],
                         stuck: false,
                     })
                     .collect();
@@ -335,6 +352,7 @@ fn start(
                     cars,
                     since: clock.seconds,
                     wished: false,
+                    at_door: false,
                 });
             }
             Event::Raid { front, stage } => {
@@ -627,7 +645,8 @@ fn raid(
         }
         let stage = raid.stage;
         // Every officer of the raid who is made by now is asked to arrest the player; the wish is made once.
-        let crew: Vec<Entity> = raid.cars.iter().filter_map(|p| p.made).flat_map(|(_, crew)| crew).collect();
+        // The crew of the first car is the one sent after the player; the other car's crew goes in and searches.
+        let crew: Vec<Entity> = raid.cars.iter().find_map(|p| p.made).map(|(_, crew)| crew.to_vec()).unwrap_or_default();
         if !crew.is_empty()
             && wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished)
             && let Ok(who) = player.single()
@@ -637,6 +656,12 @@ fn raid(
             }
             raid.wished = true;
         }
+        // The cars standing near the door: a walk to the door or the counter goes round them. A moving car is not in the way.
+        let stood: Vec<Obb> = cars
+            .iter()
+            .filter(|(b, _, _)| b.velocity.length() < 0.5 && flat(b.at).distance(raid.door) < STAND_REACH)
+            .map(|(b, _, _)| car_box(b.at, b.yaw, b.half))
+            .collect();
         for p in raid.cars.iter_mut().filter(|p| !p.done) {
             let Some((car, crew)) = p.made else {
                 // A place is chosen when there is none, or the one there is comes into sight; a new try is made each second.
@@ -783,43 +808,70 @@ fn raid(
                                 get_out.write(GetOut { who, dive: false });
                             }
                         } else {
-                            match stage {
-                                Stage::Arrive => {
-                                    // To the door over the pavements; inside, straight to the counter.
-                                    if walk_on_foot(
-                                        &mut p.ways[k],
-                                        &pavement.0,
-                                        &town.solids,
-                                        &[],
-                                        &mut runs.may_plan,
-                                        at,
-                                        raid.door,
-                                        DOOR,
-                                        now,
-                                        &mut walk,
-                                    ) == Walked::Stuck
-                                    {
+                            // Each officer goes on his own duty: the rules' stage only says when the raid leaves.
+                            let out = matches!(stage, Stage::CarryOut | Stage::Leave);
+                            match p.duty[k] {
+                                Duty::ToDoor => match walk_on_foot(
+                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, raid.door, DOOR, now, &mut walk,
+                                ) {
+                                    Walked::Arrived => {
+                                        p.duty[k] = Duty::Inside;
+                                        raid.at_door = true;
+                                    }
+                                    Walked::Stuck => {
                                         p.stuck = true;
+                                        p.duty[k] = Duty::ToCar;
+                                    }
+                                    Walked::Walking => {}
+                                },
+                                Duty::Inside => match walk_on_foot(
+                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, raid.counter, DOOR, now, &mut walk,
+                                ) {
+                                    Walked::Arrived => p.duty[k] = Duty::Searching,
+                                    Walked::Stuck => {
+                                        p.stuck = true;
+                                        p.duty[k] = Duty::ToCar;
+                                    }
+                                    Walked::Walking => {}
+                                },
+                                Duty::Searching => {
+                                    *walk = Walk::default();
+                                    if out || p.stuck {
+                                        p.duty[k] = Duty::Out;
                                     }
                                 }
-                                Stage::GoIn | Stage::Search => {
-                                    walk_to(at, raid.counter, &mut walk);
-                                }
-                                Stage::CarryOut | Stage::Leave => {
-                                    let dist = walk_to(at, car_at, &mut walk);
-                                    if dist < GET_IN && ask {
-                                        asked = true;
-                                        get_in.write(GetIn { who, car, seat, force: false });
+                                Duty::Out => match walk_on_foot(
+                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, raid.door, DOOR, now, &mut walk,
+                                ) {
+                                    Walked::Arrived => p.duty[k] = Duty::ToCar,
+                                    Walked::Stuck => {
+                                        p.stuck = true;
+                                        p.duty[k] = Duty::ToCar;
                                     }
-                                }
+                                    Walked::Walking => {}
+                                },
+                                Duty::ToCar => match walk_on_foot(
+                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, car_at, GET_IN, now, &mut walk,
+                                ) {
+                                    Walked::Arrived => {
+                                        if ask {
+                                            asked = true;
+                                            get_in.write(GetIn { who, car, seat, force: false });
+                                        }
+                                    }
+                                    Walked::Stuck => p.stuck = true,
+                                    Walked::Walking => {}
+                                },
                             }
                         }
                     }
                     CarPart::Leaving => {
-                        // The crew that is not in yet goes back to the car, and gets in.
+                        // The crew that is not in yet goes back to the car on foot, and gets in.
                         if !seated {
-                            let dist = walk_to(at, car_at, &mut walk);
-                            if dist < GET_IN && ask {
+                            if let Walked::Arrived = walk_on_foot(
+                                &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, car_at, GET_IN, now, &mut walk,
+                            ) && ask
+                            {
                                 asked = true;
                                 get_in.write(GetIn { who, car, seat, force: false });
                             }
@@ -845,6 +897,11 @@ fn raid(
     for ri in gone_raids.into_iter().rev() {
         runs.raids.swap_remove(ri);
     }
+}
+
+/// Tells the rules which raids have an officer at the door, so that the officers may go in (see `police.rs`).
+fn report_at_doors(runs: Res<Runs>, mut at_doors: ResMut<AtDoors>) {
+    at_doors.0 = runs.raids.iter().filter(|r| r.at_door).map(|r| r.front.clone()).collect();
 }
 
 /// The officers are inside, the player is at the front with dirty money on them, and nobody has asked yet.

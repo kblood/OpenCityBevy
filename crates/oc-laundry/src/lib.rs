@@ -46,6 +46,8 @@ pub struct Sight {
     pub near: Vec<String>,
     /// Fronts where a patrol officer is near a courier.
     pub patrols: Vec<String>,
+    /// Fronts where a raid's officers stand at the door, ready to go in (see `police.rs`, [`HOLD_HOURS`](police::HOLD_HOURS)).
+    pub crew_at_door: Vec<String>,
 }
 
 /// Running totals, for the tests and the phone page. Every dollar of dirty money is in one of: the purse, a pool, or one of these.

@@ -112,7 +112,13 @@ pub struct Raid {
     pub front: String,
     /// How many stages have happened.
     pub stage: u8,
+    /// How many hours the officers have been waited for at the door, before the officers go in (see [`HOLD_HOURS`]).
+    #[serde(default)]
+    pub held: u8,
 }
+
+/// The officers go in once they stand at the door. They are waited for this many hours at most, then the raid is counted with or without them.
+pub const HOLD_HOURS: u8 = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -195,7 +201,7 @@ impl Laundry {
     pub(crate) fn start_raid(&mut self, i: usize, sight: &Sight, events: &mut Vec<Event>) {
         let id = self.fronts[i].id.clone();
         self.fronts[i].warrant = None;
-        self.police.raids.push(Raid { front: id, stage: 0 });
+        self.police.raids.push(Raid { front: id, stage: 0, held: 0 });
         let k = self.police.raids.len() - 1;
         self.raid_stage(k, sight, events);
     }
@@ -208,6 +214,11 @@ impl Laundry {
             self.police.raids.remove(k);
             return;
         };
+        // The officers go in only once they stand at the door, for HOLD_HOURS at most: until then the raid waits.
+        if stage == Stage::GoIn && !sight.crew_at_door.contains(&raid.front) && raid.held < HOLD_HOURS {
+            self.police.raids[k].held += 1;
+            return;
+        }
         events.push(Event::Raid { front: raid.front.clone(), stage });
         let present = sight.player_at.as_deref() == Some(raid.front.as_str());
         match stage {

@@ -35,6 +35,10 @@ pub struct Laundering(pub Laundry);
 #[derive(Resource, Default)]
 pub struct Outbound(pub Vec<Event>);
 
+/// The fronts whose raid officers stand at the door. The join writes it each frame; the rules wait for it before the officers go in.
+#[derive(Resource, Default)]
+pub struct AtDoors(pub Vec<String>);
+
 /// Where the player is, as the world knows it: the hideout whose ground they stand on, if any. The join writes it.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct Presence {
@@ -99,6 +103,7 @@ impl Plugin for LaundryPlugin {
             .init_resource::<Clockwork>()
             .init_resource::<Presence>()
             .init_resource::<Outbound>()
+            .init_resource::<AtDoors>()
             .init_resource::<Screen>()
             .init_resource::<Book>();
         app.add_systems(Update, clock_steps.in_set(Phase::React).run_if(town));
@@ -291,6 +296,7 @@ fn clock_steps(
     mut heat_in: MessageReader<Heat>,
     mut bag_in: MessageReader<BagAction>,
     mut outbound: ResMut<Outbound>,
+    at_doors: Res<AtDoors>,
 ) {
     let now = i64::from(clock.day) * 24 + clock.hour.clamp(0.0, 23.0).floor() as i64;
     let last = clockwork.last.unwrap_or(now);
@@ -311,7 +317,7 @@ fn clock_steps(
     // The fronts follow the businesses: a bought one comes in, a sold one goes with its routes.
     let fronts = fronts_of(&tills);
     let gone = l.set_fronts(&fronts);
-    let sight = Sight { stars: u32::from(wanted.stars), ..Sight::default() };
+    let sight = Sight { stars: u32::from(wanted.stars), crew_at_door: at_doors.0.clone(), ..Sight::default() };
     let mut events = gone;
     // What the world did to the couriers' bags since the last frame. The purse is written back at the end of this step.
     for action in bag_in.read() {
