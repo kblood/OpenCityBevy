@@ -31,26 +31,37 @@ turn 0 0.1
 tap backspace
 wait 1
 
-# outside the front, facing the door: the camera sees the cars pull up and the officers go in. Set 4 m short of the door.
+# The arrival: the player turns to the street, and is set 15 m from the nearest raid officer as soon as one is in sight (the cars come from
+# out of sight, so the first one is the car's officer). The shots follow the cars pulling up, the doors opening, the officers getting out.
 place 88.97 93 0
 turn 0 0.1
 mark
 heat 100
 hour 11
-wait 20
-shot 04-before-the-cars
-wait 5
-shot 05-after-5s
-wait 5
-shot 06-after-10s
-wait 5
-shot 07-after-15s
-wait 5
-shot 08-after-20s
-wait 5
-shot 09-after-25s
-wait 5
-shot 10-after-30s
+watch raid 240 300 15
+shot 04-arrival
+wait 2
+shot 05-arriving-2s
+wait 2
+shot 06-arriving-4s
+wait 2
+shot 07-arriving-6s
+wait 3
+shot 08-arriving-9s
+# the officers walk to the door: the player follows, 8 m from the nearest one, turned to him
+watch raid 120 80 8
+shot 09-following
+wait 4
+shot 10-following-4s
+wait 4
+shot 11-following-8s
 # inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
 officers inside 90 barber
-shot 11-officers-inside
+shot 12-officers-inside
+# the raid leaves: the officers come out and go back to the cars, which drive off
+watch raid 240 80 8
+shot 13-coming-out
+wait 4
+shot 14-going-back
+wait 4
+shot 15-driving-off

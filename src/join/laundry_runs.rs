@@ -13,7 +13,7 @@ use crate::join::laundry_road::{
 use bevy::prelude::*;
 use oc_city::collide::Obb;
 use oc_contract::{
-    Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
+    Act, Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
     Person, Phase, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
 };
 use oc_economy::shops::SHOPS;
@@ -28,6 +28,7 @@ use oc_laundry::{
 use oc_people::plugin::Pavement;
 use oc_police::{force, roads::Roads};
 use oc_traffic::{graph::Graph, plugin::Traffic};
+use oc_vehicles::facts;
 
 /// A run or a raid is acted out only while the player is nearer than this to its place.
 const NEAR: f32 = 250.0;
@@ -58,6 +59,15 @@ const ASK: f64 = 0.6;
 const RAID_SPOT_WAIT: f64 = 20.0;
 /// Two police cars come to a raid.
 const RAID_CARS: usize = 2;
+/// A given-up officer walks this far off from the door, and is removed once nobody sees him, or after `OFF_FOR` s.
+const OFF_WAY: f32 = 15.0;
+const OFF_FOR: f64 = 20.0;
+/// A second police car keeps this much more than its own length from the first on the road. No spot is within `JUNCTION_CLEAR` of a
+/// junction, or `ZEBRA_CLEAR` of a crossing; a spot is tried this many times.
+const GAP: f32 = 2.0;
+const JUNCTION_CLEAR: f32 = 15.0;
+const ZEBRA_CLEAR: f32 = 6.0;
+const SPOT_TRIES: usize = 12;
 /// Who made these people and cars: the laundry, and nobody else may remove them.
 pub const OWNER: &str = "laundry";
 const COURIER_CAR: &str = "linden_saloon";
@@ -169,6 +179,26 @@ fn all_in(duty: &[Duty; 2], crew_at: &[(Vec2, bool); 2]) -> bool {
     crew_at.iter().zip(duty).all(|(c, d)| c.1 || *d == Duty::Gone)
 }
 
+/// Whether a person is getting into or out of a car: then nobody plans or walks their way on foot until it is over.
+fn getting_in_or_out(act: Option<&Act>) -> bool {
+    matches!(act, Some(Act::GetIn | Act::GetOut))
+}
+
+/// Where a given-up officer walks off to: straight away from the door.
+fn off_the_way(door: Vec2, at: Vec2) -> Vec2 {
+    at + (at - door).normalize_or(Vec2::X) * OFF_WAY
+}
+
+/// Whether a given-up officer is removed now: once nobody sees him, or after `OFF_FOR` s on his way off.
+fn off_the_street(unseen: bool, given_up_for: f64) -> bool {
+    unseen || given_up_for > OFF_FOR
+}
+
+/// Whether a courier with no way back to the car is taken away now: once nobody sees him, or after `STRANDED` s.
+fn taken_away(unseen: bool, stranded_for: f64) -> bool {
+    unseen || stranded_for > STRANDED
+}
+
 /// An officer of a laundry raid (for the play's `watch raid`; nothing else reads it).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct RaidOfficer;
@@ -191,6 +221,8 @@ struct Patrol {
     duty: [Duty; 2],
     /// An officer found no way in: the car goes back with them.
     stuck: bool,
+    /// When each officer was given up, and the place he walks off to (see `Duty::Gone`).
+    gone_at: [Option<(f64, Vec2)>; 2],
 }
 
 /// A raid on a front. Its stage is the one the rules have reached.
@@ -234,17 +266,53 @@ fn load_roads(folder: &std::path::Path) -> Option<Roads> {
 
 /// Where a raid's police car comes from: the police's own entry rule (a lane point out of the picture, near the door, see
 /// `force::entry`), and the road from there to the door. After [`RAID_SPOT_WAIT`] seconds without one out of sight, any spot will do.
-fn raid_spot(net: &Roads, graph: &Graph, door: Vec2, eye: Option<(Vec3, Vec3)>, since: f64, now: f64, seed: &mut u32) -> Option<(Vec2, Vec<Vec2>)> {
+fn raid_spot(
+    net: &Roads,
+    graph: &Graph,
+    door: Vec2,
+    eye: Option<(Vec3, Vec3)>,
+    since: f64,
+    now: f64,
+    seed: &mut u32,
+    taken: &[Vec2],
+) -> Option<(Vec2, Vec<Vec2>)> {
     let mut chance = || {
         *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (*seed >> 8) as f32 / 16_777_216.0
     };
     let hidden = |at: Vec2, _: f32| eye.is_none_or(|(e, f)| !force::in_picture(e, f, at, 90.0));
-    let found = force::entry(net, door, hidden, &mut chance)
-        .or_else(|| (now - since > RAID_SPOT_WAIT).then(|| force::entry(net, door, |_, _| true, &mut chance)).flatten());
-    let (spot, _) = found?;
-    let road = line(graph, spot, door)?;
-    Some((spot, road))
+    let gap = police_car_length() + GAP;
+    for _ in 0..SPOT_TRIES {
+        let found = force::entry(net, door, hidden, &mut chance)
+            .or_else(|| (now - since > RAID_SPOT_WAIT).then(|| force::entry(net, door, |_, _| true, &mut chance)).flatten());
+        let Some((spot, _)) = found else { continue };
+        if !spot_fits(graph, spot, taken, gap) {
+            continue;
+        }
+        if let Some(road) = line(graph, spot, door) {
+            return Some((spot, road));
+        }
+    }
+    None
+}
+
+/// A police car's length, from the car's own size.
+fn police_car_length() -> f32 {
+    facts::of(POLICE_CAR).half().z * 2.0
+}
+
+/// Whether a police car's place is clear of the other cars of its raid (`gap` from each), of every junction, and of every crossing.
+fn spot_fits(graph: &Graph, spot: Vec2, taken: &[Vec2], gap: f32) -> bool {
+    taken.iter().all(|t| t.distance(spot) >= gap)
+        && graph.junctions.iter().all(|j| j.at.distance(spot) > JUNCTION_CLEAR)
+        && graph.crossings.iter().all(|c| distance_to_segment(spot, c.a, c.b) > ZEBRA_CLEAR)
+}
+
+/// The distance from a point to a segment of the road.
+fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
 }
 
 /// The courier's bag reaches the front: the rules deliver it there, and wash what they can.
@@ -349,6 +417,7 @@ fn start(
                 // The cars' places are chosen when they are made, out of sight (see `raid_spot`).
                 let cars: Vec<Patrol> = (0..RAID_CARS)
                     .map(|_| Patrol {
+                        gone_at: [None; 2],
                         spot: door,
                         yaw: 0.0,
                         line: vec![],
@@ -394,7 +463,7 @@ fn courier(
     (town, pavement): (Res<Town>, Res<Pavement>),
     mut runs: ResMut<Runs>,
     me: Query<&Body, With<Player>>,
-    mut walkers: Query<(&Body, &mut Walk, Has<Seated>), With<Person>>,
+    mut walkers: Query<(&Body, &mut Walk, Has<Seated>, Option<&Act>), With<Person>>,
     mut cars: Query<(&Body, &mut Pedals), (With<Vehicle>, Without<Person>)>,
     mut get_in: MessageWriter<GetIn>,
     mut get_out: MessageWriter<GetOut>,
@@ -469,7 +538,12 @@ fn courier(
                 c.said = now;
                 println!(
                     "courier {person:?}: {:?} at [{:.1}, {:.1}], {d:.0} m to [{:.1}, {:.1}], no nearer for {:.0} s",
-                    c.part, at.x, at.y, goal.x, goal.y, now - c.best_at
+                    c.part,
+                    at.x,
+                    at.y,
+                    goal.x,
+                    goal.y,
+                    now - c.best_at
                 );
             }
             if now - c.best_at > PROGRESS_FOR {
@@ -508,10 +582,14 @@ fn courier(
             continue;
         }
         // The people and the car are made by the core at the next frame.
-        let Ok((body, mut walk, seated)) = walkers.get_mut(person) else { continue };
+        let Ok((body, mut walk, seated, act)) = walkers.get_mut(person) else { continue };
+        let busy = getting_in_or_out(act);
         // On foot, the way avoids the cars standing near the walker: his own first, then the rest. A moving car is not in the way of a walk.
         let stood: Vec<Obb> = if matches!(c.part, Part::ToDoor | Part::Back) {
-            cars.iter().filter(|(b, _)| b.velocity.length() < 0.5 && flat(b.at).distance(flat(body.at)) < STAND_REACH).map(|(b, _)| car_box(b.at, b.yaw, b.half)).collect()
+            cars.iter()
+                .filter(|(b, _)| b.velocity.length() < 0.5 && flat(b.at).distance(flat(body.at)) < STAND_REACH)
+                .map(|(b, _)| car_box(b.at, b.yaw, b.half))
+                .collect()
         } else {
             vec![]
         };
@@ -553,8 +631,9 @@ fn courier(
             }
             Part::ToDoor => {
                 *pedals = Pedals { handbrake: true, ..default() };
-                // Still in the car or getting out: no walk yet.
-                if seated {
+                // Still in the car or getting out: no walk yet, and no way planned from the seat.
+                if seated || busy {
+                    *walk = Walk::default();
                     continue;
                 }
                 // Out of his own car first: the way is planned from outside its box, or after `LEAVE_WAIT` anyway.
@@ -563,7 +642,18 @@ fn courier(
                     *walk = Walk::default();
                     continue;
                 }
-                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &stood, &mut runs.may_plan, flat(body.at), c.door, DOOR, now, &mut walk) {
+                match walk_on_foot(
+                    &mut c.foot,
+                    &pavement.0,
+                    &town.solids,
+                    &stood,
+                    &mut runs.may_plan,
+                    flat(body.at),
+                    c.door,
+                    DOOR,
+                    now,
+                    &mut walk,
+                ) {
                     Walked::Arrived => {
                         info!("courier: arrived on foot at the door {:?}", c.door);
                         commands.entity(person).try_despawn();
@@ -583,10 +673,27 @@ fn courier(
                 }
             }
             Part::Back => {
+                if busy && !seated {
+                    // Getting out of the car: no way on foot until he is out.
+                    *walk = Walk::default();
+                    *pedals = Pedals { handbrake: true, ..default() };
+                    continue;
+                }
                 if !seated {
                     // Back on foot to the side of the car that faces the door: never through the car itself.
                     let spot = beside_car(&town.solids, &stood, car_at, car_yaw, vehicle.half.x, c.door);
-                    match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &stood, &mut runs.may_plan, flat(body.at), spot, ENTER, now, &mut walk) {
+                    match walk_on_foot(
+                        &mut c.foot,
+                        &pavement.0,
+                        &town.solids,
+                        &stood,
+                        &mut runs.may_plan,
+                        flat(body.at),
+                        spot,
+                        ENTER,
+                        now,
+                        &mut walk,
+                    ) {
                         Walked::Arrived => {
                             if now >= c.asked {
                                 c.asked = now + ASK;
@@ -596,7 +703,7 @@ fn courier(
                         Walked::Stuck => {
                             // No way back for good: he is taken away once nobody sees him, or at the latest after `STRANDED` s, with the car.
                             let since = *c.stranded.get_or_insert(now);
-                            if unseen(eye, flat(body.at)) || now - since > STRANDED {
+                            if taken_away(unseen(eye, flat(body.at)), now - since) {
                                 info!("courier: no way back to the car from {:?}; taken away", flat(body.at));
                                 commands.entity(car).try_despawn();
                                 commands.entity(person).try_despawn();
@@ -656,7 +763,7 @@ fn raid(
     (town, pavement, traffic, mut roads): (Res<Town>, Res<Pavement>, Res<Traffic>, Local<Option<Roads>>),
     mut runs: ResMut<Runs>,
     me: Query<&Body, With<Player>>,
-    mut walkers: Query<(&Body, &mut Walk, Has<Seated>), With<Person>>,
+    mut walkers: Query<(&Body, &mut Walk, Has<Seated>, Option<&Act>), With<Person>>,
     mut cars: Query<(&Body, &mut Pedals, &mut Vehicle), (With<Vehicle>, Without<Person>)>,
     mut get_in: MessageWriter<GetIn>,
     mut get_out: MessageWriter<GetOut>,
@@ -702,13 +809,28 @@ fn raid(
             .filter(|(b, _, _)| b.velocity.length() < 0.5 && flat(b.at).distance(raid.door) < STAND_REACH)
             .map(|(b, _, _)| car_box(b.at, b.yaw, b.half))
             .collect();
-        for p in raid.cars.iter_mut().filter(|p| !p.done) {
+        for pi in 0..raid.cars.len() {
+            if raid.cars[pi].done {
+                continue;
+            }
+            // The other car's place (once it has one): this car keeps its distance from it (see `spot_fits`).
+            let taken: Vec<Vec2> = raid
+                .cars
+                .iter()
+                .enumerate()
+                .filter(|(j, q)| *j != pi && !q.done && (q.made.is_some() || !q.line.is_empty()))
+                .map(|(_, q)| q.spot)
+                .collect();
+            let p = &mut raid.cars[pi];
             let Some((car, crew)) = p.made else {
                 // A place is chosen when there is none, or the one there is comes into sight; a new try is made each second.
                 let seen = eye.is_some_and(|(e, f)| force::in_picture(e, f, p.spot, 90.0));
                 if (p.line.is_empty() || seen) && now >= p.asked {
                     let mut seed = *made_count ^ (now * 1000.0) as u32;
-                    match roads.as_ref().and_then(|net| raid_spot(net, &traffic.street.graph, raid.door, eye, raid.since, now, &mut seed)) {
+                    match roads
+                        .as_ref()
+                        .and_then(|net| raid_spot(net, &traffic.street.graph, raid.door, eye, raid.since, now, &mut seed, &taken))
+                    {
                         Some((spot, road)) => {
                             p.spot = spot;
                             p.yaw = heading(road.get(1).map_or(Vec2::Y, |n| *n - spot));
@@ -719,6 +841,11 @@ fn raid(
                             p.line.clear();
                             p.asked = now + 1.0;
                             info!("raid {}: no spot for a police car yet, out of sight of the player", raid.front);
+                            // No room on the road for the second car after a while: one car comes.
+                            if pi == 1 && now - raid.since > RAID_SPOT_WAIT {
+                                info!("raid {}: no room on the road for the second police car; one car comes", raid.front);
+                                p.done = true;
+                            }
                         }
                     }
                 }
@@ -771,7 +898,7 @@ fn raid(
             let mut all_made = true;
             for (k, &who) in crew.iter().enumerate() {
                 match walkers.get(who) {
-                    Ok((body, _, seated)) => crew_at[k] = (flat(body.at), seated),
+                    Ok((body, _, seated, _)) => crew_at[k] = (flat(body.at), seated),
                     Err(_) => all_made = false,
                 }
             }
@@ -830,15 +957,29 @@ fn raid(
             for (k, &who) in crew.iter().enumerate() {
                 let (at, seated) = crew_at[k];
                 if p.duty[k] == Duty::Gone {
-                    if unseen(eye, at) {
+                    // Given up: walks off away from the door, and is removed once nobody sees him, or after `OFF_FOR` s.
+                    let (since, goal) = *p.gone_at[k].get_or_insert((now, off_the_way(raid.door, at)));
+                    if let Ok((_, mut walk, seated_now, act)) = walkers.get_mut(who)
+                        && !seated_now
+                        && !getting_in_or_out(act)
+                    {
+                        walk_on_foot(&mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, goal, DOOR, now, &mut walk);
+                    }
+                    if off_the_street(unseen(eye, at), now - since) {
                         commands.entity(who).try_despawn();
                     }
                     continue;
                 }
-                let Ok((_, mut walk, _)) = walkers.get_mut(who) else { continue };
+                let Ok((_, mut walk, _, act)) = walkers.get_mut(who) else { continue };
+                let busy = getting_in_or_out(act);
                 // The side of the police car that faces the door: where an officer gets in from.
                 let enter = beside_car(&town.solids, &stood, car_at, car_yaw, vehicle_body.half.x, raid.door);
                 let seat = k as u8;
+                // Getting in or out: no way on foot until it is over, and then from where he stands.
+                if busy && !seated {
+                    *walk = Walk::default();
+                    continue;
+                }
                 match p.part {
                     CarPart::Coming => {
                         if !seated {
@@ -852,7 +993,7 @@ fn raid(
                     CarPart::Parked => {
                         if seated {
                             // Out they get, and go in, unless the stage has them come out again.
-                            if matches!(stage, Stage::Arrive | Stage::GoIn | Stage::Search) && ask {
+                            if matches!(stage, Stage::Arrive | Stage::GoIn | Stage::Search) && ask && !busy {
                                 asked = true;
                                 get_out.write(GetOut { who, dive: false });
                             }
@@ -861,7 +1002,16 @@ fn raid(
                             let out = matches!(stage, Stage::CarryOut | Stage::Leave);
                             match p.duty[k] {
                                 Duty::ToDoor => match walk_on_foot(
-                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, raid.door, DOOR, now, &mut walk,
+                                    &mut p.ways[k],
+                                    &pavement.0,
+                                    &town.solids,
+                                    &stood,
+                                    &mut runs.may_plan,
+                                    at,
+                                    raid.door,
+                                    DOOR,
+                                    now,
+                                    &mut walk,
                                 ) {
                                     Walked::Arrived => {
                                         p.duty[k] = Duty::Inside;
@@ -874,7 +1024,16 @@ fn raid(
                                     Walked::Walking => {}
                                 },
                                 Duty::Inside => match walk_on_foot(
-                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, raid.counter, DOOR, now, &mut walk,
+                                    &mut p.ways[k],
+                                    &pavement.0,
+                                    &town.solids,
+                                    &stood,
+                                    &mut runs.may_plan,
+                                    at,
+                                    raid.counter,
+                                    DOOR,
+                                    now,
+                                    &mut walk,
                                 ) {
                                     Walked::Arrived => p.duty[k] = Duty::Searching,
                                     Walked::Stuck => {
@@ -890,7 +1049,16 @@ fn raid(
                                     }
                                 }
                                 Duty::Out => match walk_on_foot(
-                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, raid.door, DOOR, now, &mut walk,
+                                    &mut p.ways[k],
+                                    &pavement.0,
+                                    &town.solids,
+                                    &stood,
+                                    &mut runs.may_plan,
+                                    at,
+                                    raid.door,
+                                    DOOR,
+                                    now,
+                                    &mut walk,
                                 ) {
                                     Walked::Arrived => p.duty[k] = Duty::ToCar,
                                     Walked::Stuck => {
@@ -900,7 +1068,16 @@ fn raid(
                                     Walked::Walking => {}
                                 },
                                 Duty::ToCar => match walk_on_foot(
-                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, enter, ENTER, now, &mut walk,
+                                    &mut p.ways[k],
+                                    &pavement.0,
+                                    &town.solids,
+                                    &stood,
+                                    &mut runs.may_plan,
+                                    at,
+                                    enter,
+                                    ENTER,
+                                    now,
+                                    &mut walk,
                                 ) {
                                     Walked::Arrived => {
                                         if ask {
@@ -909,7 +1086,10 @@ fn raid(
                                         }
                                     }
                                     Walked::Stuck => {
-                                        info!("raid {}: an officer has no way to the car for good; he is taken away out of sight", raid.front);
+                                        info!(
+                                            "raid {}: an officer has no way to the car for good; he is taken away out of sight",
+                                            raid.front
+                                        );
                                         p.stuck = true;
                                         p.duty[k] = Duty::Gone;
                                     }
@@ -923,7 +1103,16 @@ fn raid(
                         // The crew that is not in yet goes back to the car on foot, and gets in.
                         if !seated {
                             match walk_on_foot(
-                                &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, enter, ENTER, now, &mut walk,
+                                &mut p.ways[k],
+                                &pavement.0,
+                                &town.solids,
+                                &stood,
+                                &mut runs.may_plan,
+                                at,
+                                enter,
+                                ENTER,
+                                now,
+                                &mut walk,
                             ) {
                                 Walked::Arrived if ask => {
                                     asked = true;
@@ -988,6 +1177,79 @@ mod tests {
         assert!(!wish_due(Stage::Search, 0, true, false), "nothing dirty, nothing to arrest for");
         assert!(!wish_due(Stage::Search, 500, false, false), "the player is far off");
         assert!(!wish_due(Stage::Leave, 500, true, true), "asked once only");
+    }
+
+    #[test]
+    fn a_given_up_officer_walks_off_and_stays_while_seen_only_for_a_little() {
+        assert!(!off_the_street(false, 1.0), "seen just given up: he walks off, in view");
+        assert!(off_the_street(true, 0.0), "out of sight: removed at once");
+        assert!(!off_the_street(false, OFF_FOR - 1.0));
+        assert!(off_the_street(false, OFF_FOR + 1.0), "seen for too long: removed anyway, so he never stands on for the rest of the game");
+        let door = Vec2::new(10.0, 10.0);
+        let away = off_the_way(door, Vec2::new(12.0, 10.0));
+        assert!(away.x > 12.0 + OFF_WAY - 0.01, "he walks straight away from the door: {away:?}");
+        assert!(off_the_way(door, door).is_finite(), "a walker at the door has a way off too");
+    }
+
+    #[test]
+    fn a_stranded_courier_is_taken_away_once_unseen_or_after_a_while_only() {
+        assert!(!taken_away(false, STRANDED - 1.0), "seen, not long: he stays by the car");
+        assert!(taken_away(true, 0.0), "out of sight: taken away with the car");
+        assert!(taken_away(false, STRANDED + 1.0), "seen for too long: taken away anyway");
+    }
+
+    #[test]
+    fn nobody_walks_while_getting_in_or_out_of_a_car() {
+        assert!(getting_in_or_out(Some(&Act::GetOut)));
+        assert!(getting_in_or_out(Some(&Act::GetIn)));
+        assert!(!getting_in_or_out(Some(&Act::Move)));
+        assert!(!getting_in_or_out(None));
+    }
+
+    #[test]
+    fn a_police_car_keeps_its_length_and_two_metres_from_the_other_and_clear_of_zebras() {
+        let spot = Vec2::new(5.0, 5.0);
+        let gap = police_car_length() + GAP;
+        assert!(gap > 2.0 * facts::of(POLICE_CAR).half().z, "a car's length and 2 m");
+        assert!(spot.distance(Vec2::new(5.0, 5.0 + gap - 0.5)) < gap, "too close behind the other car");
+        assert!(spot.distance(Vec2::new(5.0, 5.0 + gap + 0.5)) >= gap, "a car's length and 2 m behind is fine");
+        assert!(
+            (distance_to_segment(Vec2::new(0.0, 1.0), Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0)) - 1.0).abs() < 1e-5,
+            "a zebra's middle"
+        );
+        assert!((distance_to_segment(Vec2::new(9.0, 0.0), Vec2::new(-5.0, 0.0), Vec2::new(5.0, 0.0)) - 4.0).abs() < 1e-5, "past the end");
+    }
+
+    #[test]
+    fn two_police_cars_of_a_raid_keep_apart_on_the_real_city_for_every_front_with_a_door() {
+        let folder = oc_city::export::folder();
+        if !folder.join("graph.json").is_file() {
+            return;
+        }
+        let roads = load_roads(&folder).expect("the police roads of the city");
+        let graph = Graph::read(&std::fs::read_to_string(folder.join("graph.json")).unwrap()).unwrap();
+        let gap = police_car_length() + GAP;
+        let mut both = 0;
+        for shop in SHOPS.iter().filter(|s| crate::join::laundry_road::has_door(&folder, s.id)) {
+            let door = door_of(&folder, shop.id, shop.counter);
+            for start in 1..=4u32 {
+                let mut seed = start;
+                let Some((first, _)) = raid_spot(&roads, &graph, door, None, 0.0, 0.0, &mut seed, &[]) else { continue };
+                let Some((second, _)) = raid_spot(&roads, &graph, door, None, 0.0, 0.0, &mut seed, &[first]) else {
+                    // No room for the second car: one car comes, which is allowed.
+                    continue;
+                };
+                both += 1;
+                assert!(first.distance(second) >= gap, "{}: cars at {first:?} and {second:?} are too close", shop.id);
+                assert!(graph.junctions.iter().all(|j| j.at.distance(second) > JUNCTION_CLEAR), "{}: {second:?} is at a junction", shop.id);
+                assert!(
+                    graph.crossings.iter().all(|c| distance_to_segment(second, c.a, c.b) > ZEBRA_CLEAR),
+                    "{}: {second:?} is at a zebra",
+                    shop.id
+                );
+            }
+        }
+        assert!(both > 0, "some front on the real city gets two police cars");
     }
 
     #[test]

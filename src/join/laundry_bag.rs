@@ -7,7 +7,9 @@
 use crate::join::laundry_road::{WALK, flat, heading, unseen, walk_to};
 use crate::join::laundry_runs::OWNER;
 use bevy::prelude::*;
-use oc_contract::{Action, BagAction, BagWhat, Body, Clock, Focus, MakePerson, Person, Phase, Player, Pressed, Prompt, Role, Town, View, Walk};
+use oc_contract::{
+    Action, BagAction, BagWhat, Body, Clock, Focus, MakePerson, Person, Phase, Player, Pressed, Prompt, Role, Town, View, Walk,
+};
 use oc_figures::wants::{Loose, Stance};
 
 /// A bag lies this long on the ground before a stranger may come for it.

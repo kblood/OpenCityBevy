@@ -3472,7 +3472,11 @@ fn act(
             let rect = oc_interiors::rooms().into_iter().find(|r| r.name == word(3)).map(|r| (r.low, r.high));
             let inside = rect.is_some_and(|(lo, hi)| {
                 w.people.iter().any(|p| {
-                    p.role == Role::Officer && !p.dead && p.seated.is_none() && (lo.x..=hi.x).contains(&p.at.x) && (lo.y..=hi.y).contains(&p.at.z)
+                    p.role == Role::Officer
+                        && !p.dead
+                        && p.seated.is_none()
+                        && (lo.x..=hi.x).contains(&p.at.x)
+                        && (lo.y..=hi.y).contains(&p.at.z)
                 })
             });
             done = if inside { Some(true) } else { (t > number(2, 90.0)).then_some(false) };

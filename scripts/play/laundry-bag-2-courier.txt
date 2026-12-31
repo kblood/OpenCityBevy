@@ -175,6 +175,16 @@ shot c39
 wait 0.5
 shot c40
 wait 0.5
+# the walk in: the player follows him, 8 m off, turned to him. He goes in at the door, and is gone from the street then (the courier is
+# removed when he is in); the car stays at the kerb.
+watch courier 120 80 8
+shot d01-walk
+wait 4
+shot d02-walk-4s
+wait 4
+shot d03-walk-8s
+wait 4
+shot d04-door-area
 # the delivery itself: he has walked in at the front and nothing is in his hands; then the bag is washed there, and the account rises.
 # A bag that times out goes back to its place and is not washed, so the account rise is the delivery.
 expect courier gone 240

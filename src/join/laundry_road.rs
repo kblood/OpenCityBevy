@@ -611,11 +611,13 @@ impl Foot {
 pub struct Way {
     goal: Vec2,
     foot: Foot,
+    /// Whether the walker's body centre has been said to be inside a standing car: said once for this walk.
+    inside_said: bool,
 }
 
 impl Way {
     pub fn new(goal: Vec2, path: Vec<Vec2>, now: f64, tries: u8) -> Way {
-        Way { goal, foot: Foot::new(path, now, tries) }
+        Way { goal, foot: Foot::new(path, now, tries), inside_said: false }
     }
 
     /// A goal not searched for yet.
@@ -684,8 +686,10 @@ pub fn walk_on_foot(
             return Walked::Walking;
         }
     }
-    // A walker whose real body is in a standing car's box has walked into it (a corner cut too close): said, so a play shows it.
-    if cars.iter().any(|c| c.touches(at, WALKER)) {
+    // A walker whose body centre is in a standing car's box has walked into it: said once per walk, so a play shows it. Brushing a
+    // car's side (within the radius, but the centre outside) is not said.
+    if !w.inside_said && cars.iter().any(|c| in_car(c, at)) {
+        w.inside_said = true;
         info!("walk: walker at {at:?} is inside a standing car's box");
     }
     // Beside a standing car the walker turns near the point, so that he does not cut the car's corner.
@@ -886,13 +890,13 @@ mod tests {
         // His own car, a parked car 1 m in front and one 1 m behind, and a house wall on the east side.
         let solids = World::from_boxes(vec![Obb::new(Vec3::new(3.5, 1.0, 0.0), Vec3::new(1.0, 2.0, 20.0), 0.0, 0.0, Kind::Solid)]);
         let half = Vec3::new(1.0, 0.7, 2.5);
-        let cars = [car_box(Vec3::ZERO, 0.0, half), car_box(Vec3::new(0.0, 0.0, 6.0), 0.0, half), car_box(Vec3::new(0.0, 0.0, -6.0), 0.0, half)];
+        let cars =
+            [car_box(Vec3::ZERO, 0.0, half), car_box(Vec3::new(0.0, 0.0, 6.0), 0.0, half), car_box(Vec3::new(0.0, 0.0, -6.0), 0.0, half)];
         let (from, to) = (Vec2::ZERO, Vec2::new(-6.0, 0.0));
         let path = grid_way(&Streets::default(), &solids, &cars, &mut Ground::default(), from, to).expect("a way out of the car");
         assert_eq!(path.last().copied(), Some(to));
         assert!(path.iter().skip(1).all(|p| !blocked(&solids, &cars, *p)), "every point after the start is free: {path:?}");
     }
-
 }
 
 #[cfg(test)]
