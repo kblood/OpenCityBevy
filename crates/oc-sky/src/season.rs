@@ -100,18 +100,20 @@ pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
 pub struct Dress {
     pub leaves: [f32; 4],
     pub grass: [f32; 4],
+    /// How many crown texels fall away, 0 to 1: bare trees in winter, so one sees through them.
+    pub bare: f32,
 }
 
 /// Nothing changes: the picture of a season that is off, and of summer, which is the green the city was made in.
-pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0] };
+pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0 };
 
 /// The dress of a season. Spring is light new green, autumn yellow and orange, winter thin brown crowns and dry tan grass.
 pub fn dress_of(season: Season) -> Dress {
     match season {
-        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8] },
+        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0 },
         Season::Summer => PLAIN,
-        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.45, 1.12, 0.55, 1.0] },
-        Season::Winter => Dress { leaves: [2.20, 0.85, 1.10, 1.0], grass: [1.25, 1.15, 0.95, 0.7] },
+        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.45, 1.12, 0.55, 1.0], bare: 0.0 },
+        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.25, 1.15, 0.95, 0.7], bare: 0.8 },
     }
 }
 
@@ -128,7 +130,7 @@ pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
     let t = (hour / 24.0).clamp(0.0, 1.0);
     let t = t * t * (3.0 - 2.0 * t);
     let mix = |a: [f32; 4], b: [f32; 4]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
-    Dress { leaves: mix(before.leaves, after.leaves), grass: mix(before.grass, after.grass) }
+    Dress { leaves: mix(before.leaves, after.leaves), grass: mix(before.grass, after.grass), bare: before.bare + (after.bare - before.bare) * t }
 }
 
 /// The hour as the sun sees it: sunrise is 6 and sunset 18, however long the day is. The day is stretched or squeezed in
@@ -302,6 +304,7 @@ mod tests {
     fn winter_is_a_thin_brown_crown() {
         let winter = dress_of(Season::Winter);
         assert!(winter.leaves[3] > 0.0, "some tint");
-        assert!(winter.leaves[0] > winter.leaves[1] && winter.leaves[1] > winter.leaves[2] * 0.5, "brown: red over green over blue");
+        assert!(winter.leaves[0] / winter.leaves[1] < 1.8, "grey-brown, not salmon: red over green by less than 1.8");
+        assert!(winter.bare > 0.0, "some of the crown falls away");
     }
 }

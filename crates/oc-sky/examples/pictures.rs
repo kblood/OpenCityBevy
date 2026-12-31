@@ -794,6 +794,7 @@ fn main() {
             room: Vec4::ZERO,
             leaves: Vec4::ZERO,
             grass: Vec4::ZERO,
+            bare: Vec4::ZERO,
         };
         let axes = [cam.right, cam.up];
         let mut moving = Shape::default();

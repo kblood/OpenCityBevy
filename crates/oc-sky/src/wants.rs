@@ -52,6 +52,8 @@ pub struct Light {
     pub leaves: Vec4,
     /// The same for the grass out of doors. **Written by the sky.**
     pub grass: Vec4,
+    /// x: how many crown texels fall away in winter (0 to 1). **Written by the sky.**
+    pub bare: Vec4,
 }
 
 /// The walls (x, z, x, z) of the closed room nearest to the camera, or 0: no rain falls in it. **Written by core.**
@@ -124,7 +126,7 @@ pub struct Firework {
 }
 
 /// How many vectors [`Light::block`] gives.
-pub const BLOCK: usize = ROWS + 2 * SPOTS + 5;
+pub const BLOCK: usize = ROWS + 2 * SPOTS + 6;
 impl Light {
     /// The spots as the eye has them: by day a fire hardly lights the street.
     pub fn seen_spots(&self) -> [[Vec4; 2]; SPOTS] {
@@ -136,11 +138,12 @@ impl Light {
         out[..ROWS].copy_from_slice(&self.look.rows());
         out[16] = self.drift;
         out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.seen_spots().as_flattened());
-        out[BLOCK - 5] = self.drops;
-        out[BLOCK - 4] = self.fall.extend(self.filter as f32);
-        out[BLOCK - 3] = self.room;
-        out[BLOCK - 2] = self.leaves;
-        out[BLOCK - 1] = self.grass;
+        out[BLOCK - 6] = self.drops;
+        out[BLOCK - 5] = self.fall.extend(self.filter as f32);
+        out[BLOCK - 4] = self.room;
+        out[BLOCK - 3] = self.leaves;
+        out[BLOCK - 2] = self.grass;
+        out[BLOCK - 1] = self.bare;
         out
     }
 }
@@ -156,6 +159,7 @@ impl Default for Light {
             room: Vec4::ZERO,
             leaves: Vec4::ZERO,
             grass: Vec4::ZERO,
+            bare: Vec4::ZERO,
         }
     }
 }

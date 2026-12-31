@@ -1236,7 +1236,7 @@ fn the_block_has_everything_in_its_place() {
     light.look = look(0.0, &Air::default());
     light.spots[2] = [Vec4::splat(8.0), Vec4::splat(9.0)];
     let block = light.block();
-    assert_eq!(BLOCK, 31);
+    assert_eq!(BLOCK, 32);
     assert_eq!((block[16], block[22], block[23]), (light.drift, Vec4::splat(8.0), Vec4::splat(9.0)));
     assert_eq!((block[26], block[27]), (light.drops, Vec4::new(7.0, 7.0, 7.0, 0.0)));
     assert_eq!(block[28], light.room);

@@ -31,6 +31,7 @@ struct Look {
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
     leaves: vec4<f32>,       // the season's tint for tree crowns (rgb, multiplier), w: how much; 0 is none
     grass: vec4<f32>,        // the same for the grass out of doors
+    bare: vec4<f32>,         // x: how many crown texels fall away (winter), 0 is none
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
@@ -1095,6 +1096,11 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     var shine = select(0.0, 3.0, in.code == METAL);
 
+    if (in.code == CROWN && in.layer == LEAF && look.bare.x > 0.0) {
+        // Bare in winter: holes in the crown, by the world and by the dither in Low, so a bare crown is not a solid ball and one sees through it.
+        let hole = select(threshold, noise(in.world.xz * 2.3 + in.world.y * 3.1), rich > 0.5);
+        if (hole < look.bare.x * 0.5) { discard; }
+    }
     if (in.code == CROWN && rich > 0.5) {
         // Tufts of two sizes stand out of the leaves. Where a crown turns away from the eye only some of them are there, which frays its
         // outline; far away both end, or it would glitter.

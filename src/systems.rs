@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
 
-/// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
 /// The sea's swell for the season, every frame: 1 while the seasons are off (see `early()`).
 fn season_swell(clock: Res<oc_contract::Clock>, on: Res<oc_hud::settings::SeasonsOn>, settings: Res<oc_hud::settings::Settings>, mut swell: ResMut<oc_water::plugin::SeaSwell>) {
     let value = oc_sky::season::swell(on.0, clock.day, clock.hour, settings.season);
@@ -15,6 +14,7 @@ fn season_swell(clock: Res<oc_contract::Clock>, on: Res<oc_hud::settings::Season
     }
 }
 
+/// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
 fn season_lock(settings: Res<oc_hud::settings::Settings>, mut seasons: ResMut<oc_sky::plugin::Seasons>) {
     if seasons.lock != settings.season {
         seasons.lock = settings.season;
@@ -53,8 +53,9 @@ impl Plugin for SystemsPlugin {
         timetable::claim(app, "core");
         app.insert_resource(oc_hud::wants::GameVersion(env!("CARGO_PKG_VERSION").into()));
         // The seasons are a work in progress: off in a release build, on wherever `early()` is. Off, the sky is the old one.
-        app.insert_resource(oc_hud::settings::SeasonsOn(early()))
-            .insert_resource(oc_sky::plugin::Seasons { on: early(), lock: 0 })
+        let on = early();
+        app.insert_resource(oc_hud::settings::SeasonsOn(on))
+            .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .add_systems(Update, (season_lock, season_swell, picture_start));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
