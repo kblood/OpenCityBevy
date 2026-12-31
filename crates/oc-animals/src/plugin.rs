@@ -333,16 +333,16 @@ pub(crate) fn think(
             }
             News::DropWalker(id) => {
                 if let Some(w) = zoo.walkers.iter_mut().find(|w| w.id == id) {
-                    // A friend may be looking at them, so they stay and are the crowd's to take away when nobody does.
-                    let watched = near
-                        .people
-                        .get(w.entity)
-                        .is_ok_and(|p| !p.5 && p.3.0 == US && Turf::friend_within(turf.as_deref(), flat(p.1.at), WATCHED));
-                    if watched {
-                        w.freed = true;
-                        out.release.write(Release { entity: w.entity, to: CROWD });
-                    } else {
-                        remove(&mut commands, &near.people, w.entity);
+                    // A friend may be looking at them: the living are the crowd's from now on, to take away when nobody does.
+                    // The dead the crowd does not take, so they stay here until the friend has gone (below).
+                    match near.people.get(w.entity) {
+                        Ok(p) if watched(turf.as_deref(), p) => {
+                            if !p.5 {
+                                w.freed = true;
+                                out.release.write(Release { entity: w.entity, to: CROWD });
+                            }
+                        }
+                        _ => remove(&mut commands, &near.people, w.entity),
                     }
                 }
             }
@@ -361,6 +361,9 @@ pub(crate) fn think(
                 *to = Walk { way: o.way, speed: o.speed, face: o.face, jump: false };
             }
         } else if !w.freed {
+            if near.people.get(w.entity).is_ok_and(|p| watched(turf.as_deref(), p)) {
+                return true;
+            }
             remove(&mut commands, &near.people, w.entity);
         }
         walk.is_some()
@@ -376,6 +379,11 @@ pub(crate) fn think(
 }
 
 /// Takes one of ours away; whoever belongs to somebody else by now is left alone.
+/// Ours, and another player stands near enough to see them go.
+fn watched(turf: Option<&Turf>, p: (Entity, &Body, &Act, &Owner, bool, bool, bool)) -> bool {
+    p.3.0 == US && Turf::friend_within(turf, flat(p.1.at), WATCHED)
+}
+
 fn remove(commands: &mut Commands, people: &Query<PersonRow, With<Person>>, entity: Entity) {
     let theirs = people.get(entity).is_ok_and(|p| p.3.0 != US);
     if !theirs && let Ok(mut e) = commands.get_entity(entity) {
@@ -617,6 +625,22 @@ mod tests {
         app.world_mut().resource_mut::<View>().eye = Vec3::new(500.0, 2.0, 0.0);
         (0..60).for_each(|_| app.update());
         assert_eq!(app.world().get::<Owner>(all[0]).map(|o| o.0), Some(CROWD));
+    }
+
+    #[test]
+    fn the_dead_stay_while_a_friend_is_there() {
+        let mut app = game();
+        (0..40).for_each(|_| app.update());
+        let one = app.world().resource::<Zoo>().walkers[0].entity;
+        let at = app.world().get::<Body>(one).unwrap().at;
+        app.world_mut().entity_mut(one).insert(Dead { since: 0.0, by: None });
+        app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at, 0.0)] });
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(500.0, 2.0, 0.0);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Owner>(one).map(|o| o.0), Some(US));
+        app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at + Vec3::X * 400.0, 0.0)] });
+        (0..2).for_each(|_| app.update());
+        assert!(app.world().get_entity(one).is_err());
     }
 
     #[test]
