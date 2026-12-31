@@ -15,21 +15,28 @@ tap t
 until menu 3
 choose hacking
 until menu 3
+choose Shop
+wait 1
 choose buy field handset
 choose buy ruggedised rig
 choose buy software: doors and alarms
-choose Quay Credit Bank alarm box: Alarm on, to draw them
+tap escape
+wait 0.5
+choose Quay Credit Bank alarm box
+until menu 3
+choose Alarm on, to draw them
 solve
 reads 10 Done.
 shot 02-rang
 wait 20
+tap backspace
+wait 1
 police 20
 shot 03-police-come
 # The siren goes to the box; the player only stood at the counter, so no star comes for it.
 nostars
-# The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
+# A finished hack puts the phone away by itself: no Escape here, or the game's pause menu opens and the world stops.
 wait 3
-tap escape
 wait 1
 walk 58.5 138.5 90
 tap e

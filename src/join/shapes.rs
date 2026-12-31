@@ -330,7 +330,11 @@ impl Plugin for ShapesPlugin {
                 debris,
                 police,
                 (copter::pad, (copter::draw, copter::shine).chain()),
-                (lamplight::hang, lamplight::go_out.run_if(resource_exists_and_changed::<Hidden>), lamplight::shine)
+                (
+                    lamplight::hang,
+                    lamplight::go_out.run_if(resource_exists_and_changed::<Hidden>.or_else(resource_changed::<crate::hacking::Blackout>)),
+                    lamplight::shine,
+                )
                     .chain()
                     .after(oc_sky::plugin::Lit),
                 rings.run_if(resource_exists::<Rings>),

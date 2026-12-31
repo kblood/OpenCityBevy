@@ -1,0 +1,113 @@
+# A parked car on the city's street, by the crossing and its lamp (152.24, 260.28), hacked from the phone as a player finds it: locked,
+# alarmed and not started. The Cars software is bought; the car is unlocked (a second-level car needs the field handset, which is bought
+# here), its alarm is switched off, its engine is started (only an unstarted car offers that), the horn sounds for 8 s, and the boot is
+# opened. A resident of the crowd stands 10 m from the car: when the horn sounds, they walk out to the car, look, and walk back.
+# Each connection's arrows are played by `solve`. A finished connection closes the app, so every act opens the phone again: the first
+# page, then the car's page (`choose mote hatch`), then its act.
+# Expect: unlocked after the first connection ("Done."); alarm off after the second; the engine starts after the third; the horn sounds;
+# the resident walks out at the horn (picture 07 shows them beside the car, with the phone closed); the boot opens; no FAILED line.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-car.txt --draw --size 960x540 --out test-results/hack-car
+# Look at: the car at the kerb under the lamp, the phone's menu with the engine row, the resident walking out, the car's boot.
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 23
+cash 9000
+place 152.24 260.28 0
+wait 2
+set car 146.0 262.0 0 mote_hatch c8482e parked
+set resident 137.0 270.0 0
+theft lock mote_hatch 1 alarm
+wait 1
+beside left mote_hatch
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
+shot 01-the-app
+choose Shop
+wait 1
+choose buy software: cars
+wait 1
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+shot 02-bought-cars
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose mote hatch
+until menu 3
+choose unlock
+solve
+wait 2
+shot 03-unlocked
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose mote hatch
+until menu 3
+choose alarm off
+solve
+wait 2
+shot 04-alarm-off
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose mote hatch, engine off
+until menu 3
+choose start the engine
+solve
+wait 2
+shot 05-engine-started
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose mote hatch
+until menu 3
+choose horn and lights
+solve
+wait 2
+# The phone is shut for the pictures: the horn's blasts run for 8 s, and the owner walks out while they sound.
+shot 06-horn
+wait 4
+shot 07-owner-comes-out
+state
+wait 6
+shot 08-horn-done
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose mote hatch
+until menu 3
+choose open the boot
+solve
+wait 2
+shot 09-boot
+state
+tap backspace
+wait 1
+shot 10-closed

@@ -1572,6 +1572,7 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
 }
 
 mod hacks;
+
 /// Distance from `p` to the segment `a`-`b`.
 fn segment_off(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let part = b - a;
