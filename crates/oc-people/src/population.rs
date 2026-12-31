@@ -52,6 +52,11 @@ impl Eye {
         if flat.length() > 4.0 && flat.normalize().dot(ahead) < 0.4 {
             return true;
         }
+        // In the view: seen, whatever the solids say. The sweep cannot tell glass from a wall, so a lobby's glass front (and what is
+        // behind it) would count as a wall: births would then come in full view through the glass.
+        if flat.length() > 4.0 {
+            return false;
+        }
         [0.9, 1.7].into_iter().all(|height| {
             let to = to + Vec3::Y * height;
             let length = to.length().max(0.01);
@@ -326,6 +331,9 @@ impl Population {
             self.reasons[who][reason] += 1;
             if reason == 2 && v.leaving && std::env::var_os("OC_BIRTH_LOG").is_some() {
                 self.log_blocker(crowd, &births, v.at, s.now);
+            }
+            if reason == 0 && v.leaving && std::env::var_os("OC_BIRTH_LOG").is_some() {
+                println!("BORN-LEAVER t={:.1} at=({:.2},{:.2}) eye=({:.2},{:.2},{:.2}) forward=({:.2},{:.2},{:.2}) misses={}", s.now, v.at.x, v.at.y, eye.at.x, eye.at.y, eye.at.z, eye.forward.x, eye.forward.y, eye.forward.z, eye.misses(s.solids, v.at, y));
             }
             if reason == 0 {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
