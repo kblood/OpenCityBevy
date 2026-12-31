@@ -848,7 +848,7 @@ impl Play {
             },
         };
         if self.resident.is_none() {
-            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour)));
+            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, oc_lives::near::hour_for(&r.shifts, number, hour))));
         }
         self.resident = Some(number);
         let lives = &r.lives;
@@ -914,7 +914,7 @@ impl Play {
             }
         };
         if self.resident != Some(number) {
-            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour)));
+            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, oc_lives::near::hour_for(&r.shifts, number, hour))));
         }
         self.resident = Some(number);
         let lives = &r.lives;
