@@ -9,7 +9,7 @@ use oc_missions::{
     mission::{Mission, Place, What},
     places::Places,
 };
-use oc_water::{water::Sea, wants::Footing};
+use oc_water::{wants::Footing, water::Sea};
 use std::path::Path;
 
 /// The first of the line of four: the seaplane in Over the Bay.
@@ -25,7 +25,7 @@ fn the_seaplane_lands_on_free_water_and_one_walks_from_the_pier_to_dorrit() {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/missions");
     let map = Map::read(&folder).unwrap();
     let solids = World::from_city(&City::read(&folder).unwrap());
-    let footing = Footing { sea: Sea::new(0.0, Vec2::ZERO, 0.0), decks: Vec::new() };
+    let footing = Footing { sea: Sea::new(0.0, Vec2::ZERO, 0.0, 1.0), decks: Vec::new() };
     // The floor under the player's feet, as `Land::ground` gives it with no cars or decks of their own.
     let floor = |p: Vec2| footing.ground(solids.ground(p, 1.0, 0.0), p, 1.0, 0.0);
     let all = Mission::read_all(&assets).unwrap();

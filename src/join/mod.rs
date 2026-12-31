@@ -38,8 +38,6 @@ pub mod feelmix;
 pub mod fight;
 #[cfg(test)]
 mod fill;
-#[cfg(test)]
-mod seaplane;
 pub mod finds;
 pub mod firms;
 pub mod fuel;
@@ -70,6 +68,8 @@ pub mod rumble;
 pub mod saves;
 pub mod scenes;
 pub mod sealife;
+#[cfg(test)]
+mod seaplane;
 pub mod shapes;
 #[cfg(test)]
 mod signs;

@@ -161,7 +161,18 @@ impl World {
                 self.s.at = next.map_or(self.s.at, |n| self.run.spots()[n]);
             }
             What::Survive { .. } | What::Choice { .. } => {}
+            What::Hack { target, act, .. } => {
+                self.s.at = spot;
+                let act = crate::mission::HACK_ACTS.into_iter().find(|a| *a == act.as_str()).unwrap();
+                self.s.hacked.push((*target, act));
+            }
             What::Talk { with, .. } => {
+                // Whoever is to get into the car again after the talk has got out of it for the talk.
+                let ahead = &self.run.mission.goals[self.run.goal..];
+                let again = |car: &String| ahead.iter().any(|g| matches!(&g.what, What::Enter { car: c } if c == car));
+                if self.s.driving.as_ref().is_some_and(again) {
+                    self.s.driving = None;
+                }
                 let who = with.first().map(|id| self.s.people[id].at);
                 self.s.at = who.or(self.run.spots().first().copied()).unwrap_or(self.s.at);
             }
@@ -374,7 +385,7 @@ fn every_car_is_known_to_be_lent_or_stolen() {
         keys/suv last-address/halden left-luggage/bobbin lesson-one/hatch light-fingers/bobbin low-season/truck \
         night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch partly-true/linden penmanship/roadster reserve-duty/van \
         return-to-sender/moped second-chair/hatch the-last-loaf/van the-ledger/linden the-way-home/skarv three-tiers/pip \
-        time-served/halden harrow-row-run/cashvan slack-water/saloon twelve-deckchairs/van council-letter/bench council-letter/harbour";
+        time-served/halden harrow-row-run/cashvan slack-water/saloon twelve-deckchairs/van council-letter/bench";
     let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe dead-weight/van final-notice/mote \
         flight-plan/wages getaway-arithmetic/coupe getaway-arithmetic/hatch glass-invoice/vireo heavy-goods/truck \
         night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/hatch quay-credit-job/skarv quay-credit-job/truck \
@@ -958,7 +969,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo swim";
+        stars_in with lines act target far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo swim";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -1560,6 +1571,7 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+mod hacks;
 /// Distance from `p` to the segment `a`-`b`.
 fn segment_off(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let part = b - a;
@@ -1568,7 +1580,7 @@ fn segment_off(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 }
 
 /// The council letter's two places, measured on the city: Dorrit stands on the pavement, out of the talk's reach from every lane, and
-/// the spare van stops at a kerb or a parking place. Prints the nearest free places for either, to choose from.
+/// the van stops at the kerb. Prints the nearest free places for Dorrit, to choose from.
 #[test]
 fn the_council_letter_places_are_on_the_pavement_and_the_kerb() {
     let Some(folder) = exported() else { return };
@@ -1578,51 +1590,49 @@ fn the_council_letter_places_are_on_the_pavement_and_the_kerb() {
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join("council-letter.json")).unwrap()).unwrap();
     let xz = |v: &serde_json::Value| Vec2::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32);
     let dorrit = xz(&json["people"]["dorrit"]["at"]);
-    let spare = xz(&json["cars"]["harbour"]["at"]);
     let stop = json["goals"].as_array().unwrap().iter().find(|g| g["goal"] == "go" && g["car"] == "bench").map(|g| xz(&g["to"])).unwrap();
     // Off every lane's centre: the carriageway is within 3.5 m of it, and the talk's radius is 4 m.
     let lane_off = |p: Vec2| {
-        map.lanes.iter().filter(|l| !l.turn).flat_map(|l| l.line.windows(2).map(|s| segment_off(p, s[0], s[1]))).fold(f32::INFINITY, f32::min)
+        map.lanes
+            .iter()
+            .filter(|l| !l.turn)
+            .flat_map(|l| l.line.windows(2).map(|s| segment_off(p, s[0], s[1])))
+            .fold(f32::INFINITY, f32::min)
     };
     let person_ok = |p: Vec2| {
         let pavement = map.pavement(p).map_or(f32::INFINITY, |(at, _, _)| at.distance(p));
         map.on_foot(&solids, p).is_ok() && pavement <= 2.0 && lane_off(p) >= 7.5
     };
-    let yaw = json["cars"]["harbour"]["yaw"].as_f64().unwrap() as f32;
+    let yaw = -std::f32::consts::FRAC_PI_2;
     let van_ok = |p: Vec2| map.by_car(&solids, p).is_ok() && map::fits(&solids, p, yaw).is_ok() && lane_off(p) <= 4.0 && !map.in_the_way(p);
     let mut people = Vec::new();
-    let mut vans = Vec::new();
     for i in -24..=24 {
         for j in -24..=24 {
             let p = dorrit + Vec2::new(i as f32, j as f32) * 0.5;
             if person_ok(p) {
                 people.push(p);
             }
-            let q = spare + Vec2::new(i as f32, j as f32) * 0.5;
-            if van_ok(q) && q.distance(stop) >= 6.0 {
-                vans.push(q);
-            }
         }
     }
     let by_dorrit = |a: &Vec2, b: &Vec2| a.distance(dorrit).total_cmp(&b.distance(dorrit));
     people.sort_by(by_dorrit);
-    vans.sort_by(|a, b| a.distance(spare).total_cmp(&b.distance(spare)));
     eprintln!("dorrit now {dorrit:?} ok={} lane_off={:.1}; stop {stop:?} van_ok={}", person_ok(dorrit), lane_off(dorrit), van_ok(stop));
     eprintln!("nearest free places for Dorrit: {:?}", people.iter().take(8).collect::<Vec<_>>());
-    eprintln!("nearest free kerbs for the spare van: {:?}", vans.iter().take(8).collect::<Vec<_>>());
     let walk = |p: Vec2| map::way_round(&solids, stop, solids.ground(stop, 1.0, 0.0), p, 40.0).is_some();
     let mut wrong = Vec::new();
     if !person_ok(dorrit) {
         wrong.push(format!("Dorrit at {dorrit:?} is not on a free pavement out of the talk's reach"));
     }
-    if !van_ok(spare) || spare.distance(stop) < 6.0 {
-        wrong.push(format!("the spare van at {spare:?} is not at a kerb or a parking place 6 m from the stop"));
+    // The van that brought the player takes them back too: a second one beside it would look the same and not count.
+    let vans = json["goals"].as_array().unwrap().iter().filter_map(|g| g["car"].as_str()).all(|car| car == "bench");
+    if !vans || json["cars"].as_object().unwrap().len() != 1 {
+        wrong.push("the letter has more than one van".to_string());
     }
     if !van_ok(stop) {
         wrong.push(format!("the stop {stop:?} is not a place a van can stand"));
     }
     if !walk(dorrit) {
-        wrong.push(format!("no free walk from the stop to Dorrit"));
+        wrong.push("no free walk from the stop to Dorrit".to_string());
     }
     assert!(wrong.is_empty(), "{}", wrong.join("; "));
 }

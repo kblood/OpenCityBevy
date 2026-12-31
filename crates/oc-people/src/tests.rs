@@ -1515,3 +1515,73 @@ fn open_doors_make_a_car_larger_on_their_side() {
     assert!((open.gap(ahead) - car.gap(ahead)).abs() < 1e-4);
     assert!(open.gap(car.at + r * 1.5) < 0.0 && (open.gap(car.at - r * 1.5) - 0.6).abs() < 1e-4);
 }
+
+/// Two players 500 m apart: who a friend sees is not taken away, and the count still comes back under its cap.
+#[test]
+fn a_friend_keeps_whom_they_see_and_the_count_stays_down() {
+    let mut s = Sim::new();
+    let was = Vec2::new(70.0, 8.5);
+    s.player = Player { at: was, on_foot: true, ..s.player };
+    let friend = Vec3::new(was.x, 0.0, was.y);
+    let mut population = Population::new(5);
+    let step = |s: &mut Sim, population: &mut Population, dt: f64| {
+        s.now += dt;
+        let at = s.player.at;
+        let eye = Eye { at: Vec3::new(at.x - 4.0, 2.0, at.y), forward: Vec3::X };
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+        }
+    };
+    (0..60).for_each(|_| step(&mut s, &mut population, 1.0 / 30.0));
+    let near = |s: &Sim, at: Vec2| s.crowd.minds.iter().filter(|m| !m.criminal && m.at.distance(at) <= 110.0).count();
+    let full = near(&s, was);
+    assert!(full > 70, "{full}");
+    // The friend stays; this player goes 500 m along.
+    population.friends = vec![friend];
+    s.player.at = was + Vec2::X * 500.0;
+    let seen = |s: &Sim, m: &Mind| {
+        m.at.distance(was) < 110.0 && s.solids.is_clear(friend + Vec3::Y * 1.6, Vec3::new(m.at.x, m.y + 1.4, m.at.y), |_| false)
+    };
+    let watched: Vec<Id> = s.crowd.minds.iter().filter(|m| seen(&s, m)).map(|m| m.id).collect();
+    assert!(watched.len() > 10, "{}", watched.len());
+    step(&mut s, &mut population, 0.5);
+    assert!(watched.iter().all(|&id| s.crowd.has(id)), "somebody goes in front of the friend");
+    (0..600).for_each(|_| step(&mut s, &mut population, 0.5));
+    let cap = full + full / 10 + 1;
+    let left = s.crowd.minds.iter().filter(|m| !m.criminal && m.at.distance(was) <= 250.0).count();
+    let in_sight = s.crowd.minds.iter().filter(|m| !m.criminal && seen(&s, m)).count();
+    note(format!("{} there, {left} left beside the friend ({in_sight} in sight), {} here", full, near(&s, s.player.at)));
+    assert!(left <= in_sight + 2 && near(&s, s.player.at) <= cap, "{left} left, {in_sight} in sight, {} here", near(&s, s.player.at));
+    // The friend goes too.
+    population.friends = vec![Vec3::new(-2000.0, 0.0, 0.0)];
+    (0..20).for_each(|_| step(&mut s, &mut population, 0.5));
+    let total = s.crowd.minds.iter().filter(|m| !m.criminal).count();
+    assert!(total <= cap, "{total} for a cap of {cap}");
+}
+
+#[test]
+fn nobody_goes_near_a_friend_even_behind_a_wall() {
+    let mut s = Sim::new();
+    let friend = Vec3::new(70.0, 0.0, 8.5);
+    s.player = Player { at: Vec2::new(70.0, 68.5), on_foot: true, ..s.player };
+    // A wall between the friend's body and the two of them.
+    s.solids = World::from_boxes(vec![Obb::new(Vec3::new(80.0, 3.0, 8.5), Vec3::new(1.0, 6.0, 20.0), 0.0, 0.0, Solid::Solid)]);
+    let mut population = Population::new(5);
+    population.friends = vec![friend];
+    for (id, x) in [(1, 99.0), (2, 150.0)] {
+        let mut stuck = Mind::new(id, 7, false, Vec2::new(x, 8.5), 0.0, 0, 0.0);
+        stuck.stuck = 8;
+        s.crowd.add(stuck);
+    }
+    // Nobody looks their way from here.
+    let eye = Eye { at: Vec3::new(70.0, 2.0, 72.0), forward: Vec3::Z };
+    let at = s.player.at;
+    let player = Player { at, ..s.player };
+    let scene = Scene { now: 1.0, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player, lamps: &[] };
+    population.step(&mut s.crowd, &scene, &s.streets, &eye);
+    assert!(s.crowd.has(1), "29 m from the friend: stays");
+    assert!(!s.crowd.has(2), "80 m from the friend, behind the wall: goes");
+    assert_eq!(population.told.len(), 1, "{:?}", population.told);
+}

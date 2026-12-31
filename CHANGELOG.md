@@ -4,6 +4,20 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.87 · 31 December 2026
+
+Playing together gets better, and two new people in Larkhaven.
+
+- Playing together has now been tried between two computers, with each of them as the host.
+- **Everybody needs 0.5.87.** It cannot play with 0.5.86. If the versions differ, the game now says which one each of you has.
+- You see your friends in their own clothes and in their diving gear.
+- People, traffic, parked cars, buses, boats, police and ambulances no longer vanish while a friend can still see them.
+- Dents, broken windows and open doors on a car are the same for all of you.
+- A guest sees their real ping, not 0. A key pressed several times fast, as when pulling a driver out of a car, counts fully on a friend's car too.
+- *Ambrose Tulley* rents out deckchairs in Larkhaven. He has two errands, and in one of them you choose how it ends. Afterwards he gives you a lift in his van.
+- *Agatha Crewe* has lost her tortoise, Mr Dunstable, and has had a letter from the council. She has two errands too, one of them with a choice. Afterwards you can sleep at her place until morning.
+- Not shared yet: flames and soot on a friend's burning car. Now and then a passer-by still vanishes some way off.
+
 ## 0.5.86 · 30 December 2026
 
 Play together: two to four friends in one city.

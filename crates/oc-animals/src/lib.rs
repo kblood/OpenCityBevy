@@ -29,3 +29,9 @@ pub mod wants;
 mod dog_tests;
 #[cfg(test)]
 mod tests;
+
+/// `cargo test -p oc-animals` alone runs the rules only; this line in its output says so.
+#[cfg(all(test, not(feature = "game")))]
+#[test]
+#[ignore = "the plugin's tests are not in this run: add --features game"]
+fn the_plugin_tests_need_the_game_feature() {}

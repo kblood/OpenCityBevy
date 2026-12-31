@@ -141,7 +141,7 @@ fn odile_has_her_piece_of_the_quay_to_herself() {
 fn dive(goal: Vec3, from: Vec2, air: f32) -> Option<f32> {
     const DT: f32 = 1.0 / 30.0;
     let level = still(from)?;
-    let sea = Sea { waves: Default::default(), ..Sea::new(0.0, Vec2::ZERO, 0.0) };
+    let sea = Sea { waves: Default::default(), ..Sea::new(0.0, Vec2::ZERO, 0.0, 1.0) };
     let mut at = Vec3::new(from.x, level - TREAD, from.y);
     let (mut s, mut yaw, mut news) = (Diver::default(), 0.0, Vec::new());
     s.air = air;

@@ -207,7 +207,7 @@ mod tests {
     fn the_whale_boat_leaves_its_berth_and_finds_it_again() {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/boats/heron_cruiser.json");
         let m = Model::read(&std::fs::read_to_string(file).unwrap()).unwrap();
-        let sea = Sea::new(0.0, Vec2::ZERO, 0.0);
+        let sea = Sea::new(0.0, Vec2::ZERO, 0.0, 1.0);
         // The seaplane at its dock lies just beyond the berth.
         let others = [(Vec2::new(632.0, 238.6), Vec2::ZERO, 6.5)];
         for seed in [1, 2] {

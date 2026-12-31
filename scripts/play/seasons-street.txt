@@ -1,0 +1,22 @@
+# The same street in each season, at noon and at 18:30, and the frame times there in High and in Low. Run once per season:
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Spring node scripts/smoke.mjs --play scripts/play/seasons-street.txt --out test-results/seasons-spring
+# OPENCITY_SEASON is Automatic, Spring, Summer, Autumn or Winter (the lock in the settings); the start hook reads it on the first frame.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+place 250 256 270
+quality 2
+hour 12
+wait 2
+shot high-noon
+hour 18.5
+wait 2
+shot high-evening
+frames 10 high-evening
+quality 0
+wait 1
+shot low-evening
+frames 10 low-evening
+state

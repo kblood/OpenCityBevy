@@ -4,7 +4,10 @@ use super::{Follow, FriendName, Mirror, NET, unseen};
 use crate::{mirrors::Known, protocol::NetId, seam::Friends};
 use bevy::prelude::*;
 use oc_contract::*;
-use oc_figures::wants::Wields;
+use oc_figures::{
+    looks::Diver,
+    wants::{Wears, Wields},
+};
 use std::collections::HashSet;
 
 /// Farther than this from a door they walk there first; `GetIn` itself is not answered much farther away.
@@ -114,7 +117,7 @@ type Dressed = (
     Option<&'static mut Health>,
     Option<&'static mut Wields>,
     Option<&'static Pastime>,
-    Option<&'static FriendName>,
+    (Option<&'static FriendName>, Option<&'static Wears>, Option<&'static Diver>),
     Has<Dead>,
     Has<Ways>,
 );
@@ -127,7 +130,7 @@ pub(super) fn dress(
     mirrors: Query<Mirror>,
     mut people: Query<Dressed>,
 ) {
-    for (who, follow, mut person, mut owner, health, wields, pastime, name, dead, ways) in &mut people {
+    for (who, follow, mut person, mut owner, health, wields, pastime, (name, wears, diver), dead, ways) in &mut people {
         let Some(shown) = mirrors.get(follow.mirror).ok().and_then(|m| m.4) else { continue };
         // A crowd that was handed one of them, say after a car was taken, does not keep them. Any other owner has taken them over.
         if owner.0 == "people" {
@@ -169,6 +172,17 @@ pub(super) fn dress(
             let new = FriendName { player, name: said.unwrap_or_else(|| format!("Friend {player}")) };
             if name != Some(&new) {
                 e.try_insert(new);
+            }
+            // The clothes of a friend are their own, not what the seed would give.
+            match shown.wears.as_deref() {
+                Some(&looks) if wears.map(|w| w.0) != Some(looks) => _ = e.try_insert(Wears(looks)),
+                None if wears.is_some() => _ = e.try_remove::<Wears>(),
+                _ => {}
+            }
+            match shown.diver {
+                Some(d) if diver != Some(&d) => _ = e.try_insert(d),
+                None if diver.is_some() => _ = e.try_remove::<Diver>(),
+                _ => {}
             }
         }
     }

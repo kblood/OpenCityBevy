@@ -221,7 +221,7 @@ mod tests {
         use oc_missions::mission::{Mission, Place};
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/missions");
         let mut all: Vec<(String, Vec2)> = Vec::new();
-        for (id, m) in Mission::read_all(&folder).unwrap().iter().filter(|(_, m)| m.asked_by.is_some() || m.side.is_some()) {
+        for (id, m) in Mission::read_with_hacks(&folder).unwrap().iter().filter(|(_, m)| m.asked_by.is_some() || m.side.is_some()) {
             for (what, place, _) in m.places() {
                 // The named places are doors, stops and hideouts.
                 if let Place::Point(p) = place {

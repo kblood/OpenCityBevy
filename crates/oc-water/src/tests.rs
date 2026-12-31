@@ -27,10 +27,10 @@ const DEEP: Vec2 = Vec2::new(850.0, 100.0);
 const ALONE: [bool; 4] = [true, false, false, false];
 
 fn calm() -> Sea {
-    Sea { waves: Default::default(), ..Sea::new(0.0, Vec2::ZERO, 0.0) }
+    Sea { waves: Default::default(), ..Sea::new(0.0, Vec2::ZERO, 0.0, 1.0) }
 }
 fn gale(t: f64) -> Sea {
-    Sea::new(t, Vec2::new(-14.0, 12.0), 1.0)
+    Sea::new(t, Vec2::new(-14.0, 12.0), 1.0, 1.0)
 }
 
 /// Runs a boat for some seconds; the news of all steps.
@@ -947,7 +947,7 @@ fn slabs_are_left_out_only_far_from_all_of_them() {
 
 #[test]
 fn the_surface_is_the_same_for_who_knows_the_ground() {
-    let sea = Sea::new(12.0, Vec2::new(8.0, 3.0), 1.0);
+    let sea = Sea::new(12.0, Vec2::new(8.0, 3.0), 1.0, 1.0);
     for n in 0..4000 {
         let p = Vec2::new((n * 37 % 1500) as f32 - 200.0, (n * 91 % 1700) as f32 - 800.0);
         assert_eq!(sea.surface(p), sea.surface_over(p, bottom(p)), "{p}");
@@ -1187,4 +1187,16 @@ fn every_boat_carries_its_lanterns_on_its_own_hull() {
             assert!(at.abs().cmple(Vec3::new(half.x + 0.3, m.size.y + 1.6, half.z + 0.6)).all() && at.y > 0.0, "{}: {at}", m.id);
         }
     }
+}
+
+#[test]
+fn the_season_swell_scales_the_sea_but_the_top_stays_a_cap() {
+    let breeze = Vec2::new(2.0, 1.0);
+    let usual = Sea::new(0.0, breeze, 0.0, 1.0);
+    let calm = Sea::new(0.0, breeze, 0.0, 0.8);
+    let high = Sea::new(0.0, breeze, 0.0, 1.4);
+    assert!(calm.waves[0].w < usual.waves[0].w && high.waves[0].w > usual.waves[0].w, "calm, usual and high are in order");
+    // In a gale the usual sea is already at the top, so a high season cannot throw boats about any further.
+    let gale = Vec2::new(30.0, 0.0);
+    assert_eq!(Sea::new(0.0, gale, 1.0, 1.4).waves, Sea::new(0.0, gale, 1.0, 1.0).waves, "the top is a hard cap");
 }

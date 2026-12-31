@@ -1,0 +1,23 @@
+{
+  "id": "the-decoy",
+  "name": "The Decoy",
+  "giver": "Ivor Quayle",
+  "giver_seed": 5521,
+  "about": "Now I want the alarm to shout instead of whisper. Ring the bank's box on purpose, and let the police go to the bank while the rest of us get on with things.",
+  "pays": 400,
+  "after": ["quiet-alarm"],
+  "start": "shop-volt-1-door",
+  "people": {
+    "ivor": { "name": "Ivor", "seed": 5521, "at": [56.5, 138.5], "yaw": 1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "hack", "target": 22, "act": "divert", "at": "shop-bank-1-counter",
+      "text": "Set the bank's alarm box off on purpose, from the counter, to draw the police to it.",
+      "says": ["Ivor: The police love a bell. Nobody ever asks why it rang."] },
+    { "goal": "talk", "with": ["ivor"], "text": "Go and tell Ivor it rang.",
+      "lines": [
+        "Ivor: Excellent. Go home and be seen to be somewhere else."
+      ] }
+  ],
+  "thanks": "$n. The bank's clerk has been very grateful. The clerk doesn't know yet."
+}

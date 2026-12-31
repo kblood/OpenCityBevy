@@ -144,6 +144,7 @@ fn keep(
                     horn: false,
                     blinker: 0,
                     off_road: None,
+                    marks: None,
                 });
             } else {
                 entity.insert(ShownPerson {
@@ -155,6 +156,8 @@ fn keep(
                     holds: String::new(),
                     dead: false,
                     player: (i == 0).then_some(me),
+                    wears: None,
+                    diver: None,
                 });
             }
         }

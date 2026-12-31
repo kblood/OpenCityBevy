@@ -230,10 +230,12 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         cash: around.wallet.as_deref().map_or(0, |w| w.cash),
         stars: around.wanted.as_deref().map_or(0, |w| w.stars),
     };
+    // People who were left beside a friend see what is round them there too.
+    let known = |at: Vec2| at.distance(centre) < NEAR || Turf::friend_within(around.turf.as_deref(), at, NEAR);
     let others: Vec<Someone> = around
         .folk
         .iter()
-        .filter(|(who, body, _, _, seated, _)| !seated && (*who != hero || on_foot) && flat(body.at).distance(centre) < NEAR)
+        .filter(|(who, body, _, _, seated, _)| !seated && (*who != hero || on_foot) && known(flat(body.at)))
         .map(|(who, body, person, dead, ..)| {
             let kind = match person.role {
                 _ if who == hero => Kind::Player,
@@ -247,7 +249,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .cars
         .iter()
         // What flies over them frightens nobody.
-        .filter(|(_, body, off_road, ..)| flat(body.at).distance(centre) < NEAR && (!off_road || body.at.y < 3.0))
+        .filter(|(_, body, off_road, ..)| known(flat(body.at)) && (!off_road || body.at.y < 3.0))
         .map(|(car, body, .., open)| {
             Car {
                 id: car.to_bits(),
@@ -323,7 +325,11 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .as_deref()
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
     people.population.full = around.plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
+    people.population.friends = around.turf.as_deref().map_or_else(Vec::new, |t| t.others.iter().map(|o| o.0).collect());
     let mut births = people.population.step(&mut people.crowd, &scene, streets, &eye);
+    for line in people.population.told.drain(..) {
+        info!("coop: passer-by taken away: {line}");
+    }
     let busy = around.goal.as_deref().is_some_and(|g| !g.text.is_empty()) || around.filming.as_deref().is_some_and(|f| f.on);
     let quiet = !busy && !hero_dead && player.stars == 0;
     births.extend(people.thefts.step(&mut people.crowd, &scene, streets, &eye, quiet, &|| around.prizes(centre)));

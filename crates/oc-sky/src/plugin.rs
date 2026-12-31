@@ -58,6 +58,7 @@ pub struct SkyPlugin;
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Light>()
+            .init_resource::<Seasons>()
             .init_resource::<Told>()
             .init_resource::<Picture>()
             .init_resource::<Beacons>()
@@ -127,11 +128,19 @@ impl Default for Sky {
     }
 }
 
+/// Whether the seasons are on, and the lock in the settings (an index into `season::LOCKS`). Off, the sky is the old one.
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct Seasons {
+    pub on: bool,
+    pub lock: usize,
+}
+
 fn go_on(
     mut sky: ResMut<Sky>,
     mut clock: ResMut<Clock>,
     mut weather: ResMut<Weather>,
     (season, told): (Option<Res<Season>>, Res<Told>),
+    seasons: Res<Seasons>,
     mut orders: MessageReader<SkyOrder>,
     mut lightning: MessageWriter<Lightning>,
     mut new: Local<Vec<Strike>>,
@@ -179,6 +188,8 @@ fn go_on(
     if let Some(season) = season {
         sky.skies.set_season(*season);
     }
+    // While the seasons are on, the turns of the weather pick from that season's odds (or the lock's).
+    sky.skies.set_odds(seasons.on.then(|| crate::season::season_now(clock.day, seasons.lock)));
     let dt = clock.dt;
     let Clock { day, hour, .. } = &mut *clock;
     look::tick(day, hour, dt);
@@ -765,6 +776,7 @@ fn show_light(
     mut sky: ResMut<Sky>,
     mut light: ResMut<Light>,
     clock: Res<Clock>,
+    seasons: Res<Seasons>,
     view: Res<View>,
     time: Res<Time>,
     town: Option<Res<Town>>,
@@ -781,7 +793,8 @@ fn show_light(
     }
     let mut air = scene.0.and_then(Air::of).unwrap_or_else(|| sky.skies.air());
     air.flash *= flashes.0.clamp(0.0, 1.0);
-    let look = look::look(clock.hour, &air);
+    let look = look::look_in(clock.hour, &air, crate::season::window(seasons.on, clock.day, clock.hour, seasons.lock));
+    let dress = crate::season::dress(seasons.on, clock.day, clock.hour, seasons.lock);
     // In a sequence the game's sky waits; its rain still falls, by the sequence's own clock.
     let (fall, drops) = if filming.on {
         let come = come(&air) * clock.seconds;
@@ -803,6 +816,10 @@ fn show_light(
         fall,
         filter: light.filter,
         room: room.0,
+        leaves: Vec4::from_array(dress.leaves),
+        grass: Vec4::from_array(dress.grass),
+        // x: how many crown texels fall away; y: how many meadow flowers stay shut (0 is every flower, as before the seasons).
+        bare: Vec4::new(dress.bare, 1.0 - dress.bloom, 0.0, 0.0),
     };
 }
 

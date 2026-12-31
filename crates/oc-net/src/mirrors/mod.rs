@@ -10,13 +10,14 @@ mod tests;
 pub use hands::Baggage;
 
 use crate::{
-    protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
+    protocol::{Kept, Marks, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
     seam::{self, Friends, Numbered, Side},
 };
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
 use oc_contract::{
     Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared, Vehicle,
 };
+use oc_figures::{looks::Diver, wants::Wears};
 
 /// The [`Owner`] of a puppet.
 pub const NET: &str = "net";
@@ -73,6 +74,11 @@ impl Known {
 /// does not); without it the own player's is read from [`Held`] and everybody else has bare hands.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Holds(pub &'static str);
+
+/// What can be seen of a car's damage and doors, for [`ShownVehicle::marks`]. Written on the game's own cars by who knows them
+/// (this crate does not), and on a puppet as its keeper says.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct Marked(pub Marks);
 
 /// The mirror of one game entity.
 struct Mine {
@@ -198,7 +204,16 @@ fn write_place(mine: &mut Mine, was: &mut Mut<Place>, body: &Body, now: f64, eve
 type Cars<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static Vehicle, &'static Body, Option<&'static Owner>, Option<&'static OffRoad>, Option<&'static Motion>, Has<Spared>),
+    (
+        Entity,
+        &'static Vehicle,
+        &'static Body,
+        Option<&'static Owner>,
+        Option<&'static OffRoad>,
+        Option<&'static Motion>,
+        Has<Spared>,
+        Option<&'static Marked>,
+    ),
     Without<Cast>,
 >;
 type People<'w, 's> = Query<
@@ -215,6 +230,8 @@ type People<'w, 's> = Query<
         Option<&'static Holds>,
         Has<Dead>,
         Has<Player>,
+        Option<&'static Wears>,
+        Option<&'static Diver>,
     ),
     (Without<Cast>, Without<Vehicle>, Without<Fixture>),
 >;
@@ -259,7 +276,7 @@ fn mirror(
     going.0.clear();
 
     // Vehicles first: the people in them go by what is decided here.
-    for (entity, v, body, owner, off_road, motion, spared) in &cars {
+    for (entity, v, body, owner, off_road, motion, spared, marked) in &cars {
         if net(owner) {
             continue;
         }
@@ -291,6 +308,7 @@ fn mirror(
             horn: v.horn,
             blinker: v.blinker,
             off_road: off_road.copied(),
+            marks: marked.map(|m| Box::new(m.0.clone())),
         };
         let every = interval(others, body.at, seen);
         if let Some(mine) = mirrored.all.get_mut(&entity)
@@ -310,6 +328,7 @@ fn mirror(
                 || was.horn != v.horn
                 || was.blinker != v.blinker
                 || was.off_road != off_road.copied()
+                || was.marks.as_deref() != marked.map(|m| &m.0)
             {
                 *was = shown();
             }
@@ -321,7 +340,7 @@ fn mirror(
         }
     }
 
-    for (entity, p, body, owner, act, pastime, seated, holds, dead, player) in &people {
+    for (entity, p, body, owner, act, pastime, seated, holds, dead, player, wears, diver) in &people {
         if net(owner) {
             continue;
         }
@@ -348,6 +367,9 @@ fn mirror(
             None => held.as_deref().filter(|_| player).map_or("", |h| h.weapon.as_str()),
         };
         let number = player.then_some(me);
+        // Only the players have a wardrobe; whoever else is dressed by the game is dressed there too.
+        let wears = wears.filter(|_| player).map(|w| w.0);
+        let diver = diver.filter(|_| player).copied();
         let shown = || ShownPerson {
             role: p.role,
             seed: p.seed,
@@ -357,6 +379,8 @@ fn mirror(
             holds: holds.to_string(),
             dead,
             player: number,
+            wears: wears.map(Box::new),
+            diver,
         };
         let every = interval(others, at, seen);
         if let Some(mine) = mirrored.all.get_mut(&entity)
@@ -373,6 +397,8 @@ fn mirror(
                 || was.holds != holds
                 || was.dead != dead
                 || was.player != number
+                || was.wears.as_deref() != wears.as_ref()
+                || was.diver != diver
             {
                 *was = shown();
             }

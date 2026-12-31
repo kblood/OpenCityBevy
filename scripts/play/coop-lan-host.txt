@@ -10,6 +10,15 @@ friend seen 240
 told b0 60
 friend within 10 30
 
+# ---- each puts on a top of their own colour, and sees the other's; then the guest changes again
+dress 2233aa
+friend wears aa3322 60
+friend face 1
+shot h1-clothes
+friend wears 22aa44 60
+friend face 1
+shot h2-changed
+
 # ---- the guest walks
 say a-walk
 told b-walk 30
@@ -30,23 +39,41 @@ say a-stood
 friend wire 20
 told b-quiet 40
 
-# ---- the host drives, the guest watches
+# ---- the host drives, the guest rides along; no police after the car, so that the road ahead is free
+stars 0
 steal parked
 wait 1
-say a-drive
+# Somebody has seen it: nobody is to come and fetch the thief out of the car.
+stars 0
+say a-car
+told b-rides 60
+friend rides 10
+say a-ride
+told b-look 30
 hold w 2.5
+shot h3-driving w
 hold space 3
-say a-halt
-told b-saw 40
+say a-stopped
+told b-out 40
+stars 0
 out
 wait 1
 
-# ---- the guest drives
-say a-watch
-told b-drive 60
+# ---- the guest takes the wheel of the same car, the host rides along
+say a-yours
+told b-wheel 60
 friend car 10
-friend smooth 8
-told b-halt 40
-say a-saw
+friend door
+wait 1.5
+reads 5 ride along
+tap e
+friend rides 10
+say a-in
+friend smooth 6
+told b-stopped 40
+shot h4-riding
+out
+wait 1
+say a-out
 told b-done 40
 wait 3

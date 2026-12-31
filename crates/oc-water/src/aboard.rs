@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn from_the_ferry_one_walks_ashore_at_every_landing() {
         let cruiser = boats().into_iter().find(|m| m.id == "heron_cruiser").unwrap();
-        let sea = Sea::new(100.0, Vec2::new(2.0, 1.0), 0.0);
+        let sea = Sea::new(100.0, Vec2::new(2.0, 1.0), 0.0, 1.0);
         for stage in oc_city::outland::STAGES {
             // Three to four metres out from its middle the boat comes to rest, its bow to either end.
             for (out, yaw) in [(3.6, 0.0), (3.6, std::f32::consts::PI), (4.0, 0.0), (4.0, std::f32::consts::PI)] {

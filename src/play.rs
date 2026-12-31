@@ -4,6 +4,8 @@
 //! goes by frames, so that the same happens in it. One command a line; `#` starts a remark.
 //!
 //! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name [key+key]` (keys still held), `state`, `log text`
+//! - `solve`: plays the puzzle of a connection of the Hacking app, pressing the arrow that is up, until the connection is over
+
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
@@ -745,9 +747,32 @@ fn turn(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
+/// Where the steps are written as well as printed: a release build has no console, so `play.log` in the picture folder is what is read.
+static LOG: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Starts `play.log` in this folder, emptied.
+pub fn log_to(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let path = dir.join("play.log");
+    let _ = std::fs::write(&path, "");
+    *LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
+}
+
+/// Appends one line to `play.log`, when it is started.
+fn record(line: &str) {
+    use std::io::Write;
+    if let Some(path) = LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref()
+        && let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 impl Play {
     fn say(&self, clock: f64, text: impl AsRef<str>) {
-        println!("{clock:7.1}  {}", text.as_ref());
+        let line = format!("{clock:7.1}  {}", text.as_ref());
+        println!("{line}");
+        record(&line);
     }
 
     /// Every other frame.
@@ -1725,6 +1750,7 @@ struct Look<'w, 's> {
     held: Res<'w, Held>,
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
+    hacks: Option<Res<'w, oc_hacking::plugin::Hacks>>,
     prompt: Res<'w, Prompt>,
     blips: Res<'w, Blips>,
     lights: Res<'w, Signals>,
@@ -1765,7 +1791,12 @@ struct Look<'w, 's> {
     desk: custody::Desk<'w, 's>,
     showing: Res<'w, Showing>,
     /// The other players' figures, and every vehicle with whose it is.
-    friends: Query<'w, 's, (&'static Body, Option<&'static Seated>), (With<oc_net::puppets::FriendName>, Without<Player>)>,
+    friends: Query<
+        'w,
+        's,
+        (&'static Body, Option<&'static Seated>, Option<&'static oc_figures::wants::Wears>),
+        (With<oc_net::puppets::FriendName>, Without<Player>),
+    >,
     owned: Query<'w, 's, (&'static Body, &'static Owner), With<Vehicle>>,
     side: Res<'w, oc_net::seam::Side>,
     party: Res<'w, oc_net::seam::Friends>,
@@ -1850,7 +1881,7 @@ fn act(
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     (mut meter, mut point): (ResMut<Meter>, ResMut<PointAt>),
-    mut mate: Local<coop::Mate>,
+    (mut mate, mut watched): (Local<coop::Mate>, Local<coop::Watch>),
 ) {
     let play = &mut *play;
     if play.done {
@@ -2020,6 +2051,15 @@ fn act(
         cars,
         dt,
     };
+    let mine = match *look.side {
+        oc_net::seam::Side::Guest(n) => n,
+        _ => 0,
+    };
+    let players: Vec<Vec3> = std::iter::once(w.me.at).chain(look.party.0.iter().filter(|f| f.number != mine).map(|f| f.at)).collect();
+    watched.follow(
+        |e| w.people.iter().find(|p| p.id == e).map(|p| p.at).or_else(|| w.cars.iter().find(|c| c.id == e).map(|c| c.at)),
+        &players,
+    );
     play.told.eyes(&w);
     if let Some((other, at)) = play.crash.take() {
         let hit = w.hit(other, at);
@@ -2115,6 +2155,25 @@ fn act(
                 }
             }
             done = (play.t >= 0.4 * times).then_some(true);
+        }
+        "solve" => {
+            // A connection of the Hacking app: the arrow that is up is pressed, one a fraction of a second, until it is over.
+            let session = look.hacks.as_ref().and_then(|h| h.session.as_ref());
+            if let Some(oc_hacking::session::Phase::Puzzle(puzzle)) = session.map(|s| &s.phase)
+                && let Some(arrow) = puzzle.next()
+                && t % 0.35 < 0.12
+            {
+                use oc_hacking::puzzle::Arrow;
+                hands.keys.push(match arrow {
+                    Arrow::Up => KeyCode::ArrowUp,
+                    Arrow::Down => KeyCode::ArrowDown,
+                    Arrow::Left => KeyCode::ArrowLeft,
+                    Arrow::Right => KeyCode::ArrowRight,
+                });
+            }
+            let over = session
+                .is_none_or(|s| !matches!(s.phase, oc_hacking::session::Phase::Puzzle(_) | oc_hacking::session::Phase::Connecting { .. }));
+            done = (t >= 2.0 && over).then_some(true);
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
@@ -3269,6 +3328,56 @@ fn act(
             }
             done = Some(seated.is_some());
         }
+        // What the next two and `marked` speak of is the nearest car. `dent left 14`: something runs into that side at
+        // so many metres a second. `lid 5 30`: that door, the bonnet (4) or the boot (5) is held open for so long.
+        "dent" | "lid" | "marked" => {
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(car) = near.map(|c| c.id) {
+                let (does, side, amount) = (word(0).to_owned(), word(1).to_owned(), number(2, 14.0));
+                let slot = number(1, 0.0) as usize;
+                commands.queue(move |world: &mut bevy::prelude::World| match does.as_str() {
+                    "lid" => _ = world.write_message(oc_bodywork::wants::OpenPanel { car, slot, seconds: amount }),
+                    "dent" => {
+                        let Some(model) = world.get::<Vehicle>(car).map(|v| v.model.clone()) else { return };
+                        let f = oc_vehicles::facts::of(&model);
+                        let way = match side.as_str() {
+                            "left" => Vec3::NEG_X,
+                            "right" => Vec3::X,
+                            "rear" => Vec3::Z,
+                            _ => Vec3::NEG_Z,
+                        };
+                        let at = Vec3::new(0.0, 0.7, f.middle()) - way * f.half() * Vec3::new(1.0, 0.0, 1.0);
+                        if let Some(mut damage) = world.get_mut::<oc_vehicles::damage::Damage>(car) {
+                            damage.crash(f, at, way, amount);
+                        }
+                    }
+                    _ => {
+                        let damage = world.get::<oc_vehicles::damage::Damage>(car);
+                        let panels = world.get::<oc_bodywork::wants::Panels>(car);
+                        let open = panels.map(|p| p.all.map(|s| u8::from(s.angle > 0.3)));
+                        let torn = damage.map(|d| (d.dents.len(), d.glass.map(u8::from), d.breaks.loose, d.breaks.torn));
+                        info!(
+                            "play: marked {model:?}: dents, glass, loose, torn {torn:?}, open {open:?}",
+                            model = world.get::<Vehicle>(car).map(|v| &v.model)
+                        );
+                    }
+                });
+            }
+            done = Some(near.is_some());
+        }
+        "dress" => {
+            // A top of one colour, over whatever the wardrobe gave: it stays until the wardrobe is next used.
+            let colour = u32::from_str_radix(word(1), 16).ok();
+            if let Some(colour) = colour {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut wears) = world.get_mut::<oc_figures::wants::Wears>(me_id) {
+                        wears.0.cloth = colour;
+                        wears.0.top = oc_figures::looks::Top::Jacket;
+                    }
+                });
+            }
+            done = Some(colour.is_some());
+        }
         "speaks" => {
             let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_owned();
             let said = Say { who: "Harbour".into(), text, seconds: number(1, 5.0), kind: Spoken::Mission };
@@ -3515,15 +3624,16 @@ fn act(
         }
         "friend" => {
             // Their figure where it is here; far off there is none, and only the place is known.
-            let figure =
-                look.friends.iter().next().map(|(b, s)| coop::Figure { at: b.at, yaw: b.yaw, velocity: b.velocity, car: s.map(|s| s.car) });
-            let mine = match *look.side {
-                oc_net::seam::Side::Guest(n) => n,
-                _ => 0,
-            };
+            let figure = look.friends.iter().next().map(|(b, s, wears)| coop::Figure {
+                at: b.at,
+                yaw: b.yaw,
+                velocity: b.velocity,
+                car: s.map(|s| s.car),
+                cloth: wears.map(|w| w.0.cloth),
+            });
             let friend = figure.or_else(|| {
                 let other = look.party.0.iter().find(|f| f.number != mine)?;
-                Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None })
+                Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None, cloth: None })
             });
             let car = friend.and_then(|f| f.car).and_then(|c| w.cars.iter().find(|w| w.id == c));
             let near = |at: Vec3| at.distance(w.me.at) < 200.0;
@@ -3548,6 +3658,60 @@ fn act(
                 play.say(w.clock.seconds, text);
             }
             done = does.done;
+        }
+        "watch" => {
+            let (reach, model) = (number(2, 30.0), word(3));
+            let near = |at: Vec3| at.distance(w.me.at) < reach;
+            let many = if word(1) == "cars" {
+                // `still`: those that stand with nobody in them, so that only what is set moving moves.
+                let is = |c: &Wagon| match model {
+                    "" | "any" => true,
+                    "still" => c.velocity.length() < 0.1 && c.vehicle.seats.iter().all(Option::is_none),
+                    name => c.vehicle.model.starts_with(name),
+                };
+                let right = |c: &&Wagon| near(c.at) && is(c);
+                watched.take(w.cars.iter().filter(right).map(|c| (c.id, c.at)))
+            } else {
+                let right = |p: &&Man| near(p.at) && p.role != Role::Player && p.id != me_id;
+                watched.take(w.people.iter().filter(right).map(|p| (p.id, p.at)))
+            };
+            let wanted = words.get(4).and_then(|n| n.parse::<usize>().ok());
+            play.say(w.clock.seconds, format!("watches {many} {}", word(1)));
+            done = Some(wanted.map_or(many > 0, |n| many == n));
+        }
+        "kept" => {
+            done = (t > number(1, 5.0)).then(|| {
+                let (is, text) = watched.kept();
+                play.say(w.clock.seconds, text);
+                is
+            });
+        }
+        "moved" => {
+            let (far, limit) = (watched.moved(), number(2, 10.0));
+            done = if far >= number(1, 2.0) { Some(true) } else { (t > limit).then_some(false) };
+            if done.is_some() {
+                play.say(w.clock.seconds, format!("the watched have moved {far:.1} m"));
+            }
+        }
+        "roll" => {
+            let empty = |c: &&Wagon| !c.afar && c.motion != Motion::Guided && c.half.x > 0.6 && c.vehicle.seats.iter().all(Option::is_none);
+            let far = |c: &Wagon| c.at.distance(w.me.at);
+            if let Some(car) = w.cars.iter().filter(empty).min_by(|a, b| far(a).total_cmp(&far(b))) {
+                let (id, speed, way) = (car.id, number(1, 9.0), Vec3::new(car.yaw.sin(), 0.0, car.yaw.cos()));
+                watched.take(std::iter::once((id, car.at)));
+                play.say(w.clock.seconds, format!("rolls a {} at {:.0}", car.vehicle.model, flat(car.at)));
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut motion) = world.get_mut::<Motion>(id) {
+                        *motion = Motion::Free;
+                    }
+                    if let Some(mut body) = world.get_mut::<Body>(id) {
+                        body.velocity = way * speed;
+                    }
+                });
+                done = Some(true);
+            } else {
+                done = Some(false);
+            }
         }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));
@@ -3711,12 +3875,29 @@ fn act(
             done = Some(true);
         }
         "give" => {
-            send.give.write(GiveWeapon { who: me_id, weapon: word(1).into(), rounds: number(2, 0.0) as u32 });
-            done = Some(true);
+            // A weapon, part or kit that the game knows; money is `cash`, not `give cash`. A name that is none of them fails the step.
+            let weapon = word(1);
+            let known = matches!(weapon, "medkit" | "armour" | "vest" | "plates" | "ammo")
+                || oc_combat::parts::part(weapon).is_some()
+                || oc_combat::weapons::find(weapon).is_some();
+            if known {
+                send.give.write(GiveWeapon { who: me_id, weapon: weapon.into(), rounds: number(2, 0.0) as u32 });
+            }
+            done = Some(known);
         }
         "cash" => {
             send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
             done = Some(true);
+        }
+        // A script for the hacking says so first: without it the game has no hacking, and the steps would fail for no clear reason.
+        "early" => {
+            let on = crate::systems::early();
+            if !on {
+                play.say(now, "NEEDS OPENCITY_EARLY=1: the hacking is off without it");
+                // Nothing after it can pass, so the rest of the script is not played.
+                play.steps.clear();
+            }
+            done = Some(on);
         }
         "dirty" => {
             // Dirty money as a crime pays it: into the purse, where no shop takes it.
@@ -3747,6 +3928,11 @@ fn act(
             if done == Some(false) {
                 play.status(&w, cash);
             }
+        }
+        // The player has no star now. Logged as `STARS now n`, next to the changes of the stars that the log already tells.
+        "nostars" => {
+            play.say(now, format!("STARS now {}", look.wanted.stars));
+            done = Some(look.wanted.stars == 0);
         }
         "stars" => {
             // `SetStars` only ever adds some.
@@ -4013,6 +4199,7 @@ fn finish(play: &mut Play, send: &mut Send) {
         play.started.elapsed().as_secs_f32()
     );
     let good = play.failed.is_empty() && errors.is_empty() && faults.is_empty();
+    record(&format!("play: {} steps failed {:?}, {} errors, {} faults", play.failed.len(), play.failed, errors.len(), faults.len()));
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
 }
 

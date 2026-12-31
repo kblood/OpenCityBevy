@@ -1092,6 +1092,23 @@ fn a_breath_is_one_sprite_and_never_before_the_eye() {
 }
 
 #[test]
+fn the_meadow_blooms_less_in_the_seasons_and_as_before_at_summer() {
+    // Bloom is 1 in summer (no bare crowns, no leaf tint), so every flower is drawn as before; winter has none.
+    let meadow = RETRO.split_once("fn meadow(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(meadow.contains("let bloom = 1.0 - look.bare.y;"), "{meadow}");
+    assert!(meadow.contains("hash(cell + 21.0) < bloom"), "{meadow}");
+    // The season's grass tint is in the meadow, before the worn earth and the flowers; Low keeps it in the season block.
+    let tint = meadow.find("c *= tint;").expect("the tint in the meadow");
+    assert!(tint < meadow.find("worn = ").unwrap() && tint < meadow.find("hash(cell + 21.0)").unwrap(), "{meadow}");
+    assert!(RETRO.contains(
+        "base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)));"
+    ));
+    assert!(RETRO.contains("let meadowed = rich > 0.5 && snowed < 0.97 && n.y > 0.7;"));
+    assert!(RETRO.contains("if (in.layer == GRASS && look.grass.w > 0.0 && !meadowed) {"));
+    assert!(meadow.contains("hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0)"), "the flowers as they were: {meadow}");
+}
+
+#[test]
 fn thick_snow_costs_no_noise_that_nobody_sees() {
     // The wear of paving under it, the meadow, the bare land and the puddles, and its own patches: on asphalt only, once all has fallen.
     // The quality is the same for the whole picture, so it is asked first: Low is through with one question.
@@ -1236,10 +1253,14 @@ fn the_block_has_everything_in_its_place() {
     light.look = look(0.0, &Air::default());
     light.spots[2] = [Vec4::splat(8.0), Vec4::splat(9.0)];
     let block = light.block();
-    assert_eq!(BLOCK, 29);
+    assert_eq!(BLOCK, 32);
     assert_eq!((block[16], block[22], block[23]), (light.drift, Vec4::splat(8.0), Vec4::splat(9.0)));
     assert_eq!((block[26], block[27]), (light.drops, Vec4::new(7.0, 7.0, 7.0, 0.0)));
     assert_eq!(block[28], light.room);
+    light.leaves = Vec4::new(1.0, 2.0, 3.0, 0.5);
+    light.grass = Vec4::new(4.0, 5.0, 6.0, 0.25);
+    let block = light.block();
+    assert_eq!((block[29], block[30]), (light.leaves, light.grass));
     assert_eq!((block[4].w, block[1].w, block[14].x), (light.look.fog_end, 1.0, 1.0));
     light.filter = 6;
     assert_eq!(light.block()[27].w, 6.0);
@@ -1247,4 +1268,54 @@ fn the_block_has_everything_in_its_place() {
     light.look = look(12.0, &Air::default());
     assert!(light.block()[23].x < 0.3 * 9.0);
     assert!(facing(0.0).distance(Vec3::Z) < 1e-6);
+}
+
+/// The seasons' odds: over an even grid of rolls each kind comes up as often as its weight says, to within half a point.
+#[test]
+fn the_season_odds_come_up_as_the_table_says() {
+    use crate::{
+        season::Season as Calendar,
+        weather::{Kind, season_odds, season_pick},
+    };
+    let n = 100_000;
+    for season in [Calendar::Spring, Calendar::Summer, Calendar::Autumn, Calendar::Winter] {
+        let table = season_odds(season);
+        let total: f32 = table.iter().map(|(_, w)| w).sum();
+        assert!((total - 1.0).abs() < 1e-4, "{season:?} adds up to {total}");
+        for (kind, weight) in table {
+            let got = (0..n).filter(|i| season_pick(season, true, (*i as f32 + 0.5) / n as f32) == *kind).count();
+            let share = got as f32 / n as f32;
+            assert!((share - weight).abs() < 0.005, "{season:?} {kind:?}: {share} against {weight}");
+        }
+    }
+    // Without the snow setting the snow odds go to the others in proportion, and no snow comes at all.
+    let winter = season_odds(Calendar::Winter);
+    let rest: f32 = winter.iter().filter(|(k, _)| *k != Kind::Snow).map(|(_, w)| w).sum();
+    for (kind, weight) in winter.iter().filter(|(k, _)| *k != Kind::Snow) {
+        let got = (0..n).filter(|i| season_pick(Calendar::Winter, false, (*i as f32 + 0.5) / n as f32) == *kind).count();
+        let share = got as f32 / n as f32;
+        assert!((share - weight / rest).abs() < 0.005, "without snow {kind:?}: {share}");
+    }
+    assert!((0..n).all(|i| season_pick(Calendar::Winter, false, (i as f32 + 0.5) / n as f32) != Kind::Snow));
+}
+
+/// The plan itself with the seasons on and the snow setting off: a winter's plan never snows, and it does change its weather.
+#[test]
+fn a_winter_without_the_snow_setting_never_snows() {
+    use crate::{
+        season::Season as Calendar,
+        weather::{Kind, Skies},
+    };
+    for seed in 1..=4u64 {
+        let mut skies = Skies::new(seed);
+        skies.set_odds(Some(Calendar::Winter));
+        let mut seen = std::collections::HashSet::new();
+        let mut strikes = Vec::new();
+        for _ in 0..40_000 {
+            skies.advance(0.5, &mut strikes);
+            seen.insert(skies.kind());
+        }
+        assert!(!seen.contains(&Kind::Snow), "seed {seed} snowed: {seen:?}");
+        assert!(seen.len() > 1, "seed {seed} never changed: {seen:?}");
+    }
 }

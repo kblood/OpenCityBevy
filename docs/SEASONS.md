@@ -1,0 +1,89 @@
+# Seasons
+
+Owner's wish 21. Four seasons, seven game days each, so a year is 28 game days. A game day is 2880 real seconds (`oc-sky` `DAY_SECONDS`),
+so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has seen the pictures.
+
+## What we have now (read before any change)
+
+- **Clock.** `oc_contract::Clock { seconds, dt, day, hour }`. `oc-sky/src/look.rs` `tick` moves `hour` and counts `day`. A new game starts
+  at hour 10 (`FIRST_HOUR`).
+- **Sun.** `look::sun(hour)` is a fixed circle: up at 6, high at 12, down at 18, whatever the day. So daylight is always 12 hours. The
+  dusk key is at 18 (`DUSK` in `look.rs`), and `baked_light()` is one fixed direction.
+- **Weather.** `oc-sky/src/weather.rs`: a `Kind` (Clear, Cloudy, Overcast, Rain, Storm, Fog, Snow) with a `Rule` (level, how long it
+  stays, what may follow with which weight). Seeded, so the same seed gives the same days at any frame rate.
+- **Snow.** Settings `SNOWS = ["Off", "Rare", "Winter"]` (`oc-hud/src/settings.rs`, default index 1 = Rare). `oc-sky` `wants::Season` is
+  `Mild` / `Rare` / `Winter`, the snow setting mapped onto the weather plan. A save with `snow` 0 has no snow.
+- **Hunting.** `oc-hunting/src/kinds.rs` `GAME`: deer, boar, rabbit and others with `limit` (bag per day). `Hunt` in
+  `oc-hunting/src/plugin.rs` holds the season state. Animals belong to others (`oc-animals`, `oc-beasts`, `oc-birds`), told via `Season`.
+- **Sea.** `oc-water` holds the swell; the numbers are read in step 2, not yet measured here. No oc-missions test reads the sea, so the swell is not checked in a mission test. The autumn swell has not been tried in a boat mission beyond the play run of `boat-anchor.txt` with `OPENCITY_SEASON=Autumn` (it passed, no failed steps).
+- **Beaches and crowds.** `oc-leisure` (places), `oc-people`, `oc-economy`; the crowd size is set by Settings `STREETS`
+  (`Automatic`, `Full`, `Fewer`). Where beach crowds are counted, read for step 4: `oc-people/src/population.rs` `wanted()` gives
+  the walkers wanted at a place as `FULL (110) x Streets::busy(at) x out_walking(hour, rain)`. `busy` (`streets.rs`) is by district:
+  midrise 0.85, park 0.78, suburb 0.65, corridor or industrial 0.5, docks 0.42, highway 0, and anything else 1.0. The beach has no
+  district of its own, so it counts as 1.0 today; the season can enter there as a factor on `out_walking` or as a beach district.
+  The season is not in `wanted()` yet.
+- **Foliage.** The trees are `oc-city` `export::Tree` with colours from the city export; the tint shader is not found yet. Step 3 starts
+  by finding where a tree's colour is set, and it must be a tint on what is there (no new textures or meshes per tree).
+- **Early.** `src/systems.rs` `early()`: true in debug builds and when `OPENCITY_EARLY=1`. New plugins are added behind it.
+- **Co-op.** `docs/COOP.md`: each client runs its own district; the host's clock is the one that counts.
+
+## What each season changes
+
+| | Spring (days 1–7) | Summer (8–14) | Autumn (15–21) | Winter (22–28) |
+|---|---|---|---|---|
+| Daylight (hours, sunrise–sunset) | 6.0–18.5 (12.5 h) | 4.5–19.5 (15 h) | 6.5–17.5 (11 h) | 7.5–16.5 (9 h) |
+| Weather odds | showers: Rain 35%, Clear 30%, Cloudy 25%, Storm 5%, Fog 5% | Clear 55%, Cloudy 15%, Storm 15% (thunder), Rain 10%, Fog 5% | Overcast 30%, Storm 25%, Rain 20%, Cloudy 15%, Clear 10% | Overcast 30%, Clear 20%, Snow 20% (when snow is on), Fog 15%, Rain 15% |
+| Trees (not palms) | light green, flowers | full green | yellow, orange, brown | bare, grey-brown |
+| Palms | green all year (no change) | | | |
+| Sea height (swell, scale of the existing value) | 1.0 | 0.8 (calm) | 1.4 (high) | 1.2 |
+| Beaches | some walkers | full | few | empty |
+| Animals | young deer, boar and birds (step 6) | | hunting season | |
+| Lights | | | | Christmas lights on the streets (step 5) |
+
+Numbers marked as "odds" are weights in the weather plan (`Rule.next`), not new weather.
+
+## Rules that must hold
+
+1. **One function.** `season(day, lock) -> Season` in one place (oc-contract or oc-sky). Everything else reads that. The lock is
+   `Automatic`, `Spring`, `Summer`, `Autumn`, `Winter` in Settings.
+2. **Co-op.** The season follows the host's clock. Nothing new over the wire but the lock, and only if it is needed.
+3. **Gradual.** The season's values blend across the last day and the first day of the next season: a change over about one game day,
+   never a jump. The blend is a smooth function of the hour and day.
+4. **No new textures or meshes per tree.** A tint in a shader that is already there.
+5. **Low must not get slower.** Frame time measured with the feature on and off, on Low and High.
+6. **Old saves open as before.** A save with no season field is at Automatic. A player with `snow` on keeps snow.
+7. **Snow stays a setting.** `SNOWS` keeps its three values. Snow only ever falls in winter, and `Off` means no snow in any season.
+8. **English text** in code, docs and the Settings labels.
+9. **Commercially safe assets only.** No new third-party assets.
+
+## My choices
+
+- The year is 28 game days; a season is 7 game days (the owner's numbers).
+- Daylight is a stretched sun: sunrise and sunset move with the season, and the dusk key moves with sunset.
+- The lock's default is Automatic; a save with no season is Automatic.
+- Autumn has the high sea; summer is calm. The swell factors are multipliers on the value that exists now.
+- Christmas lights come in winter only, from day 26 (the last four days of the season), so the first winter days look like winter.
+- Snow odds apply only when Settings `Snow` is on (`Rare` or `Winter`); with `Off` winter has no snow at all.
+- Hunting season is autumn only, days 15–21; the existing `GAME` list stays as it is.
+- Young animals are spring only, days 1–7.
+
+## Order of work
+
+1. The `season()` function, the lock in Settings (`Automatic` plus four), daylight (the stretched sun). Tests for the day-to-season map, the
+   blend, the lock, and that a save with no season is Automatic.
+2. Weather and sea: the weather odds per season and the sea factors. Tests for the odds and the sea.
+3. Leaves, grass and flowers: the tint on trees (not palms) and grass, flowers in spring. Frame time measured.
+4. Beaches and clothes: crowd size per season and summer clothes on people.
+5. Christmas lights and snow.
+6. Young animals and the hunting season.
+
+Each step is one commit. Each has tests for its rules and muted plays with pictures of the same street, park and beach in all four
+seasons, looked at before the report.
+
+## What costs frame time
+
+- The season function and the daylight are a few floats a frame: nothing.
+- Weather odds change only when a new weather kind is picked: nothing per frame.
+- Leaves and grass: a shader tint per frame, with a measured cost on Low.
+- Beaches: crowd size changes people counts, which costs the same as the existing crowd setting.
+- Snow and lights: the existing snow system and lamps; the lights add lamp count only in winter.
