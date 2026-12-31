@@ -501,6 +501,11 @@ impl World<'_> {
     }
 }
 
+/// The ground position of a body, x and z.
+fn flat3(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+
 /// Whether the home's door is within 25 m of the player and in front of the camera.
 fn near_door(lives: &Lives, place: u32, w: &World) -> bool {
     let door = lives.place(place).door;
@@ -533,6 +538,21 @@ struct Visitors {
     watch: Vec<Sample>,
     watch_at: f64,
     inside_at: Option<f64>,
+    pictures: u32,
+    /// `resident follow`: the drawn figure followed from its birth at the door.
+    follow: Option<Follow>,
+}
+
+/// A drawn figure followed by `resident follow`: its look seed, the door, its distance from the door every frame, and when it was
+/// last seen and when it was gone.
+#[derive(Clone, Default)]
+struct Follow {
+    seed: u32,
+    door: Vec2,
+    out: Vec2,
+    since: f64,
+    dists: Vec<f32>,
+    gone_at: Option<f64>,
     pictures: u32,
 }
 
@@ -1004,6 +1024,99 @@ impl Play {
 
     /// `resident watch out|in NAME`: follows one drawn resident at their own door, a picture every half second, and judges the door
     /// (see [`door_went`]). True when it is over.
+    /// `resident follow out|in NAME`: the drawn figure at a known door, from the moment it is drawn, followed frame by frame.
+    /// `out`: a figure drawn at the door (within 2 m) must walk out to the pavement (3 m or more from the door).
+    /// `in`: a figure drawn on the pavement (3 m to 8 m out) must reach the door (within 1 m) and then be gone (inside).
+    /// Lobbies are glass with no leaf, so the gate is not judged here. A picture every half second.
+    fn resident_follow(
+        &mut self,
+        w: &World,
+        shared: &Mutex<Residents>,
+        commands: &mut Commands,
+        image: Option<Handle<Image>>,
+        which: &str,
+        name: &str,
+        t: f32,
+    ) -> Option<bool> {
+        let now = w.clock.seconds;
+        let Some(follow) = self.vis.follow.clone() else {
+            let (door, out) = {
+                let r = shared.lock().unwrap_or_else(|e| e.into_inner());
+                let near = r
+                    .lives
+                    .known_doors
+                    .values()
+                    .filter(|(at, _)| at.distance(w.at()) <= 8.0)
+                    .min_by(|a, b| a.0.distance_squared(w.at()).total_cmp(&b.0.distance_squared(w.at())));
+                let Some(&(at, out)) = near else {
+                    self.say(now, "play: no known door within 8 m for `resident follow`");
+                    return Some(false);
+                };
+                (at, out.normalize_or_zero())
+            };
+            let figure = w.people.iter().filter(|m| !m.dead).find(|m| {
+                let d = flat3(m.at).distance(door);
+                match which {
+                    "out" => d <= 2.0,
+                    _ => (3.0..=8.0).contains(&d) && (flat3(m.at) - door).dot(out) > 0.0,
+                }
+            });
+            let Some(figure) = figure else {
+                if t >= 300.0 {
+                    self.say(now, format!("play: nobody drawn at the door for `resident follow {which}` in five minutes"));
+                    return Some(false);
+                }
+                return None;
+            };
+            self.vis.follow = Some(Follow { seed: figure.seed, door, out, since: now, pictures: 0, ..Follow::default() });
+            self.vis.pictures = 0;
+            self.say(now, format!("play: follow {which} seed {} drawn {:.2} m from the door", figure.seed, flat3(figure.at).distance(door)));
+            return None;
+        };
+        let mut f = follow;
+        let figure = w.people.iter().find(|m| !m.dead && m.seed == f.seed);
+        match figure {
+            Some(m) => {
+                f.dists.push(flat3(m.at).distance(f.door));
+                f.gone_at = None;
+            }
+            None if !f.dists.is_empty() => {
+                f.gone_at.get_or_insert(now);
+            }
+            None => {}
+        }
+        let since = now - f.since;
+        if since >= 0.5 * f64::from(f.pictures) {
+            self.picture(commands, image.as_ref(), &format!("{name}-{:02}", f.pictures));
+            f.pictures += 1;
+        }
+        let gone = f.gone_at.is_some_and(|g| now - g >= 1.0);
+        let far = which == "out" && f.dists.last().is_some_and(|d| *d >= 6.0);
+        if !(gone || far || since >= 25.0) {
+            self.vis.follow = Some(f);
+            return None;
+        }
+        let first = f.dists.first().copied().unwrap_or(f32::NAN);
+        let min = f.dists.iter().copied().fold(f32::INFINITY, f32::min);
+        let max = f.dists.iter().copied().fold(0.0, f32::max);
+        let ok = match which {
+            "out" => first <= 2.0 && max >= 3.0,
+            _ => first >= 3.0 && min <= 1.0 && gone,
+        };
+        self.say(
+            now,
+            format!(
+                "play: follow {which} seed {}: {} frames, first {first:.2} m, min {min:.2} m, max {max:.2} m, gone {gone}, {} pictures: {}",
+                f.seed,
+                f.dists.len(),
+                f.pictures,
+                if ok { "PASS" } else { "FAIL" }
+            ),
+        );
+        self.vis.follow = None;
+        Some(ok)
+    }
+
     fn resident_watch(
         &mut self,
         w: &World,
@@ -2566,6 +2679,10 @@ fn act(
             let arg = number(2, if word(1) == "find" { 0.0 } else { 30.0 });
             done = match look.residents.as_deref() {
                 None => Some(true),
+                Some(shared) if word(1) == "follow" => {
+                    let image = output.as_ref().and_then(|o| o.image.clone());
+                    play.resident_follow(&w, &shared.0, &mut commands, image, word(2), word(3), t)
+                }
                 Some(shared) if word(1) == "watch" => {
                     let image = output.as_ref().and_then(|o| o.image.clone());
                     play.resident_watch(&w, &shared.0, look.doors.as_deref(), &mut commands, image, word(2), word(3), t)

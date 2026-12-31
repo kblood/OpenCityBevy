@@ -1,0 +1,21 @@
+# Key Lime lobby, by hand: the drawn figure of a leaver (07:30) walks out to the pavement, and somebody going in (17:30) walks to the
+# door and is gone. The player stands 6 m out in front of the glass, facing it. `resident follow` follows the drawn figure from its
+# birth at the door (out) or from the pavement (in); a picture every half second. Each step passes or fails on its own.
+films off
+new-game
+wait 2
+tap backspace 3
+wait 1
+weather clear
+hour 7.5
+street -166.2 33.1 6
+wait 1
+resident follow out lobby-out-1
+resident follow out lobby-out-2
+resident follow out lobby-out-3
+hour 17.5
+street -166.2 33.1 6
+wait 1
+resident follow in lobby-in-1
+resident follow in lobby-in-2
+resident follow in lobby-in-3
