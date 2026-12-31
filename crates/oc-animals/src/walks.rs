@@ -45,6 +45,8 @@ pub struct Walk {
     pub order: Order,
     /// They belong to the crowd now.
     pub freed: bool,
+    /// Another player is near enough to see the dog: the walk does not end for being far from this one.
+    pub held: bool,
     lost: bool,
     heel: Heel,
     danger: Vec2,
@@ -81,11 +83,25 @@ pub struct Walks {
     count: u32,
     /// Seconds in which nobody comes out with a dog.
     afraid: f32,
+    /// The dogs of walkers whom other players' machines keep, only drawn here.
+    pub guests: Vec<Walk>,
+}
+
+/// Somebody else's walker, as this machine sees them.
+#[derive(Clone, Copy, Debug)]
+pub struct Led {
+    pub id: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub velocity: Vec3,
+    pub up: bool,
+    pub coat: u8,
+    pub size: f32,
 }
 
 impl Walks {
     pub fn new(seed: u64, legs: Vec<Leg>) -> Walks {
-        Walks { list: Vec::new(), legs, luck: Luck(seed), count: 0, afraid: 0.0 }
+        Walks { list: Vec::new(), legs, luck: Luck(seed), count: 0, afraid: 0.0, guests: Vec::new() }
     }
 
     /// Where the person of a walk is now: their feet, their speed, and whether they stand. `None` when there is nobody any more.
@@ -93,6 +109,41 @@ impl Walks {
         if let Some(w) = self.list.iter_mut().find(|w| w.id == id) {
             w.lost |= now.is_none() && w.person.is_some();
             w.person = now;
+        }
+    }
+
+    /// Who walks a dog by another player's machine, each step anew. A dog of somebody who is no longer here goes with them.
+    pub fn follow(&mut self, led: &[Led]) {
+        self.guests.retain(|w| led.iter().any(|l| l.id == w.id));
+        for l in led {
+            let person = Some((l.at, l.velocity, l.up));
+            if let Some(w) = self.guests.iter_mut().find(|w| w.id == l.id) {
+                w.person = person;
+                continue;
+            }
+            let mut luck = Luck(u64::from(l.id));
+            let mut dog = Creature::new(Kind::Dog, l.at + lift(ahead(l.yaw), 0.0), l.yaw, &mut luck);
+            (dog.coat, dog.size) = (l.coat % crate::breeds::coats(Kind::Dog) as u8, l.size);
+            self.guests.push(Walk {
+                id: l.id,
+                dog,
+                person,
+                order: Order::default(),
+                freed: false,
+                held: false,
+                lost: false,
+                heel: Heel::Walks,
+                danger: Vec2::ZERO,
+                leg: 0,
+                side: 0.0,
+                sniff: luck.between(6.0, 20.0),
+                halt: 0.0,
+                stuck: 0.0,
+                age: 0.0,
+                quiet: 0.0,
+                bark: 0.0,
+                lines: 0,
+            });
         }
     }
 
@@ -112,7 +163,7 @@ impl Walks {
                 let mut pet = Pet::new(Kind::Dog, w.dog.at, w.dog.yaw, luck);
                 pet.body = w.dog;
                 strays.push(pet);
-            } else if never || far > GONE || far > 62.0 && (fresh || s.hidden(w.dog.at, 62.0)) {
+            } else if never || !w.held && (far > GONE || far > 62.0 && (fresh || s.hidden(w.dog.at, 62.0))) {
                 // Whom the crowd has taken over is theirs to remove.
                 if !w.freed {
                     told.add(News::DropWalker(w.id));
@@ -165,6 +216,7 @@ impl Walks {
                 person: None,
                 order: Order::default(),
                 freed: false,
+                held: false,
                 lost: false,
                 heel: Heel::Walks,
                 danger: Vec2::ZERO,
@@ -253,6 +305,13 @@ impl Walks {
 
     pub fn step(&mut self, s: &Senses, told: &mut Told, dt: f32) {
         self.afraid = (self.afraid - dt).max(0.0);
+        for w in &mut self.guests {
+            w.dog.keep();
+            w.halt = (w.halt - dt).max(0.0);
+            if let Some((at, velocity, up)) = w.person {
+                heel(w, s, at, velocity, up, &mut self.luck, dt);
+            }
+        }
         for w in &mut self.list {
             w.dog.keep();
             w.age += dt;

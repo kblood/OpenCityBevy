@@ -814,3 +814,22 @@ fn a_bus_at_its_stand_is_not_taken_from_under_a_friend() {
     (0..10).for_each(|_| _ = g.tick(false));
     assert!(g.app.world().get_entity(bus).is_err());
 }
+
+#[test]
+fn a_bus_on_its_route_is_not_taken_from_under_a_friend() {
+    let stop = &LINES[0].stops[1];
+    let at = stop.shelter + stop.way * 3.0 - crate::right(crate::yaw_of(stop.way)) * 1.5;
+    let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
+    g.until("E  RIDE LINE 10 LAKE ROAD", 240);
+    let office = g.app.world().resource::<Office>();
+    let real = office.fleet.iter().filter_map(|c| c.real.as_ref()).min_by_key(|r| r.rig.pose().0.distance(at) as i32).unwrap();
+    let bus = real.car;
+    let there = g.get::<Body>(bus).at;
+    g.app.insert_resource(Turf { me: there + Vec3::X * 1000.0, others: vec![(there, 0.0)] });
+    g.sent_to(there + Vec3::X * 1000.0);
+    (0..100).for_each(|_| _ = g.tick(false));
+    assert!(g.app.world().get_entity(bus).is_ok(), "the bus went with a friend beside it");
+    g.app.world_mut().remove_resource::<Turf>();
+    (0..10).for_each(|_| _ = g.tick(false));
+    assert!(g.app.world().get_entity(bus).is_err());
+}

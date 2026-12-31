@@ -1,7 +1,7 @@
 //! What goes over the wire. A change here needs a new [`PROTOCOL`] number: two games with different ones do not play together.
 
 use bevy::prelude::*;
-use oc_contract::{Act, Cue, Fx, Harm, Keeper, OffRoad, Pastime, Role};
+use oc_contract::{Act, Cue, Fx, Harm, Keeper, OffRoad, OnLead, Pastime, Role};
 use oc_figures::looks::{Diver, Looks};
 use oc_vehicles::{
     damage::{Breaks, Stage},
@@ -9,7 +9,7 @@ use oc_vehicles::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 /// The host is 0, the guests are 1 to 3.
 pub const MOST_GUESTS: u8 = 3;
 
@@ -55,6 +55,8 @@ pub struct ShownPerson {
     pub wears: Option<Box<Looks>>,
     /// The diving gear a player has on over it.
     pub diver: Option<Diver>,
+    /// The dog they walk.
+    pub lead: Option<OnLead>,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]

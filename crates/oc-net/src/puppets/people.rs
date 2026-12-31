@@ -117,7 +117,7 @@ type Dressed = (
     Option<&'static mut Health>,
     Option<&'static mut Wields>,
     Option<&'static Pastime>,
-    (Option<&'static FriendName>, Option<&'static Wears>, Option<&'static Diver>),
+    (Option<&'static FriendName>, Option<&'static Wears>, Option<&'static Diver>, Option<&'static OnLead>),
     Has<Dead>,
     Has<Ways>,
 );
@@ -130,7 +130,7 @@ pub(super) fn dress(
     mirrors: Query<Mirror>,
     mut people: Query<Dressed>,
 ) {
-    for (who, follow, mut person, mut owner, health, wields, pastime, (name, wears, diver), dead, ways) in &mut people {
+    for (who, follow, mut person, mut owner, health, wields, pastime, (name, wears, diver, lead), dead, ways) in &mut people {
         let Some(shown) = mirrors.get(follow.mirror).ok().and_then(|m| m.4) else { continue };
         // A crowd that was handed one of them, say after a car was taken, does not keep them. Any other owner has taken them over.
         if owner.0 == "people" {
@@ -160,6 +160,11 @@ pub(super) fn dress(
         match shown.pastime {
             Some(p) if pastime != Some(&p) => _ = e.try_insert(p),
             None if pastime.is_some() => _ = e.try_remove::<Pastime>(),
+            _ => {}
+        }
+        match shown.lead {
+            Some(l) if lead != Some(&l) => _ = e.try_insert(l),
+            None if lead.is_some() => _ = e.try_remove::<OnLead>(),
             _ => {}
         }
         let held = Wields(weapons.keep(&shown.holds));
