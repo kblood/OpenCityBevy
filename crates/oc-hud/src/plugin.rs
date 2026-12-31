@@ -1748,7 +1748,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     if last.is_none() {
         hud.map_age = 0.0;
     }
-    let others: Vec<(Vec2, u8)> = game.party.players.iter().filter(|p| !p.me).map(|p| (flat(p.at), p.number)).collect();
+    let others: Vec<(Vec2, u8, &str)> =
+        game.party.players.iter().filter(|p| !p.me).map(|p| (flat(p.at), p.number, p.name.as_str())).collect();
     let map = last.unwrap_or_else(|| {
         SmallMap::new(
             places.map,

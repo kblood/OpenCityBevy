@@ -92,29 +92,19 @@ pub(super) fn park(
     let (mut count, mut gone) = (0, 0);
     for (entity, p, body) in &parked {
         let away = body.filter(|(_, v, o)| o.0 == OWNER && v.seats.iter().all(Option::is_none)).map(|(b, ..)| flat(b.at));
-        let far = away.is_some_and(|at| at.distance(me) > NEAR + HYSTERESIS);
+        // A friend keeps a street as full as I do: their machine makes no car where mine stands.
+        let friend = |at: Vec2| Turf::friend_within(turf.as_deref(), at, NEAR + HYSTERESIS);
+        let far = away.is_some_and(|at| at.distance(me) > NEAR + HYSTERESIS && !friend(at));
         // The quality was lowered.
         let spare = !far
             && gone < GO
             && p.slot % TURNS == kerbs.turn
             && !parking::used(p.slot, share)
-            && away.is_some_and(|at| at.distance(me) > GO_FROM && unseen(view.as_deref(), &town, at));
-        // Two machines may each have made the car of one place. A nearer friend's machine keeps its own, and the copy here goes where
-        // nobody sees it go: unseen, or behind their like copy in the very same spot.
-        let theirs = away.is_some_and(|at| {
-            let slot = SLOTS[p.slot].at;
-            turf.is_some()
-                && !Turf::fills_flat(turf.as_deref(), slot)
-                && at.distance(slot) < 0.5
-                && (unseen(view.as_deref(), &town, at) || cars.iter().filter(|b| flat(b.at).distance(at) < 0.5).count() > 1)
-        });
-        if far || spare || theirs {
+            && away.is_some_and(|at| at.distance(me) > GO_FROM && !friend(at) && unseen(view.as_deref(), &town, at));
+        if far || spare {
             commands.entity(entity).despawn();
         }
-        if theirs {
-            kerbs.decided.remove(&p.slot);
-            kerbs.waiting.insert(p.slot);
-        } else if spare {
+        if spare {
             kerbs.decided.remove(&p.slot);
             gone += 1;
         } else if !far {

@@ -4,7 +4,10 @@ use super::{Follow, FriendName, Mirror, NET, unseen};
 use crate::{mirrors::Known, protocol::NetId, seam::Friends};
 use bevy::prelude::*;
 use oc_contract::*;
-use oc_figures::wants::Wields;
+use oc_figures::{
+    looks::Diver,
+    wants::{Wears, Wields},
+};
 use std::collections::HashSet;
 
 /// Farther than this from a door they walk there first; `GetIn` itself is not answered much farther away.
@@ -59,6 +62,8 @@ pub(super) struct Ways {
     again: f32,
     want: Option<(NetId, u8)>,
     hidden: bool,
+    /// Has been here on foot or in a seat. One who was made to sit in a car and has not sat yet has not been seen at all.
+    met: bool,
     /// Asked of core by somebody else (the keeper of a car, who was asked by their player), and for how much longer it counts.
     asked: Option<(Sat, f32)>,
     /// Where they sat last frame: core may have them out of it already when we hear who asked.
@@ -112,7 +117,7 @@ type Dressed = (
     Option<&'static mut Health>,
     Option<&'static mut Wields>,
     Option<&'static Pastime>,
-    Option<&'static FriendName>,
+    (Option<&'static FriendName>, Option<&'static Wears>, Option<&'static Diver>),
     Has<Dead>,
     Has<Ways>,
 );
@@ -125,7 +130,7 @@ pub(super) fn dress(
     mirrors: Query<Mirror>,
     mut people: Query<Dressed>,
 ) {
-    for (who, follow, mut person, mut owner, health, wields, pastime, name, dead, ways) in &mut people {
+    for (who, follow, mut person, mut owner, health, wields, pastime, (name, wears, diver), dead, ways) in &mut people {
         let Some(shown) = mirrors.get(follow.mirror).ok().and_then(|m| m.4) else { continue };
         // A crowd that was handed one of them, say after a car was taken, does not keep them. Any other owner has taken them over.
         if owner.0 == "people" {
@@ -167,6 +172,17 @@ pub(super) fn dress(
             let new = FriendName { player, name: said.unwrap_or_else(|| format!("Friend {player}")) };
             if name != Some(&new) {
                 e.try_insert(new);
+            }
+            // The clothes of a friend are their own, not what the seed would give.
+            match shown.wears.as_deref() {
+                Some(&looks) if wears.map(|w| w.0) != Some(looks) => _ = e.try_insert(Wears(looks)),
+                None if wears.is_some() => _ = e.try_remove::<Wears>(),
+                _ => {}
+            }
+            match shown.diver {
+                Some(d) if diver != Some(&d) => _ = e.try_insert(d),
+                None if diver.is_some() => _ = e.try_remove::<Diver>(),
+                _ => {}
             }
         }
     }
@@ -235,8 +251,11 @@ pub(super) fn act(
         ways.sat = seated.and_then(|s| known.id(s.car).map(|id| (id, s.seat)));
         ways.since += dt;
         ways.again -= dt;
-        // Seated in a car whose mirror is not here: nothing to show them in yet.
-        let hidden = want.is_some() && car.is_none() && seated.is_none();
+        ways.met |= want.is_none() || seated.is_some() || ways.waited > PATIENCE;
+        // Seated in a car whose mirror is not here: nothing to show them in yet. And one who was made along with their car does not
+        // stand in the road while it rolls on: they are not seen until they sit in it.
+        let new = !ways.met;
+        let hidden = want.is_some() && seated.is_none() && (car.is_none() || new);
         if hidden != ways.hidden
             && let Some(mut visibility) = visibility
         {
@@ -251,6 +270,7 @@ pub(super) fn act(
             // Core still plays the way out, or in.
             (None, None, _) if ways.doing == Doing::Alighting && *act == Act::GetOut && under_way => Doing::Alighting,
             (None, None, _) if ways.doing == Doing::Boarding && *act == Act::GetIn && under_way => Doing::Boarding,
+            (Some(_), None, Some(_)) if new => Doing::Boarding,
             (Some((_, seat)), None, Some((_, car))) => {
                 let far = body.at.distance(door(car, seat));
                 let reach = if ways.doing == Doing::Boarding { REACH + 2.0 } else { REACH };
@@ -288,9 +308,12 @@ pub(super) fn act(
                 }
             }
             Doing::Boarding => {
-                if let (Some((_, seat)), Some((car, _))) = (want, car)
+                if let (Some((_, seat)), Some((car, at))) = (want, car)
                     && ways.again <= 0.0
                 {
+                    if new {
+                        asks.teleport.write(Teleport { who, at: at.at, yaw: at.yaw });
+                    }
                     asks.get_in.write(GetIn { who, car, seat, force: false });
                     ways.again = AGAIN;
                 }

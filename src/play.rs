@@ -202,6 +202,7 @@ mod range;
 mod stock;
 mod story;
 mod wheel;
+mod wire;
 
 use crate::{
     core::Between,
@@ -1793,7 +1794,12 @@ struct Look<'w, 's> {
     desk: custody::Desk<'w, 's>,
     showing: Res<'w, Showing>,
     /// The other players' figures, and every vehicle with whose it is.
-    friends: Query<'w, 's, (&'static Body, Option<&'static Seated>), (With<oc_net::puppets::FriendName>, Without<Player>)>,
+    friends: Query<
+        'w,
+        's,
+        (&'static Body, Option<&'static Seated>, Option<&'static oc_figures::wants::Wears>),
+        (With<oc_net::puppets::FriendName>, Without<Player>),
+    >,
     owned: Query<'w, 's, (&'static Body, &'static Owner), With<Vehicle>>,
     side: Res<'w, oc_net::seam::Side>,
     party: Res<'w, oc_net::seam::Friends>,
@@ -3240,6 +3246,56 @@ fn act(
             }
             done = Some(seated.is_some());
         }
+        // What the next two and `marked` speak of is the nearest car. `dent left 14`: something runs into that side at
+        // so many metres a second. `lid 5 30`: that door, the bonnet (4) or the boot (5) is held open for so long.
+        "dent" | "lid" | "marked" => {
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(car) = near.map(|c| c.id) {
+                let (does, side, amount) = (word(0).to_owned(), word(1).to_owned(), number(2, 14.0));
+                let slot = number(1, 0.0) as usize;
+                commands.queue(move |world: &mut bevy::prelude::World| match does.as_str() {
+                    "lid" => _ = world.write_message(oc_bodywork::wants::OpenPanel { car, slot, seconds: amount }),
+                    "dent" => {
+                        let Some(model) = world.get::<Vehicle>(car).map(|v| v.model.clone()) else { return };
+                        let f = oc_vehicles::facts::of(&model);
+                        let way = match side.as_str() {
+                            "left" => Vec3::NEG_X,
+                            "right" => Vec3::X,
+                            "rear" => Vec3::Z,
+                            _ => Vec3::NEG_Z,
+                        };
+                        let at = Vec3::new(0.0, 0.7, f.middle()) - way * f.half() * Vec3::new(1.0, 0.0, 1.0);
+                        if let Some(mut damage) = world.get_mut::<oc_vehicles::damage::Damage>(car) {
+                            damage.crash(f, at, way, amount);
+                        }
+                    }
+                    _ => {
+                        let damage = world.get::<oc_vehicles::damage::Damage>(car);
+                        let panels = world.get::<oc_bodywork::wants::Panels>(car);
+                        let open = panels.map(|p| p.all.map(|s| u8::from(s.angle > 0.3)));
+                        let torn = damage.map(|d| (d.dents.len(), d.glass.map(u8::from), d.breaks.loose, d.breaks.torn));
+                        info!(
+                            "play: marked {model:?}: dents, glass, loose, torn {torn:?}, open {open:?}",
+                            model = world.get::<Vehicle>(car).map(|v| &v.model)
+                        );
+                    }
+                });
+            }
+            done = Some(near.is_some());
+        }
+        "dress" => {
+            // A top of one colour, over whatever the wardrobe gave: it stays until the wardrobe is next used.
+            let colour = u32::from_str_radix(word(1), 16).ok();
+            if let Some(colour) = colour {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut wears) = world.get_mut::<oc_figures::wants::Wears>(me_id) {
+                        wears.0.cloth = colour;
+                        wears.0.top = oc_figures::looks::Top::Jacket;
+                    }
+                });
+            }
+            done = Some(colour.is_some());
+        }
         "speaks" => {
             let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_owned();
             let said = Say { who: "Harbour".into(), text, seconds: number(1, 5.0), kind: Spoken::Mission };
@@ -3473,17 +3529,33 @@ fn act(
             send.party.write(oc_hud::party::PartyOrder::Say(text));
             done = Some(true);
         }
+        // `friend wire 30`: what went over the wire while it waited, and the ping.
+        "friend" if word(1) == "wire" => {
+            let over = number(2, 10.0);
+            if first {
+                commands.queue(|world: &mut bevy::prelude::World| wire::mark(world));
+            }
+            done = (t > over).then(|| {
+                commands.queue(move |world: &mut bevy::prelude::World| wire::report(world, over));
+                true
+            });
+        }
         "friend" => {
             // Their figure where it is here; far off there is none, and only the place is known.
-            let figure =
-                look.friends.iter().next().map(|(b, s)| coop::Figure { at: b.at, yaw: b.yaw, velocity: b.velocity, car: s.map(|s| s.car) });
+            let figure = look.friends.iter().next().map(|(b, s, wears)| coop::Figure {
+                at: b.at,
+                yaw: b.yaw,
+                velocity: b.velocity,
+                car: s.map(|s| s.car),
+                cloth: wears.map(|w| w.0.cloth),
+            });
             let mine = match *look.side {
                 oc_net::seam::Side::Guest(n) => n,
                 _ => 0,
             };
             let friend = figure.or_else(|| {
                 let other = look.party.0.iter().find(|f| f.number != mine)?;
-                Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None })
+                Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None, cloth: None })
             });
             let car = friend.and_then(|f| f.car).and_then(|c| w.cars.iter().find(|w| w.id == c));
             let near = |at: Vec3| at.distance(w.me.at) < 200.0;
@@ -4111,8 +4183,19 @@ fn listen(
         MessageReader<Restored>,
     ),
     seated: Query<&Seated, With<Player>>,
+    wallet: Res<Wallet>,
+    mut money: Local<Option<(i64, i64)>>,
 ) {
     let now = clock.seconds;
+    // Every change of the pocket or the account, as the game holds them, with the `pay` lines of the same frame: a change
+    // with no `pay` line before it was made by something that gives no reason.
+    let held = (wallet.cash, wallet.account);
+    if let Some(was) = *money
+        && was != held
+    {
+        play.say(now, format!("MONEY pocket {} -> {}, account {} -> {}", was.0, held.0, was.1, held.1));
+    }
+    *money = Some(held);
     let Ok(me) = player.single() else { return };
     let role = |e: Entity| match people.get(e) {
         Ok((_, Some(_), _)) => "Soldier".to_string(),

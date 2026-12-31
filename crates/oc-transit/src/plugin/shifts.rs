@@ -91,7 +91,7 @@ fn go(walk: &mut Walk, from: Vec2, to: Vec2, near: f32, face: f32) -> bool {
 
 /// Puts a bus at every stand near the player, and the clerk before the hut.
 pub(super) fn stands(
-    (clock, view, pressed): (Res<Clock>, Eye, Res<Pressed>),
+    (clock, view, pressed, turf): (Res<Clock>, Eye, Res<Pressed>, Option<Res<Turf>>),
     mut office: ResMut<Office>,
     mut commands: Commands,
     mut prompt: Offers,
@@ -104,7 +104,8 @@ pub(super) fn stands(
     let Some(me) = me.filter(|_| !routes.is_empty()) else { return };
     let here = flat(me.at);
     let unseen = |at: Vec2, reach: f32| !in_picture(view.eye, view.forward, at, reach);
-    let gone = |at: Vec2| at.distance(here) > GOES && (unseen(at, 400.0) || at.distance(here) > GOES + 130.0);
+    let friend = |at: Vec2| Turf::friend_within(turf.as_deref(), at, GOES + 130.0);
+    let gone = |at: Vec2| at.distance(here) > GOES && (unseen(at, 400.0) || at.distance(here) > GOES + 130.0) && !friend(at);
     duty.known.retain(|k| cars.contains(k.0));
     for (n, stand) in STANDS.iter().enumerate() {
         let Some((car, since)) = duty.parked[n] else {

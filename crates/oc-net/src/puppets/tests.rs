@@ -6,7 +6,7 @@ use crate::{
     seam::{Friends, HeardWord, Numbered},
 };
 use bevy::time::TimeUpdateStrategy;
-use oc_figures::wants::Wields;
+use oc_figures::wants::{Wears, Wields};
 use std::{f32::consts::FRAC_PI_2, time::Duration};
 
 const DT: f64 = 1.0 / 60.0;
@@ -138,6 +138,8 @@ fn shown() -> ShownPerson {
         holds: String::new(),
         dead: false,
         player: None,
+        wears: None,
+        diver: None,
     }
 }
 fn car() -> ShownVehicle {
@@ -152,6 +154,7 @@ fn car() -> ShownVehicle {
         horn: false,
         blinker: 0,
         off_road: None,
+        marks: None,
     }
 }
 fn person_mirror(app: &mut App, n: u32, at: Vec3, person: ShownPerson) -> Entity {
@@ -426,6 +429,24 @@ fn whoever_sits_in_a_car_that_is_not_here_yet_waits_unseen() {
     run(&mut app, 0.2);
     assert_eq!(get::<Visibility>(&app, walker), Visibility::Inherited);
     assert!(has::<Seated>(&app, walker));
+}
+
+#[test]
+fn one_who_was_made_with_their_car_is_not_seen_on_foot_while_it_rolls_on() {
+    let mut app = app();
+    let car = car_mirror(&mut app, 2, Vec3::ZERO);
+    person_mirror(&mut app, 1, Vec3::ZERO, ShownPerson { seat: Some((id(2), 0)), act: Act::Sit, ..shown() });
+    run(&mut app, 0.1);
+    let who = puppet(&app, 1);
+    // Core has not sat them yet, and the car is away.
+    change::<Place>(&mut app, car, |p| *p = place(Vec3::new(0.0, 0.0, 12.0), p.when + 0.5));
+    run(&mut app, 0.7);
+    assert_eq!(get::<Visibility>(&app, who), Visibility::Hidden);
+    assert!(get::<Walk>(&app, who).speed == 0.0, "nor do they run after it");
+    app.world_mut().resource_mut::<Heard>().seats = true;
+    run(&mut app, 0.7);
+    assert!(has::<Seated>(&app, who));
+    assert_eq!(get::<Visibility>(&app, who), Visibility::Inherited);
 }
 
 #[test]
@@ -708,4 +729,35 @@ fn a_seat_asked_for_that_the_keeper_never_says_is_left_after_a_while() {
     assert_eq!(seats(&app, car)[1], Some(one));
     run(&mut app, 4.0);
     assert_eq!(seats(&app, car)[1], None);
+}
+
+#[test]
+fn a_friend_is_dressed_as_they_dressed_themselves() {
+    use oc_figures::looks::{Kind, Looks};
+    let mut app = app();
+    let mut looks = Looks::new(Kind::Player, 0);
+    looks.cloth = 0x2233aa;
+    let person = ShownPerson { role: Role::Player, player: Some(1), wears: Some(Box::new(looks)), ..shown() };
+    let mirror = person_mirror(&mut app, 1, Vec3::ZERO, person);
+    run(&mut app, 0.1);
+    let who = puppet(&app, 1);
+    assert_eq!(get::<Wears>(&app, who).0, looks);
+    looks.cloth = 0xaa3322;
+    change::<ShownPerson>(&mut app, mirror, |p| p.wears = Some(Box::new(looks)));
+    run(&mut app, 0.1);
+    assert_eq!(get::<Wears>(&app, who).0, looks);
+}
+
+#[test]
+fn a_puppet_car_is_told_of_the_dents_and_of_new_ones() {
+    let mut app = app();
+    let c = car_mirror(&mut app, 2, Vec3::new(9.0, 0.0, 2.0));
+    let marks = crate::protocol::Marks { glass: [true, false, false, false], held: 1, ..default() };
+    change::<ShownVehicle>(&mut app, c, |s| s.marks = Some(Box::new(marks.clone())));
+    run(&mut app, 0.1);
+    let what = puppet(&app, 2);
+    assert_eq!(get::<crate::mirrors::Marked>(&app, what).0, marks);
+    change::<ShownVehicle>(&mut app, c, |s| s.marks.as_mut().unwrap().held = 0);
+    run(&mut app, 0.1);
+    assert_eq!(get::<crate::mirrors::Marked>(&app, what).0.held, 0);
 }

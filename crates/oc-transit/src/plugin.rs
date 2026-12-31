@@ -25,7 +25,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::Obb;
 use oc_contract::{
     Act, Alarm, Blip, BlipIcon, Blips, Body, Clock, Crime, Dead, Focus, GetIn, GetOut, GotIn, GotOut, MakeCar, MakePerson, Notice, Pay,
-    Person, Phase, PlaySound, Player, Pressed, Prompt, Release, Say, Seated, Spoken, Teleport, Town, Vehicle, View,
+    Person, Phase, PlaySound, Player, Pressed, Prompt, Release, Say, Seated, Spoken, Teleport, Town, Turf, Vehicle, View,
 };
 use std::ops::Range;
 

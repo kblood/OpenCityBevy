@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use oc_contract::{Act, Keeper, Role};
-use oc_net::protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle, Word};
+use oc_net::protocol::{Kept, NetId, PROTOCOL, Place, SeenBy, ShownPerson, ShownVehicle, Word};
 use oc_net::seam::{Came, Cut, Friends, HeardWord, Join, Leave, Open, SendWord, Side, Went};
 use oc_net::wire::{Conditioner, MemoryHub, WirePlugin, WireSettings};
 use std::time::{Duration, Instant};
@@ -99,6 +99,8 @@ fn person(number: u8) -> ShownPerson {
         holds: String::new(),
         dead: false,
         player: Some(number),
+        wears: None,
+        diver: None,
     }
 }
 
@@ -114,6 +116,7 @@ fn car() -> ShownVehicle {
         horn: false,
         blinker: 0,
         off_road: None,
+        marks: None,
     }
 }
 
@@ -184,6 +187,15 @@ fn coming_going_and_friends() {
 }
 
 #[test]
+fn a_guest_is_shown_the_line_to_the_host() {
+    let (_hub, mut apps) = game(1, Some(BAD));
+    let ping = |apps: &[App], on: usize, of: usize| apps[on].world().resource::<Friends>().0[of].ping;
+    // A hundred milliseconds each way.
+    until(&mut apps, 6.0, "the guest's page tells the line to the host", |apps| ping(apps, 1, 0) > 150);
+    assert!(ping(&apps, 0, 1) > 150);
+}
+
+#[test]
 fn a_full_game_and_another_version_say_why() {
     let (hub, mut apps) = game(3, None);
     apps.push(app(&hub, None));
@@ -193,13 +205,18 @@ fn a_full_game_and_another_version_say_why() {
     assert_eq!(side(&apps[4]), Side::Alone);
     assert_eq!(log(&apps[0]).came.len(), 3);
 
-    let (hub, mut apps) = game(0, None);
-    apps.push(app(&hub, None));
-    apps[1].world_mut().resource_mut::<WireSettings>().protocol += 1;
-    apps[1].world_mut().write_message(Join { address: "somewhere".into(), name: "Old".into() });
-    until(&mut apps, 8.0, "the other version is turned away", |apps| !log(&apps[1]).cut.is_empty());
-    assert!(log(&apps[1]).cut[0].contains("different version"));
-    assert!(log(&apps[0]).came.is_empty());
+    // A guest of 0.5.86 or earlier, and one from later on: both are told what each has, at once.
+    for (protocol, yours) in [(1, "you have 0.5.86 or earlier"), (PROTOCOL + 1, "you have a newer one")] {
+        let (hub, mut apps) = game(0, None);
+        apps[0].world_mut().resource_mut::<WireSettings>().game = "0.5.87".into();
+        apps.push(app(&hub, None));
+        apps[1].world_mut().resource_mut::<WireSettings>().protocol = protocol;
+        apps[1].world_mut().write_message(Join { address: "somewhere".into(), name: "Other".into() });
+        until(&mut apps, 8.0, "the other version is turned away", |apps| !log(&apps[1]).cut.is_empty());
+        let why = &log(&apps[1]).cut[0];
+        assert!(why.contains("The host has 0.5.87") && why.contains(yours), "{why}");
+        assert!(log(&apps[0]).came.is_empty());
+    }
 }
 
 #[test]

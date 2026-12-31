@@ -561,17 +561,18 @@ pub(super) fn fetch(
 pub(super) fn lot(
     mut commands: Commands,
     (mut lot, mut staff, garaged, town, view): (ResMut<Lot>, ResMut<keepers::Staff>, Res<Garaged>, Res<Town>, Res<View>),
-    player: Query<&Body, With<Player>>,
+    (player, turf): (Query<&Body, With<Player>>, Option<Res<Turf>>),
     cars: Query<(Entity, &Body, &Vehicle, &Owner, (Has<Loose>, Has<Spared>), Has<Sold>)>,
     mut make: MessageWriter<MakeCar>,
 ) {
     let Ok(me) = player.single() else { return };
     let me = flat(me.at);
     let idle = |v: &Vehicle, o: &Owner| o.0 == OWNER && v.seats.iter().all(Option::is_none);
+    let friend = |at: Vec2| Turf::friend_within(turf.as_deref(), at, LOT_FAR);
     for (entity, body, v, owner, (loose, kept), sold) in &cars {
         let (at, away) = (flat(body.at), flat(body.at).distance(me));
         let driven_off = sold && away > SOLD_FAR && keepers::unseen(&view, at);
-        if loose && !kept && idle(v, owner) && (away > LOT_FAR || driven_off) {
+        if loose && !kept && idle(v, owner) && (away > LOT_FAR || driven_off) && !friend(at) {
             commands.entity(entity).despawn();
         }
     }
@@ -580,7 +581,7 @@ pub(super) fn lot(
         if let Some(entity) = lot.stands[i] {
             if commands.get_entity(entity).is_err() {
                 (lot.stands[i], staff.sold[i]) = (None, true);
-            } else if away > LOT_FAR && cars.get(entity).is_ok_and(|(_, _, v, o, ..)| idle(v, o)) {
+            } else if away > LOT_FAR && !friend(dealer::stand(i).0) && cars.get(entity).is_ok_and(|(_, _, v, o, ..)| idle(v, o)) {
                 commands.entity(entity).despawn();
                 lot.stands[i] = None;
             }

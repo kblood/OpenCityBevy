@@ -4,6 +4,30 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.87 · 31 December 2026
+
+Playing together gets better, and two new people in Larkhaven.
+
+- Playing together has now been tried between two computers, with each of them as the host.
+- **Everybody needs 0.5.87.** It cannot play with 0.5.86. If the versions differ, the game now says which one each of you has.
+- You see your friends in their own clothes and in their diving gear.
+- People, traffic, parked cars, buses, boats, police and ambulances no longer vanish while a friend can still see them.
+- Dents, broken windows and open doors on a car are the same for all of you.
+- A guest sees their real ping, not 0. A key pressed several times fast, as when pulling a driver out of a car, counts fully on a friend's car too.
+- *Ambrose Tulley* rents out deckchairs in Larkhaven. He has two errands, and in one of them you choose how it ends. Afterwards he gives you a lift in his van.
+- *Agatha Crewe* has lost her tortoise, Mr Dunstable, and has had a letter from the council. She has two errands too, one of them with a choice. Afterwards you can sleep at her place until morning.
+- Not shared yet: flames and soot on a friend's burning car. Now and then a passer-by still vanishes some way off.
+
+## 0.5.86 · 30 December 2026
+
+Play together: two to four friends in one city.
+
+- *Play together* on the title page and the pause page. One opens their game, the others type its address and join. On the same network that is all; over the internet the host opens UDP port 47800 in the router, or you all use a network like Tailscale. Everybody needs the same version.
+- Go where you like, also to different towns. You see each other in the street and on the map with your names, fight side by side, and drive or ride along in the same car.
+- Everybody has their own money and their own stars, and can hand money to a friend. The host decides whether you share one purse and whether friends can hurt each other.
+- The missions and the saved game are the host's. What a guest owns in their own game is not touched, and a guest who comes back finds their money again.
+- This is the first version of it, tried with two games on one computer, not yet between two. Boats, aircraft, horses and rooms are not shared yet, and films are shown to the host only.
+
 ## 0.5.85 · 30 December 2026
 
 The PS5 controller, and films in which people look at each other.

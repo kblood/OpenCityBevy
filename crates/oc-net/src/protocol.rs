@@ -2,9 +2,14 @@
 
 use bevy::prelude::*;
 use oc_contract::{Act, Cue, Fx, Harm, Keeper, OffRoad, Pastime, Role};
+use oc_figures::looks::{Diver, Looks};
+use oc_vehicles::{
+    damage::{Breaks, Stage},
+    dent::Dent,
+};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// The host is 0, the guests are 1 to 3.
 pub const MOST_GUESTS: u8 = 3;
 
@@ -46,6 +51,10 @@ pub struct ShownPerson {
     pub dead: bool,
     /// Which player this is: 0 the host, 1 to 3 a guest, `None` for the city's own people.
     pub player: Option<u8>,
+    /// What a player wears from their wardrobe. The city's own people are drawn from their seed, and carry none.
+    pub wears: Option<Box<Looks>>,
+    /// The diving gear a player has on over it.
+    pub diver: Option<Diver>,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,6 +69,31 @@ pub struct ShownVehicle {
     pub horn: bool,
     pub blinker: i8,
     pub off_road: Option<OffRoad>,
+    /// Dents, glass, lamps, tyres and what stands open. Only a car with something that can break has them.
+    pub marks: Option<Box<Marks>>,
+}
+
+/// What can be seen of a car's damage, and of its doors, bonnet and boot. Numbers are in steps, so that a car which only burns
+/// or leaks is not sent again every frame.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Marks {
+    /// Health and engine in five hundredths of a whole: the car's `shape` follows from them.
+    pub health: u16,
+    pub engine: u16,
+    pub stage: Stage,
+    /// Wear of front, rear, left, right and top, in fiftieths.
+    pub sides: [u8; 5],
+    pub dents: Vec<Dent>,
+    pub glass: [bool; 4],
+    pub lamps: [bool; 4],
+    pub breaks: Breaks,
+    /// Damage and lost air of each tyre, in eighths.
+    pub tyres: [[u8; 2]; 4],
+    /// One bit for each panel: its lock is broken, it has torn off, a hand holds it open, it has not caught.
+    pub loose: u8,
+    pub torn: u8,
+    pub held: u8,
+    pub ajar: u8,
 }
 
 /// On a mirror, on its keeper's machine only: which players are near enough to need it, one bit each. The wire hides it from the others.
@@ -177,6 +211,10 @@ pub enum Word {
         rows: Vec<(u8, String)>,
         seconds_left: Option<f32>,
     },
+    /// To the host: dirty money put into the sender's purse, or taken out of it when negative.
+    Dirty {
+        amount: i64,
+    },
 }
 
 /// What is played. Races, robbers, deathmatch, most money and hot car come later, each as a new one here.
@@ -215,6 +253,8 @@ pub struct SharedState {
     pub count: Option<(u32, u32)>,
     /// Marks on the map: key, place, icon by its name, shown at the rim when far.
     pub blips: Vec<(String, Vec3, String, bool)>,
+    /// And the dirty money in it.
+    pub dirty: i64,
 }
 
 /// Who plays, for the list on the screen and the marks on the map.

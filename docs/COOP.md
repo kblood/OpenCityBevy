@@ -41,6 +41,8 @@ The player's own person is a mirror like any other, with `player: Some(number)`.
 `SeenBy`, whoever keeps it, through the host when it is between two guests; there it arrives as an entity with the same components, but
 without `SeenBy`. When it is no longer seen or no longer there, the copy is despawned.
 
+`ShownVehicle` carries `Marks`: health and engine, dents, glass, lamps, tyres, and which doors, bonnet and boot are broken, torn off, held open or not caught. The game writes them on its own cars (`src/net/marks.rs`) and puts the keeper's on the puppets. A puppet's car never burns to a blast or becomes a wreck here, so a friend's burnt-out car has its dents and broken glass but not its soot.
+
 ## Who writes what
 
 | Part | Files | Does |
