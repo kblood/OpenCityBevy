@@ -17,7 +17,7 @@
     "harbour": { "name": "Agatha's van, by the harbour", "model": "carter_van", "paint": "#7a9c6e", "at": [1950.0, 10.0], "yaw": -1.5708, "lent": true }
   },
   "goals": [
-    { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha on the bench.",
+    { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha on the pavement.",
       "lines": [
         "Agatha Crewe: The form. Two pages, one stamp, and Mr Dunstable called a traffic risk.",
         "Remy: Is he?",

@@ -69,7 +69,7 @@ fn games(count: u8, apart: f32) -> Vec<Game> {
 
 fn person(player: Option<u8>) -> ShownPerson {
     let (role, act) = (Role::Player, Act::Move);
-    ShownPerson { role, seed: 1, act, pastime: None, seat: None, holds: String::new(), dead: false, player }
+    ShownPerson { role, seed: 1, act, pastime: None, seat: None, holds: String::new(), dead: false, player, wears: None, diver: None }
 }
 
 impl Game {

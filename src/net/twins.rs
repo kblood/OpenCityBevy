@@ -47,20 +47,20 @@ pub(super) fn one_of_two(
     cars: Cars,
     player: Query<(Entity, Option<&Entering>, Has<Seated>), With<Player>>,
     mut get_in: ParamSet<(MessageReader<GetIn>, MessageWriter<GetIn>)>,
-    // The car my person pressed for last, the seat, and how long ago; and the press to repeat in the next frame.
-    (mut pressed, mut again): (Local<Option<(Entity, u8, f32)>>, Local<Option<GetIn>>),
+    // The car my person pressed for last, the press, and how long ago; and the press to repeat in the next frame.
+    (mut pressed, mut again): (Local<Option<(GetIn, f32)>>, Local<Option<GetIn>>),
 ) {
     let Ok((who, entering, seated)) = player.single() else { return };
     if let Some(press) = again.take() {
         get_in.p1().write(press);
     }
     for g in get_in.p0().read().filter(|g| g.who == who) {
-        *pressed = Some((g.car, g.seat, 0.0));
+        *pressed = Some((*g, 0.0));
     }
     if let Some(p) = pressed.as_mut() {
-        p.2 += time.delta_secs();
+        p.1 += time.delta_secs();
     }
-    if seated || pressed.is_some_and(|p| p.2 > PRESSED) {
+    if seated || pressed.is_some_and(|p| p.1 > PRESSED) {
         *pressed = None;
     }
     let me = match *side {
@@ -68,14 +68,15 @@ pub(super) fn one_of_two(
         _ => 0,
     };
     for (goes, stays) in pairs(&cars, me) {
-        if let Some((car, seat, _)) = *pressed
-            && car == goes
+        if let Some((press, _)) = *pressed
+            && press.car == goes
         {
             // Whoever walked to it walks to the other one.
             if entering.is_some_and(|e| e.car == goes) {
                 commands.entity(who).try_remove::<Entering>();
             }
-            *again = Some(GetIn { who, car: stays, seat, force: true });
+            // As it was pressed: a passenger's press pulls nobody out.
+            *again = Some(GetIn { car: stays, ..press });
             *pressed = None;
         }
         if cars.get(goes).is_ok_and(|c| c.3.0 != NET) {

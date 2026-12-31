@@ -17,6 +17,7 @@ use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::
 use oc_contract::{
     Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared, Vehicle,
 };
+use oc_figures::{looks::Diver, wants::Wears};
 
 /// The [`Owner`] of a puppet.
 pub const NET: &str = "net";
@@ -215,6 +216,8 @@ type People<'w, 's> = Query<
         Option<&'static Holds>,
         Has<Dead>,
         Has<Player>,
+        Option<&'static Wears>,
+        Option<&'static Diver>,
     ),
     (Without<Cast>, Without<Vehicle>, Without<Fixture>),
 >;
@@ -321,7 +324,7 @@ fn mirror(
         }
     }
 
-    for (entity, p, body, owner, act, pastime, seated, holds, dead, player) in &people {
+    for (entity, p, body, owner, act, pastime, seated, holds, dead, player, wears, diver) in &people {
         if net(owner) {
             continue;
         }
@@ -348,6 +351,9 @@ fn mirror(
             None => held.as_deref().filter(|_| player).map_or("", |h| h.weapon.as_str()),
         };
         let number = player.then_some(me);
+        // Only the players have a wardrobe; whoever else is dressed by the game is dressed there too.
+        let wears = wears.filter(|_| player).map(|w| w.0);
+        let diver = diver.filter(|_| player).copied();
         let shown = || ShownPerson {
             role: p.role,
             seed: p.seed,
@@ -357,6 +363,8 @@ fn mirror(
             holds: holds.to_string(),
             dead,
             player: number,
+            wears: wears.map(Box::new),
+            diver,
         };
         let every = interval(others, at, seen);
         if let Some(mine) = mirrored.all.get_mut(&entity)
@@ -373,6 +381,8 @@ fn mirror(
                 || was.holds != holds
                 || was.dead != dead
                 || was.player != number
+                || was.wears.as_deref() != wears.as_ref()
+                || was.diver != diver
             {
                 *was = shown();
             }

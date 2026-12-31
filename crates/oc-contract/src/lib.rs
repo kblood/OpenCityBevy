@@ -539,6 +539,11 @@ impl Turf {
     pub fn fills_flat(turf: Option<&Turf>, at: Vec2) -> bool {
         Self::fills(turf, Vec3::new(at.x, 0.0, at.y))
     }
+    /// Is another player within `reach` metres of a place on the ground? Their machine shows what stands there, so it may not be
+    /// cleared away as out of sight. Alone never.
+    pub fn friend_within(turf: Option<&Turf>, at: Vec2, reach: f32) -> bool {
+        turf.is_some_and(|t| t.others.iter().any(|o| Vec2::new(o.0.x, o.0.z).distance_squared(at) <= reach * reach))
+    }
 }
 
 /// On somebody at a fixed post (a shopkeeper, a ranger) whom every machine makes for itself, so that its own counter and jobs work

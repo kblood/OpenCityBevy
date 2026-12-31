@@ -1841,3 +1841,20 @@ fn whoever_dies_before_the_medics_are_done_is_looked_after_like_others_who_lie_t
         }
     }
 }
+
+#[test]
+fn an_engine_that_a_friend_is_near_is_not_cleared_away() {
+    let mut g = Game::new();
+    g.parked("core", 20.0, -98.0, 1.0);
+    g.put(Role::Civilian, 26.0, -90.0);
+    truck_from_the_west(&mut g);
+    assert!(g.until(120.0, |g| g.units().iter().any(|u| u.1 == Duty::Leave)), "{:?}", g.units());
+    let trucks = g.units().len();
+    // Somebody is near wherever it is: a friend every 200 m. Set now, so that it has no say in who was made here.
+    let others = (-15..=15).flat_map(|x| (-15..=15).map(move |z| (Vec3::new(x as f32 * 200.0, 0.0, z as f32 * 200.0), 0.0))).collect();
+    g.app.insert_resource(oc_contract::Turf { me: Vec3::ZERO, others });
+    let me = g.me;
+    g.app.world_mut().get_mut::<Body>(me).unwrap().at.x = -2000.0;
+    g.run(60.0);
+    assert_eq!(g.units().len(), trucks, "it went from before the friend");
+}

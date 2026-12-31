@@ -13,7 +13,7 @@ use crate::{
     lot::{self, Parks, Place, Step, Trip, Turning},
     pilot::{Pilot, Pose},
     signals::Pole,
-    street::{Event, Kind, Street, Thing},
+    street::{Event, FAR, Kind, Street, Thing},
     temper::{AfterCrash, Fright, Honked, Rest, Wear, after_crash, at_gun, honked_at},
     trouble::{BLAST, BLOCK, IMPACT, SHOT, SOLDIERS, Size},
     wants::{BrokeRule, CallWalk, ClosedStreet, PEOPLE, Signals, TRAFFIC, WaitThere},
@@ -41,6 +41,11 @@ const STANDS_FOR: f32 = 60.0;
 const MAX_LEFT: usize = 6;
 /// An empty car stands in a lane when it is this near to the middle of one.
 const IN_LANE: f32 = 1.6;
+/// An empty car goes beyond this whether anybody looks or not, and one the player stole beyond [`TOWED`].
+const LEFT_GOES: f32 = 90.0;
+const TOWED: f32 = 150.0;
+/// Drivers know what is on the street this near to the player, or to a friend.
+const SEEN: f32 = 220.0;
 /// Seconds until an empty car goes when nobody looks: one in a lane, and any other.
 const GOES: (f64, f64) = (6.0, 15.0);
 /// A driver who ran comes back once it has been quiet for so long, and never after so long.
@@ -425,7 +430,7 @@ fn see(
     view: Option<Res<View>>,
     mut calls: MessageReader<CallWalk>,
     shut: Res<ClosedStreet>,
-    (clock, town, wanted): (Res<Clock>, Res<Town>, Option<Res<Wanted>>),
+    (clock, town, wanted, turf): (Res<Clock>, Res<Town>, Option<Res<Wanted>>, Option<Res<Turf>>),
 ) {
     let began = Instant::now();
     let t = &mut *traffic;
@@ -446,7 +451,9 @@ fn see(
     for (entity, body, car, person, is_player, seated, dead, owner) in &bodies {
         let vehicle = car.map(|c| c.0);
         let at = flat(body.at);
-        if at.distance_squared(centre) > 220.0 * 220.0 || (person.is_some() && seated.is_some()) {
+        // A car that stays for a friend far from the player would else drive through whatever stands there.
+        let known = |at: Vec2| at.distance_squared(centre) <= SEEN * SEEN || Turf::friend_within(turf.as_deref(), at, SEEN);
+        if !known(at) || (person.is_some() && seated.is_some()) {
             continue;
         }
         // A helicopter over a street is in nobody's way: a car more than this above the road it is on is not on the road.
@@ -513,7 +520,8 @@ fn see(
     if clock.seconds >= t.junk_at {
         t.junk_at = clock.seconds + 0.5;
         // They seldom change: only then is it worth to look where they lie.
-        let near = town.solids.extras().iter().filter(|(_, b)| flat(b.centre).distance_squared(centre) < 220.0 * 220.0);
+        let known = |at: Vec2| at.distance_squared(centre) <= SEEN * SEEN || Turf::friend_within(turf.as_deref(), at, SEEN);
+        let near = town.solids.extras().iter().filter(|(_, b)| known(flat(b.centre)));
         let boxes: Vec<(u64, Vec3)> = near.clone().map(|(key, b)| (*key, b.centre)).collect();
         if boxes != t.boxes {
             t.junk = near.filter_map(|(key, b)| junk(*key, b, &t.street, &town)).collect();
@@ -1261,7 +1269,12 @@ fn fill(
         let ray = Vec3::new(p.x, 1.2, p.y) - view.eye;
         far > 28.0 && town.solids.sweep(view.eye, ray.normalize_or_zero(), ray.length(), 0.1) < ray.length() - 4.0
     };
+    // What a friend is near they see, whatever this camera does: it goes only when it is far from them too.
+    let friend = |p: Vec2, reach: f32| Turf::friend_within(turf.as_deref(), p, reach);
     for id in t.street.surplus(near, &hidden) {
+        if t.street.car(id).is_some_and(|c| friend(c.at, FAR)) {
+            continue;
+        }
         if let Some(car) = t.autos.iter().find(|a| matches!(a.state, State::Lane(l) if l == id)).map(|a| a.car) {
             remove(t, &mut commands, car);
         } else {
@@ -1272,7 +1285,10 @@ fn fill(
     let left = |a: &&Auto| matches!(a.state, State::Left { .. });
     let mut spare = t.autos.iter().filter(left).count().saturating_sub(MAX_LEFT);
     let mut towed = vec![];
-    for a in &t.autos {
+    // Where the cap needs one gone, one that no friend is near goes first.
+    let mut order: Vec<&Auto> = t.autos.iter().collect();
+    order.sort_by_cached_key(|a| bodies.get(a.car).is_ok_and(|(b, _)| friend(flat(b.at), LEFT_GOES)));
+    for a in order {
         let Ok((body, vehicle)) = bodies.get(a.car) else { continue };
         let since = match a.state {
             State::Left { since } => since,
@@ -1284,7 +1300,7 @@ fn fill(
         let far = at.distance(near);
         if vehicle.keeper == Keeper::Player {
             // The player stole it and may come back for it. Those in a garage are no longer ours.
-            if stood > 120.0 && far > 150.0 {
+            if stood > 120.0 && far > TOWED && !friend(at, TOWED) {
                 towed.push((a.car, vehicle.seats[0]));
             }
             continue;
@@ -1292,7 +1308,8 @@ fn fill(
         // One in a lane is in the way of others.
         let in_lane = vehicle.seats[0].is_none() && t.street.graph.nearest(at, None, IN_LANE).is_some();
         let long = if in_lane { GOES.0 } else { GOES.1 };
-        if (stood > long && (far > 90.0 || (far > 30.0 && hidden(at)))) || (spare > 0 && stood > 1.0 && far > 60.0) {
+        let old = stood > long && (far > LEFT_GOES || (far > 30.0 && hidden(at))) && !friend(at, LEFT_GOES);
+        if old || (spare > 0 && stood > 1.0 && far > 60.0) {
             spare = spare.saturating_sub(1);
             towed.push((a.car, vehicle.seats[0]));
         }
@@ -1309,7 +1326,7 @@ fn fill(
         let (Ok((body, _)), State::Stands { .. } | State::Lot) = (bodies.get(a.car), a.state) else { continue };
         let stood = matches!(a.state, State::Stands { since } if clock.seconds - since > STANDS);
         let (at, far) = (flat(body.at), flat(body.at).distance(near));
-        if far > LOTS.1 || stood && far > LOTS.0 && hidden(at) {
+        if (far > LOTS.1 || stood && far > LOTS.0 && hidden(at)) && !friend(at, LOTS.1) {
             gone.push(a.car);
         }
     }
@@ -1326,6 +1343,7 @@ fn fill(
         let auto = t.autos.iter().find(|a| a.thief.is_none() && matches!(a.state, State::Lane(l) if l == c.id));
         let car = auto.and_then(|a| bodies.get(a.car).ok());
         car.is_some_and(|(_, v)| v.keeper != Keeper::Player && v.seats.iter().skip(1).all(Option::is_none))
+            && !friend(c.at, FAR)
             && view.as_deref().is_none_or(|v| unseen(v, &town.solids, c.at))
     };
     let thinned = t.street.thin(near, spare, &may_go);
@@ -2039,6 +2057,41 @@ mod tests {
         // Nobody comes back, and those who are left drive on.
         run(&mut app, 3.0);
         assert!((4..=CARS[0]).contains(&ours(&mut app).len()));
+    }
+
+    #[test]
+    fn a_car_that_a_friend_is_near_stays_when_the_player_has_gone() {
+        let mut app = game();
+        run(&mut app, 30.0);
+        let there = Vec3::new(30.0, 0.16, 30.0);
+        app.insert_resource(Turf { me: there + Vec3::X * 400.0, others: vec![(there, 0.0)] });
+        let mut me = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        me.single_mut(app.world_mut()).unwrap().at = there + Vec3::X * 400.0;
+        let near: Vec<Entity> = ours(&mut app).iter().filter(|c| c.1.at.distance(there) < 90.0).map(|c| c.0).collect();
+        assert!(near.len() > 3, "{}", near.len());
+        run(&mut app, 3.0);
+        assert!(near.iter().all(|&c| app.world().get::<Body>(c).is_some()), "cars went from beside the friend");
+        // The friend goes too, and the street is cleared.
+        app.insert_resource(Turf { me: there + Vec3::X * 400.0, others: vec![(there - Vec3::X * 2000.0, 0.0)] });
+        run(&mut app, 3.0);
+        assert!(near.iter().all(|&c| app.world().get::<Body>(c).is_none()), "cars stayed with nobody near");
+    }
+
+    #[test]
+    fn drivers_see_what_stands_beside_a_friend_far_from_the_player() {
+        let mut app = game();
+        let there = Vec3::new(30.0, 0.16, 30.0);
+        let body = Body { at: there, half: Vec3::new(1.0, 0.7, 2.3), ..Body::default() };
+        let car = app.world_mut().spawn((body, Vehicle::default(), Motion::Still)).id();
+        app.insert_resource(Turf { me: there + Vec3::X * 400.0, others: vec![(there, 0.0)] });
+        let mut me = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        me.single_mut(app.world_mut()).unwrap().at = there + Vec3::X * 400.0;
+        run(&mut app, 1.0);
+        let seen = |app: &App| app.world().resource::<Traffic>().things.iter().any(|t| t.id == car.to_bits());
+        assert!(seen(&app), "the drivers beside the friend do not see it");
+        app.insert_resource(Turf { me: there + Vec3::X * 400.0, others: vec![] });
+        run(&mut app, 1.0);
+        assert!(!seen(&app), "with nobody near it is nothing to them");
     }
 
     #[test]

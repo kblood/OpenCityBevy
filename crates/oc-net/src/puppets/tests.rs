@@ -6,7 +6,7 @@ use crate::{
     seam::{Friends, HeardWord, Numbered},
 };
 use bevy::time::TimeUpdateStrategy;
-use oc_figures::wants::Wields;
+use oc_figures::wants::{Wears, Wields};
 use std::{f32::consts::FRAC_PI_2, time::Duration};
 
 const DT: f64 = 1.0 / 60.0;
@@ -138,6 +138,8 @@ fn shown() -> ShownPerson {
         holds: String::new(),
         dead: false,
         player: None,
+        wears: None,
+        diver: None,
     }
 }
 fn car() -> ShownVehicle {
@@ -726,4 +728,21 @@ fn a_seat_asked_for_that_the_keeper_never_says_is_left_after_a_while() {
     assert_eq!(seats(&app, car)[1], Some(one));
     run(&mut app, 4.0);
     assert_eq!(seats(&app, car)[1], None);
+}
+
+#[test]
+fn a_friend_is_dressed_as_they_dressed_themselves() {
+    use oc_figures::looks::{Kind, Looks};
+    let mut app = app();
+    let mut looks = Looks::new(Kind::Player, 0);
+    looks.cloth = 0x2233aa;
+    let person = ShownPerson { role: Role::Player, player: Some(1), wears: Some(Box::new(looks)), ..shown() };
+    let mirror = person_mirror(&mut app, 1, Vec3::ZERO, person);
+    run(&mut app, 0.1);
+    let who = puppet(&app, 1);
+    assert_eq!(get::<Wears>(&app, who).0, looks);
+    looks.cloth = 0xaa3322;
+    change::<ShownPerson>(&mut app, mirror, |p| p.wears = Some(Box::new(looks)));
+    run(&mut app, 0.1);
+    assert_eq!(get::<Wears>(&app, who).0, looks);
 }

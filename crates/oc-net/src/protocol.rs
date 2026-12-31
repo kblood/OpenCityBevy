@@ -2,9 +2,10 @@
 
 use bevy::prelude::*;
 use oc_contract::{Act, Cue, Fx, Harm, Keeper, OffRoad, Pastime, Role};
+use oc_figures::looks::{Diver, Looks};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// The host is 0, the guests are 1 to 3.
 pub const MOST_GUESTS: u8 = 3;
 
@@ -46,6 +47,10 @@ pub struct ShownPerson {
     pub dead: bool,
     /// Which player this is: 0 the host, 1 to 3 a guest, `None` for the city's own people.
     pub player: Option<u8>,
+    /// What a player wears from their wardrobe. The city's own people are drawn from their seed, and carry none.
+    pub wears: Option<Box<Looks>>,
+    /// The diving gear a player has on over it.
+    pub diver: Option<Diver>,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]

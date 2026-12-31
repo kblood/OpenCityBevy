@@ -34,14 +34,8 @@ pub static AMBROSE: Person = Person {
         ("a-good-offer/sold", "The stand's shut. There's a card in the window with a bucket on it. I'm very proud of the bucket."),
     ],
     knows: &[
-        (
-            "hattie",
-            "Hattie Quince sells me a bun every morning. I give her a deckchair every Friday. We're both getting the better of it.",
-        ),
-        (
-            "sunniva",
-            "Sunniva Drake keeps the light. She's the only one who sits in my chairs, and she sits in them in the rain.",
-        ),
+        ("hattie", "Hattie Quince sells me a bun every morning. I give her a deckchair every Friday. We're both getting the better of it."),
+        ("sunniva", "Sunniva Drake keeps the light. She's the only one who sits in my chairs, and she sits in them in the rain."),
         ("juno", "Juno Pallister swims past my stand and waves. She has never once asked for a chair."),
     ],
     quests: &[
@@ -107,10 +101,7 @@ pub static SCENES: &[Scene] = &[
         id: "for-sale",
         when: After("a-good-offer/sold"),
         at: [1957.0, 10.5],
-        bricks: &[
-            brick(1957.0, 10.5, 0.0, [0.08, 1.6, 0.08], DARK),
-            brick(1957.0, 10.5, 1.1, [1.2, 0.9, 0.05], BOARD),
-        ],
+        bricks: &[brick(1957.0, 10.5, 0.0, [0.08, 1.6, 0.08], DARK), brick(1957.0, 10.5, 1.1, [1.2, 0.9, 0.05], BOARD)],
         folk: &[],
     },
 ];

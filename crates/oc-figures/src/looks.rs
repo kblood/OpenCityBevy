@@ -21,7 +21,7 @@ impl Kind {
         [Kind::Player, Kind::Civilian, Kind::Officer, Kind::Criminal, Kind::Medic, Kind::Firefighter, Kind::Shopkeeper];
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Cut {
     Bald,
     Buzz,
@@ -40,7 +40,7 @@ pub enum Cut {
     Topknot,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HatShape {
     Cap,
     Beanie,
@@ -56,14 +56,14 @@ pub enum HatShape {
     /// Felt, with a brim all round.
     Brimmed,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Hat {
     pub shape: HatShape,
     pub colour: u32,
     pub band: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Top {
     Tee,
     /// A tee with a collar.
@@ -90,14 +90,14 @@ pub enum Top {
     Field,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Legs {
     Trousers,
     Shorts,
     Skirt,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Extra {
     Backpack,
     /// Large, with a roll on top.
@@ -106,7 +106,7 @@ pub enum Extra {
     Satchel,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Looks {
     /// 1 is 1.78 m.
     pub size: f32,
@@ -142,7 +142,7 @@ pub struct Looks {
 /// On whoever wears diving gear: over any clothes, on land and in boats as well, but not in cars. The mask is on the face under water
 /// and on the forehead otherwise. With nothing in it nothing is worn. **Core** writes it for the player from the water crate's `Dive`.
 #[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Diver {
     /// One tank with its straps, or two, and the mask.
     pub tank: bool,

@@ -14,7 +14,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::collide::{Contact, World as Solids, rects};
 use oc_contract::{
-    Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Notice, Owner, Pedals, Release, Role, Seated, Town, Vehicle, View, Wanted,
+    Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Notice, Owner, Pedals, Release, Role, Seated, Town, Turf, Vehicle, View, Wanted,
 };
 
 /// Seconds a group tries to come before the rest of it stays at home.
@@ -66,7 +66,7 @@ pub fn command(
     mut commands: Commands,
     clock: Res<Clock>,
     town: Res<Town>,
-    view: Option<Res<View>>,
+    (view, turf): (Option<Res<View>>, Option<Res<Turf>>),
     wanted: Option<Res<Wanted>>,
     mut army: ResMut<Army>,
     mut out: Out,
@@ -79,7 +79,9 @@ pub fn command(
     let Some(mark) = p.mark else { return };
     let here = flat(mark.at);
     let view = view.map_or((mark.at, Vec3::Z), |v| (v.eye, v.forward));
-    let unseen = |at: Vec2, far: f32| at.distance(here) > far && !crate::in_picture(view.0, view.1, at, 240.0);
+    // A friend as near as the picture reaches may be looking, whatever this camera does.
+    let friend = |at: Vec2, far: f32| Turf::friend_within(turf.as_deref(), at, far.max(240.0));
+    let unseen = |at: Vec2, far: f32| at.distance(here) > far && !crate::in_picture(view.0, view.1, at, 240.0) && !friend(at, far);
     let mut left = ships.iter().filter(|s| s.0.flies()).count() as u32;
     let mut gone: Vec<Entity> = vec![];
     for (car, body, mut ride, mut vehicle, mut motion, owner) in &mut rides {
