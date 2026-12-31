@@ -1,0 +1,43 @@
+# Two games, the host's half of the check that damage and open doors are the same on both; see coop-lan-dents-guest.txt.
+# `marked` writes to the log what this machine has of the nearest car. The two logs must agree.
+title off
+guard
+tap backspace
+weather clear
+hour 13
+place 88.97 93 0
+wait 1
+friend seen 240
+told b0 60
+
+# ---- the host takes a parked car, gets out, runs something into its left side and opens a door and the boot
+stars 0
+steal parked
+wait 1
+stars 0
+out
+wait 2
+dent left 14
+dent front 12
+lid 0 40
+lid 5 40
+beside left vireo_coupe
+wait 2
+marked
+shot h1-mine
+say a-dented
+told b-saw 60
+
+# ---- the guest takes it over, dents its right side and opens the bonnet; the host looks
+told b-dented 90
+beside right vireo_coupe
+wait 2
+marked
+shot h2-theirs
+say a-saw
+told b-shut 40
+wait 2
+marked
+shot h3-shut
+say a-done
+wait 3
