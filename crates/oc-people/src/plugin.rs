@@ -4,7 +4,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
     mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
-    population::{Eye, LEVELS, Piles, Population},
+    population::{Beach, Eye, LEVELS, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
     thief::{Prize, Thefts},
@@ -160,6 +160,7 @@ struct Around<'w, 's> {
     lights: Res<'w, WalkLights>,
     masked: Res<'w, Masked>,
     weather: Option<Res<'w, Weather>>,
+    beach: Option<Res<'w, Beach>>,
     view: Option<Res<'w, View>>,
     turf: Option<Res<'w, Turf>>,
     held: Option<Res<'w, Held>>,
@@ -326,6 +327,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
     people.population.full = around.plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     people.population.friends = around.turf.as_deref().map_or_else(Vec::new, |t| t.others.iter().map(|o| o.0).collect());
+    people.population.beach = around.beach.as_deref().copied();
     let mut births = people.population.step(&mut people.crowd, &scene, streets, &eye);
     for line in people.population.told.drain(..) {
         info!("coop: passer-by taken away: {line}");

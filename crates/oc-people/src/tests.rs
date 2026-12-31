@@ -728,6 +728,34 @@ fn fewer_at_night_and_in_rain() {
     assert!(sorts.iter().zip([1400, 800, 800, 1000]).all(|(&n, want): (&i32, i32)| (n - want).abs() < 150), "{sorts:?}");
 }
 
+/// The season empties a beach: with no share of the usual crowd there, the same street that fills with over 70 stays almost empty.
+#[test]
+fn a_beach_the_season_empties_has_nobody_on_it() {
+    let fill = |beach: Option<crate::population::Beach>| {
+        let mut s = Sim::new();
+        s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+        let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+        let mut population = Population::new(5);
+        population.beach = beach;
+        for _ in 0..60 {
+            let scene =
+                Scene { now: s.now, hour: s.hour, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+            for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+                let id = s.now.to_bits() ^ u64::from(b.seed);
+                s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+            }
+            s.now += 1.0 / 30.0;
+        }
+        s.crowd.minds.len()
+    };
+    let beach = crate::population::Beach { min: Vec2::new(60.0, 0.0), max: Vec2::new(80.0, 20.0), share: 0.0 };
+    assert!(fill(None) > 70, "the usual street fills");
+    assert!(fill(Some(beach)) < 10, "an empty beach keeps nobody");
+    // Off the beach the share does nothing.
+    let away = crate::population::Beach { min: Vec2::new(200.0, 0.0), max: Vec2::new(220.0, 20.0), share: 0.0 };
+    assert_eq!(fill(Some(away)), fill(None), "the street is not on the beach");
+}
+
 #[test]
 fn people_come_and_go_unseen() {
     let mut s = Sim::new();

@@ -86,7 +86,23 @@ pub struct Birth {
     pub plays: Option<u16>,
 }
 
+/// A stretch of shore where the season sets how many of the usual people come. `share` is 1 for the usual crowd, 0.5 is half of it.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beach {
+    pub min: Vec2,
+    pub max: Vec2,
+    pub share: f32,
+}
+impl Beach {
+    pub fn holds(&self, at: Vec2) -> bool {
+        (self.min.x..=self.max.x).contains(&at.x) && (self.min.y..=self.max.y).contains(&at.y)
+    }
+}
+
 pub struct Population {
+    /// The beach the season thins or fills, if the host gives one: see [`Beach`].
+    pub beach: Option<Beach>,
     /// How many are about where and when it is fullest: one of [`LEVELS`].
     pub full: f32,
     /// Where the other players are, when friends play together. Alone none.
@@ -109,6 +125,7 @@ pub struct Population {
 impl Population {
     pub fn new(seed: u64) -> Population {
         Population {
+            beach: None,
             full: FULL,
             friends: Vec::new(),
             told: Vec::new(),
@@ -140,7 +157,8 @@ impl Population {
         let target = self.open(streets, centre, &crowd.trouble);
         let risen = self.share + (s.now - self.shared) as f32 / RETURN;
         (self.share, self.shared) = (if filling { target } else { target.min(risen) }, s.now);
-        let usual = wanted(streets, centre, s.hour, s.rain) as f32 * self.share;
+        let beach = self.beach.filter(|b| b.holds(centre)).map_or(1.0, |b| b.share);
+        let usual = wanted(streets, centre, s.hour, s.rain) as f32 * self.share * beach;
         let want = (usual * self.full / FULL).round() as usize;
         self.leave(crowd, s, eye, want);
 

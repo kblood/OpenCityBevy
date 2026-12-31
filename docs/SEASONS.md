@@ -19,9 +19,11 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
 - **Beaches and crowds.** `oc-leisure` (places), `oc-people`, `oc-economy`; the crowd size is set by Settings `STREETS`
   (`Automatic`, `Full`, `Fewer`). Where beach crowds are counted, read for step 4: `oc-people/src/population.rs` `wanted()` gives
   the walkers wanted at a place as `FULL (110) x Streets::busy(at) x out_walking(hour, rain)`. `busy` (`streets.rs`) is by district:
-  midrise 0.85, park 0.78, suburb 0.65, corridor or industrial 0.5, docks 0.42, highway 0, and anything else 1.0. The beach has no
-  district of its own, so it counts as 1.0 today; the season can enter there as a factor on `out_walking` or as a beach district.
-  The season is not in `wanted()` yet.
+  midrise 0.85, park 0.78, suburb 0.65, corridor or industrial 0.5, docks 0.42, highway 0, and anything else 1.0.
+  The beach is a box, the sand between the quay and the chart edge, from the north to the mole (`src/systems.rs` `BEACH`, from
+  the `oc-water` constants). The root system `season_beach` sets `oc_people::population::Beach.share` each frame from
+  `oc_sky::season::beach_share`; `Population::step` multiplies the usual crowd by it when the player stands in the box. Off, the share is 1.
+  Summer is the usual crowd (1.0, the same as the seasons-off picture); the other seasons thin it. Summer clothes are a later change.
 - **Foliage.** The trees are `oc-city` `export::Tree` with colours from the city export; the tint shader is not found yet. Step 3 starts
   by finding where a tree's colour is set, and it must be a tint on what is there (no new textures or meshes per tree).
 - **Early.** `src/systems.rs` `early()`: true in debug builds and when `OPENCITY_EARLY=1`. New plugins are added behind it.
@@ -36,7 +38,7 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
 | Trees (not palms) | light green, flowers | full green | yellow, orange, brown | bare, grey-brown |
 | Palms | green all year (no change) | | | |
 | Sea height (swell, scale of the existing value) | 1.0 | 0.8 (calm) | 1.4 (high) | 1.2 |
-| Beaches | some walkers | full | few | empty |
+| Beaches (share of the usual crowd) | 0.5 | 1.0 (the usual) | 0.25 | 0.1 (a few) |
 | Animals | young deer, boar and birds (step 6) | | hunting season | |
 | Lights | | | | Christmas lights on the streets (step 5) |
 

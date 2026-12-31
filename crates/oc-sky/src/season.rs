@@ -94,6 +94,19 @@ pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
     before + (after - before) * t
 }
 
+/// The share of the usual people on the beach in a season: summer is the usual crowd, winter only a few. Off, 1.
+pub fn beach_share(on: bool, day: u32, lock: usize) -> f32 {
+    if !on {
+        return 1.0;
+    }
+    match season_now(day, lock) {
+        Season::Spring => 0.5,
+        Season::Summer => 1.0,
+        Season::Autumn => 0.25,
+        Season::Winter => 0.1,
+    }
+}
+
 /// How a season dresses the trees and the grass, as the shader has it: a tint to multiply the colour by, and how much of it
 /// applies in the fourth number (0 is none, and the picture is today's). Leaves are the crowns of trees; palms are never tinted.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -355,5 +368,17 @@ mod tests {
         let autumn = dress_of(Season::Autumn);
         assert!(autumn.grass[2] >= autumn.grass[1] * 0.9, "autumn grass keeps blue: {:?}", autumn.grass);
         assert!(autumn.grass[0] / autumn.grass[1] < 1.25, "autumn grass: red near green: {:?}", autumn.grass);
+    }
+
+    /// Off, and in summer, the beach is the usual crowd; spring and autumn thin it, winter leaves only a few.
+    #[test]
+    fn the_beach_is_the_usual_crowd_in_summer_and_thin_in_winter() {
+        let (spring, summer, autumn, winter) = (0, SEASON_DAYS, 2 * SEASON_DAYS, 3 * SEASON_DAYS);
+        assert_eq!(beach_share(false, winter, 0), 1.0, "off is the usual");
+        assert_eq!(beach_share(true, summer, 0), 1.0, "summer is the usual");
+        assert_eq!(beach_share(true, spring, 2), 1.0, "a summer lock is the usual, whatever the day");
+        assert!(beach_share(true, spring, 0) < 1.0 && beach_share(true, spring, 0) > beach_share(true, autumn, 0));
+        assert!(beach_share(true, autumn, 0) > beach_share(true, winter, 0), "fewer in winter than autumn");
+        assert!(beach_share(true, winter, 0) > 0.0, "a few in winter, not none");
     }
 }
