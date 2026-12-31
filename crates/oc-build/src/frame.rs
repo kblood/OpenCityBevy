@@ -82,14 +82,15 @@ pub fn outline(plot: &Plot, colour: u32) -> Vec<Part> {
 /// the posts at knee height. The posts block the way; the string does not, so a person can still step over it.
 pub fn edge(plot: &Plot, rail: u32, post: u32) -> Vec<Part> {
     use crate::shape::Role;
-    let (hw, hd, t) = (plot.wide / 2.0, plot.deep / 2.0, 0.12);
+    // Thick enough to read from across the road: posts 0.3 m square and 1.2 m high, string 0.08 m thick at knee height.
+    let (hw, hd, t) = (plot.wide / 2.0, plot.deep / 2.0, 0.3);
     let corner = |u: f32, v: f32| Part {
         role: Role::Wall,
         min: [u - t / 2.0, 0.0, v - t / 2.0],
-        max: [u + t / 2.0, 1.0, v + t / 2.0],
+        max: [u + t / 2.0, 1.2, v + t / 2.0],
         colour: post,
     };
-    let string = |u: [f32; 2], v: [f32; 2]| Part { role: Role::Trim, min: [u[0], 0.5, v[0]], max: [u[1], 0.53, v[1]], colour: rail };
+    let string = |u: [f32; 2], v: [f32; 2]| Part { role: Role::Trim, min: [u[0], 0.6, v[0]], max: [u[1], 0.68, v[1]], colour: rail };
     let mut parts: Vec<Part> = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)].iter().map(|&(u, v)| corner(u, v)).collect();
     parts.push(string([-hw, hw], [-hd, -hd]));
     parts.push(string([-hw, hw], [hd, hd]));

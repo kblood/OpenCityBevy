@@ -31,8 +31,9 @@ const LEAVES: f32 = 8.0;
 const SIGN_COLOUR: u32 = 0xd9b13c;
 /// The sign of a plot that is bought: green, since a board cannot say SOLD.
 const OWNED_SIGN_COLOUR: u32 = 0x3f8f4a;
-/// The string round a bought plot that has nothing built on it yet.
-const EDGE_RAIL_COLOUR: u32 = 0xf2e7a0;
+/// The string round a bought plot that has nothing built on it yet, and its posts: orange string on white posts, to be seen from the road.
+const EDGE_RAIL_COLOUR: u32 = 0xe0892a;
+const EDGE_POST_COLOUR: u32 = 0xf4f1ea;
 const POST_COLOUR: u32 = 0x33383c;
 const OUTLINE_COLOUR: u32 = 0xf2e7a0;
 /// Work-minutes done for each second of game time while the crew is on the plot. A guess to tune.
@@ -334,7 +335,7 @@ fn standing_house(save: &Save, plot: &Plot) -> Vec<Part> {
         None => {
             let parts: Vec<Part> = shape::shape(plot, &save.build(plot)).parts().cloned().collect();
             // A bought plot with nothing on it yet shows its edge.
-            if parts.is_empty() && save.owned(plot) { frame::edge(plot, EDGE_RAIL_COLOUR, POST_COLOUR) } else { parts }
+            if parts.is_empty() && save.owned(plot) { frame::edge(plot, EDGE_RAIL_COLOUR, EDGE_POST_COLOUR) } else { parts }
         }
     }
 }

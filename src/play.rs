@@ -3207,6 +3207,7 @@ fn act(
         }
         "until" => {
             let (what, n) = word(1).split_once(':').unwrap_or((word(1), "0"));
+            let raw = n;
             let n: u8 = n.parse().unwrap_or(0);
             let so = match what {
                 "dead" => w.me.dead,
@@ -3239,6 +3240,14 @@ fn act(
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "covered" => !look.covered.is_empty(),
+                // A word in something the game has said since the play began, whenever it was said (for a stage of the work).
+                "said" => play.heard.iter().any(|h| h.1.contains(raw)),
+                // The building crew on the Cellar Street plot: at least `n` of them, or none (after the work has gone home).
+                "crew" | "nocrew" => {
+                    let plot = oc_build::plots::PLOTS.iter().position(|p| p.id == "cellar-street");
+                    let here = look.crew.iter().filter(|(h, _, _)| Some(h.plot) == plot).count();
+                    if what == "crew" { here >= usize::from(n) } else { here == 0 }
+                }
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.

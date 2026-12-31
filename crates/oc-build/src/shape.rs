@@ -62,6 +62,13 @@ pub const CRANE_C: u32 = 0xe0a030;
 pub const WATER_C: u32 = 0x4f7f8f;
 pub const RIM_C: u32 = 0xb9ad93;
 pub const FLOOR_C: u32 = 0x9c8f7c;
+/// The frames of the windows: white, so that they read against the plaster.
+pub const FRAME_C: u32 = 0xf6f3ea;
+pub const BED_C: u32 = 0x9b3d4a;
+pub const RUG_C: u32 = 0x9c4a3e;
+pub const GARAGE_DOOR_C: u32 = 0x8f8a7e;
+/// The plaster of a house's outer walls, by plot: a small palette, so that the plots do not all look the same.
+const PLASTER: [u32; 4] = [0xd8c7a6, 0xb9c9b5, 0xc9d3dc, 0xd9b8a0];
 pub const FITTING_C: u32 = 0x6b5a48;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -322,6 +329,13 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
         push(&mut pieces, tag, Part::new(Role::Wall, [u1 - WALL, u1], [0.0, GARAGE_HIGH], v, GARAGE_C));
         push(&mut pieces, tag, Part::new(Role::Wall, [u0, u1], [0.0, GARAGE_HIGH], [v[1] - WALL, v[1]], GARAGE_C));
         push(&mut pieces, tag, Part::new(Role::Roof, [u0, u1], [GARAGE_HIGH, GARAGE_HIGH + SLAB], v, ROOF_C));
+        // The open front of the garage has a beam across the top and a garage door under it, so that it reads as a garage.
+        push(&mut pieces, tag, Part::new(Role::Trim, [u0, u1], [GARAGE_HIGH - 0.3, GARAGE_HIGH], [v[0], v[0] + 0.2], TRIM_C));
+        push(
+            &mut pieces,
+            tag,
+            Part::new(Role::Trim, [u0 + WALL, u1 - WALL], [0.0, GARAGE_HIGH - 0.3], [v[0] + 0.05, v[0] + 0.1], GARAGE_DOOR_C),
+        );
         places.push(Place { name: format!("garage {}", i + 1), u: (u0 + u1) / 2.0, v: v[0] + 2.0, storey: 0 });
     }
     // The stone walls on the sides and at the back, which never close the driveway.
@@ -356,13 +370,13 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
 /// frame stands out towards the street, and 1 at the back. The glass is 1.0 m wide and 1.0 m high, from 0.9 m above the floor.
 fn window_frame(out: &mut Vec<Piece>, tag: Tag, x: f32, y0: f32, face: f32, dir: f32) {
     let (out_v, back_v) = if dir < 0.0 { (face - 0.05, face + 0.02) } else { (face - 0.02, face + 0.05) };
-    let frame = |u: [f32; 2], y: [f32; 2]| Part::new(Role::Trim, u, y, [out_v, back_v], TRIM_C);
-    push(out, tag, frame([x - 0.56, x - 0.5], [y0 + 0.84, y0 + 1.96]));
-    push(out, tag, frame([x + 0.5, x + 0.56], [y0 + 0.84, y0 + 1.96]));
-    push(out, tag, frame([x - 0.56, x + 0.56], [y0 + 1.9, y0 + 1.96]));
+    let frame = |u: [f32; 2], y: [f32; 2]| Part::new(Role::Trim, u, y, [out_v, back_v], FRAME_C);
+    push(out, tag, frame([x - 0.66, x - 0.6], [y0 + 0.84, y0 + 1.96]));
+    push(out, tag, frame([x + 0.6, x + 0.66], [y0 + 0.84, y0 + 1.96]));
+    push(out, tag, frame([x - 0.66, x + 0.66], [y0 + 1.9, y0 + 1.96]));
     // The sill projects further, and is pale stone.
     let sill_v = if dir < 0.0 { [face - 0.05, face + 0.02] } else { [face - 0.02, face + 0.12] };
-    push(out, tag, Part::new(Role::Trim, [x - 0.66, x + 0.66], [y0 + 0.8, y0 + 0.9], sill_v, SILL_C));
+    push(out, tag, Part::new(Role::Trim, [x - 0.76, x + 0.76], [y0 + 0.8, y0 + 0.9], sill_v, SILL_C));
 }
 
 /// A window in a side wall, at `c` along the front: the same glass and frame as the front windows, with the axes turned.
@@ -370,7 +384,7 @@ fn side_window(out: &mut Vec<Piece>, tag: Tag, c: f32, y0: f32, face: f32, dir: 
     let glass_u = if dir < 0.0 { [face - 0.02, face] } else { [face, face + 0.02] };
     push(out, tag, Part::new(Role::Window, glass_u, [y0 + 0.9, y0 + 1.9], [c - 0.5, c + 0.5], GLASS_C));
     let (out_u, back_u) = if dir < 0.0 { (face - 0.05, face + 0.02) } else { (face - 0.02, face + 0.05) };
-    let frame = |v: [f32; 2], y: [f32; 2]| Part::new(Role::Trim, [out_u, back_u], y, v, TRIM_C);
+    let frame = |v: [f32; 2], y: [f32; 2]| Part::new(Role::Trim, [out_u, back_u], y, v, FRAME_C);
     push(out, tag, frame([c - 0.56, c - 0.5], [y0 + 0.84, y0 + 1.96]));
     push(out, tag, frame([c + 0.5, c + 0.56], [y0 + 0.84, y0 + 1.96]));
     push(out, tag, frame([c - 0.56, c + 0.56], [y0 + 1.9, y0 + 1.96]));
@@ -378,8 +392,15 @@ fn side_window(out: &mut Vec<Piece>, tag: Tag, c: f32, y0: f32, face: f32, dir: 
     push(out, tag, Part::new(Role::Trim, sill_u, [y0 + 0.8, y0 + 0.9], [c - 0.66, c + 0.66], SILL_C));
 }
 
+/// The plaster of the outer walls of a plot's house: one of the palette, by the plot's name.
+fn plaster(plot: &Plot) -> u32 {
+    let h = plot.id.bytes().fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(usize::from(b)));
+    PLASTER[h % PLASTER.len()]
+}
+
 fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places: &mut Vec<Place>, spaces: &mut Vec<Space>) {
     let (w, d) = shell.size();
+    let wall = plaster(plot);
     let (hw, vf) = (w / 2.0, front_v(plot));
     let vb = vf + d;
     let (iu0, iu1, iv0, iv1) = (-hw + WALL, hw - WALL, vf + WALL, vb - WALL);
@@ -398,21 +419,23 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         let tag = if s == 0 { Tag::Ground } else { Tag::Storey(s) };
         // Outer walls: the front has the door on the ground floor, and a window either side on every storey.
         let front_door: &[[f32; 2]] = if s == 0 { std::slice::from_ref(&front_gap) } else { &[] };
-        wall_along_u(out, tag, [vf, vf + WALL], [-hw, hw], y, front_door, WALL_C, s == 0);
-        wall_along_u(out, tag, [vb - WALL, vb], [-hw, hw], y, &[], WALL_C, false);
-        wall_along_v(out, tag, [-hw, -hw + WALL], [vf, vb], y, &[], WALL_C, false);
-        wall_along_v(out, tag, [hw - WALL, hw], [vf, vb], y, &[], WALL_C, false);
+        wall_along_u(out, tag, [vf, vf + WALL], [-hw, hw], y, front_door, wall, s == 0);
+        wall_along_u(out, tag, [vb - WALL, vb], [-hw, hw], y, &[], wall, false);
+        wall_along_v(out, tag, [-hw, -hw + WALL], [vf, vb], y, &[], wall, false);
+        wall_along_v(out, tag, [hw - WALL, hw], [vf, vb], y, &[], wall, false);
         // The slab of the storey above stops inside the outer walls, so the band between this wall's top and that floor is closed here.
         if s + 1 < storeys {
             let band = [y0 + HIGH, y0 + STOREY];
-            wall_along_u(out, tag, [vf, vf + WALL], [-hw, hw], band, &[], WALL_C, false);
-            wall_along_u(out, tag, [vb - WALL, vb], [-hw, hw], band, &[], WALL_C, false);
-            wall_along_v(out, tag, [-hw, -hw + WALL], [vf, vb], band, &[], WALL_C, false);
-            wall_along_v(out, tag, [hw - WALL, hw], [vf, vb], band, &[], WALL_C, false);
+            wall_along_u(out, tag, [vf, vf + WALL], [-hw, hw], band, &[], wall, false);
+            wall_along_u(out, tag, [vb - WALL, vb], [-hw, hw], band, &[], wall, false);
+            wall_along_v(out, tag, [-hw, -hw + WALL], [vf, vb], band, &[], wall, false);
+            wall_along_v(out, tag, [hw - WALL, hw], [vf, vb], band, &[], wall, false);
         }
-        for x in [-win, win] {
-            push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vf - 0.02, vf], GLASS_C));
-            push(out, tag, Part::new(Role::Window, [x - 0.5, x + 0.5], [y0 + 0.9, y0 + 1.9], [vb, vb + 0.02], GLASS_C));
+        // Three windows across the front of each floor above the ground; on the ground floor two, either side of the door.
+        let across = if s == 0 { vec![-win, win] } else { vec![-win, 0.0, win] };
+        for x in across {
+            push(out, tag, Part::new(Role::Window, [x - 0.6, x + 0.6], [y0 + 0.9, y0 + 1.9], [vf - 0.02, vf], GLASS_C));
+            push(out, tag, Part::new(Role::Window, [x - 0.6, x + 0.6], [y0 + 0.9, y0 + 1.9], [vb, vb + 0.02], GLASS_C));
             window_frame(out, tag, x, y0, vf, -1.0);
             window_frame(out, tag, x, y0, vb, 1.0);
         }
@@ -456,6 +479,10 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
     push(out, Tag::Ground, Part::new(Role::Slab, [-0.7, 0.7], [0.0, 0.15], [vf - 0.8, vf], STONE_C));
     push(out, Tag::Ground, Part::new(Role::Trim, [-0.45, 0.45], [0.0, 0.03], [-plot.deep / 2.0, vf - 0.8], STONE_C));
     push(out, Tag::Ground, Part::new(Role::Trim, [0.25, 0.45], [1.0, 1.1], [vf - 0.05, vf + 0.02], BRASS_C));
+    // A small roof over the front door, on two brackets against the wall, so that the door reads from the street.
+    push(out, Tag::Ground, Part::new(Role::Roof, [-0.95, 0.95], [2.35, 2.5], [vf - 0.9, vf + 0.02], ROOF_C));
+    push(out, Tag::Ground, Part::new(Role::Trim, [-0.95, -0.85], [1.9, 2.35], [vf - 0.05, vf + 0.02], TRIM_C));
+    push(out, Tag::Ground, Part::new(Role::Trim, [0.85, 0.95], [1.9, 2.35], [vf - 0.05, vf + 0.02], TRIM_C));
     // Stairs: the first flight rises from the ground floor in the back room's left corner; the second in the right corner from the first storey.
     if build.floors >= 1 {
         let f = stair_footprint(iu0, iu1, b0, 0);
@@ -580,9 +607,9 @@ enum Room {
 fn tones(room: Room) -> (u32, u32, u32) {
     match room {
         Room::Hall => (WALL_C, WOOD_C, CEIL_C),
-        Room::Left => (0xd6e2d8, 0xb8b2a6, 0xf2f5f0),
-        Room::Right => (0xf0e2c6, 0x9c7a52, 0xf6efe0),
-        Room::Back => (0xd3dbea, 0x7f7a8c, 0xeef0f7),
+        Room::Left => (0xc3dcc4, 0x7f9e7a, 0xf3f8f2),
+        Room::Right => (0xfaf2e4, 0xb89868, 0xfffbf4),
+        Room::Back => (0xc2d7ec, 0x5f7fa3, 0xf0f5fb),
     }
 }
 
@@ -692,6 +719,9 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
             // Bed and wardrobe in the back room, the fridge in the right room, the cabinet for guns in the left room.
             let tag = Tag::Fitting(Fit::Bed);
             push(out, tag, Part::new(Role::Fitting, [iu1 - 1.8, iu1 - 0.2], [0.0, 0.6], [iv1 - 2.2, iv1 - 0.2], WOOD_C));
+            // A bed cover over the frame, and a rug on the floor by it.
+            push(out, tag, Part::new(Role::Fitting, [iu1 - 1.8, iu1 - 0.2], [0.6, 0.72], [iv1 - 2.2, iv1 - 0.2], BED_C));
+            push(out, Tag::Ground, Part::new(Role::Trim, [-1.2, 1.2], [0.0, 0.02], [b0 + 0.6, b0 + 2.4], RUG_C));
             push(
                 out,
                 Tag::Fitting(Fit::Wardrobe),
@@ -730,6 +760,12 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
                 out,
                 Tag::Fitting(Fit::Counter),
                 Part::new(Role::Fitting, [hw - WALL - 0.6, hw - WALL], [0.0, 0.9], [iv0 + 0.6, iv0 + 2.4], WOOD_C),
+            );
+            // A table lamp on the table.
+            push(
+                out,
+                Tag::Fitting(Fit::Table),
+                Part::new(Role::Fitting, [rmid - 0.1, rmid + 0.1], [0.78, 1.02], [top_v - 0.1, top_v + 0.1], LAMP_C),
             );
             places.push(Place { name: "table".into(), u: rmid, v: top_v - 1.3, storey: 0 });
             places.push(Place { name: "kitchen".into(), u: hw - WALL - 1.0, v: iv0 + 1.5, storey: 0 });
