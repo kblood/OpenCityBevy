@@ -129,6 +129,9 @@ wait 2
 # The shop must have its counter on the ground and its stock room upstairs once it is built. A missing one fails here.
 plot counter
 plot stock 1
+place 36 246 0
+turn 180 0.1
+wait 1
 shot 03-shop-finished-front
 place 36 234 0
 wait 1
