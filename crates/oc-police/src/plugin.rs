@@ -47,6 +47,10 @@ const PAINT: u32 = 0x1C2642;
 /// The road class of an alley. The pavement runs straight across its mouth, so nobody waits there.
 const ALLEY: u8 = 4;
 
+/// The system that sets every officer's walk each frame. Anything that writes an officer's walk must run after it.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OfficersAct;
+
 /// Add it once core has registered the contract's messages. Its order among the other systems' plugins does not matter.
 pub struct PolicePlugin;
 
@@ -62,7 +66,7 @@ impl Plugin for PolicePlugin {
             units::dispatch,
             units::plan,
             storeys::plan,
-            officers::act,
+            officers::act.in_set(OfficersAct),
             officers::crouch,
             officers::cuff,
             course::step,

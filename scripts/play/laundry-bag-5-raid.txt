@@ -33,132 +33,120 @@ turn 0 0.1
 shot 02-outside-test
 wait 1
 
-# The arrival: the camera stands on the far side of the street, on the pavement, 46 m from the barber's door, facing the two stops
-# (88.5,128.1) and (96.5,128.1): the cars pull up over the road and the officers get out where the camera can see them.
+# The arrival: the player walks to the street spot west of the stops (70,128), outdoors, and turns east down the road to the two cars.
+# The walk is a real walk from the pavement by the door; the camera is never placed inside a room.
+walk 70 128 200
+turn 90 0.1
+shot car-spot-before
 mark
 heat 100
 hour 11
-walk 70 128 200
-turn 90 0.1
-# Half-second pictures while the cars pull up and stop (about 4 s after they come in view), and the officers get out. The barber's
-# phone call comes at about 25 s, which changes the view, so the series ends before it.
-wait 0.5
-shot 04-arrival-0.5s
-wait 0.5
-shot 05-arrival-1.0s
-wait 0.5
-shot 06-arrival-1.5s
-wait 0.5
-shot 07-arrival-2.0s
-wait 0.5
-shot 08-arrival-2.5s
-wait 0.5
-shot 09-arrival-3.0s
-wait 0.5
-shot 10-arrival-3.5s
-wait 0.5
-shot 11-arrival-4.0s
-wait 0.5
-shot 12-arrival-4.5s
-wait 0.5
-shot 13-arrival-5.0s
-wait 0.5
-shot 14-arrival-5.5s
-wait 0.5
-shot 15-arrival-6.0s
-wait 0.5
-shot 16-arrival-6.5s
-wait 0.5
-shot 17-arrival-7.0s
-wait 0.5
-shot 18-arrival-7.5s
-wait 0.5
-shot 19-arrival-8.0s
-wait 0.5
-# the officers walk to the door: the player follows, 8 m from the nearest one, turned to him
-watch raid 120 80 8
-shot 21-following
-wait 4
-shot 22-following-4s
-wait 4
-shot 23-following-8s
-# inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
-officers inside 90 barber
-shot 24-officers-inside
-# the raid moves on one stage per game hour. The hours are spaced by 10 s, so each officer is in the shop (or walking to the car) before the next:
-# the wait of 40 s lets all four walk in first.
-wait 40
-hour 12
-wait 10
-hour 13
-wait 10
-hour 14
-wait 10
-hour 15
-wait 10
-hour 16
-wait 10
-# the raid leaves: each officer walks in, searches, comes out and back to the car, and the car drives off once all four are in it. The camera stays on the far side of the street, on the stops, with a picture every 5 s.
-turn 90 0.1
 wait 2
-shot 25-leaving-5s
-wait 5
-shot 26-leaving-10s
-wait 5
-shot 27-leaving-15s
-wait 5
-shot 28-leaving-20s
-wait 5
-shot 29-leaving-25s
-wait 5
-shot 30-leaving-30s
-wait 5
-shot 31-leaving-35s
-wait 5
-shot 32-leaving-40s
-wait 5
-shot 33-leaving-45s
-wait 5
-shot 34-leaving-50s
-wait 5
-shot 35-leaving-55s
-wait 5
-shot 36-leaving-60s
-wait 5
-shot 37-leaving-65s
-wait 5
-shot 38-leaving-70s
-wait 5
-shot 39-leaving-75s
-wait 5
-shot 40-leaving-80s
-wait 5
-shot 41-leaving-85s
-wait 5
-shot 42-leaving-90s
-wait 5
-shot 43-leaving-95s
-wait 5
-shot 44-leaving-100s
-wait 5
-shot 45-leaving-105s
-wait 5
-shot 46-leaving-110s
-wait 5
-shot 47-leaving-115s
-wait 5
-shot 48-leaving-120s
-wait 5
-shot 49-leaving-125s
-wait 5
-shot 50-leaving-130s
-wait 5
-shot 51-leaving-135s
-wait 5
-shot 52-leaving-140s
-wait 5
-shot 53-leaving-145s
-wait 5
-shot 54-leaving-150s
-wait 5
-shot 99-end
+shot car-01-2s
+wait 2
+shot car-02-4s
+wait 2
+shot car-03-6s
+wait 2
+shot car-04-8s
+wait 2
+shot car-05-10s
+wait 2
+shot car-06-12s
+wait 2
+shot car-07-14s
+wait 2
+shot car-08-16s
+wait 2
+shot car-09-18s
+wait 2
+shot car-10-20s
+wait 2
+shot car-11-22s
+wait 2
+shot car-12-24s
+wait 2
+shot car-13-26s
+wait 2
+shot car-14-28s
+wait 2
+shot car-15-30s
+wait 2
+shot car-16-32s
+wait 2
+shot car-17-34s
+wait 2
+shot car-18-36s
+wait 2
+shot car-19-38s
+wait 2
+shot car-20-40s
+# The walk to the door: the far side of the building. Hours are spaced so each stage happens with the officers on their way.
+walk 88.97 95.0 240
+turn 0 0.1
+shot door-spot
+hour 12
+wait 8
+shot door-01
+wait 8
+shot door-02
+wait 8
+shot door-03
+wait 8
+shot door-04
+hour 13
+wait 8
+shot door-05
+wait 8
+shot door-06
+wait 8
+shot door-07
+wait 8
+shot door-08
+hour 14
+wait 8
+shot door-09
+wait 8
+shot door-10
+wait 8
+shot door-11
+wait 8
+shot door-12
+# The way back to the cars: the officers come out and get in; the cars leave once all four are in.
+walk 70 128 240
+turn 90 0.1
+hour 15
+wait 6
+shot leave-01
+wait 6
+shot leave-02
+wait 6
+shot leave-03
+wait 6
+shot leave-04
+wait 6
+shot leave-05
+wait 6
+shot leave-06
+wait 6
+shot leave-07
+wait 6
+shot leave-08
+hour 16
+wait 6
+shot leave-09
+wait 6
+shot leave-10
+wait 6
+shot leave-11
+wait 6
+shot leave-12
+wait 6
+shot leave-13
+wait 6
+shot leave-14
+wait 6
+shot leave-15
+wait 6
+shot leave-16
+shot end

@@ -11,6 +11,7 @@ use crate::join::laundry_road::{
     walk_on_foot, walk_to,
 };
 use bevy::prelude::*;
+use std::collections::HashMap;
 use oc_city::collide::Obb;
 use oc_contract::{
     Act, Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
@@ -89,8 +90,66 @@ impl Plugin for LaundryRuns {
             .and_then(resource_exists::<Traffic>)
             .and_then(resource_exists::<Pavement>);
         app.init_resource::<Runs>();
-        app.add_systems(Update, (start, courier, raid, report_at_doors).chain().in_set(Phase::Think).run_if(ready));
+        app.add_systems(
+            Update,
+            // `OfficersAct` sets every officer's walk each frame; the raid's walks go after it, or they are lost.
+            (start, courier, watch_pre, raid, watch_post, report_at_doors)
+                .chain()
+                .after(oc_police::plugin::OfficersAct)
+                .in_set(Phase::Think)
+                .run_if(ready),
+        );
     }
+}
+
+/// Diagnostics for the raid's officers: where each is and what his walk is, once a second, and every change of his walk that the raid
+/// did not make itself. `watch_post` keeps the walk the raid left; `watch_pre` (next frame, before the raid) says if anybody wrote it since.
+#[derive(Default)]
+pub struct WatchState {
+    left: HashMap<Entity, Walk>,
+    last_log: HashMap<Entity, f64>,
+}
+
+fn same_walk(a: &Walk, b: &Walk) -> bool {
+    a.way == b.way && a.speed == b.speed && a.face == b.face && a.jump == b.jump
+}
+
+fn watch_step(
+    label: &str,
+    state: &mut WatchState,
+    now: f64,
+    people: &Query<(Entity, &Body, &Walk, &Person, Option<&Act>, Has<Seated>, Option<&Lies>)>,
+    check: bool,
+) {
+    let door = Vec2::new(88.97, 110.0);
+    for (e, body, walk, person, act, seated, lies) in people.iter() {
+        if person.role != Role::Officer || flat(body.at).distance(door) > 45.0 {
+            continue;
+        }
+        if check && let Some(was) = state.left.get(&e).filter(|w| !same_walk(w, walk)) {
+            info!("watch {label}: {e} walk changed by somebody else: left {was:?}, now {walk:?}");
+        }
+        if state.last_log.get(&e).is_none_or(|t| now - t >= 1.0) {
+            state.last_log.insert(e, now);
+            info!(
+                "watch {label}: {e} at {:?} vel {:?} act {act:?} seated {seated} lies {} walk way {:?} speed {:.2}",
+                flat(body.at),
+                flat(body.velocity),
+                lies.is_some(),
+                walk.way,
+                walk.speed
+            );
+        }
+        state.left.insert(e, *walk);
+    }
+}
+
+fn watch_pre(mut state: Local<WatchState>, clock: Res<Clock>, people: Query<(Entity, &Body, &Walk, &Person, Option<&Act>, Has<Seated>, Option<&Lies>)>) {
+    watch_step("before-raid", &mut state, clock.seconds, &people, true);
+}
+
+fn watch_post(mut state: Local<WatchState>, clock: Res<Clock>, people: Query<(Entity, &Body, &Walk, &Person, Option<&Act>, Has<Seated>, Option<&Lies>)>) {
+    watch_step("after-raid", &mut state, clock.seconds, &people, false);
 }
 
 /// Whether the player is near enough to act a thing out at `at`.
@@ -180,9 +239,17 @@ enum Duty {
     Gone,
 }
 
-/// Whether every officer of a car is in it, or has been given up.
-fn all_in(duty: &[Duty; 2], crew_at: &[(Vec2, bool); 2]) -> bool {
-    crew_at.iter().zip(duty).all(|(c, d)| c.1 || *d == Duty::Gone)
+/// Each officer of the raid walks to a spot of his own inside the shop: the counter, then steps toward the door, so the four do not
+/// share one point.
+fn own_spot(counter: Vec2, door: Vec2, slot: usize) -> Vec2 {
+    let toward = (door - counter).normalize_or_zero();
+    counter + toward * (0.8 * slot as f32)
+}
+
+/// Whether the whole crew is in the car. A given-up officer is not in it: only once he is gone from the city does the car count him
+/// (see the missing crew in `raid`), and that is an error.
+fn all_in(crew_at: &[(Vec2, bool); 2]) -> bool {
+    crew_at.iter().all(|c| c.1)
 }
 
 /// What a car on its way does with its pedals: it drives only once its crew is in, and before that waits with the handbrake on.
@@ -969,6 +1036,8 @@ fn raid(
             for (k, &who) in crew.iter().enumerate() {
                 match walkers.get(who) {
                     Ok((body, _, seated, _)) => crew_at[k] = (flat(body.at), seated),
+                    // A given-up officer who is gone from the city: the car goes without him, which is an error (see the leaving).
+                    Err(_) if p.duty[k] == Duty::Gone => crew_at[k] = (Vec2::ZERO, true),
                     Err(_) => all_made = false,
                 }
             }
@@ -1010,7 +1079,7 @@ fn raid(
             match p.part {
                 CarPart::Coming => {
                     // The car waits, quiet and with the handbrake on, until its crew is in: then the siren goes and it drives.
-                    let boarded = all_in(&p.duty, &crew_at);
+                    let boarded = all_in(&crew_at);
                     if boarded {
                         p.boarding = None;
                         vehicle.siren = true;
@@ -1053,7 +1122,7 @@ fn raid(
                     vehicle.siren = false;
                     vehicle.lights = false;
                     // Only once the crew is in: a walk that failed (`stuck`) does not send the car off without them.
-                    if all_in(&p.duty, &crew_at) && (matches!(stage, Stage::Leave) || p.stuck) {
+                    if all_in(&crew_at) && (matches!(stage, Stage::Leave) || p.stuck) {
                         p.part = CarPart::Leaving;
                         p.line.reverse();
                         p.leg = 1;
@@ -1063,7 +1132,7 @@ fn raid(
                     vehicle.siren = true;
                     vehicle.lights = true;
                     // The car waits until the crew is in it.
-                    if all_in(&p.duty, &crew_at) {
+                    if all_in(&crew_at) {
                         *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
                         if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
                             if unseen(eye, car_at) {
@@ -1176,7 +1245,7 @@ fn raid(
                                     &stood,
                                     &mut runs.may_plan,
                                     at,
-                                    raid.counter,
+                                    own_spot(raid.counter, raid.door, pi * 2 + k),
                                     DOOR,
                                     now,
                                     &mut walk,
@@ -1237,6 +1306,7 @@ fn raid(
                                             raid.front
                                         );
                                         p.stuck = true;
+                                        error!("raid {}: car {pi} officer {k} has no way back to the car and is given up", raid.front);
                                         p.duty[k] = Duty::Gone;
                                     }
                                     Walked::Walking => {}
@@ -1264,7 +1334,10 @@ fn raid(
                                     asked = true;
                                     get_in.write(GetIn { who, car, seat, force: false });
                                 }
-                                Walked::Stuck => p.duty[k] = Duty::Gone,
+                                Walked::Stuck => {
+                                    error!("raid {}: car {pi} officer {k} has no way back to the car and is given up", raid.front);
+                                    p.duty[k] = Duty::Gone;
+                                }
                                 _ => {}
                             }
                         }

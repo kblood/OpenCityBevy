@@ -260,7 +260,23 @@ fn near_car(cars: &[Obb], p: Vec2) -> bool {
 /// Whether the straight way from `a` to `b` is free for a walker with the real radius.
 pub fn clear(solids: &World, cars: &[Obb], a: Vec2, b: Vec2) -> bool {
     let steps = (a.distance(b) / 0.25).ceil().max(1.0) as i32;
-    (0..=steps).all(|i| !blocked(solids, cars, a.lerp(b, i as f32 / steps as f32)))
+    (0..=steps).all(|i| {
+        let p = a.lerp(b, i as f32 / steps as f32);
+        !blocked(solids, cars, p) && !shut_room(p, a, b)
+    })
+}
+
+/// The rooms of the city's shops and offices, built once.
+fn rooms() -> &'static [oc_interiors::Room] {
+    static ROOMS: OnceLock<Vec<oc_interiors::Room>> = OnceLock::new();
+    ROOMS.get_or_init(oc_interiors::rooms)
+}
+
+/// Whether `p` lies inside a room that neither end of the way is in. A walker goes through the room he stands in, or the one he is
+/// going to (his counter), and through no other: the way out of one shop does not lead through the next one's counter and shelves,
+/// which the solids of the ground do not all know.
+pub fn shut_room(p: Vec2, a: Vec2, b: Vec2) -> bool {
+    rooms().iter().any(|r| r.holds(p) && !r.holds(a) && !r.holds(b))
 }
 
 /// Whether the straight way from `a` to `b` keeps off the standing cars' margins too: what a straightened way must keep to.
@@ -268,7 +284,7 @@ fn clear_of_cars(solids: &World, cars: &[Obb], a: Vec2, b: Vec2) -> bool {
     let steps = (a.distance(b) / 0.25).ceil().max(1.0) as i32;
     (0..=steps).all(|i| {
         let p = a.lerp(b, i as f32 / steps as f32);
-        !blocked(solids, cars, p) && !near_car(cars, p)
+        !blocked(solids, cars, p) && !near_car(cars, p) && !shut_room(p, a, b)
     })
 }
 
@@ -390,7 +406,7 @@ pub fn grid_way(streets: &Streets, solids: &World, cars: &[Obb], ground: &mut Gr
         let g = best[&c];
         for (dx, dz) in NEIGHBOURS {
             let n = (c.0 + dx, c.1 + dz);
-            if !inside(n) || !ground.free(solids, cars, n) {
+            if !inside(n) || !ground.free(solids, cars, n) || shut_room(centre(n), from, to) {
                 continue;
             }
             let diagonal = dx != 0 && dz != 0;
@@ -979,6 +995,31 @@ mod city_tests {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/oc-laundry/src/ways_table.rs");
         std::fs::write(&file, out).unwrap();
         println!("wrote {written} fronts to {}", file.display());
+    }
+
+    /// Walks from each front's counter to its car and back: no point of the way lies in another shop's room, for every front on the
+    /// real city. The walker goes out of his own shop by its door, and does not cut through the next one.
+    #[test]
+    fn the_walk_to_a_car_goes_through_no_other_shop_on_the_real_city() {
+        let Some(c) = the_city() else { return };
+        let mut walked = 0;
+        let fronts = all_fronts(&c);
+        for shop in SHOPS {
+            let Some(front) = fronts.iter().find(|(id, _)| *id == shop.id).and_then(|(_, f)| f.as_ref()) else { continue };
+            for (from, to) in [(shop.counter, front.stop), (front.stop, shop.counter)] {
+                let path = grid_way(&c.streets, &c.solids, &[], &mut Ground::default(), from, to)
+                    .unwrap_or_else(|why| panic!("{}: no way from {from:?} to {to:?}: {why:?}", shop.id));
+                walked += 1;
+                for pair in path.windows(2) {
+                    let steps = (pair[0].distance(pair[1]) / 0.25).ceil().max(1.0) as i32;
+                    for i in 0..=steps {
+                        let p = pair[0].lerp(pair[1], i as f32 / steps as f32);
+                        assert!(!shut_room(p, from, to), "{}: the way from {from:?} to {to:?} goes through another shop at {p:?}", shop.id);
+                    }
+                }
+            }
+        }
+        assert!(walked > 0, "some front on the real city has a car and a way");
     }
 
     /// The table fits the city: every front the city gives a way has the same stop, heading and way in the table, every front without one
