@@ -1,12 +1,14 @@
 //! Changing hands: the keeper's entity becomes a puppet, the other's puppet becomes kept, and the [`NetId`] stays.
 
-use super::{Going, Known, Mirrored, NET, flat};
+use super::{Going, Known, Mirrored, NET, flat, heir};
 use crate::{
     protocol::{Kept, NetId, SeenBy, Word},
     seam::{Friends, HeardWord, Leave, SendWord, Side},
 };
 use bevy::{ecs::message::MessageCursor, platform::collections::HashMap, prelude::*};
-use oc_contract::{Body, Cast, Dead, Keeper, Motion, Owner, Pedals, Player, Release, Spared, Stalled, Unstarted, Vehicle};
+use oc_contract::{
+    Body, Cast, Dead, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled, Unstarted, Vehicle,
+};
 use serde_json::{Map, Value};
 
 /// What a mirror does not say about a thing and must go along when it changes hands. `pack` reads it off the game entity, `None` when
@@ -53,6 +55,15 @@ fn put<T: Component + Default>(world: &mut World, entity: Entity, value: Option<
     }
 }
 
+fn hurt(world: &World, entity: Entity) -> Option<Value> {
+    world.get::<Health>(entity).filter(|h| h.now < h.full).map(|h| h.now.into())
+}
+fn heal_to(world: &mut World, entity: Entity, value: Option<&Value>) {
+    if let (Some(now), Some(mut health)) = (value.and_then(Value::as_f64), world.get_mut::<Health>(entity)) {
+        health.now = (now as f32).min(health.full);
+    }
+}
+
 impl Default for Baggage {
     /// What `oc_contract` knows of a car.
     fn default() -> Baggage {
@@ -60,6 +71,8 @@ impl Default for Baggage {
         all.add("stalled", there::<Stalled>, put::<Stalled>);
         all.add("unstarted", there::<Unstarted>, put::<Unstarted>);
         all.add("spared", there::<Spared>, put::<Spared>);
+        // The hurt stay hurt: a puppet is made in full health.
+        all.add("health", hurt, heal_to);
         all
     }
 }
@@ -129,16 +142,27 @@ fn give(world: &mut World, car: Entity, to: u8) {
     }
 }
 
+/// So far in one frame nobody drives or runs: the player has been moved, as to a hospital or by a taxi.
+const JUMPED: f32 = 80.0;
+
 /// Our puppet becomes ours to move. `false` when it is not there yet.
 fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
     let Some(entity) = world.resource::<Known>().entity(what).filter(|&e| world.get::<Body>(e).is_some()) else {
         return false;
     };
     if net(world, entity) {
+        let to = heir_of(world, entity);
         world.entity_mut(entity).insert((Owner("core"), Motion::Free));
         world.resource_scope(|world, baggage: Mut<Baggage>| baggage.unpack(world, entity, more));
+        // Who is to look after it hears of it, and drives it or walks it on.
+        world.write_message(Release { entity, to });
     }
     true
+}
+
+fn heir_of(world: &World, entity: Entity) -> &'static str {
+    let driver = world.get::<Vehicle>(entity).and_then(|v| v.seats[0].filter(|&d| world.get::<Player>(d).is_none()).map(|_| v.keeper));
+    heir(world.get::<Person>(entity).map(|p| p.role), world.get::<Seated>(entity).is_some(), driver)
 }
 
 /// Answers [`Word::Want`] and [`Word::Yours`], gives away what was left behind, and on [`Leave`] all that others still see.
@@ -147,6 +171,7 @@ pub(super) fn change(
     mut heard: Local<MessageCursor<HeardWord>>,
     mut leaving: Local<MessageCursor<Leave>>,
     mut given: Local<Given>,
+    mut stood: Local<Option<Vec3>>,
 ) {
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
     let words: Vec<(u8, Word)> = heard
@@ -197,32 +222,50 @@ pub(super) fn change(
             given.extend(what.map(|what| (what, to, now + ON_ITS_WAY)));
         }
     }
-    if leaving.read(world.resource::<Messages<Leave>>()).count() > 0 {
-        farewell(world);
+    // A player who has been moved far at once leaves a street behind that this machine can no longer look after; a player who
+    // leaves, too. Whoever still sees it takes it over, before the game here clears it away.
+    let at = {
+        let mut own = world.query_filtered::<(&Body, Option<&Owner>), With<Player>>();
+        own.iter(world).find(|p| p.1.is_none_or(|o| o.0 != NET)).map(|p| p.0.at)
+    };
+    let jumped = stood.zip(at).is_some_and(|(was, is)| flat(was, is) > JUMPED);
+    *stood = at;
+    let left = leaving.read(world.resource::<Messages<Leave>>()).count() > 0;
+    if jumped || left {
+        hand_over(world);
     }
 }
 
-/// Before we go: every empty car somebody else sees goes to the nearest of those.
-fn farewell(world: &mut World) {
+/// Everything that another player sees goes to the nearest of those: the people on foot, and the cars with whoever sits in them.
+/// A player's own figure, the cast of a mission and a car the own player sits in stay.
+fn hand_over(world: &mut World) {
     if *world.resource::<Side>() == Side::Alone {
         return;
     }
     let others: HashMap<u8, Vec3> = world.resource::<Friends>().0.iter().map(|f| (f.number, f.at)).collect();
     let mine: Vec<(Entity, u8)> = world.resource::<Mirrored>().all.iter().map(|(&e, m)| (e, m.seen)).collect();
     let mut gifts = Vec::new();
-    for (car, seen) in mine {
-        let Some(v) = world.get::<Vehicle>(car) else { continue };
-        if v.keeper == Keeper::Story || v.seats.iter().any(Option::is_some) || world.get::<Motion>(car) == Some(&Motion::Guided) {
+    for (entity, seen) in mine {
+        let vehicle = world.get::<Vehicle>(entity);
+        let kept = match (vehicle, world.get::<Person>(entity)) {
+            (Some(v), _) => {
+                v.keeper == Keeper::Story || v.seats.iter().flatten().any(|&s| !net(world, s) && world.get::<Player>(s).is_some())
+            }
+            // Who sits in a car goes with it.
+            (None, Some(p)) => matches!(p.role, Role::Player | Role::Story) || world.get::<Seated>(entity).is_some(),
+            _ => true,
+        };
+        if kept || world.get::<Cast>(entity).is_some() || world.get::<Player>(entity).is_some() {
             continue;
         }
-        let Some(at) = world.get::<Body>(car).map(|b| b.at) else { continue };
+        let Some(at) = world.get::<Body>(entity).map(|b| b.at) else { continue };
         let nearest = (others.iter()).filter(|(n, _)| seen & (1 << **n) != 0).min_by(|a, b| flat(*a.1, at).total_cmp(&flat(*b.1, at)));
         if let Some((&to, _)) = nearest {
-            gifts.push((car, to));
+            gifts.push((entity, to));
         }
     }
     gifts.sort();
-    for (car, to) in gifts {
-        give(world, car, to);
+    for (entity, to) in gifts {
+        give(world, entity, to);
     }
 }

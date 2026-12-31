@@ -16,7 +16,7 @@ use crate::{
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
 use oc_contract::{
     Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, OnLead, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared,
-    Vehicle,
+    Role, Vehicle,
 };
 use oc_figures::{looks::Diver, wants::Wears};
 
@@ -32,6 +32,16 @@ const VEHICLES_STAY: f32 = 375.0;
 /// under the distance at which the game clears away what nobody sees.
 const LEFT: f32 = 150.0;
 const TAKES: f32 = 130.0;
+
+/// Who of the game looks after a person or a car that has just become this machine's: the crowd takes the passers-by on foot,
+/// traffic a car with somebody at the wheel, and core the rest.
+pub(crate) fn heir(person: Option<Role>, seated: bool, driven: Option<Keeper>) -> &'static str {
+    match (person, driven) {
+        (Some(Role::Civilian | Role::Criminal), _) if !seated => "people",
+        (None, Some(Keeper::Nobody | Keeper::Civilian)) => "traffic",
+        _ => "core",
+    }
+}
 
 /// Which game entity stands for which [`NetId`] on this machine, for what it keeps and for puppets alike.
 #[derive(Resource, Default)]
