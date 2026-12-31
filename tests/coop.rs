@@ -17,7 +17,7 @@ use oc_net::{
     seam::{Friends, HeardWord, Numbered, SendWord, Side},
     wire::{MemoryHub, WireSettings},
 };
-use oc_police::wants::PlayerHeld;
+use oc_police::wants::{PlayerHeld, Unseen};
 use oc_theft::wants::Guarded;
 use oc_traffic::plugin::Traffic;
 use opencity_bevy::{
@@ -400,6 +400,10 @@ fn two_whole_games_meet_walk_drive_part_and_meet_again() {
     }
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut g = meet(&assets);
+    // This one is not about the police: no officer who happens by takes anybody off in the middle of it.
+    for city in &mut g {
+        city.app.world_mut().insert_resource(Unseen(true));
+    }
 
     // With a friend in, the pause page opens on both, and the city goes on behind it.
     for who in 0..2 {
@@ -681,6 +685,24 @@ fn of_two_copies_of_a_parked_car_one_stays_and_takes_the_key() {
     assert_ne!(g[1].seat(), Some(ben));
 }
 
+/// How a car is looked after in one game, and by whom: for the message of a failure.
+fn kept(c: &mut City, car: Entity) -> String {
+    let world = c.app.world();
+    let Some(v) = world.get::<Vehicle>(car) else { return "gone".into() };
+    let driver = v.seats[0].map(|d| (d, world.get::<Owner>(d).map(|o| o.0), world.get::<Seated>(d).map(|s| s.seat)));
+    format!(
+        "{:?} at {:?} {:?} drive {:?}, driver {driver:?}, {}",
+        world.get::<Owner>(car).map(|o| o.0),
+        world.get::<Body>(car).map(|b| b.at),
+        world.get::<Motion>(car),
+        world.get::<Pedals>(car).map(|p| p.drive),
+        world.resource::<Traffic>().does(car),
+    )
+}
+
+/// So many frames of what was taken over are kept, for a failure to show.
+const RECALLED: usize = 150;
+
 #[test]
 fn a_parked_car_stays_while_the_friend_stands_by_it() {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
@@ -703,14 +725,27 @@ fn a_parked_car_stays_while_the_friend_stands_by_it() {
     g[0].teleport(away, 0.0);
     let driven = driven_by_the_other(&mut g[1]);
     assert!(!driven.is_empty(), "there is no car of the traffic's for Ben to take over");
+    let mut recalled = std::collections::VecDeque::new();
     for frame in 0..600 {
         run(&mut g, 1.0 / 30.0);
+        if recalled.len() == RECALLED {
+            recalled.pop_front();
+        }
+        recalled.push_back(driven.iter().map(|&e| format!("\n{frame} {e} {}", kept(&mut g[1], e))).collect::<String>());
         // The same one, and no second, on both machines.
         let both = [cars_at(&mut g[0], at), cars_at(&mut g[1], at)];
-        assert_eq!(both, [vec![car], vec![his]], "frame {frame} after Ann left: cars at {at}");
+        assert_eq!(both, [vec![car], vec![his]], "frame {frame} after Ann left: cars at {at}{}", String::from_iter(recalled.clone()));
         // Nobody got out of anything: what Ben takes over comes with its driver.
         let traffic = g[1].app.world().resource::<Traffic>();
         let left: Vec<&Entity> = driven.iter().filter(|&&car| traffic.does(car) == "was left by its driver").collect();
-        assert!(left.is_empty(), "frame {frame}: cars left by their driver: {left:?}");
+        // Of those that were left, the last seconds.
+        assert!(left.is_empty(), "frame {frame}: cars left by their driver: {left:?}{}", {
+            let theirs: Vec<String> = left.iter().map(|e| format!(" {e} ")).collect();
+            recalled
+                .iter()
+                .flat_map(|r| r.lines())
+                .filter(|l| theirs.iter().any(|t| l.contains(t)))
+                .fold(String::new(), |all, l| all + "\n" + l)
+        });
     }
 }
