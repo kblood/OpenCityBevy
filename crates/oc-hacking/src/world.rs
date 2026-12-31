@@ -141,8 +141,8 @@ pub fn land(world: &mut World, target: &Target, act: Act) {
 
 impl World {
     /// Ends a change early, as when a door is locked again.
-
-    pub fn shut(&mut self, target: u32, what: What) {
+    pub fn shut(
+&mut self, target: u32, what: What) {
         self.live.retain(|l| !(l.target == target && l.what == what));
     }
 }
