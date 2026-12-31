@@ -884,33 +884,6 @@ pub(super) fn pick_car(cars: &[(Entity, f32, bool)], reach: Option<Entity>) -> O
     by(true).or_else(|| by(false))
 }
 
-#[cfg(test)]
-mod board_tests {
-    use super::pick_car;
-    use bevy::prelude::Entity;
-
-    /// The bench van is nearer to the player than the harbour one, which the running goal needs: `board` goes for the harbour one.
-    #[test]
-    fn the_car_the_goal_needs_beats_a_nearer_one() {
-        let bench = Entity::from_raw_u32(11).unwrap();
-        let harbour = Entity::from_raw_u32(12).unwrap();
-        let cars = [(bench, 3.0, true), (harbour, 9.0, true)];
-        assert_eq!(pick_car(&cars, Some(harbour)), Some(harbour));
-        assert_eq!(pick_car(&cars, None), Some(bench), "without a goal car, the nearest mission car");
-        assert_eq!(pick_car(&cars, Some(Entity::from_raw_u32(99).unwrap())), Some(bench), "a goal car not of this model is not picked");
-    }
-
-    /// A stranger's van is nearer than the mission's: the mission's is still the one.
-    #[test]
-    fn a_mission_car_beats_a_nearer_stranger() {
-        let stranger = Entity::from_raw_u32(21).unwrap();
-        let lent = Entity::from_raw_u32(22).unwrap();
-        assert_eq!(pick_car(&[(stranger, 1.0, false), (lent, 6.0, true)], None), Some(lent));
-        assert_eq!(pick_car(&[(stranger, 1.0, false)], None), Some(stranger));
-        assert_eq!(pick_car(&[], None), None);
-    }
-}
-
 /// A free place on the pavement some steps from somebody there, with nothing solid between.
 pub(super) fn place_near(w: &World, them: Vec3) -> Option<Vec2> {
     (0..32).find_map(|i| {
@@ -980,4 +953,31 @@ fn before_a_patrol(w: &World, graph: &oc_traffic::graph::Graph) -> Option<(Vec2,
             Some((at, way))
         })
     })
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::pick_car;
+    use bevy::prelude::Entity;
+
+    /// The bench van is nearer to the player than the harbour one, which the running goal needs: `board` goes for the harbour one.
+    #[test]
+    fn the_car_the_goal_needs_beats_a_nearer_one() {
+        let bench = Entity::from_raw_u32(11).unwrap();
+        let harbour = Entity::from_raw_u32(12).unwrap();
+        let cars = [(bench, 3.0, true), (harbour, 9.0, true)];
+        assert_eq!(pick_car(&cars, Some(harbour)), Some(harbour));
+        assert_eq!(pick_car(&cars, None), Some(bench), "without a goal car, the nearest mission car");
+        assert_eq!(pick_car(&cars, Some(Entity::from_raw_u32(99).unwrap())), Some(bench), "a goal car not of this model is not picked");
+    }
+
+    /// A stranger's van is nearer than the mission's: the mission's is still the one.
+    #[test]
+    fn a_mission_car_beats_a_nearer_stranger() {
+        let stranger = Entity::from_raw_u32(21).unwrap();
+        let lent = Entity::from_raw_u32(22).unwrap();
+        assert_eq!(pick_car(&[(stranger, 1.0, false), (lent, 6.0, true)], None), Some(lent));
+        assert_eq!(pick_car(&[(stranger, 1.0, false)], None), Some(stranger));
+        assert_eq!(pick_car(&[], None), None);
+    }
 }
