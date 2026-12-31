@@ -421,6 +421,12 @@ const GIVE_UP: f32 = 30.0;
 /// How near a car may come to the van, and how far ahead in seconds the van looks for one.
 const CLEAR: f32 = 4.5;
 const LOOK: f32 = 2.0;
+/// Crew on foot come when the plot has no van at work and no way in for one, or after this many seconds with no van at all.
+const WALK_IN_AFTER: f64 = 60.0;
+/// How far short of the park the way in is checked: the plot's own ground by the van's stand is not a wall.
+const WALK_IN_STOP: f32 = 1.0;
+/// Half the width of a person on foot, for the way from the gate to the plot.
+const WALKER_HALF: f32 = 0.3;
 /// How near a point counts as reached, in metres.
 const ARRIVED: f32 = 0.05;
 const REACHED: f32 = 0.5;
@@ -486,6 +492,26 @@ fn road_ahead(road: &[(Vec3, Vec3)], at: Vec3, to: Vec3) -> bool {
         let van = Vec2::new(at.x, at.z) + dir * (VAN_SPEED * t).min(len);
         road.iter().any(|(c, v)| (c.y - at.y).abs() < 2.0 && (Vec2::new(c.x, c.z) + Vec2::new(v.x, v.z) * t).distance(van) < CLEAR)
     })
+}
+
+/// Where the crew on foot come from and go back to: a point out of sight, 20 to 40 m from the plot's park, with nothing solid between
+/// it and the park. Without a town there is nothing in the way, and the van's spawn point does for it.
+fn walk_in_point(town: Option<&Town>, view: Option<&View>, plot: &Plot, park: Vec3) -> Option<Vec3> {
+    let Some(town) = town else { return Some(van_spots(plot).1) };
+    for radius in [20.0_f32, 30.0, 40.0] {
+        for k in 0..16 {
+            let a = k as f32 * std::f32::consts::TAU / 16.0;
+            let p = park + Vec3::new(a.cos() * radius, 0.0, a.sin() * radius);
+            let to = Vec3::new(park.x - p.x, 0.0, park.z - p.z);
+            let len = to.length();
+            // The last metre by the park is the plot's own ground, which the crew walk over: the way must be clear up to it.
+            let reach = len - WALK_IN_STOP;
+            if unseen(view, Some(town), p) && town.solids.sweep(Vec3::new(p.x, 1.0, p.z), to / len, reach, WALKER_HALF) >= reach {
+                return Some(p);
+            }
+        }
+    }
+    None
 }
 
 /// The door of a seat, on the ground: the seats on the left have their doors on the left, and the back seats stand further back.
@@ -632,6 +658,7 @@ fn crew(
     mut vans: Query<(Entity, &mut Van, Option<&mut Body>, Option<&Motion>)>,
     mut hands: Query<(Entity, &mut Hand, &Body, &mut Walk, Has<Seated>), Without<Van>>,
     cars: Query<(&Body, &Motion, Option<&Vehicle>), Without<Van>>,
+    mut since: Local<BTreeMap<usize, f64>>,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
     let working = (DAY_START..DAY_END).contains(&clock.hour);
@@ -644,7 +671,10 @@ fn crew(
             wanted.insert(i, scene.workers.len());
         }
     }
-    let on_plot: BTreeSet<usize> = vans.iter().filter(|(_, v, _, _)| !v.leaving).map(|(_, v, _, _)| v.plot).collect();
+    let mut on_plot: BTreeSet<usize> = vans.iter().filter(|(_, v, _, _)| !v.leaving).map(|(_, v, _, _)| v.plot).collect();
+    // A van that a car has hit is still on its plot (and blocks a new one until another day), but it does not do the work.
+    let live_on_plot: BTreeSet<usize> =
+        vans.iter().filter(|(_, v, _, _)| !v.leaving && v.lost.is_none()).map(|(_, v, _, _)| v.plot).collect();
     // Whose crew is not in yet, so that the van waits for them.
     let mut out_of_van: BTreeSet<Entity> = BTreeSet::new();
     let mut have: BTreeSet<(usize, usize)> = BTreeSet::new();
@@ -654,6 +684,12 @@ fn crew(
         aboard.insert(hand.van);
         if hand.stance != Stance::Riding || !seated {
             out_of_van.insert(hand.van);
+        }
+    }
+    // Crew on foot count as on the plot too: a van does not come while they work there.
+    for (_, hand, _, _, _) in hands.iter() {
+        if hand.van == Entity::PLACEHOLDER {
+            on_plot.insert(hand.plot);
         }
     }
     // The vehicles that drive or stand on the road, not the ones parked asleep: where each is, and how it goes.
@@ -738,6 +774,38 @@ fn crew(
         commands.entity(entity).insert(Van { plot: i, park, spawn, leaving: false, left_at: now, lost: None, waited: 0.0 });
     }
 
+    // The crew on foot: where no van is at work on the plot, and it cannot come (no way in) or has waited `WALK_IN_AFTER` seconds,
+    // the crew come on foot from a point out of sight, and go back to it when the work is over. A wreck does not stop them.
+    since.retain(|i, _| wanted.contains_key(i));
+    for (&i, &n) in wanted.iter() {
+        let started = *since.entry(i).or_insert(now);
+        if live_on_plot.contains(&i) {
+            continue;
+        }
+        let plot = &PLOTS[i];
+        let (park, far) = van_spots(plot);
+        if clear_approach(town, plot, park, far).is_some() && now - started < WALK_IN_AFTER {
+            continue;
+        }
+        let Some(gate) = walk_in_point(town, view, plot, park) else { continue };
+        for k in 0..n {
+            if have.contains(&(i, k)) {
+                continue;
+            }
+            let person = commands.spawn_empty().id();
+            make_person.write(MakePerson {
+                entity: person,
+                owner: OWNER,
+                role: Role::Builder,
+                seed: 4_100 + (i as u32) * 8 + k as u32,
+                at: gate,
+                yaw: yaw_of(Vec2::new(park.x - gate.x, park.z - gate.z)),
+            });
+            commands.entity(person).insert(Hand { plot: i, index: k, van: Entity::PLACEHOLDER, stance: Stance::Walking, ask_at: now });
+            have.insert((i, k));
+        }
+    }
+
     // The crew: each one who is wanted and has nobody, comes out of the van; who is not wanted goes back in.
     for (&i, &n) in wanted.iter() {
         let Some((&van, &(at, yaw, parked, _, _))) = here.iter().find(|(_, (_, _, _, p, lost))| *p == i && !*lost) else { continue };
@@ -769,6 +837,31 @@ fn crew(
     // The people on foot, and in the van.
     for (entity, mut hand, body, mut walk, seated) in hands.iter_mut() {
         *walk = Walk::default();
+        if hand.van == Entity::PLACEHOLDER {
+            // Crew on foot: they walk to their spot and work there; when the work is over they walk back out of sight and are gone.
+            let plot = hand.plot;
+            let leaving = !wanted.contains_key(&plot) || wanted.get(&plot).is_some_and(|n| hand.index >= *n);
+            if leaving {
+                let park = van_spots(&PLOTS[plot]).0;
+                let gate = walk_in_point(town, view, &PLOTS[plot], park).unwrap_or(body.at);
+                if walk_to(&mut walk, body.at, gate, WALK_SPEED) < REACHED {
+                    commands.entity(entity).try_despawn();
+                }
+                continue;
+            }
+            let spot = ground(&PLOTS[plot], stages::spot(&PLOTS[plot], hand.index));
+            match hand.stance {
+                Stance::Walking => {
+                    if walk_to(&mut walk, body.at, spot, WALK_SPEED) < REACHED {
+                        hand.stance = Stance::Working;
+                        walk.way = Vec2::ZERO;
+                    }
+                }
+                Stance::Working => {}
+                Stance::Riding | Stance::Boarding => hand.stance = Stance::Walking,
+            }
+            continue;
+        }
         let Some(&(van_at, van_yaw, parked, plot, lost)) = here.get(&hand.van) else {
             commands.entity(entity).try_despawn();
             continue;
@@ -1311,6 +1404,96 @@ mod tests {
         assert_eq!(crew_count(&mut app).0, 1, "the van is on the plot in the morning");
         run_clock(&mut app, 18.5, 0.1, 1200);
         assert_eq!(crew_count(&mut app), (0, 0), "the van and its crew are gone after the work day");
+    }
+
+    fn works_road() -> usize {
+        PLOTS.iter().position(|p| p.id == "works-road").unwrap()
+    }
+
+    /// Owns plot `index` and starts the work on it, as `start_job` does for the cellar.
+    fn start_job_on(app: &mut App, index: usize) {
+        let plot = PLOTS[index];
+        let mut yard = app.world_mut().resource_mut::<Yard>();
+        yard.save.buy(&plot);
+        yard.save.start(&plot, candidate()).expect("the work starts");
+    }
+
+    fn town_in_the_test() -> Option<Town> {
+        real_town()
+    }
+
+    fn walkers(app: &mut App) -> Vec<Hand> {
+        hands_now(app).into_iter().filter(|h| h.van == Entity::PLACEHOLDER).collect()
+    }
+
+    #[test]
+    fn works_road_has_its_crew_on_foot_from_out_of_sight() {
+        let Some(town) = town_in_the_test() else { return };
+        let mut app = world();
+        app.insert_resource(town);
+        start_job_on(&mut app, works_road());
+        run_clock(&mut app, 8.0, 0.1, 400);
+        assert_eq!(crew_count(&mut app).0, 0, "no van can come to works-road");
+        let wanted = app.world().resource::<Yard>().save.scene(&PLOTS[works_road()]).map_or(0, |s| s.workers.len());
+        let on_foot = walkers(&mut app);
+        assert_eq!(on_foot.len(), wanted, "the crew come on foot");
+        assert!(on_foot.iter().all(|h| h.plot == works_road()));
+        run_clock(&mut app, 8.0, 0.1, 300);
+        let working = walkers(&mut app).iter().filter(|h| h.stance == Stance::Working).count();
+        assert_eq!(working, wanted, "they are at work at their spots");
+        run_clock(&mut app, 18.5, 0.1, 1200);
+        assert_eq!(crew_count(&mut app), (0, 0), "they walk back out of sight and are gone by six");
+    }
+
+    #[test]
+    fn the_crew_still_come_when_the_player_stands_at_the_plot_all_morning() {
+        let Some(town) = town_in_the_test() else { return };
+        let mut app = world();
+        app.insert_resource(town);
+        start_job(&mut app);
+        let park = van_spots(&PLOTS[cellar()]).0;
+        // The player stands at the park and looks along the road the van comes in on: no van is made in sight.
+        app.world_mut().insert_resource(View { eye: Vec3::new(park.x, 1.7, park.z), forward: Vec3::Z });
+        run_clock(&mut app, 8.0, 0.1, 900);
+        assert_eq!(crew_count(&mut app).0, 0, "no van is made while the player looks at the road");
+        let wanted = app.world().resource::<Yard>().save.scene(&PLOTS[cellar()]).map_or(0, |s| s.workers.len());
+        assert_eq!(walkers(&mut app).len(), wanted, "after a minute the crew come on foot anyway");
+    }
+
+    #[test]
+    fn on_a_wreck_day_the_crew_stay_on_the_plot_and_no_new_van_comes() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 8.0, 0.1, 400);
+        let van = van_of(&mut app).expect("the van is on the plot");
+        app.world_mut().entity_mut(van).insert(Motion::Free);
+        let wanted = app.world().resource::<Yard>().save.scene(&PLOTS[cellar()]).map_or(0, |s| s.workers.len());
+        // The player stands at the plot, so the wreck and its crew are seen and stay.
+        let park = van_spots(&PLOTS[cellar()]).0;
+        app.world_mut().insert_resource(View { eye: Vec3::new(park.x, 1.7, park.z), forward: Vec3::NEG_Z });
+        run_clock(&mut app, 18.5, 0.1, 200);
+        app.world_mut().resource_mut::<Clock>().day += 1;
+        run_clock(&mut app, 8.0, 0.1, 400);
+        assert_eq!(hands_now(&mut app).len(), wanted, "the crew of the wreck are still there and work on");
+        assert_eq!(crew_count(&mut app).0, 1, "the wreck stays, and no new van comes while it is there");
+    }
+
+    #[test]
+    fn the_van_and_its_crew_are_gone_once_the_house_is_finished() {
+        let mut app = world();
+        start_job(&mut app);
+        let total = stages::plan(&PLOTS[cellar()], &Build::default(), &candidate()).minutes;
+        // The work is put to its last tenth, so that the house is finished in this morning.
+        {
+            let mut yard = app.world_mut().resource_mut::<Yard>();
+            let job = yard.save.plots.get_mut(PLOTS[cellar()].id).and_then(|p| p.job.as_mut()).expect("a job");
+            job.minute = total - total / 10;
+        }
+        run_clock(&mut app, 8.0, 0.1, 400);
+        run_clock(&mut app, 18.5, 0.1, 1200);
+        let job = app.world().resource::<Yard>().save.plots.get(PLOTS[cellar()].id).and_then(|p| p.job.clone());
+        assert!(job.is_none(), "the house is finished");
+        assert_eq!(crew_count(&mut app), (0, 0), "the van and its crew are gone once the house is finished");
     }
 
     #[test]
