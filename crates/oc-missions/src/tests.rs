@@ -163,7 +163,8 @@ impl World {
             What::Survive { .. } | What::Choice { .. } => {}
             What::Talk { with, .. } => {
                 // Whoever is to get into the car again after the talk has got out of it for the talk.
-                let again = |car: &String| self.run.ahead().any(|g| matches!(&g.what, What::Enter { car: c } if c == car));
+                let ahead = &self.run.mission.goals[self.run.goal..];
+                let again = |car: &String| ahead.iter().any(|g| matches!(&g.what, What::Enter { car: c } if c == car));
                 if self.s.driving.as_ref().is_some_and(again) {
                     self.s.driving = None;
                 }
