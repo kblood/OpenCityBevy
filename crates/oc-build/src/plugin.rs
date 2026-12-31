@@ -1300,21 +1300,65 @@ mod tests {
         (spawn, park, spawn.lerp(park, 0.4) + side * aside)
     }
 
+    /// The solid boxes of a house, as the game puts them in its world (`solids.rs` keeps the solid ones only).
+    fn solids_of(plot: &Plot, s: &crate::shape::Shape) -> oc_city::collide::World {
+        let boxes: Vec<oc_city::collide::Obb> = s
+            .parts()
+            .map(|p| block(plot, p))
+            .filter(|b| b.solid)
+            .map(|b| {
+                oc_city::collide::Obb::new(Vec3::from_array(b.centre), Vec3::from_array(b.size), b.yaw, 0.0, oc_city::collide::Kind::Solid)
+            })
+            .collect();
+        oc_city::collide::World::from_boxes(boxes)
+    }
+
+    /// The player walks up the first flight with the game's own steps (see `core::stand_at` and the walk: `slide` at the height
+    /// it can step up to, then `ground` there). The player's sizes are those of `src/player.rs`: radius 0.34, height 1.76, step up 0.35.
+    /// It goes up the whole flight to the first storey, a step at a time; if the treads were not solid it would stay at the ground.
+    #[test]
+    fn the_player_walks_up_the_first_flight_with_the_games_own_steps() {
+        const RADIUS: f32 = 0.34;
+        const HEIGHT: f32 = 1.76;
+        const STEP_UP: f32 = 0.35;
+        let plot = PLOTS[cellar()];
+        let s = crate::shape::shape(&plot, &Build { floors: 1, ..candidate() });
+        let world = solids_of(&plot, &s);
+        let foot = s.place("stairs foot 0").expect("the foot of the first flight");
+        let at = plot.at(foot.u, foot.v);
+        let dir = (plot.at(foot.u, foot.v + 1.0) - at).normalize();
+        let mut p = at;
+        let mut y = world.ground(p, 0.6, 0.1);
+        let (mut walked, mut most_rise) = (0.0f32, 0.0f32);
+        // A frame at 60 a second, walking at 1.95 m/s (the player's run is faster, the walk is this).
+        let dt = 1.0 / 60.0;
+        for _ in 0..1200 {
+            if y >= crate::shape::STOREY - 0.05 {
+                break;
+            }
+            let (q, _) = world.slide(p + dir * (1.95 * dt), RADIUS, y + STEP_UP, y + HEIGHT);
+            let ground = world.ground(q, y + STEP_UP, 0.14);
+            // The height follows the ground smoothly, as in `player.rs`.
+            let next = y + (ground - y) * (1.0 - (-22.0 * dt).exp());
+            let next = if (ground - next).abs() < 0.002 { ground } else { next };
+            most_rise = most_rise.max(next - y);
+            walked += (q - p).length();
+            p = q;
+            y = next;
+        }
+        assert!(y >= crate::shape::STOREY - 0.05, "the walk reaches the first storey, at {y} m after {walked} m");
+        // The foot is 0.4 m into the flight, so the run from there is 3.8 m; the walk reaches the storey before its end.
+        assert!(walked >= 3.0, "the walk goes up the flight ({walked} m)");
+        assert!(most_rise <= crate::shape::CLIMB + 0.05, "no step is higher than the player can climb ({most_rise} m)");
+    }
+
     /// The walk up the first flight is up the solid treads: the game's ground under each tread is the tread's top, so the player
     /// rises a tread at a time (a tread that is not solid was no step at all, and the player walked the flight at ground level).
     #[test]
     fn the_stair_treads_are_the_ground_the_player_climbs() {
         let plot = PLOTS[cellar()];
         let s = crate::shape::shape(&plot, &Build { floors: 1, ..candidate() });
-        let boxes: Vec<oc_city::collide::Obb> = s
-            .parts()
-            .map(|p| block(&plot, p))
-            .filter(|b| b.solid)
-            .map(|b| {
-                oc_city::collide::Obb::new(Vec3::from_array(b.centre), Vec3::from_array(b.size), b.yaw, 0.0, oc_city::collide::Kind::Solid)
-            })
-            .collect();
-        let world = oc_city::collide::World::from_boxes(boxes);
+        let world = solids_of(&plot, &s);
         let treads: Vec<&crate::shape::Part> = s.parts().filter(|p| p.role == crate::shape::Role::Stair).collect();
         assert_eq!(treads.len(), crate::shape::STEPS, "one flight of treads");
         for part in treads {
