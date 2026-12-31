@@ -204,9 +204,9 @@ impl Level {
 
     /// The suspect did something. Nobody knows yet: only [`Level::call`] tells the police.
     pub fn commit(&mut self, offence: Offence, now: f64) -> u32 {
+        let open = self.acts.back().is_some_and(|a| now - a.began < crate::crimes::ONE_ACT && !self.past(a.began, now));
         if let Some(act) = self.acts.back_mut()
-            && now - act.began < crate::crimes::ONE_ACT
-            && !self.past(act.began, now)
+            && open
         {
             if !act.offences.contains(&offence) {
                 act.offences.push(offence);
