@@ -1,0 +1,18 @@
+# Playing together: the guest's half, see coop-door-host.txt, which is started first.
+title off
+guard
+tap backspace
+friend seen 90
+told h-beside 120
+place 83 132.5 180
+wait 2
+say g-look
+told h-tap 60
+shot coop-door-guest-01
+wait 0.3
+shot coop-door-guest-02
+wait 0.6
+shot coop-door-guest-03
+wait 1.5
+shot coop-door-guest-04
+say g-saw
