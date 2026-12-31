@@ -52,6 +52,24 @@ pub fn sign_parts(plot: &Plot, colour: u32, post: u32) -> Vec<Part> {
     ]
 }
 
+/// The colour and height of a hedge along the side of a plot.
+pub const HEDGE_C: u32 = 0x3e6b34;
+pub const HEDGE_HIGH: f32 = 0.9;
+
+/// Hedges just inside each side of a plot that has no stone wall there (`walls` is left, right), from the front to the back.
+/// They are the garden, not the house: they are drawn with the house but not built or priced with it.
+pub fn hedges(plot: &Plot, walls: [bool; 2]) -> Vec<Part> {
+    use crate::shape::Role;
+    let (hw, hd) = (plot.wide / 2.0, plot.deep / 2.0);
+    let sides = [(-hw + 0.1, -hw + 0.5), (hw - 0.5, hw - 0.1)];
+    sides
+        .iter()
+        .zip(walls)
+        .filter(|(_, wall)| !wall)
+        .map(|((a, b), _)| Part { role: Role::Boundary, min: [*a, 0.0, -hd], max: [*b, HEDGE_HIGH, hd], colour: HEDGE_C })
+        .collect()
+}
+
 /// The four strips round a plot's edge that show it is for sale or being built on: 0.3 m wide, just inside the edge.
 pub fn outline(plot: &Plot, colour: u32) -> Vec<Part> {
     use crate::shape::Role;
@@ -60,11 +78,47 @@ pub fn outline(plot: &Plot, colour: u32) -> Vec<Part> {
     vec![strip([-hw, hw], [-hd, -hd + t]), strip([-hw, hw], [hd - t, hd]), strip([-hw, -hw + t], [-hd, hd]), strip([hw - t, hw], [-hd, hd])]
 }
 
+/// The edge of a bought plot with nothing built on it yet: a low post at each corner, and a string along each side between
+/// the posts at knee height. The posts block the way; the string does not, so a person can still step over it.
+pub fn edge(plot: &Plot, rail: u32, post: u32) -> Vec<Part> {
+    use crate::shape::Role;
+    let (hw, hd, t) = (plot.wide / 2.0, plot.deep / 2.0, 0.12);
+    let corner = |u: f32, v: f32| Part {
+        role: Role::Wall,
+        min: [u - t / 2.0, 0.0, v - t / 2.0],
+        max: [u + t / 2.0, 1.0, v + t / 2.0],
+        colour: post,
+    };
+    let string = |u: [f32; 2], v: [f32; 2]| Part { role: Role::Trim, min: [u[0], 0.5, v[0]], max: [u[1], 0.53, v[1]], colour: rail };
+    let mut parts: Vec<Part> = [(-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd)].iter().map(|&(u, v)| corner(u, v)).collect();
+    parts.push(string([-hw, hw], [-hd, -hd]));
+    parts.push(string([-hw, hw], [hd, hd]));
+    parts.push(string([-hw, -hw], [-hd, hd]));
+    parts.push(string([hw, hw], [-hd, hd]));
+    parts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::plots::PLOTS;
     use crate::shape::Role;
+
+    /// An empty plot's edge is four posts at its corners and a string along each side, all inside the plot.
+    #[test]
+    fn the_edge_of_a_bought_plot_is_posts_and_string_at_its_frame() {
+        for p in PLOTS.iter() {
+            let parts = edge(p, 1, 2);
+            assert_eq!(parts.len(), 8, "{}", p.id);
+            let posts = parts.iter().filter(|q| q.role == Role::Wall).count();
+            assert_eq!(posts, 4, "{}: four posts", p.id);
+            for part in parts.iter().filter(|q| q.role == Role::Wall) {
+                let b = placed(p, part);
+                let [x0, z0, x1, z1] = p.rect();
+                assert!(corners(&b).iter().all(|c| c[0] > x0 - 0.2 && c[0] < x1 + 0.2 && c[1] > z0 - 0.2 && c[1] < z1 + 0.2), "{}", p.id);
+            }
+        }
+    }
 
     /// Every plot's frame corners, as the plot's `at` puts them in the world.
     fn frame_corners(p: &Plot) -> Vec<[f32; 2]> {

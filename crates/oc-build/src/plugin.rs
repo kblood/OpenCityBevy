@@ -29,6 +29,10 @@ const RANK: u8 = 4;
 const REACH: f32 = 4.0;
 const LEAVES: f32 = 8.0;
 const SIGN_COLOUR: u32 = 0xd9b13c;
+/// The sign of a plot that is bought: green, since a board cannot say SOLD.
+const OWNED_SIGN_COLOUR: u32 = 0x3f8f4a;
+/// The string round a bought plot that has nothing built on it yet.
+const EDGE_RAIL_COLOUR: u32 = 0xf2e7a0;
 const POST_COLOUR: u32 = 0x33383c;
 const OUTLINE_COLOUR: u32 = 0xf2e7a0;
 /// Work-minutes done for each second of game time while the crew is on the plot. A guess to tune.
@@ -102,6 +106,8 @@ pub struct Yard {
     pub open: Option<Open>,
     /// Whether every sign has been sent to the boxes.
     pub signs: bool,
+    /// The plots whose sign was last sent as bought.
+    pub sold: BTreeSet<usize>,
     /// What was last sent for each plot, so that a box is sent again only when it changes.
     pub drawn: BTreeMap<usize, Vec<Part>>,
     /// The plot whose outline is drawn, while its menu is on the build page.
@@ -151,11 +157,20 @@ pub fn block(plot: &Plot, part: &Part) -> wants::Block {
 
 /// Sends the signs once, with the boxes of the plots that have them.
 fn signs(mut yard: ResMut<Yard>, mut out: MessageWriter<wants::Blocks>) {
-    if std::mem::replace(&mut yard.signs, true) {
-        return;
-    }
-    for p in PLOTS.iter() {
-        let blocks = frame::sign_parts(p, SIGN_COLOUR, POST_COLOUR).iter().map(|part| block(p, part)).collect();
+    // Every sign once at the start, then again only for a plot whose sign changes from for sale to bought.
+    let first = !std::mem::replace(&mut yard.signs, true);
+    for (i, p) in PLOTS.iter().enumerate() {
+        let owned = yard.save.owned(p);
+        if !first && yard.sold.contains(&i) == owned {
+            continue;
+        }
+        if owned {
+            yard.sold.insert(i);
+        } else {
+            yard.sold.remove(&i);
+        }
+        let colour = if owned { OWNED_SIGN_COLOUR } else { SIGN_COLOUR };
+        let blocks = frame::sign_parts(p, colour, POST_COLOUR).iter().map(|part| block(p, part)).collect();
         out.write(wants::Blocks { key: format!("build/sign/{}", p.id), blocks });
     }
 }
@@ -301,12 +316,26 @@ fn close(yard: &mut Yard, menu: &mut Menu, pressed: &mut Pressed) {
 /// What stands on a plot now: the build, or the part of the work that is up at this minute. The van is left out, since it is
 /// a crew member, not part of the house.
 pub fn standing(save: &Save, plot: &Plot) -> Vec<Part> {
+    let build = save.build(plot);
+    let mut parts = standing_house(save, plot);
+    if build.shell.is_some() {
+        parts.extend(frame::hedges(plot, [build.walls.left, build.walls.right]));
+    }
+    parts
+}
+
+/// What stands on a plot: the scene while the work is on, else the build as it is.
+fn standing_house(save: &Save, plot: &Plot) -> Vec<Part> {
     match save.scene(plot) {
         Some(scene) => {
             let van = stages::van(plot);
             scene.standing.into_iter().map(|p| p.part).chain(scene.machines.into_iter().filter(|m| *m != van)).collect()
         }
-        None => shape::shape(plot, &save.build(plot)).parts().cloned().collect(),
+        None => {
+            let parts: Vec<Part> = shape::shape(plot, &save.build(plot)).parts().cloned().collect();
+            // A bought plot with nothing on it yet shows its edge.
+            if parts.is_empty() && save.owned(plot) { frame::edge(plot, EDGE_RAIL_COLOUR, POST_COLOUR) } else { parts }
+        }
     }
 }
 

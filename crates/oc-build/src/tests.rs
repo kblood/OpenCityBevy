@@ -189,7 +189,8 @@ fn the_front_of_the_house_faces_the_road() {
         let s = shape(&p, &roofed(Shell::S));
         let door = s.place("front door").unwrap();
         assert!(door.v < -p.deep / 2.0 + crate::plots::SETBACK, "{}", p.id);
-        for part in s.parts().filter(|x| x.role != Role::Roof) {
+        // The step and the path are the garden in front of the house, on the ground; only the raised parts must stay behind the setback.
+        for part in s.parts().filter(|x| x.role != Role::Roof && x.max[1] > 0.15) {
             assert!(part.min[2] >= -p.deep / 2.0 + crate::plots::SETBACK - 0.05 - 1e-3, "{} has a house box in the front band", p.id);
         }
     }

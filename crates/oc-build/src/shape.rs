@@ -422,16 +422,18 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         side_window(out, tag, c, y0, hw, 1.0);
         // Partitions: the hall's two sides with a door each into the front rooms, and the back wall of the front rooms with its door.
         // Interior doors stand open, leaves flat against the partition on the room side; the front door stays shut.
-        wall_along_v(out, tag, [-hall - WALL, -hall], [iv0, fz], y, &[room_gap], WALL_C, false);
+        wall_along_v(out, tag, [-hall - WALL, -hall], [iv0, fz], y, &[room_gap], tones(Room::Left).0, false);
         open_leaf_v(out, tag, [-hall, -hall + 0.06], [iv0, fz], room_gap, y0);
-        wall_along_v(out, tag, [hall, hall + WALL], [iv0, fz], y, &[room_gap], WALL_C, false);
+        wall_along_v(out, tag, [hall, hall + WALL], [iv0, fz], y, &[room_gap], tones(Room::Right).0, false);
         open_leaf_v(out, tag, [hall - 0.06, hall], [iv0, fz], room_gap, y0);
-        wall_along_u(out, tag, [fz, fz + WALL], [-hw, hw], y, &[front_gap], WALL_C, false);
+        wall_along_u(out, tag, [fz, fz + WALL], [-hw, hw], y, &[front_gap], tones(Room::Back).0, false);
         // The back-room face: on the hall side the leaf would run into the end of the hall partitions.
         open_leaf_u(out, tag, [fz + WALL, fz + WALL + 0.06], [-hw + WALL, hw - WALL], front_gap, y0);
         // The slab under the storey, with the holes for the stairs that come up through it.
         if s == 0 {
-            push(out, Tag::Ground, Part::new(Role::Slab, [iu0, iu1], [-SLAB, 0.0], [iv0, iv1], FLOOR_C));
+            for (room, r) in by_room(&[[iu0, iu1, iv0, iv1]], [iu0, iu1], [iv0, iv1], hall, fz) {
+                push(out, Tag::Ground, Part::new(Role::Slab, [r[0], r[1]], [-SLAB, 0.0], [r[2], r[3]], tones(room).1));
+            }
         } else {
             let hole = if s == 1 {
                 Some(stair_footprint(iu0, iu1, b0, 0))
@@ -444,12 +446,16 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
             if let Some(h) = hole {
                 rects = minus([iu0, iu1, iv0, iv1], h);
             }
-            for r in rects {
-                push(out, tag, Part::new(Role::Slab, [r[0], r[1]], [y0 - SLAB, y0], [r[2], r[3]], FLOOR_C));
+            for (room, r) in by_room(&rects, [iu0, iu1], [iv0, iv1], hall, fz) {
+                push(out, tag, Part::new(Role::Slab, [r[0], r[1]], [y0 - SLAB, y0], [r[2], r[3]], tones(room).1));
             }
         }
         // The roof of the top storey is the slab above it, added below with the roof.
     }
+    // The front step, a path to it from the pavement, and a letter box by the door.
+    push(out, Tag::Ground, Part::new(Role::Slab, [-0.7, 0.7], [0.0, 0.15], [vf - 0.8, vf], STONE_C));
+    push(out, Tag::Ground, Part::new(Role::Trim, [-0.45, 0.45], [0.0, 0.03], [-plot.deep / 2.0, vf - 0.8], STONE_C));
+    push(out, Tag::Ground, Part::new(Role::Trim, [0.25, 0.45], [1.0, 1.1], [vf - 0.05, vf + 0.02], BRASS_C));
     // Stairs: the first flight rises from the ground floor in the back room's left corner; the second in the right corner from the first storey.
     if build.floors >= 1 {
         let f = stair_footprint(iu0, iu1, b0, 0);
@@ -501,6 +507,7 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
         storeys: storeys as usize,
         top,
         stairs: [stair_footprint(iu0, iu1, b0, 0), stair_footprint(iu0, iu1, b0, 1)],
+        fz,
     };
     trim(out, &frame);
     // Places, and the fittings on the ground floor.
@@ -556,6 +563,52 @@ struct Frame {
     top: f32,
     /// The footprints of the first and of the second flight of stairs.
     stairs: [[f32; 4]; 2],
+    /// The back of the front rooms, where the back room starts.
+    fz: f32,
+}
+
+/// The rooms of a house that have a tone of their own: the hall keeps the plain walls, and each other room has its own walls, floor and ceiling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Room {
+    Hall,
+    Left,
+    Right,
+    Back,
+}
+
+/// The wall, floor and ceiling colours of a room.
+fn tones(room: Room) -> (u32, u32, u32) {
+    match room {
+        Room::Hall => (WALL_C, WOOD_C, CEIL_C),
+        Room::Left => (0xd6e2d8, 0xb8b2a6, 0xf2f5f0),
+        Room::Right => (0xf0e2c6, 0x9c7a52, 0xf6efe0),
+        Room::Back => (0xd3dbea, 0x7f7a8c, 0xeef0f7),
+    }
+}
+
+/// The inside of a house split by room, as `[u0, u1, v0, v1]` rectangles that cover it without overlap. A partition belongs to the
+/// room on its side, and the back wall of the front rooms to the back room.
+fn room_areas(iu: [f32; 2], iv: [f32; 2], hall: f32, fz: f32) -> [(Room, [f32; 4]); 4] {
+    [
+        (Room::Left, [iu[0], -hall, iv[0], fz]),
+        (Room::Hall, [-hall, hall, iv[0], fz]),
+        (Room::Right, [hall, iu[1], iv[0], fz]),
+        (Room::Back, [iu[0], iu[1], fz, iv[1]]),
+    ]
+}
+
+/// The pieces of some rectangles, each with the room it lies in.
+fn by_room(rects: &[[f32; 4]], iu: [f32; 2], iv: [f32; 2], hall: f32, fz: f32) -> Vec<(Room, [f32; 4])> {
+    let mut out = Vec::new();
+    for r in rects {
+        for (room, c) in room_areas(iu, iv, hall, fz) {
+            let x = [r[0].max(c[0]), r[1].min(c[1]), r[2].max(c[2]), r[3].min(c[3])];
+            if x[0] < x[1] && x[2] < x[3] {
+                out.push((room, x));
+            }
+        }
+    }
+    out
 }
 
 /// What makes a house look built: a stone plinth, a fascia round the roof, a lamp and panels on the front door, plaster ceilings, skirting
@@ -607,8 +660,8 @@ fn trim(out: &mut Vec<Piece>, f: &Frame) {
         if let Some(h) = hole {
             rects = minus([iu0, iu1, iv0, iv1], h);
         }
-        for r in rects {
-            push(out, tag, Part::new(Role::Trim, [r[0], r[1]], [y0 + HIGH - 0.05, y0 + HIGH], [r[2], r[3]], CEIL_C));
+        for (room, r) in by_room(&rects, f.iu, f.iv, f.hall, f.fz) {
+            push(out, tag, Part::new(Role::Trim, [r[0], r[1]], [y0 + HIGH - 0.05, y0 + HIGH], [r[2], r[3]], tones(room).2));
         }
         let skirt = |u: [f32; 2], v: [f32; 2]| Part::new(Role::Trim, u, [y0, y0 + 0.12], v, WOOD_C);
         push(out, tag, skirt([iu0, iu0 + 0.02], [iv0, iv1]));
@@ -1001,4 +1054,34 @@ pub fn walk(plot: &Plot, shape: &Shape, from: [f32; 2]) -> Walk {
 /// Whether a box covers a point of the plot's frame, within the slack. Used to place people on the ground.
 pub fn covered(shape: &Shape, u: f32, v: f32, slack: f32) -> bool {
     shape.parts().any(|p| p.role.blocks() && p.covers(u, v, slack))
+}
+
+#[cfg(test)]
+mod room_tone_tests {
+    use super::*;
+
+    /// The rooms of a house cover its inside exactly: their areas add up to the inside, and no two overlap.
+    #[test]
+    fn the_rooms_cover_the_inside_without_overlap() {
+        let (iu, iv, hall, fz) = ([-6.0, 6.0], [2.0, 14.0], HALL / 2.0, 2.0 + FRONT_ZONE);
+        let areas = room_areas(iu, iv, hall, fz);
+        let total: f32 = areas.iter().map(|(_, r)| (r[1] - r[0]) * (r[3] - r[2])).sum();
+        assert!((total - 12.0 * 12.0).abs() < 1e-3, "the rooms add up to {total}");
+        for (i, (_, a)) in areas.iter().enumerate() {
+            for (_, b) in areas.iter().skip(i + 1) {
+                let overlap = a[0].max(b[0]) < a[1].min(b[1]) && a[2].max(b[2]) < a[3].min(b[3]);
+                assert!(!overlap, "{a:?} overlaps {b:?}");
+            }
+        }
+    }
+
+    /// A floor cut by the rooms keeps all of its area, each piece in one room.
+    #[test]
+    fn a_floor_split_by_room_keeps_its_area() {
+        let (iu, iv, hall, fz) = ([-6.0, 6.0], [2.0, 14.0], HALL / 2.0, 2.0 + FRONT_ZONE);
+        let pieces = by_room(&[[iu[0], iu[1], iv[0], iv[1]]], iu, iv, hall, fz);
+        let total: f32 = pieces.iter().map(|(_, r)| (r[1] - r[0]) * (r[3] - r[2])).sum();
+        assert!((total - 144.0).abs() < 1e-3, "the pieces add up to {total}");
+        assert_eq!(pieces.len(), 4, "one piece for each room");
+    }
 }
