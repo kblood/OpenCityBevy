@@ -113,7 +113,7 @@ pub fn dress_of(season: Season) -> Dress {
         Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0 },
         Season::Summer => PLAIN,
         Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.45, 1.12, 0.55, 1.0], bare: 0.0 },
-        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.25, 1.15, 0.95, 0.7], bare: 0.8 },
+        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.9, 1.05, 0.6, 0.9], bare: 0.8 },
     }
 }
 
@@ -306,5 +306,6 @@ mod tests {
         assert!(winter.leaves[3] > 0.0, "some tint");
         assert!(winter.leaves[0] / winter.leaves[1] < 1.8, "grey-brown, not salmon: red over green by less than 1.8");
         assert!(winter.bare > 0.0, "some of the crown falls away");
+        assert!(winter.grass[0] > winter.grass[2] * 2.0, "winter grass goes dry tan, not green");
     }
 }

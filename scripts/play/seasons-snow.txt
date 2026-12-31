@@ -1,0 +1,12 @@
+# Snow lying on the crowns of a winter street, High, at noon. Run with OPENCITY_EARLY=1 OPENCITY_SEASON=Winter.
+title off
+tap backspace 3
+guard
+size 2
+quality 2
+place 250 256 270
+hour 12
+weather snow
+wait 3
+shot high-snow-crowns
+state
