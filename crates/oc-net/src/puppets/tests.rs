@@ -139,7 +139,8 @@ fn shown() -> ShownPerson {
         dead: false,
         player: None,
         wears: None,
-        diver: None, lead: None,
+        diver: None,
+        lead: None,
     }
 }
 fn car() -> ShownVehicle {
