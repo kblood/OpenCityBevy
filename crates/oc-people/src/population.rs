@@ -87,6 +87,8 @@ pub struct Birth {
 pub struct Population {
     /// How many are about where and when it is fullest: one of [`LEVELS`].
     pub full: f32,
+    /// Where the other players are, when friends play together. Alone none.
+    pub friends: Vec<Vec3>,
     luck: Luck,
     next: f64,
     /// Fill the street at once until then.
@@ -104,6 +106,7 @@ impl Population {
     pub fn new(seed: u64) -> Population {
         Population {
             full: FULL,
+            friends: Vec::new(),
             luck: Luck(seed),
             next: 0.0,
             fill: 0.0,
@@ -136,7 +139,9 @@ impl Population {
         let want = (usual * self.full / FULL).round() as usize;
         self.leave(crowd, s, eye, want);
 
-        let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
+        // Who was left beside a friend far from here does not fill this street.
+        let here = |m: &Mind| self.friends.is_empty() || m.at.distance(centre) <= GONE;
+        let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead() && here(m)).count();
         let (walkers, robbers) = (alive(false), alive(true));
         let short = want.saturating_sub(walkers).min(if filling { 14 } else { 4 });
         let rogue = robbers < criminals(s.hour, usual.round() as usize);
@@ -152,7 +157,14 @@ impl Population {
 
     fn leave(&mut self, crowd: &mut Crowd, s: &Scene, eye: &Eye, want: usize) {
         let mut gone: Vec<Id> = Vec::new();
-        let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y);
+        // A friend has no camera here: they see whoever is near them with nothing in between.
+        let friends = &self.friends;
+        let watched = |m: &Mind| {
+            let head = Vec3::new(m.at.x, m.y + 1.4, m.at.y);
+            let near = |f: &&Vec3| Vec2::new(f.x, f.z).distance(m.at) < GONE;
+            friends.iter().filter(near).any(|f| s.solids.is_clear(*f + Vec3::Y * 1.6, head, |_| false))
+        };
+        let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y) && !watched(m);
         let mut dead: Vec<(f64, Id)> = crowd.minds.iter().filter(|m| m.dead()).map(|m| (m.since, m.id)).collect();
         dead.sort_by(|a, b| a.0.total_cmp(&b.0));
         let old = dead.len().saturating_sub(BODIES);
@@ -161,14 +173,22 @@ impl Population {
             gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
         }
         // Two at a time: nobody should turn round and find the street empty.
-        let mut surplus = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).count().saturating_sub(want + want / 10).min(2);
-        for m in crowd.minds.iter().filter(|m| !m.dead()) {
+        let here = |m: &Mind| friends.is_empty() || m.at.distance(s.player.at) <= GONE;
+        let counted = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal && here(m)).count();
+        let mut surplus = counted.saturating_sub(want + want / 10).min(2);
+        let mut walking: Vec<&Mind> = crowd.minds.iter().filter(|m| !m.dead()).collect();
+        if !friends.is_empty() {
+            // The farthest from everybody goes first.
+            let away = |m: &Mind| friends.iter().fold(m.at.distance(s.player.at), |d, f| d.min(Vec2::new(f.x, f.z).distance(m.at)));
+            walking.sort_by(|a, b| away(b).total_cmp(&away(a)));
+        }
+        for m in walking {
             let distance = m.at.distance(s.player.at);
             let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down)
                 || matches!(m.doing, Doing::Breaks(_) | Doing::GetsIn(_));
             let too_many = surplus > 0 && !m.criminal && m.plays.is_none() && distance > 40.0;
             let go = if pinned { distance > GONE * 1.6 } else { distance > GONE || m.stuck >= 8 || too_many };
-            if go && (distance > GONE * 1.3 || hidden(m)) {
+            if go && !watched(m) && (distance > GONE * 1.3 || hidden(m)) {
                 gone.push(m.id);
                 surplus = surplus.saturating_sub(1);
             }

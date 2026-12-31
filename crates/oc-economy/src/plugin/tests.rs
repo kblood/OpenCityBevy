@@ -1561,3 +1561,20 @@ fn a_parked_car_is_not_taken_from_under_a_friend() {
     g.run(5.0);
     assert!(before.is_disjoint(&list(&mut g)));
 }
+
+#[test]
+fn a_car_on_the_lot_is_not_taken_from_under_a_friend() {
+    let stand = dealer::stand(1).0;
+    let mut g = Game::new("lot-friend", stand + Vec2::new(-1.6, 0.0));
+    g.run(0.5);
+    let car = on_stand(&mut g, 1);
+    let friend = Vec3::new(stand.x, 0.0, stand.y);
+    g.app.insert_resource(Turf { me: friend + Vec3::X * 1000.0, others: vec![(friend, 0.0)] });
+    g.walk_to(stand + Vec2::new(1000.0, 0.0));
+    g.run(2.0);
+    assert!(g.app.world().get_entity(car).is_ok(), "the car went with a friend beside it");
+    // The friend leaves too.
+    g.app.world_mut().remove_resource::<Turf>();
+    g.run(1.0);
+    assert!(g.app.world().get_entity(car).is_err());
+}

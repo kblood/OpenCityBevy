@@ -19,6 +19,7 @@ pub(super) struct Was {
     dead: bool,
     role: Role,
     seen: bool,
+    owner: &'static str,
 }
 
 type Watched = (Entity, &'static Person, &'static Body, &'static Act, Has<Seated>, Has<Dead>, &'static Owner);
@@ -65,7 +66,7 @@ pub(super) fn watch(
         if body.at.distance_squared(view.eye) > SEEN * SEEN * 1.7 {
             continue;
         }
-        let here = Was { at: body.at, act: *act, seated, dead, role: person.role, seen: sees(body.at) };
+        let here = Was { at: body.at, act: *act, seated, dead, role: person.role, seen: sees(body.at), owner: owner.0 };
         now.insert(who, here);
         let name = format!("{:?} of {}", person.role, owner.0);
         match known.get(&who) {
@@ -92,7 +93,7 @@ pub(super) fn watch(
                 let state = if was.dead { "dead" } else { "alive" };
                 tell(
                     format!("{:?} went {state}", was.role),
-                    format!("{:?}: gone at once at {:.1}, {:?}, {state}", was.role, was.at, was.act),
+                    format!("{:?} of {}: gone at once at {:.1}, {:?}, {state}", was.role, was.owner, was.at, was.act),
                 );
             }
         }
@@ -106,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_step_is_no_hop_and_out_of_the_seat_at_once_is_one() {
-        let was = |seated| Was { at: Vec3::ZERO, act: Act::Sit, seated, dead: false, role: Role::Officer, seen: true };
+        let was = |seated| Was { at: Vec3::ZERO, act: Act::Sit, seated, dead: false, role: Role::Officer, seen: true, owner: "" };
         let dt = 1.0 / 60.0;
         assert!(hop(&was(false), Vec3::X * 0.12, false, 7.0, dt).is_none(), "running");
         assert!(hop(&was(true), Vec3::X * 0.9, true, 50.0, dt).is_none(), "in a car");

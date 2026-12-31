@@ -93,7 +93,7 @@ pub(super) fn park(
     for (entity, p, body) in &parked {
         let away = body.filter(|(_, v, o)| o.0 == OWNER && v.seats.iter().all(Option::is_none)).map(|(b, ..)| flat(b.at));
         // A friend keeps a street as full as I do: their machine makes no car where mine stands.
-        let friend = |at: Vec2| turf.as_ref().is_some_and(|t| t.others.iter().any(|o| flat(o.0).distance(at) <= NEAR + HYSTERESIS));
+        let friend = |at: Vec2| Turf::friend_within(turf.as_deref(), at, NEAR + HYSTERESIS);
         let far = away.is_some_and(|at| at.distance(me) > NEAR + HYSTERESIS && !friend(at));
         // The quality was lowered.
         let spare = !far

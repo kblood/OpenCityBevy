@@ -67,6 +67,8 @@ impl MemoryHub {
 #[derive(Resource, Clone)]
 pub struct WireSettings {
     pub protocol: u32,
+    /// The version of the game, as a player knows it: for the sentence that turns away another one.
+    pub game: String,
     pub conditioner: Option<Conditioner>,
     pub memory: Option<MemoryHub>,
     /// So many seconds a guest goes on trying before giving up: a host may be slow to open, on a slow disk.
@@ -75,7 +77,7 @@ pub struct WireSettings {
 
 impl Default for WireSettings {
     fn default() -> Self {
-        Self { protocol: PROTOCOL, conditioner: None, memory: None, trying: 180.0 }
+        Self { protocol: PROTOCOL, game: String::new(), conditioner: None, memory: None, trying: 180.0 }
     }
 }
 

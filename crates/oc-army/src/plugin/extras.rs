@@ -172,7 +172,7 @@ pub fn depot(
         if (points.all(hidden) || off > 250.0) && Turf::fills_flat(turf.as_deref(), p.depot.middle()) {
             stock(&mut commands, &mut out, p, now);
         }
-    } else if p.stocked && off > depot::NEAR.1 {
+    } else if p.stocked && off > depot::NEAR.1 && !Turf::friend_within(turf.as_deref(), p.depot.middle(), depot::NEAR.1) {
         p.stocked = false;
         parked.iter().filter(|c| c.4.0 == ARMY).for_each(|c| commands.entity(c.0).try_despawn());
         guards.iter().filter(|g| g.2.guard.is_some()).for_each(|g| commands.entity(g.0).try_despawn());

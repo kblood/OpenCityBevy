@@ -699,3 +699,18 @@ fn the_depot_raises_the_stars_and_a_stolen_vehicle_makes_it_five() {
     g.run(0.3);
     assert_eq!((g.all::<Parked>().len(), g.all::<Trooper>().len()), (0, 0), "gone when nobody is near");
 }
+
+#[test]
+fn soldiers_who_drive_home_stay_as_long_as_a_friend_is_near() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    g.run(75.0);
+    let rides = g.all::<Ride>().len();
+    assert!(rides >= 2);
+    // Somebody is near wherever it is: a friend every 200 m. Set now, so that it has no say in who was made here.
+    let others = (-15..=15).flat_map(|x| (-15..=15).map(move |z| (Vec3::new(x as f32 * 200.0, 0.0, z as f32 * 200.0), 0.0))).collect();
+    g.app.insert_resource(oc_contract::Turf { me: STREET, others });
+    g.wanted(4, false);
+    g.run(110.0);
+    assert!(g.all::<Ride>().len() >= rides, "one went from before the friend");
+}

@@ -104,7 +104,9 @@ pub fn dispatch(
     let Some(mark) = p.mark.clone() else { return };
     let here = flat(mark.at);
     let (eye, forward) = view.map_or((mark.at, Vec3::Z), |v| (v.eye, v.forward));
-    let unseen = |at: Vec2, far: f32| at.distance(here) > far && !force::in_picture(eye, forward, at, 240.0);
+    // A friend as near as the picture reaches may be looking, whatever this camera does.
+    let friend = |at: Vec2, far: f32| Turf::friend_within(turf.as_deref(), at, far.max(240.0));
+    let unseen = |at: Vec2, far: f32| at.distance(here) > far && !force::in_picture(eye, forward, at, 240.0) && !friend(at, far);
     let stars = p.level.stars();
     let (mut live, mut patrols) = (0u32, 0);
     let mut lend: Option<(f32, Entity)> = None;

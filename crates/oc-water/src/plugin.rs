@@ -316,7 +316,7 @@ fn keep_boats(
     mut commands: Commands,
     (clock, sea, yard): (Res<Clock>, Res<Sea>, Res<Yard>),
     mut bay: ResMut<Bay>,
-    player: Query<&Body, With<Player>>,
+    (player, turf): (Query<&Body, With<Player>>, Option<Res<Turf>>),
     others: Query<Has<Dead>, (With<Person>, Without<Player>)>,
     mut boats: Query<(Entity, &mut Craft, &Vehicle, &Owner, Has<Spared>)>,
     mut make: MessageWriter<MakePerson>,
@@ -351,7 +351,7 @@ fn keep_boats(
             _ => true,
         };
         let kept = craft.home.is_some() || craft.course.is_some() || craft.yours || lately;
-        if !theirs && empty && (craft.down > 12.0 || !kept && far(at)) {
+        if !theirs && empty && (craft.down > 12.0 || !kept && far(at) && !Turf::friend_within(turf.as_deref(), at, UNSEEN)) {
             commands.entity(entity).try_despawn();
             for who in vehicle.seats.iter().flatten() {
                 commands.entity(*who).try_despawn();

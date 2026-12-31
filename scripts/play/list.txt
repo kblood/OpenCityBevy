@@ -383,4 +383,6 @@ play/slack-water.txt 480
 play/save-far.txt 120
 play/feel.txt 300
 play/films-seek.txt 300
+play/people-ambrose.txt 780
+play/people-agatha.txt 780
 play/laundry-bag.txt 420

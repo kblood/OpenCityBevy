@@ -94,7 +94,9 @@ pub fn dispatch(
     let now = clock.seconds;
     let Some(here) = r.player().map(|p| p.at) else { return };
     let (eye, forward) = view.map_or((here, Vec3::Z), |v| (v.eye, v.forward));
-    let unseen = |at: Vec2, far: f32| at.distance(flat(here)) > far && !roads::in_picture(eye, forward, at, 240.0);
+    // A friend as near as the picture reaches may be looking, whatever this camera does.
+    let friend = |at: Vec2, far: f32| Turf::friend_within(turf.as_deref(), at, far.max(240.0));
+    let unseen = |at: Vec2, far: f32| at.distance(flat(here)) > far && !roads::in_picture(eye, forward, at, 240.0) && !friend(at, far);
     // Who is about, and whether they only drive home: those hold nobody up.
     let mut about: Vec<(Need, bool)> = vec![];
     r.out = 0;

@@ -836,10 +836,10 @@ impl Told {
     /// Up to a car, a boat or an aircraft, over land or through the water, and in by the key the prompt names.
     fn board(&self, play: &mut Play, w: &World, hands: &mut Hands, model: &str, most: f32) -> Option<bool> {
         let near = |c: &&Wagon| c.vehicle.model == model && c.vehicle.shape > 0.05;
-        // That of the mission before a stranger's of the same model.
-        let far = |c: &&Wagon| c.at.distance(w.me.at) + if c.told { 0.0 } else { 100.0 };
-        let car = w.cars.iter().filter(near).min_by(|a, b| far(a).total_cmp(&far(b)));
-        let Some(car) = car else { return (play.t > most).then_some(false) };
+        // The mission's own first, then the nearest; the car the running goal needs beats both.
+        let cars: Vec<(Entity, f32, bool)> = w.cars.iter().filter(near).map(|c| (c.id, c.at.distance(w.me.at), c.told)).collect();
+        let Some(id) = pick_car(&cars, w.game.reach) else { return (play.t > most).then_some(false) };
+        let car = w.cars.iter().find(|c| c.id == id)?;
         if let Some(seat) = w.me.seated {
             if seat.car != car.id {
                 play.leave(w, hands);
@@ -872,6 +872,16 @@ impl Told {
         }
         (play.t > most).then_some(false)
     }
+}
+
+/// Which car `board` goes for: the one the running goal needs when it is of this model; else the nearest of the mission's own, or,
+/// with none of those, the nearest of all. Each entry is the car, its distance to the player, and whether a mission put it there.
+pub(super) fn pick_car(cars: &[(Entity, f32, bool)], reach: Option<Entity>) -> Option<Entity> {
+    if let Some(id) = reach.filter(|id| cars.iter().any(|c| c.0 == *id)) {
+        return Some(id);
+    }
+    let by = |told: bool| cars.iter().filter(move |c| c.2 == told).min_by(|a, b| a.1.total_cmp(&b.1)).map(|c| c.0);
+    by(true).or_else(|| by(false))
 }
 
 /// A free place on the pavement some steps from somebody there, with nothing solid between.
@@ -943,4 +953,31 @@ fn before_a_patrol(w: &World, graph: &oc_traffic::graph::Graph) -> Option<(Vec2,
             Some((at, way))
         })
     })
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::pick_car;
+    use bevy::prelude::Entity;
+
+    /// The bench van is nearer to the player than the harbour one, which the running goal needs: `board` goes for the harbour one.
+    #[test]
+    fn the_car_the_goal_needs_beats_a_nearer_one() {
+        let bench = Entity::from_raw_u32(11).unwrap();
+        let harbour = Entity::from_raw_u32(12).unwrap();
+        let cars = [(bench, 3.0, true), (harbour, 9.0, true)];
+        assert_eq!(pick_car(&cars, Some(harbour)), Some(harbour));
+        assert_eq!(pick_car(&cars, None), Some(bench), "without a goal car, the nearest mission car");
+        assert_eq!(pick_car(&cars, Some(Entity::from_raw_u32(99).unwrap())), Some(bench), "a goal car not of this model is not picked");
+    }
+
+    /// A stranger's van is nearer than the mission's: the mission's is still the one.
+    #[test]
+    fn a_mission_car_beats_a_nearer_stranger() {
+        let stranger = Entity::from_raw_u32(21).unwrap();
+        let lent = Entity::from_raw_u32(22).unwrap();
+        assert_eq!(pick_car(&[(stranger, 1.0, false), (lent, 6.0, true)], None), Some(lent));
+        assert_eq!(pick_car(&[(stranger, 1.0, false)], None), Some(stranger));
+        assert_eq!(pick_car(&[], None), None);
+    }
 }
