@@ -100,7 +100,6 @@ mod tests {
         assert!(!source.contains("glow = max(street, 0.35);"), "no floor without the blackout");
     }
 
-
     #[test]
     fn the_browser_gets_one_uniform_with_all_that_is_in_five() {
         let source = include_str!("../../assets/sky/retro.wesl");

@@ -818,7 +818,6 @@ fn carry_out(
             hacks.watching = hacks.cameras.iter().position(|c| c.id == target.id).map(|i| (i, WATCH));
         }
         world::land(&mut hacks.world, &target, report.act);
-
     }
     match report.breach {
         Breach::None => {}

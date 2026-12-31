@@ -1,9 +1,9 @@
-# The city, hacked from the phone on a real pavement: the street lamps of the block go out and come back on after about three minutes.
+# The city, hacked from the phone on a real pavement: the street lamps of the block go out for three minutes, then come back on.
 # The pavement is at 159.8, 262 on the east side of the downtown street (x 152.24), 8 m south of the crossing at 152.24, 252.68.
-# The lamp at 158.59, 268.43 is 6.5 m from the player. Expect: the lamp's bulb and the light on the ground under it go dark in the
-# picture, and lit again after about three minutes. No FAILED line in the log.
-#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city-lamps.txt --draw --size 960x540 --out test-results/hack-city-lamps
-# Look at: the bulb of the lamp over the tree, the ground under it, lit and dark.
+# The lamp at 158.59, 268.43 is 6.5 m from the player and stays in view. The player stands still for the whole run (no officers, 0 stars).
+# Two regions are measured: the bulb of the lamp (505 75 535 105) and the ground under it (430 315 505 355).
+# Expect: the bulb and the ground darker 3 s and 60 s after the hack, and lighter again at the end. Each gauge fails the step if not.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city-lamps.txt --draw --size 960x540 --out test-results/hack-city-lamps --limit 400
 title off
 tap backspace 3
 guard
@@ -25,14 +25,17 @@ choose buy software: the city
 wait 1
 choose buy field handset
 wait 1
-shot 01-bought
 tap escape
 wait 0.5
 tap escape
 wait 0.5
 tap backspace
 wait 0.5
-measure before 0 0 240 100
+# Before: the lamps on, at night, the phone away. Frame times with the lamps on come first.
+fast 20
+shot 01-before
+measure bulb-before 505 75 535 105
+measure ground-before 430 315 505 355
 tap t
 until menu 5
 choose hacking
@@ -42,16 +45,25 @@ until menu 3
 choose lights out
 solve
 wait 2
+# Three seconds after the hack.
 wait 1
-state
-shot 02-lamps-out
-measure during-early 0 0 240 100
-wait 60
-shot 03-dark
-measure during 0 0 240 100
-gauge during below before
-wait 130
-state
-shot 04-lamps-back
-measure after 0 0 240 100
-gauge after above during
+shot 02-after-3s
+measure bulb-3s 505 75 535 105
+measure ground-3s 430 315 505 355
+gauge bulb-3s below bulb-before
+gauge ground-3s below ground-before
+# Sixty seconds after the hack, and the frame times with the lamps out.
+wait 57
+shot 03-after-60s
+measure bulb-60s 505 75 535 105
+measure ground-60s 430 315 505 355
+gauge bulb-60s below bulb-before
+gauge ground-60s below ground-before
+fast 20
+# About three minutes after: the block comes back on.
+wait 110
+shot 04-back-on
+measure bulb-back 505 75 535 105
+measure ground-back 430 315 505 355
+gauge bulb-back above bulb-60s
+gauge ground-back above ground-60s

@@ -473,7 +473,6 @@ fn lights_out_on_a_place_is_the_room_lights_and_nothing_else() {
     assert_eq!(world::effect(&lamps, Act::LightsOut), Some(What::DarkBlock));
 }
 
-
 #[test]
 fn an_idle_world_has_nothing_to_do() {
     let mut w = World::default();

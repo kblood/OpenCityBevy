@@ -389,7 +389,8 @@ play/people-ambrose.txt 780
 play/people-agatha.txt 780
 play/laundry-bag.txt 420
 play/hack-car.txt 280
-play/hack-city-lamps.txt 260
+play/hack-city-lamps.txt 400
+
 play/hack-city-signals.txt 150
 play/hack-city-cash.txt 200
 play/hack-job-1.txt 300
