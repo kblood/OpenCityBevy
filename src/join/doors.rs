@@ -288,6 +288,7 @@ const KNOCK_NIGHT: [&str; 2] = ["It's gone midnight. Go away.", "Nobody's answer
 /// who walks round, and only the residents go through it (see [`swing`]).
 fn knock(
     doors: Res<Doors>,
+    shared: Option<Res<Shared>>,
     clock: Res<Clock>,
     (menu, mut pressed, mut prompt): (Res<Menu>, ResMut<Pressed>, ResMut<Prompt>),
     player: Query<&Body, (With<Player>, Without<Seated>, Without<Dead>)>,
@@ -306,11 +307,27 @@ fn knock(
         return;
     }
     let my = Vec2::new(me.at.x, me.at.z);
-    let Some(door) = doors.all().find(|d| {
+    // A hung street door, or else a known wood door of a house (never glass): its middle, to tell the day by.
+    let street = doors.all().find(|d| {
         let p = d.from(my);
         d.is_street() && (me.at.y - d.low).abs() < 1.2 && p.x.abs() < d.half + 0.3 && (0.0..KNOCK_REACH).contains(&p.y)
-    }) else {
-        return;
+    });
+    let at = match street {
+        Some(d) => d.middle,
+        None => {
+            let Some(found) = shared.as_ref().and_then(|s| {
+                let r = s.0.lock().unwrap_or_else(|e| e.into_inner());
+                r.lives.knockable.iter().find_map(|&(outside, inside)| {
+                    let out = (outside - inside).normalize_or_zero();
+                    let p = my - outside;
+                    let (along, across) = (p.dot(out), p.dot(Vec2::new(-out.y, out.x)));
+                    ((0.0..KNOCK_REACH).contains(&along) && across.abs() < 1.2).then_some(outside)
+                })
+            }) else {
+                return;
+            };
+            found
+        }
     };
     if clock.seconds - *last < KNOCK_AGAIN {
         return;
@@ -321,7 +338,7 @@ fn knock(
         *last = clock.seconds;
         sound.write(PlaySound { name: "knock".into(), at: Some(me.at + Vec3::Y * 1.4), volume: 0.9, pitch: 1.0 });
         // The same people live there every day, and are not always in: one door in four stays quiet.
-        let seed = (door.middle.x * 7.0 + door.middle.y * 3.0).abs() as usize;
+        let seed = (at.x * 7.0 + at.y * 3.0).abs() as usize;
         let now = clock.day as usize * 3 + (clock.hour / 4.0) as usize;
         let night = !(8.0..22.0).contains(&clock.hour);
         *answer = match (seed + now) % 4 {

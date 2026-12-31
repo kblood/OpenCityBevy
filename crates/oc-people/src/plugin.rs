@@ -139,7 +139,49 @@ pub struct Mine {
     /// Where they are to sit, and where they do.
     seat: Option<Seat>,
     sits: Option<Seat>,
+    /// The glide of the body to the seat, or up from it, while it is on its way.
+    glide: Option<Glide>,
     pastime: Option<Pastime>,
+}
+
+/// Seconds a sitter takes to glide between the standing spot and the seat: the sit and stand clips.
+const GLIDE: f32 = 0.6;
+
+/// The body glides from one spot and yaw to another, eased in and out, so that sitting down and getting up are seen, not a jump.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Glide {
+    from: Vec2,
+    to: Vec2,
+    from_yaw: f32,
+    to_yaw: f32,
+    /// Getting up rather than sitting down.
+    rising: bool,
+    t: f32,
+}
+
+impl Glide {
+    /// Where the body is after `dt` more seconds, its yaw, and whether the glide is over.
+    fn step(&mut self, dt: f32) -> (Vec2, f32, bool) {
+        self.t += dt;
+        let k = (self.t / GLIDE).clamp(0.0, 1.0);
+        let eased = k * k * (3.0 - 2.0 * k);
+        // The short way round: from 3.1 to -3.1 turns by 0.08 rad, not by almost a full turn.
+        let turn = shortest_turn(self.from_yaw, self.to_yaw);
+        let yaw = wrap_yaw(self.from_yaw + turn * eased);
+        (self.from.lerp(self.to, eased), yaw, k >= 1.0)
+    }
+}
+
+/// The shortest turn from one yaw to another, in radians.
+fn shortest_turn(from: f32, to: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
+/// A yaw brought back into (-PI, PI].
+fn wrap_yaw(yaw: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (yaw + PI).rem_euclid(TAU) - PI
 }
 
 #[derive(Resource, Default)]
@@ -608,25 +650,49 @@ fn wear(m: &Mind, dead: bool, now: f64, walk: &mut Walk, act: &mut Act, mine: &m
     mine.pose = o.pose;
 }
 
-/// Puts sitters on their bench and back on their feet.
-fn sit(mut sitters: Query<(&mut Body, &mut Motion, &mut Mine)>) {
+/// Puts sitters on their bench and back on their feet: the body glides to the seat and from it, over `GLIDE` seconds.
+fn sit(mut sitters: Query<(&mut Body, &mut Motion, &mut Mine)>, clock: Res<Clock>) {
     for (mut body, mut motion, mut mine) in &mut sitters {
-        if mine.seat == mine.sits && mine.sits.is_none() {
-            continue;
+        // Knocked off the bench (a hit turns the motion Free): the glide is over, and they may sit again later.
+        if mine.sits.is_some() && *motion != Motion::Guided {
+            mine.sits = None;
+            mine.glide = None;
         }
-        if let Some(seat) = mine.seat {
-            if mine.sits.is_none() {
+        let here = Vec2::new(body.at.x, body.at.z);
+        let rising = mine.glide.is_some_and(|g| g.rising);
+        match (mine.seat, mine.sits) {
+            (None, None) => continue,
+            // Sitting down: a glide from where they stand to the seat.
+            (Some(seat), None) => {
                 *motion = Motion::Guided;
                 mine.sits = Some(seat);
+                mine.glide = Some(Glide { from: here, to: seat.at, from_yaw: body.yaw, to_yaw: seat.yaw, rising: false, t: 0.0 });
             }
-            if *motion == Motion::Guided {
-                (body.at.x, body.at.z, body.yaw, body.velocity) = (seat.at.x, seat.at.y, seat.yaw, Vec3::ZERO);
+            // A seat given again while getting up: the rise stops and a new glide starts from where the body is now.
+            (Some(seat), Some(_)) if rising => {
+                mine.sits = Some(seat);
+                mine.glide = Some(Glide { from: here, to: seat.at, from_yaw: body.yaw, to_yaw: seat.yaw, rising: false, t: 0.0 });
             }
-        } else if let Some(seat) = mine.sits.take()
-            && *motion == Motion::Guided
-        {
-            (body.at.x, body.at.z) = (seat.up.x, seat.up.y);
-            *motion = Motion::Free;
+            (Some(seat), Some(_)) => mine.sits = Some(seat),
+            // Getting up: from the seat to the standing spot, then they walk on from there.
+            (None, Some(seat)) => {
+                if !rising {
+                    mine.glide = Some(Glide { from: here, to: seat.up, from_yaw: body.yaw, to_yaw: body.yaw, rising: true, t: 0.0 });
+                }
+            }
+        }
+        let Some(sits) = mine.sits else { continue };
+        let (at, yaw, over) = match mine.glide.as_mut() {
+            Some(g) => g.step(clock.dt),
+            None => (sits.at, sits.yaw, true),
+        };
+        (body.at.x, body.at.z, body.yaw, body.velocity) = (at.x, at.y, yaw, Vec3::ZERO);
+        if over {
+            mine.glide = None;
+            if mine.seat.is_none() {
+                mine.sits = None;
+                *motion = Motion::Free;
+            }
         }
     }
 }
@@ -1394,5 +1460,116 @@ mod tests {
         }
         let people = app.world().resource::<People>();
         assert!(!people.crowd.has(asked.who.to_bits()) && people.thefts.thief().is_none());
+    }
+}
+
+#[cfg(test)]
+mod sit_tests {
+    use super::*;
+    use crate::mind::Seat;
+    use bevy::ecs::system::RunSystemOnce;
+    use std::f32::consts::PI;
+
+    fn seat(at: Vec2, yaw: f32) -> Seat {
+        Seat { at, yaw, up: at + Vec2::new(0.0, 0.7) }
+    }
+
+    /// A world with one person standing still on the ground, ready to be given a seat.
+    fn person() -> (World, Entity) {
+        let mut world = World::new();
+        world.insert_resource(Clock { seconds: 0.0, dt: 0.1, day: 0, hour: 12.0 });
+        let body = Body { at: Vec3::new(1.0, 0.0, 2.0), yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::splat(0.3) };
+        let id = world.spawn((body, Motion::Free, Mine::default())).id();
+        (world, id)
+    }
+
+    fn run(world: &mut World, frames: usize) {
+        for _ in 0..frames {
+            world.run_system_once(sit).unwrap();
+        }
+    }
+
+    fn set_seat(world: &mut World, id: Entity, seat: Option<Seat>) {
+        world.get_mut::<Mine>(id).unwrap().seat = seat;
+    }
+
+    fn state(world: &World, id: Entity) -> (Option<Seat>, Option<Glide>, Motion) {
+        let m = world.get::<Mine>(id).unwrap();
+        (m.sits, m.glide, *world.get::<Motion>(id).unwrap())
+    }
+
+    /// 1: a glide from 3.1 to -3.1 rad turns the short way, through pi, not back through zero.
+    #[test]
+    fn yaw_turns_the_short_way_round() {
+        let mut g = Glide { from: Vec2::ZERO, to: Vec2::ZERO, from_yaw: 3.1, to_yaw: -3.1, rising: false, t: 0.0 };
+        let mut mid = None;
+        let mut last = 0.0;
+        for _ in 0..20 {
+            let (_, yaw, _) = g.step(0.03);
+            if mid.is_none() && g.t >= GLIDE / 2.0 {
+                mid = Some(yaw);
+            }
+            last = yaw;
+        }
+        // Halfway the body faces backwards (near pi), never near zero: the turn is 0.08 rad, not 6.2.
+        let mid = mid.expect("a midway step");
+        assert!(mid.abs() > 3.0, "midway yaw {mid} turned the long way");
+        assert!((last + 3.1).abs() < 0.01, "ends at -3.1, got {last}");
+    }
+
+    /// 2: someone knocked off the bench (motion Free, no seat) loses the seat and the glide, and can sit again.
+    #[test]
+    fn knocked_off_the_bench_can_sit_again() {
+        let (mut world, id) = person();
+        set_seat(&mut world, id, Some(seat(Vec2::new(1.0, 2.0), 0.0)));
+        run(&mut world, 10);
+        assert_eq!(state(&world, id).2, Motion::Guided, "sitting down");
+        // Hit hard: the motion turns Free and the seat goes.
+        set_seat(&mut world, id, None);
+        *world.get_mut::<Motion>(id).unwrap() = Motion::Free;
+        run(&mut world, 1);
+        let (sits, glide, motion) = state(&world, id);
+        assert!(sits.is_none() && glide.is_none(), "stuck: sits {sits:?} glide {glide:?}");
+        assert_eq!(motion, Motion::Free);
+        // And they can sit down again.
+        let again = seat(Vec2::new(4.0, 4.0), 1.0);
+        set_seat(&mut world, id, Some(again));
+        run(&mut world, 10);
+        let (sits, glide, motion) = state(&world, id);
+        assert_eq!(sits, Some(again));
+        assert!(glide.is_none(), "glide finished after 1 s");
+        assert_eq!(motion, Motion::Guided);
+        let body = world.get::<Body>(id).unwrap();
+        assert!((flat(body.at) - again.at).length() < 0.01, "on the seat, at {:?}", body.at);
+    }
+
+    /// 3: a new seat given while getting up starts a new glide from where the body is, not the old rise to the end.
+    #[test]
+    fn new_seat_while_rising_starts_from_where_the_body_is() {
+        let (mut world, id) = person();
+        let first = seat(Vec2::new(1.0, 2.0), 0.0);
+        set_seat(&mut world, id, Some(first));
+        run(&mut world, 10);
+        // Getting up: the rise starts from the seat.
+        set_seat(&mut world, id, None);
+        run(&mut world, 2);
+        let risen_from = world.get::<Body>(id).unwrap().at;
+        let (_, glide, _) = state(&world, id);
+        assert!(glide.is_some_and(|g| g.rising), "rising now");
+        // A new seat is given half way up.
+        let second = seat(Vec2::new(5.0, 5.0), 2.0);
+        set_seat(&mut world, id, Some(second));
+        run(&mut world, 1);
+        let (sits, glide, motion) = state(&world, id);
+        let g = glide.expect("a new glide");
+        assert!(!g.rising, "the rise was stopped");
+        assert_eq!(g.to, second.at);
+        assert!((g.from - flat(risen_from)).length() < 0.1, "starts from {:?}, body at {risen_from:?}", g.from);
+        assert_eq!(sits, Some(second));
+        assert_eq!(motion, Motion::Guided);
+        run(&mut world, 10);
+        let body = world.get::<Body>(id).unwrap();
+        assert!((flat(body.at) - second.at).length() < 0.01, "ends on the new seat, at {:?}", body.at);
+        assert!(state(&world, id).1.is_none());
     }
 }

@@ -563,6 +563,19 @@ fn door_went(which: &str, samples: &[Sample]) -> (bool, String) {
     (ok, note)
 }
 
+/// One `knock`: whether the prompt has been seen at this door, how often it was knocked on, and when last.
+#[derive(Clone, Copy, Default)]
+struct KnockRun {
+    start: f64,
+    seen: bool,
+    tries: u32,
+    last: Option<f64>,
+    tap_until: f64,
+}
+
+/// How often `knock` knocks before it gives up on a door: one knock in four stays quiet, and the door waits six seconds.
+const KNOCKS: u32 = 6;
+
 #[derive(Resource)]
 pub(crate) struct Play {
     steps: VecDeque<String>,
@@ -675,6 +688,9 @@ pub(crate) struct Play {
     failed: Vec<String>,
     /// The residents in the street as the picture draws them, and the watch of their doors.
     vis: Visitors,
+    /// `knock`: the knock under way, and when the door answered back (every line a door says to the street, `Behind the door`).
+    knock: Option<KnockRun>,
+    said_back: Vec<f64>,
     /// The chained script being played: its mission, all its steps, how often it was tried, and how many steps had failed before it.
     chapter: (String, Vec<String>, u32, usize),
     /// The messages so far, with their times.
@@ -943,6 +959,45 @@ impl Play {
         }
         self.walk(w, hands, at - heading * 6.0, true, 2.0);
         None
+    }
+
+    /// `knock`: at a door the player stands at, with the prompt up, knocks (E) and waits for "Behind the door" to answer, up to
+    /// `KNOCKS` times. Passes only if the prompt was seen and an answer came. True when it is over.
+    fn knock_step(&mut self, w: &World, hands: &mut Hands, prompt: &str) -> Option<bool> {
+        let now = w.clock.seconds;
+        let mut k = self.knock.unwrap_or(KnockRun { start: now, ..KnockRun::default() });
+        if prompt.contains("KNOCK") {
+            k.seen = true;
+        }
+        let answered = k.last.is_some_and(|last| self.said_back.iter().any(|&a| a > last));
+        let quiet = k.last.is_some_and(|last| now - last >= 7.0);
+        let result = if answered {
+            self.say(now, format!("play: knock answered at the {}th knock", k.tries));
+            Some(true)
+        } else if !k.seen && now - k.start > 6.0 {
+            self.say(now, "play: no KNOCK prompt at this door within six seconds");
+            Some(false)
+        } else if k.tries >= KNOCKS && quiet {
+            self.say(now, format!("play: no answer in {KNOCKS} knocks"));
+            Some(false)
+        } else {
+            None
+        };
+        if result.is_none() {
+            if k.seen && k.tries < KNOCKS && prompt.contains("KNOCK") && k.last.is_none_or(|last| now - last >= 7.0) {
+                k.tries += 1;
+                k.last = Some(now);
+                k.tap_until = now + 0.15;
+                self.say(now, format!("play: knock {}", k.tries));
+            }
+            if now < k.tap_until {
+                hands.keys.extend(key("e"));
+            }
+            self.knock = Some(k);
+        } else {
+            self.knock = None;
+        }
+        result
     }
 
     /// `resident watch out|in NAME`: follows one drawn resident at their own door, a picture every half second, and judges the door
@@ -4450,6 +4505,7 @@ fn act(
             play.range = range;
         }
         "case" => done = look.desk.go(play, &w, (&mut send, &mut hands), &words, first),
+        "knock" => done = play.knock_step(&w, &mut hands, &look.prompt.line()),
         "swim" if word(1).starts_with(char::is_alphabetic) && look.sealife.nearest(word(1), w.me.at).is_none() => {
             done = (t > 4.0).then_some(false);
         }
@@ -4722,6 +4778,9 @@ fn listen(
         play.say(now, format!("NOTICE '{}'{}", n.text, if n.big { " big" } else { "" }));
     }
     for s in says.read() {
+        if s.who == "Behind the door" {
+            play.said_back.push(now);
+        }
         play.heard.push((now, s.text.to_lowercase()));
         play.say(now, format!("SAY {}: {}", s.who, s.text));
     }
@@ -4898,6 +4957,8 @@ impl Plugin for PlayPlugin {
                 done: false,
                 failed: Vec::new(),
                 vis: Visitors::default(),
+                knock: None,
+                said_back: Vec::new(),
                 chapter: Default::default(),
                 heard: Vec::new(),
                 fast: None,

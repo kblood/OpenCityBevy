@@ -262,6 +262,8 @@ pub struct Lives {
     pub dropped: Vec<String>,
     /// The street doors of the home buildings: see [`crate::entrances`].
     pub doors: Vec<crate::entrances::Entrance>,
+    /// The known doors that are opaque (a house's wood door, not a flat's or a lobby's glass): (outside, inside), to knock at.
+    pub knockable: Vec<(Vec2, Vec2)>,
     /// Whether the street doors are on (see [`street_doors_shown`]). Off, the game has the rule it had before them.
     pub street_shown: bool,
 }
@@ -417,12 +419,18 @@ impl Lives {
         // The homes with a known entrance: the export's door, matched by the lot's centre. Their residents use it, and no street door.
         let known: Vec<&oc_city::export::Known> = city.tiles.iter().flat_map(|t| t.known.iter()).collect();
         let mut known_doors = HashMap::new();
+        let mut knockable = Vec::new();
         for p in places.iter_mut().filter(|p| p.kind == Kind::Home) {
             let Some(plot) = p.footprint else { continue };
             if let Some(k) = known.iter().find(|k| Vec2::from(k.lot).distance(plot.centre) < 0.5) {
                 // The entrance is on the drawn wall; the way out of it is one metre along the unit `out`, and in is the other way.
                 let (at, out) = (Vec2::from(k.at), Vec2::from(k.out));
                 known_doors.insert(p.id, (at + out, at - out));
+                // Opaque doors are houses' wood doors; a flat's or a tower's door is glass, and nobody knocks on glass.
+                let glass = p.archetype.contains("apartment") || p.archetype.contains("flat");
+                if !glass && street_doors_shown() {
+                    knockable.push((at + out, at - out));
+                }
                 if street_doors_shown() {
                     // Their way: from a pavement node along its segment to where the walk leaves it, then to the door.
                     if let Some((node, yard)) = way_to(&towns[p.town], &solids, at + out) {
@@ -456,7 +464,7 @@ impl Lives {
                 p.street = Some(i as u32);
             }
         }
-        let mut lives = Lives { seed, towns, places, known_doors, units, unit_start, lists: Vec::new(), dropped, doors, street_shown };
+        let mut lives = Lives { seed, towns, places, known_doors, units, unit_start, lists: Vec::new(), dropped, doors, knockable, street_shown };
         lives.lists = (0..lives.places.len()).map(|i| lives.lists_for(i)).collect();
         Ok(lives)
     }
