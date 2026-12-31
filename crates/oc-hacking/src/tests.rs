@@ -248,13 +248,48 @@ fn nothing_is_traced_while_connecting() {
 }
 
 #[test]
-fn solving_the_run_goes_in_and_breaks_the_law_when_the_act_is_one() {
+fn going_in_through_a_door_writes_no_crime_of_the_phone() {
     let mut s = Session::new(tg(1, Kind::Door, 1, Some(1)), Act::Unlock, 5).unwrap();
     assert_eq!(solve(&mut s), Some(Outcome::In));
     let r = s.report().unwrap();
     assert_eq!(r.outcome, Outcome::In);
-    assert_eq!(r.breach, Breach::Burglary);
+    assert_eq!(r.breach, Breach::None, "nobody sees what a phone does");
     assert!(s.press(Arrow::Up).is_none(), "an outcome is given only once");
+}
+
+#[test]
+fn a_clean_alarm_off_writes_no_crime_and_no_siren() {
+    let mut s = Session::new(tg(1, Kind::Alarm, 1, Some(1)), Act::AlarmOff, 5).unwrap();
+    assert_eq!(solve(&mut s), Some(Outcome::In));
+    let r = s.report().unwrap();
+    assert_eq!(r.breach, Breach::None, "a clean hack is no crime");
+    assert!(!r.told.contains(&Told::Police), "so the police get no siren");
+}
+
+#[test]
+fn a_traced_alarm_off_writes_the_crime_and_the_siren() {
+    let mut s = Session::new(tg(1, Kind::Alarm, 4, Some(1)), Act::AlarmOff, 3).unwrap();
+    into_puzzle(&mut s);
+    let mut outcome = None;
+    while outcome.is_none() {
+        let want = s.puzzle().unwrap().next().unwrap();
+        let wrong = Arrow::ALL.into_iter().find(|a| *a != want).unwrap();
+        outcome = s.press(wrong);
+    }
+    assert_eq!(outcome, Some(Outcome::Traced));
+    let r = s.report().unwrap();
+    assert_eq!(r.breach, Breach::Burglary, "a traced hack is still the crime");
+    assert!(r.told.contains(&Told::Police), "and the siren");
+    assert!(r.told.contains(&Told::Guard), "the keeper and a guard of the place go to look");
+}
+
+#[test]
+fn divert_sends_the_siren_to_the_box_and_writes_no_crime() {
+    let mut s = Session::new(tg(1, Kind::Alarm, 1, Some(1)), Act::Divert, 5).unwrap();
+    assert_eq!(solve(&mut s), Some(Outcome::In));
+    let r = s.report().unwrap();
+    assert_eq!(r.breach, Breach::None, "a diverted alarm is no crime");
+    assert!(r.told.contains(&Told::Police), "the siren goes to the box");
 }
 
 #[test]
@@ -278,8 +313,8 @@ fn a_mistake_can_trace_and_then_there_is_no_breach_because_nothing_went_in() {
     }
     assert_eq!(outcome, Some(Outcome::Traced));
     let r = s.report().unwrap();
-    assert_eq!(r.breach, Breach::None, "a traced hack did not go in");
-    assert_eq!(r.told, vec![Told::Guard], "the keeper and a guard of the place go to look");
+    assert_eq!(r.breach, Breach::Burglary, "a traced hack is still the crime");
+    assert_eq!(r.told, vec![Told::Guard, Told::Police], "the keeper and a guard go to look, and the police come");
 }
 
 #[test]
