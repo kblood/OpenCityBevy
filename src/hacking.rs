@@ -865,6 +865,7 @@ mod tests {
         let waits = app.world().resource::<Seen>().waits.clone();
         assert_eq!(waits.len(), 1);
         assert_eq!((waits[0].car, waits[0].seconds), (road, STOPPED));
+        car(&mut app, CARS + 24, Guard::default());
         hack(&mut app, CARS + 24, Kind::CarLure, Act::Lure);
         let sounds = app.world().resource::<Seen>().sounds.clone();
         assert_eq!(sounds.len(), 1);
