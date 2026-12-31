@@ -7,6 +7,15 @@ friend beside 2
 wait 1
 say b0
 
+# ---- each puts on a top of their own colour, and sees the other's; then the guest changes again
+dress aa3322
+friend wears 2233aa 60
+friend face 1
+shot g1-clothes
+wait 3
+dress 22aa44
+wait 2
+
 # ---- the guest walks
 told a-walk 60
 say b-walk

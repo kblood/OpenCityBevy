@@ -10,6 +10,15 @@ friend seen 240
 told b0 60
 friend within 10 30
 
+# ---- each puts on a top of their own colour, and sees the other's; then the guest changes again
+dress 2233aa
+friend wears aa3322 60
+friend face 1
+shot h1-clothes
+friend wears 22aa44 60
+friend face 1
+shot h2-changed
+
 # ---- the guest walks
 say a-walk
 told b-walk 30

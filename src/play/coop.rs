@@ -8,6 +8,7 @@
 //! - `friend smooth s`: watches them for so long, and fails if they ever jump, or never move
 //! - `friend life [s]`: traffic and people are about the player; `friend hurt [s]`, `friend whole s`: the player has been
 //!   hurt, or still has not after so long
+//! - `friend wears rrggbb [s]`: waits until their top is of that colour here (`dress rrggbb` puts such a top on)
 
 use bevy::prelude::*;
 
@@ -29,6 +30,8 @@ pub struct Figure {
     pub yaw: f32,
     pub velocity: Vec3,
     pub car: Option<Entity>,
+    /// The colour of their top, if they wear clothes of their own.
+    pub cloth: Option<u32>,
 }
 
 pub struct Seen {
@@ -75,6 +78,13 @@ pub fn step(mate: &mut Mate, words: &[&str], seen: &Seen, t: f32, dt: f32, first
         "face" => {
             does.look = friend.map(|f| f.at + Vec3::Y);
             does.done = (t > number(2, 1.0)).then_some(friend.is_some());
+        }
+        "wears" => {
+            let colour = words.get(2).and_then(|w| u32::from_str_radix(w, 16).ok());
+            does.done = until(colour.is_some() && friend.is_some_and(|f| f.cloth == colour), number(3, 30.0));
+            if does.done == Some(false) {
+                does.say = Some(format!("the friend's top is {:06x?}", friend.and_then(|f| f.cloth)));
+            }
         }
         "car" => does.done = until(friend.is_some_and(|f| f.car.is_some()), number(2, 30.0)),
         "door" => {
