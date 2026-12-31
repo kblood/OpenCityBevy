@@ -43,6 +43,8 @@ told b-quiet 40
 stars 0
 steal parked
 wait 1
+# Somebody has seen it: nobody is to come and fetch the thief out of the car.
+stars 0
 say a-car
 told b-rides 60
 friend rides 10
