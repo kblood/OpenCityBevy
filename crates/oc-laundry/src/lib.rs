@@ -18,6 +18,8 @@ pub mod purse;
 #[cfg(test)]
 mod tests;
 pub mod ways;
+/// Generated: headings of pi are written as the literal the city gave.
+#[allow(clippy::approx_constant)]
 mod ways_table;
 
 pub use couriers::{Bag, BagState, Courier, Route};

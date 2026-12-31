@@ -1622,7 +1622,7 @@ fn the_council_letter_places_are_on_the_pavement_and_the_kerb() {
         wrong.push(format!("the stop {stop:?} is not a place a van can stand"));
     }
     if !walk(dorrit) {
-        wrong.push(format!("no free walk from the stop to Dorrit"));
+        wrong.push("no free walk from the stop to Dorrit".to_string());
     }
     assert!(wrong.is_empty(), "{}", wrong.join("; "));
 }

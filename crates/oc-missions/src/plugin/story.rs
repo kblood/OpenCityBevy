@@ -86,19 +86,6 @@ pub fn choice_open(riding: bool, speed: f32) -> bool {
     !riding || speed < 0.5
 }
 
-#[cfg(test)]
-mod choice_rule {
-    use super::choice_open;
-
-    #[test]
-    fn a_choice_waits_for_the_car_to_stand_still() {
-        assert!(choice_open(false, 3.0), "on foot it opens");
-        assert!(choice_open(true, 0.0), "in a car at rest it opens");
-        assert!(!choice_open(true, 8.0), "in a car at speed it waits");
-        assert!(!choice_open(true, 0.5), "a car at half a metre a second still waits");
-    }
-}
-
 pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let Some(mut story) = desk.story.take() else {
         rings(desk, st, hero);
@@ -1264,4 +1251,17 @@ pub fn running(desk: &Desk) -> Option<phone::Running> {
         State::Failed(why) => phone::Running::Failed(name, why.clone()),
         _ => phone::Running::Playing(name),
     })
+}
+
+#[cfg(test)]
+mod choice_rule {
+    use super::choice_open;
+
+    #[test]
+    fn a_choice_waits_for_the_car_to_stand_still() {
+        assert!(choice_open(false, 3.0), "on foot it opens");
+        assert!(choice_open(true, 0.0), "in a car at rest it opens");
+        assert!(!choice_open(true, 8.0), "in a car at speed it waits");
+        assert!(!choice_open(true, 0.5), "a car at half a metre a second still waits");
+    }
 }
