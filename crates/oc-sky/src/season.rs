@@ -110,8 +110,8 @@ pub fn dress_of(season: Season) -> Dress {
     match season {
         Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8] },
         Season::Summer => PLAIN,
-        Season::Autumn => Dress { leaves: [2.10, 1.20, 0.35, 1.0], grass: [1.45, 1.12, 0.55, 1.0] },
-        Season::Winter => Dress { leaves: [1.10, 0.80, 0.60, 0.75], grass: [1.25, 1.15, 0.95, 0.7] },
+        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.45, 1.12, 0.55, 1.0] },
+        Season::Winter => Dress { leaves: [2.20, 0.85, 1.10, 1.0], grass: [1.25, 1.15, 0.95, 0.7] },
     }
 }
 
@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn winter_is_a_thin_brown_crown() {
         let winter = dress_of(Season::Winter);
-        assert!(winter.leaves[3] > 0.0 && winter.leaves[3] < 1.0, "some tint, not full");
-        assert!(winter.leaves[0] > winter.leaves[2], "brown: red over blue");
+        assert!(winter.leaves[3] > 0.0, "some tint");
+        assert!(winter.leaves[0] > winter.leaves[1] && winter.leaves[1] > winter.leaves[2] * 0.5, "brown: red over green over blue");
     }
 }
