@@ -50,8 +50,12 @@ solve
 reads 10 Done.
 shot 03-diverted
 wait 20
+# The phone is shut. The patrol stops out on the street, so the view turns to the street and the shot waits for them.
 tap backspace
 wait 1
-police 20
+face 140 1.5 131
+wait 2
+police 30
+wait 15
 shot 04-police-come
 state

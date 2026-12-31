@@ -35,9 +35,8 @@ police 20
 shot 03-police-come
 # The siren goes to the box; the player only stood at the counter, so no star comes for it.
 nostars
-# The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
+# A finished hack puts the phone away by itself: no Escape here, or the game's pause menu opens and the world stops.
 wait 3
-tap escape
 wait 1
 walk 58.5 138.5 90
 tap e
