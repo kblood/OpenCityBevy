@@ -327,6 +327,9 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     people.population.full = around.plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     people.population.friends = around.turf.as_deref().map_or_else(Vec::new, |t| t.others.iter().map(|o| o.0).collect());
     let mut births = people.population.step(&mut people.crowd, &scene, streets, &eye);
+    for line in people.population.told.drain(..) {
+        info!("coop: passer-by taken away: {line}");
+    }
     let busy = around.goal.as_deref().is_some_and(|g| !g.text.is_empty()) || around.filming.as_deref().is_some_and(|f| f.on);
     let quiet = !busy && !hero_dead && player.stars == 0;
     births.extend(people.thefts.step(&mut people.crowd, &scene, streets, &eye, quiet, &|| around.prizes(centre)));

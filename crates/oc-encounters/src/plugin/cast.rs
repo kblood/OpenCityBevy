@@ -14,6 +14,9 @@ use crate::{
 use bevy::prelude::*;
 use oc_contract::*;
 
+/// As near as this to another player, somebody or some car that leaves is not taken away.
+const WATCHED: f32 = 70.0;
+
 /// Who owns whoever is being cuffed.
 const POLICE: &str = "police";
 /// A body that has not appeared after this long never will.
@@ -408,7 +411,10 @@ impl Actor {
         let since = now - self.life.leaving.unwrap_or(now);
         let in_ours = matches!(self.seen.seat, Seat::Own(..));
         let off = self.seen.at.distance(me.hero.at);
-        if self.seen.seat == Seat::None && self.life.there && off > 18.0 && self.life.looks(now) && st.hidden(self.seen.at, 1.8) {
+        // Hidden from this player is not hidden from a friend who stands there.
+        let watched = Turf::friend_within(st.turf.as_deref(), self.seen.at, WATCHED);
+        let alone = self.seen.seat == Seat::None && self.life.there && off > 18.0 && !watched;
+        if alone && self.life.looks(now) && st.hidden(self.seen.at, 1.8) {
             st.commands.entity(self.life.entity).try_despawn();
             return false;
         }
@@ -552,7 +558,8 @@ impl Wagon {
         let far = if self.driven { 38.0 } else { 55.0 };
         let off = self.seen.at.distance(me.hero.at);
         // Core has a hand in it while somebody opens a door, so not at once.
-        if off > far && since > 1.0 && self.life.looks(now) && st.car_hidden(self.seen.at, self.seen.yaw, self.half) {
+        let watched = Turf::friend_within(st.turf.as_deref(), self.seen.at, WATCHED);
+        if off > far && !watched && since > 1.0 && self.life.looks(now) && st.car_hidden(self.seen.at, self.seen.yaw, self.half) {
             return Fate::Done;
         }
         let goes = self.driven && (!waits || since > WAIT);

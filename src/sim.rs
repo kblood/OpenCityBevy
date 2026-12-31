@@ -139,6 +139,8 @@ impl Grid {
 
 #[derive(Default)]
 pub struct Sim {
+    /// Where the other players are, when friends play together: what drives near one of them is awake too. Alone none.
+    pub(crate) friends: Vec<Vec2>,
     pub autos: Vec<Auto>,
     pub feet: Vec<Foot>,
     pub hits: Vec<Hit>,
@@ -294,7 +296,8 @@ impl Sim {
             if a.motion == Motion::Still && (pushed || !a.resting()) {
                 a.motion = Motion::Free;
             }
-            let far = flat(a.car.position).distance_squared(focus) > ASLEEP * ASLEEP;
+            let at = flat(a.car.position);
+            let far = [focus].iter().chain(&self.friends).all(|p| at.distance_squared(*p) > ASLEEP * ASLEEP);
             if a.motion == Motion::Free && (pushed || !(far || a.resting())) {
                 self.active.push(i);
             }
@@ -692,6 +695,21 @@ mod tests {
         }
     }
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn a_car_that_rolls_far_from_this_player_goes_on_only_near_a_friend() {
+        let (m, world) = (models(), World::default());
+        let went = |friends: Vec<Vec2>| {
+            let mut sim = Sim { friends, ..Sim::default() };
+            let mut car = auto(1, 400.0, 0.0, 10.0, Motion::Free);
+            car.coasting = true;
+            sim.autos.push(car);
+            (0..60).for_each(|_| sim.step(&m, &world, Vec2::ZERO, DT));
+            flat(sim.autos[0].car.position).distance(Vec2::new(400.0, 0.0))
+        };
+        assert!(went(Vec::new()) < 0.01, "it rolled with nobody near");
+        assert!(went(vec![Vec2::new(420.0, 30.0)]) > 1.0, "it stopped dead beside the friend");
+    }
 
     #[test]
     fn a_stronger_hit_in_the_opposite_order_keeps_each_cars_point() {

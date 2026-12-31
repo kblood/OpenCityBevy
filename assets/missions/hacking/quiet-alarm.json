@@ -1,0 +1,28 @@
+{
+  "id": "quiet-alarm",
+  "name": "Quiet Alarm",
+  "giver": "Ivor Quayle",
+  "giver_seed": 5521,
+  "about": "The bank's alarm box has an old thing with a new opinion. Make it stop having opinions for a minute and a half. You'll need the rig for it: twenty-four hundred, from my back shelf.",
+  "pays": 350,
+  "after": ["quayles-first-job"],
+  "start": "shop-volt-1-door",
+  "people": {
+    "ivor": { "name": "Ivor", "seed": 5521, "at": [56.5, 138.5], "yaw": 1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ivor"], "text": "Ask Ivor Quayle for the rig.",
+      "lines": [
+        "Ivor: The ruggedised one. It takes sixty metres of nonsense and gives back a little of it.",
+        "Remy: And the twenty-four hundred?",
+        "Ivor: Worth every penny of it. That's the first time I've said that about anything I sold."
+      ] },
+    { "goal": "hack", "target": 22, "act": "alarm off", "at": "shop-bank-1-counter",
+      "text": "Switch the bank's alarm box off, from the counter." },
+    { "goal": "talk", "with": ["ivor"], "text": "Tell Ivor the box is quiet.",
+      "lines": [
+        "Ivor: Quiet. Lovely word. Nobody has ever said it to me without a cough behind it."
+      ] }
+  ],
+  "thanks": "$n. Ivor is delighted. He says the bank will notice nothing until Thursday, which is when the bank notices everything."
+}

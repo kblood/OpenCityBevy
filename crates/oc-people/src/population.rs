@@ -17,6 +17,8 @@ pub const LEVELS: [f32; 3] = [60.0, FULL, 150.0];
 /// People appear this far off, and go when they are farther than [`GONE`].
 const RING: (f32, f32) = (30.0, 95.0);
 const GONE: f32 = 110.0;
+/// Nobody goes so near a friend, whatever stands between: their camera looks over and round what their body cannot.
+const BY_A_FRIEND: f32 = 45.0;
 /// After a jump across the city there is no time to walk in from afar.
 const FILL: f32 = 12.0;
 const BODIES: usize = 8;
@@ -89,6 +91,8 @@ pub struct Population {
     pub full: f32,
     /// Where the other players are, when friends play together. Alone none.
     pub friends: Vec<Vec3>,
+    /// Who was taken away within [`GONE`] of a friend, and why: for the log.
+    pub told: Vec<String>,
     luck: Luck,
     next: f64,
     /// Fill the street at once until then.
@@ -107,6 +111,7 @@ impl Population {
         Population {
             full: FULL,
             friends: Vec::new(),
+            told: Vec::new(),
             luck: Luck(seed),
             next: 0.0,
             fill: 0.0,
@@ -162,7 +167,10 @@ impl Population {
         let watched = |m: &Mind| {
             let head = Vec3::new(m.at.x, m.y + 1.4, m.at.y);
             let near = |f: &&Vec3| Vec2::new(f.x, f.z).distance(m.at) < GONE;
-            friends.iter().filter(near).any(|f| s.solids.is_clear(*f + Vec3::Y * 1.6, head, |_| false))
+            friends
+                .iter()
+                .filter(near)
+                .any(|f| Vec2::new(f.x, f.z).distance(m.at) < BY_A_FRIEND || s.solids.is_clear(*f + Vec3::Y * 1.6, head, |_| false))
         };
         let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y) && !watched(m);
         let mut dead: Vec<(f64, Id)> = crowd.minds.iter().filter(|m| m.dead()).map(|m| (m.since, m.id)).collect();
@@ -194,6 +202,19 @@ impl Population {
             }
         }
         for id in gone {
+            if let Some(m) = crowd.get(id) {
+                let theirs = friends.iter().map(|f| Vec2::new(f.x, f.z).distance(m.at)).fold(f32::MAX, f32::min);
+                if theirs <= GONE {
+                    let here = m.at.distance(s.player.at);
+                    let why = match () {
+                        _ if m.dead() => "a body that has lain its time",
+                        _ if here > GONE => "too far from this player",
+                        _ if m.stuck >= 8 => "stuck",
+                        _ => "one too many",
+                    };
+                    self.told.push(format!("{why}, at {:.0}, {here:.0} m from this player, {theirs:.0} m from a friend", m.at));
+                }
+            }
             crowd.remove(id);
             crowd.deeds.push(Deed::Leaves { who: id });
         }
