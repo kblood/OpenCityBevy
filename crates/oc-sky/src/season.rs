@@ -69,6 +69,31 @@ pub fn window(on: bool, day: u32, hour: f32, lock: usize) -> (f32, f32) {
     (before.0 + (after.0 - before.0) * t, before.1 + (after.1 - before.1) * t)
 }
 
+/// How high the sea runs in a season, as a factor on the swell: calm in summer, high in autumn.
+pub fn swell_factor(season: Season) -> f32 {
+    match season {
+        Season::Spring => 1.0,
+        Season::Summer => 0.8,
+        Season::Autumn => 1.4,
+        Season::Winter => 1.2,
+    }
+}
+
+/// The sea's swell factor for a moment, blended like [`window`]. Off, 1.
+pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
+    if !on {
+        return 1.0;
+    }
+    if lock != 0 || day % SEASON_DAYS != 0 {
+        return swell_factor(season_now(day, lock));
+    }
+    let before = swell_factor(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS));
+    let after = swell_factor(season_of_day(day));
+    let t = (hour / 24.0).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    before + (after - before) * t
+}
+
 /// The hour as the sun sees it: sunrise is 6 and sunset 18, however long the day is. The day is stretched or squeezed in
 /// its two parts, so the sun moves at a steady pace in each; the night is stretched the other way. Continuous at both ends.
 pub fn sun_hour(hour: f32, (rise, set): (f32, f32)) -> f32 {
@@ -174,6 +199,17 @@ mod tests {
         // The first day of summer starts as spring ended and finishes as summer.
         assert_eq!(window(true, 7, 0.0, 0), daylight(Some(Season::Spring)));
         assert_eq!(window(true, 7, 24.0, 0), daylight(Some(Season::Summer)));
+    }
+
+    #[test]
+    fn the_swell_follows_the_season_and_is_one_when_off() {
+        assert_eq!(swell(false, 14, 12.0, 0), 1.0);
+        assert_eq!(swell(true, 8, 12.0, 0), 0.8, "summer is calm");
+        assert_eq!(swell(true, 17, 12.0, 0), 1.4, "autumn runs high");
+        assert_eq!(swell(true, 24, 12.0, 0), 1.2, "winter");
+        assert_eq!(swell(true, 9, 12.0, 4), 1.2, "locked on Winter in summer");
+        // The first day of autumn starts from the summer's factor and ends at the autumn's, with no jump at midnight.
+        assert!((swell(true, 14, 0.0, 0) - 0.8).abs() < 1e-6 && (swell(true, 14, 24.0, 0) - 1.4).abs() < 1e-6);
     }
 
     #[test]

@@ -182,11 +182,12 @@ pub struct Surface {
 }
 
 impl Sea {
-    pub fn new(seconds: f64, wind: Vec2, rain: f32) -> Sea {
+    /// `swell` scales the height for the season (1 is the usual sea). The top is a hard cap, so no season throws boats about.
+    pub fn new(seconds: f64, wind: Vec2, rain: f32, swell: f32) -> Sea {
         let force = wind.length();
         let way = wind.normalize_or_zero();
         // Never quite flat; half a metre from trough to crest in a fresh breeze, two in a gale.
-        let height = (0.05 + 0.028 * force + 0.05 * rain).min(0.75);
+        let height = ((0.05 + 0.028 * force + 0.05 * rain) * swell).min(0.75);
         let waves = KINDS.map(|(length, yaw, share)| {
             let dir = Vec2::new(yaw.sin(), yaw.cos());
             let number = TAU / length;

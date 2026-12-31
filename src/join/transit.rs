@@ -331,7 +331,7 @@ mod tests {
         use oc_water::boat::{self, Boat, Model, News};
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/boats/heron_cruiser.json");
         let m = Model::read(&std::fs::read_to_string(file).unwrap()).unwrap();
-        let sea = oc_water::water::Sea::new(40.0, Vec2::new(2.0, 1.0), 0.0);
+        let sea = oc_water::water::Sea::new(40.0, Vec2::new(2.0, 1.0), 0.0, 1.0);
         let pace = ferry::FERRIES[1].pace;
         let (from, to) = (&ferry::LANDINGS[3], &ferry::LANDINGS[4]);
         let mut b = Boat::new(from.berth, std::f32::consts::FRAC_PI_2, &sea);
