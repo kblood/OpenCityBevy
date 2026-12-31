@@ -671,6 +671,12 @@ pub fn walk_on_foot(
     if way.as_ref().is_none_or(|w| w.goal.distance(goal) > 0.01) {
         *way = Some(Way::unsearched(goal));
     }
+    // Already there: an officer who stands beside his car, where he is to get in, needs no way. Planning one from a spot inside the
+    // car's margin finds none, and three such searches would take him off for good.
+    if at.distance(goal) < reach {
+        *walk = Walk::default();
+        return Walked::Arrived;
+    }
     let w = way.as_mut().expect("a way is kept above");
     if !w.foot.has_path() {
         if w.foot.tries >= TRIES {

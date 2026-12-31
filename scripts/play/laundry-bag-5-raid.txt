@@ -38,8 +38,8 @@ wait 1
 mark
 heat 100
 hour 11
-place 92 146 190
-turn 190 0.1
+walk 70 128 200
+turn 90 0.1
 # Half-second pictures while the cars pull up and stop (about 4 s after they come in view), and the officers get out. The barber's
 # phone call comes at about 25 s, which changes the view, so the series ends before it.
 wait 0.5
@@ -99,8 +99,7 @@ wait 10
 hour 16
 wait 10
 # the raid leaves: each officer walks in, searches, comes out and back to the car, and the car drives off once all four are in it. The camera stays on the far side of the street, on the stops, with a picture every 5 s.
-place 92 146 190
-turn 190 0.1
+turn 90 0.1
 wait 2
 shot 25-leaving-5s
 wait 5
