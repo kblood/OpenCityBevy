@@ -102,8 +102,8 @@ pub struct Hacks {
     pub rows: Vec<Row>,
     /// The page of the app that is open.
     pub page: Page,
-    /// The things the first page lists, nearest first. Fixed while that page is open.
-    pub listed: Vec<u32>,
+    /// The things the first page lists, nearest first, with their names. Fixed while that page is open.
+    pub listed: Vec<(u32, String)>,
     /// Counts the connections, for their seeds.
     pub seeds: u64,
     /// The places whose footage was wiped since the last picture taken there: nothing of it is told to anybody.
@@ -184,8 +184,8 @@ fn item_label(item: Item) -> (&'static str, i64) {
 /// How many things the first page lists, nearest first.
 const NEAREST: usize = 10;
 
-/// The things near enough to be listed, nearest first, at most [`NEAREST`]: in reach or greyed.
-fn near_ids(installed: &Installed, at: Vec3) -> Vec<u32> {
+/// The things near enough to be listed, nearest first, at most [`NEAREST`], with their names: in reach or greyed.
+fn near_ids(installed: &Installed, at: Vec3) -> Vec<(u32, String)> {
     let here = Vec2::new(at.x, at.z);
     let mut near: Vec<(f32, u32)> = installed
         .0
@@ -194,11 +194,22 @@ fn near_ids(installed: &Installed, at: Vec3) -> Vec<u32> {
         .filter(|(d, _)| *d <= LOCKED_NEAR)
         .collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    near.into_iter().take(NEAREST).map(|(_, id)| id).collect()
+    near.into_iter()
+        .take(NEAREST)
+        .filter_map(|(_, id)| thing(installed, id).map(|i| (id, i.label.clone())))
+        .collect()
 }
 
 fn thing(installed: &Installed, id: u32) -> Option<&Installation> {
     installed.0.iter().find(|i| i.target.id == id)
+}
+
+/// The name of a thing: its own while it is installed, else the one it had when the page was opened.
+fn name_of(hacks: &Hacks, installed: &Installed, id: u32) -> String {
+    thing(installed, id)
+        .map(|i| i.label.clone())
+        .or_else(|| hacks.listed.iter().find(|(l, _)| *l == id).map(|(_, n)| n.clone()))
+        .unwrap_or_default()
 }
 
 /// The longest name of a thing on the first page: with the distance it fits the menu at 960 by 540.
@@ -247,7 +258,7 @@ pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
     let mut out = Vec::new();
     match hacks.page {
         Page::Things => {
-            out.extend(hacks.listed.iter().map(|&id| Row::Thing { id }));
+            out.extend(hacks.listed.iter().map(|(id, _)| Row::Thing { id: *id }));
             out.push(Row::Shop);
         }
         Page::Thing(id) => {
@@ -269,18 +280,22 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
     let here = Vec2::new(at.x, at.z);
     let plain = |text: String| MenuRow { text, right: String::new(), greyed: false };
     match *row {
-        Row::Thing { id } => match thing(installed, id) {
-            Some(inst) => {
-                let dist = here.distance(Vec2::from(inst.target.at));
-                let text = format!("{} · {:.0} m", fit(&inst.label, LABEL_MAX), dist);
-                match hacks.kit.reaches(&inst.target, dist) {
-                    Ok(()) => MenuRow { text, right: String::new(), greyed: false },
-                    Err(Refusal::TooFar) => MenuRow { text, right: "out of reach".into(), greyed: true },
-                    Err(why) => MenuRow { text, right: why_text(why), greyed: true },
+        Row::Thing { id } => {
+            let name = name_of(hacks, installed, id);
+            match thing(installed, id) {
+                Some(inst) => {
+                    let dist = here.distance(Vec2::from(inst.target.at));
+                    let text = format!("{} · {:.0} m", fit(&name, LABEL_MAX), dist);
+                    match hacks.kit.reaches(&inst.target, dist) {
+                        Ok(()) => MenuRow { text, right: String::new(), greyed: false },
+                        Err(Refusal::TooFar) => MenuRow { text, right: "out of reach".into(), greyed: true },
+                        Err(why) => MenuRow { text, right: why_text(why), greyed: true },
+                    }
                 }
+                // It has driven out of the list's reach: still listed, under its own name, greyed.
+                None => MenuRow { text: format!("{} · gone", fit(&name, LABEL_MAX)), right: "out of reach".into(), greyed: true },
             }
-            None => MenuRow { text: "Gone out of reach".into(), right: "out of reach".into(), greyed: true },
-        },
+        }
         Row::Act { id, act } => {
             let label = act_label(act).to_string();
             let Some(inst) = thing(installed, id) else {
@@ -312,7 +327,7 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
             "Hacking".to_string(),
             if hacks.listed.is_empty() { "Nothing in reach from here. Stand nearer, or plant a box at a place.".to_string() } else { String::new() },
         ),
-        Page::Thing(id) => (thing(installed, id).map_or_else(|| "Gone".into(), |i| i.label.clone()), String::new()),
+        Page::Thing(id) => (name_of(hacks, installed, id), String::new()),
         Page::Shop => ("Shop".to_string(), String::new()),
     };
     let note = if note.is_empty() { default_note } else { note };
@@ -847,7 +862,7 @@ mod menu_tests {
     #[test]
     fn the_first_page_lists_the_nearest_ten_only() {
         let inst = installed(25);
-        let ids = near_ids(&inst, Vec3::ZERO);
+        let ids: Vec<u32> = near_ids(&inst, Vec3::ZERO).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids.len(), NEAREST);
         assert_eq!(ids[0], 1, "nearest first");
         assert!(ids.windows(2).all(|w| w[0] < w[1]), "ordered by distance");
@@ -858,11 +873,12 @@ mod menu_tests {
         let mut hacks = Hacks::default();
         let mut inst = installed(3);
         open_for_test(&mut hacks, &inst);
-        let before = hacks.listed.clone();
+        let before: Vec<u32> = hacks.listed.iter().map(|(id, _)| *id).collect();
         // Thing 1 drives away: it must stay on the list, greyed, and the other rows keep their order.
         inst.0[0].target.at = [500.0, 0.0];
         draw(&mut hacks, &inst, Vec3::ZERO, &mut Menu::default(), String::new());
-        assert_eq!(hacks.listed, before, "the list is fixed while the page is open");
+        let now: Vec<u32> = hacks.listed.iter().map(|(id, _)| *id).collect();
+        assert_eq!(now, before, "the list is fixed while the page is open");
         assert_eq!(hacks.rows[0], Row::Thing { id: 1 });
     }
 
@@ -886,7 +902,7 @@ mod menu_tests {
             label: "Traffic lights at the very long junction by the quay".into(),
             camera: None,
         }]);
-        hacks.listed = vec![9];
+        hacks.listed = vec![(9, "Traffic lights at the very long junction by the quay".into())];
         draw(&mut hacks, &inst, Vec3::ZERO, &mut Menu::default(), String::new());
         let mut menu = Menu::default();
         draw(&mut hacks, &inst, Vec3::ZERO, &mut menu, String::new());
@@ -894,6 +910,19 @@ mod menu_tests {
             assert!(row.text.chars().count() <= 36, "label too long: {}", row.text);
             assert!(row.right.chars().count() <= 20, "right column too long: {}", row.right);
         }
+    }
+
+    #[test]
+    fn a_thing_that_leaves_the_list_keeps_its_name_and_is_greyed() {
+        let mut hacks = Hacks::default();
+        let mut inst = installed(2);
+        open_for_test(&mut hacks, &inst);
+        inst.0.remove(0);
+        draw(&mut hacks, &inst, Vec3::ZERO, &mut Menu::default(), String::new());
+        let mut menu = Menu::default();
+        draw(&mut hacks, &inst, Vec3::ZERO, &mut menu, String::new());
+        assert!(menu.rows[0].text.starts_with("Thing 1"), "name kept: {}", menu.rows[0].text);
+        assert!(menu.rows[0].greyed);
     }
 
     fn open_for_test(hacks: &mut Hacks, inst: &Installed) {
