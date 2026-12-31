@@ -1236,10 +1236,14 @@ fn the_block_has_everything_in_its_place() {
     light.look = look(0.0, &Air::default());
     light.spots[2] = [Vec4::splat(8.0), Vec4::splat(9.0)];
     let block = light.block();
-    assert_eq!(BLOCK, 29);
+    assert_eq!(BLOCK, 31);
     assert_eq!((block[16], block[22], block[23]), (light.drift, Vec4::splat(8.0), Vec4::splat(9.0)));
     assert_eq!((block[26], block[27]), (light.drops, Vec4::new(7.0, 7.0, 7.0, 0.0)));
     assert_eq!(block[28], light.room);
+    light.leaves = Vec4::new(1.0, 2.0, 3.0, 0.5);
+    light.grass = Vec4::new(4.0, 5.0, 6.0, 0.25);
+    let block = light.block();
+    assert_eq!((block[29], block[30]), (light.leaves, light.grass));
     assert_eq!((block[4].w, block[1].w, block[14].x), (light.look.fog_end, 1.0, 1.0));
     light.filter = 6;
     assert_eq!(light.block()[27].w, 6.0);

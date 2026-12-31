@@ -29,6 +29,8 @@ struct Look {
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls; below 0 it is snow
     fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
+    leaves: vec4<f32>,       // the season's tint for tree crowns (rgb, multiplier), w: how much; 0 is none
+    grass: vec4<f32>,        // the same for the grass out of doors
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
@@ -1267,6 +1269,17 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
         }
     }
     base = mix(base, woods.rgb, woods.a);
+
+    // ---- the season: crowns turn and the grass dries, out of doors only. Palms are not crowns, and with no season this is a no-op.
+    if (!indoors && woods.a < 1.0) {
+        if (in.code == CROWN && in.layer == LEAF && look.leaves.w > 0.0) {
+            let patch = 0.88 + 0.24 * noise(in.world.xz * 0.4 + in.world.y * 0.6);
+            base *= mix(vec3<f32>(1.0), look.leaves.rgb * patch, look.leaves.w * (1.0 - snowed));
+        }
+        if (in.layer == GRASS && look.grass.w > 0.0) {
+            base *= mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed));
+        }
+    }
 
     // ---- what is wet mirrors `reflects` of what stands over it
     let flat_ground = in.world.y < 2.4 && n.y > 0.7;

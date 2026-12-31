@@ -29,6 +29,8 @@ struct Look {
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls; below 0 it is snow
     fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
+    leaves: vec4<f32>,       // the season's tint for tree crowns (rgb, multiplier), w: how much; 0 is none
+    grass: vec4<f32>,        // the same for the grass out of doors
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 

@@ -94,6 +94,43 @@ pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
     before + (after - before) * t
 }
 
+/// How a season dresses the trees and the grass, as the shader has it: a tint to multiply the colour by, and how much of it
+/// applies in the fourth number (0 is none, and the picture is today's). Leaves are the crowns of trees; palms are never tinted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dress {
+    pub leaves: [f32; 4],
+    pub grass: [f32; 4],
+}
+
+/// Nothing changes: the picture of a season that is off, and of summer, which is the green the city was made in.
+pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0] };
+
+/// The dress of a season. Spring is light new green, autumn yellow and orange, winter thin brown crowns and dry tan grass.
+pub fn dress_of(season: Season) -> Dress {
+    match season {
+        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8] },
+        Season::Summer => PLAIN,
+        Season::Autumn => Dress { leaves: [2.10, 1.20, 0.35, 1.0], grass: [1.45, 1.12, 0.55, 1.0] },
+        Season::Winter => Dress { leaves: [1.10, 0.80, 0.60, 0.75], grass: [1.25, 1.15, 0.95, 0.7] },
+    }
+}
+
+/// The dress for a moment, blended like [`window`]: off, [`PLAIN`]; locked, the season's; automatic, blended over the first day.
+pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
+    if !on {
+        return PLAIN;
+    }
+    if lock != 0 || day % SEASON_DAYS != 0 {
+        return dress_of(season_now(day, lock));
+    }
+    let before = dress_of(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS));
+    let after = dress_of(season_of_day(day));
+    let t = (hour / 24.0).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    let mix = |a: [f32; 4], b: [f32; 4]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+    Dress { leaves: mix(before.leaves, after.leaves), grass: mix(before.grass, after.grass) }
+}
+
 /// The hour as the sun sees it: sunrise is 6 and sunset 18, however long the day is. The day is stretched or squeezed in
 /// its two parts, so the sun moves at a steady pace in each; the night is stretched the other way. Continuous at both ends.
 pub fn sun_hour(hour: f32, (rise, set): (f32, f32)) -> f32 {
@@ -230,5 +267,41 @@ mod tests {
             assert!(jump < 0.05, "jump {jump} at {hour}");
             last = now;
         }
+    }
+
+    /// Off, and in summer, the trees and the grass are as they were: no tint at all.
+    #[test]
+    fn the_dress_is_plain_off_and_in_summer() {
+        assert_eq!(dress(false, 3, 12.0, 0), PLAIN);
+        assert_eq!(dress(true, 8, 12.0, 0), PLAIN);
+        assert_eq!(dress_of(Season::Summer), PLAIN);
+        assert_eq!(dress(true, 8, 12.0, 2), PLAIN, "a summer lock");
+        // A locked autumn is autumn at every hour, and the leaves are yellow and orange.
+        assert_eq!(dress(true, 0, 3.0, 3), dress_of(Season::Autumn));
+        assert!(dress_of(Season::Autumn).leaves[0] > 1.5 && dress_of(Season::Autumn).leaves[2] < 0.5);
+    }
+
+    /// On the first day of a season the dress moves from the last season's over the day, and never jumps at a step of the hour.
+    #[test]
+    fn the_dress_blends_over_the_first_day_and_never_jumps() {
+        assert_eq!(dress(true, 7, 0.0, 0), dress_of(Season::Spring), "summer's first day starts as spring");
+        assert_eq!(dress(true, 7, 24.0, 0), dress_of(Season::Summer));
+        let mut last = dress(true, 7, 0.0, 0);
+        for step in 1..=240 {
+            let now = dress(true, 7, step as f32 / 10.0, 0);
+            for i in 0..4 {
+                assert!((now.leaves[i] - last.leaves[i]).abs() < 0.05, "leaves jump at {}", step as f32 / 10.0);
+                assert!((now.grass[i] - last.grass[i]).abs() < 0.05, "grass jump at {}", step as f32 / 10.0);
+            }
+            last = now;
+        }
+    }
+
+    /// Palms are no crowns, so the dress has nothing for them, and winter's crowns stay a little tinted (bare, but not grey stone).
+    #[test]
+    fn winter_is_a_thin_brown_crown() {
+        let winter = dress_of(Season::Winter);
+        assert!(winter.leaves[3] > 0.0 && winter.leaves[3] < 1.0, "some tint, not full");
+        assert!(winter.leaves[0] > winter.leaves[2], "brown: red over blue");
     }
 }
