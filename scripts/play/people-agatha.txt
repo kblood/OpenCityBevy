@@ -1,6 +1,6 @@
-# Agatha Crewe: Find Mr Dunstable under the hospital hedge, then The Council's Letter: the form, Dorrit, and a signature in green.
-# The hedge is by the bench, on foot. The harbour office is 424 m off: the two vans of the letter are lent (`lent: true`, not stolen),
-# so each leg boards the van nearest the player (`board carter_van`), the bench one first, then the one on the quay.
+# Agatha Crewe: Find Mr Dunstable under the hospital tree, then The Council's Letter: the form, Dorrit, and a signature in green.
+# The tree is by the bench, on foot. The harbour office is 424 m off: the van of the letter is lent (`lent: true`, not stolen);
+# so both legs are in the same van (`board carter_van`).
 wait 2
 tap backspace 3
 weather clear
@@ -14,11 +14,13 @@ mission mr-dunstable
 wait 2
 shot agatha-bench
 tap e
-reach 6 look under the hedge
-walk 2378 16 12
-face 2378 0.3 18 3
-shot agatha-hedge
+reach 6 look under the tree
+walk 2378 13.5 12
+face 2377 0.3 12.6 3
+shot agatha-tree
 reach 6 take mr dunstable
+tap e
+wait 3
 wait 5
 walk 2378 14 12
 wait 4
