@@ -99,6 +99,16 @@ pub fn take(mut back: MessageReader<TakeWeapon>, mut folk: Folk) {
     }
 }
 
+/// How long a body takes to lie down: what it leaves behind falls then.
+pub const LAY_DOWN: f64 = 0.5;
+
+/// Takes the dead whose bodies lie by `now` out of `waiting`, and returns them: a body that has only just died is kept for later.
+pub fn due_drops(waiting: &mut Vec<(Entity, f64)>, now: f64) -> Vec<Entity> {
+    let due = waiting.iter().filter(|(_, died)| now - died >= LAY_DOWN).map(|(who, _)| *who).collect();
+    waiting.retain(|(_, died)| now - died < LAY_DOWN);
+    due
+}
+
 /// Three boxes of rounds by the start, and what the dead leave behind.
 pub fn lay_out(
     mut commands: Commands,
@@ -106,6 +116,7 @@ pub fn lay_out(
     town: Res<Town>,
     mut done: Local<bool>,
     mut died: MessageReader<Died>,
+    mut waiting: Local<Vec<(Entity, f64)>>,
     folk: Folk,
     old: Query<(Entity, &Pickup, &Transform)>,
     view: Option<Res<View>>,
@@ -124,8 +135,10 @@ pub fn lay_out(
     }
     let [until, longer] = [pickups::SECONDS, pickups::WEAPON_SECONDS].map(|s| Some(clock.seconds + s));
     let mut dropped = 0;
-    for d in died.read() {
-        let Ok(p) = folk.get(d.who) else { continue };
+    // The dead keep what they had until they lie: what falls from them falls where they lie down, LAY_DOWN seconds after the blow.
+    waiting.extend(died.read().map(|d| (d.who, clock.seconds)));
+    for who in due_drops(&mut waiting, clock.seconds) {
+        let Ok(p) = folk.get(who) else { continue };
         let (usual, rounds) = match p.person.role {
             Role::Civilian | Role::Shopkeeper => (45.0, p.fight.arms.all().iter().any(|c| c.gun().is_some())),
             Role::Criminal => (60.0, true),
@@ -309,5 +322,21 @@ pub fn show_hands(mut commands: Commands, mut held: ResMut<Held>, mut fits: ResM
         room.iter_mut().zip(f.arms.all()).for_each(|(to, c)| *to = Some((c.weapon.id, c.room())));
         let [silencer, magazine, sight, lamp] = [Part::Silencer, Part::Magazine, Part::Sight, Part::Lamp].map(wants);
         fits.set_if_neq(Fits { silencer, magazine, sight, lamp, room });
+    }
+}
+
+#[cfg(test)]
+mod lying_down {
+    use super::*;
+
+    #[test]
+    fn what_the_dead_leave_falls_when_they_lie_and_not_at_the_blow() {
+        let (a, b) = (Entity::from_raw_u32(1).unwrap(), Entity::from_raw_u32(2).unwrap());
+        let mut waiting = vec![(a, 10.0), (b, 10.3)];
+        assert!(due_drops(&mut waiting, 10.0).is_empty(), "at the blow nothing falls");
+        assert_eq!(due_drops(&mut waiting, 10.0 + LAY_DOWN), vec![a], "the first lies, its things fall");
+        assert_eq!(waiting, vec![(b, 10.3)], "the second is still going down");
+        assert_eq!(due_drops(&mut waiting, 11.0), vec![b]);
+        assert!(waiting.is_empty());
     }
 }
