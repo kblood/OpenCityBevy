@@ -53,6 +53,10 @@ const RAID_GIVE_UP: f64 = 600.0;
 const PARKED_FOR: f64 = 20.0;
 /// How often a request to get in or out is repeated.
 const ASK: f64 = 0.6;
+/// How long a police car waits on its way for its crew to get in before it gives up, out of sight.
+const BOARD_WAIT: f64 = 8.0;
+/// How far an officer may be from his car when it parks at its stop.
+const BOARD_REACH: f32 = 3.0;
 /// A raid's car that finds no spot out of sight takes the first one after this many seconds, whatever can see it.
 const RAID_SPOT_WAIT: f64 = 20.0;
 /// Two police cars come to a raid.
@@ -181,6 +185,11 @@ fn all_in(duty: &[Duty; 2], crew_at: &[(Vec2, bool); 2]) -> bool {
     crew_at.iter().zip(duty).all(|(c, d)| c.1 || *d == Duty::Gone)
 }
 
+/// What a car on its way does with its pedals: it drives only once its crew is in, and before that waits with the handbrake on.
+fn coming_pedals(boarded: bool, drive: impl FnOnce() -> Pedals) -> Pedals {
+    if boarded { drive() } else { Pedals { handbrake: true, ..default() } }
+}
+
 /// Whether a person is getting into or out of a car: then nobody plans or walks their way on foot until it is over.
 fn getting_in_or_out(act: Option<&Act>) -> bool {
     matches!(act, Some(Act::GetIn | Act::GetOut))
@@ -254,6 +263,12 @@ struct Patrol {
     gone_at: [Option<Vec2>; 2],
     /// When the play log last said where the car is on its way.
     said: f64,
+    /// When the car first waited with its crew not in yet (see `BOARD_WAIT`).
+    boarding: Option<f64>,
+    /// The crew did not get in: the car waits out of sight, and is gone once nobody sees it.
+    given_up: bool,
+    /// The siren has gone out: it goes out only once the crew is in.
+    siren_sounded: bool,
 }
 
 /// A raid on a front. Its stage is the one the rules have reached.
@@ -452,6 +467,9 @@ fn start(
                     .map(|_| Patrol {
                         gone_at: [None; 2],
                         said: 0.0,
+                        boarding: None,
+                        given_up: false,
+                        siren_sounded: false,
                         spot: door,
                         yaw: 0.0,
                         line: vec![],
@@ -936,12 +954,6 @@ fn raid(
                         yaw: p.yaw,
                         motion: Motion::Free,
                     });
-                    alarm.write(Alarm {
-                        at: Vec3::new(p.spot.x, ground(p.spot), p.spot.y),
-                        kind: AlarmKind::Siren,
-                        by: None,
-                        reach: 120.0,
-                    });
                     p.made = Some((car, crew));
                     p.asked = now;
                     info!("raid {}: car made at {:?} with officers {:?} and {:?}", raid.front, p.spot, crew[0], crew[1]);
@@ -966,6 +978,24 @@ fn raid(
             let ask = now >= p.asked + ASK;
             let last = p.line.len() - 1;
             let before = p.part;
+            if p.given_up {
+                // The crew never got in: the car stays where it is, and goes once nobody can see it.
+                for who in crew {
+                    if let Ok((_, mut walk, _, _)) = walkers.get_mut(who) {
+                        *walk = Walk::default();
+                    }
+                }
+                if unseen(eye, car_at) {
+                    commands.entity(car).try_despawn();
+                    for who in crew {
+                        commands.entity(who).try_despawn();
+                    }
+                    info!("raid {}: car {pi} with its crew gone, out of sight", raid.front);
+                    p.done = true;
+                }
+                *pedals = Pedals { handbrake: true, ..default() };
+                continue;
+            }
             if p.part == CarPart::Coming && now - p.said >= 5.0 {
                 p.said = now;
                 info!(
@@ -979,13 +1009,42 @@ fn raid(
             }
             match p.part {
                 CarPart::Coming => {
-                    vehicle.siren = true;
-                    vehicle.lights = true;
-                    *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
-                    if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
-                        p.part = CarPart::Parked;
+                    // The car waits, quiet and with the handbrake on, until its crew is in: then the siren goes and it drives.
+                    let boarded = all_in(&p.duty, &crew_at);
+                    if boarded {
+                        p.boarding = None;
+                        vehicle.siren = true;
+                        vehicle.lights = true;
+                        if !p.siren_sounded {
+                            p.siren_sounded = true;
+                            alarm.write(Alarm {
+                                at: Vec3::new(car_at.x, ground(car_at), car_at.y),
+                                kind: AlarmKind::Siren,
+                                by: None,
+                                reach: 120.0,
+                            });
+                        }
+                    } else {
                         vehicle.siren = false;
                         vehicle.lights = false;
+                        let since = *p.boarding.get_or_insert(now);
+                        if now - since >= BOARD_WAIT {
+                            info!(
+                                "raid {}: car {pi} gives up: its crew is not in after {BOARD_WAIT} s, officers at {:?} and {:?}",
+                                raid.front, crew_at[0].0, crew_at[1].0
+                            );
+                            p.given_up = true;
+                        }
+                    }
+                    *pedals = coming_pedals(boarded, || drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed));
+                    if boarded && p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
+                        // Only once the crew is in, as checked above: each officer is by his car.
+                        for &(at, _) in &crew_at {
+                            if at.distance(car_at) > BOARD_REACH {
+                                error!("raid {}: car {pi} parks with an officer {:.1} m from it", raid.front, at.distance(car_at));
+                            }
+                        }
+                        p.part = CarPart::Parked;
                         *pedals = Pedals { handbrake: true, ..default() };
                     }
                 }
@@ -1279,6 +1338,17 @@ mod tests {
         assert!((next.distance(away) - OFF_WAY).abs() < 0.01, "a step of OFF_WAY from where he stands: {next:?}");
         assert!((next - away).dot(Vec2::new(-1.0, 0.0)).abs() < 1e-3, "a quarter turn, not straight on towards the goal");
         assert_ne!(turn_off(next, away), next, "and on again");
+    }
+
+    #[test]
+    fn a_car_whose_crew_is_not_in_gets_no_throttle() {
+        let driving = || Pedals { drive: 1.0, steer: 0.0, handbrake: false };
+        let waiting = coming_pedals(false, driving);
+        assert_eq!(waiting.drive, 0.0, "no throttle before the crew is in");
+        assert!(waiting.handbrake, "the handbrake stays on while the crew gets in");
+        let going = coming_pedals(true, driving);
+        assert_eq!(going.drive, 1.0, "once the crew is in it drives");
+        assert!(!going.handbrake);
     }
 
     #[test]

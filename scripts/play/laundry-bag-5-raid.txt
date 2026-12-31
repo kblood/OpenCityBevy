@@ -31,39 +31,110 @@ turn 0 0.1
 tap backspace
 wait 1
 
-# The arrival: the player turns to the street, and is set 15 m from the nearest raid officer as soon as one is in sight (the cars come from
-# out of sight, so the first one is the car's officer). The shots follow the cars pulling up, the doors opening, the officers getting out.
-place 88.97 93 0
-turn 0 0.1
+# The arrival: the camera stands on the far side of the street, on the pavement, 46 m from the barber's door, facing the two stops
+# (88.5,128.1) and (96.5,128.1): the cars pull up over the road and the officers get out where the camera can see them.
 mark
 heat 100
 hour 11
-watch raid 240 300 15
-shot 04-arrival
-wait 2
-shot 05-arriving-2s
-wait 2
-shot 06-arriving-4s
-wait 2
-shot 07-arriving-6s
-wait 3
-shot 08-arriving-9s
+place 92 146 190
+turn 190 0.1
+# Half-second pictures while the cars pull up and stop (about 4 s after they come in view), and the officers get out. The barber's
+# phone call comes at about 25 s, which changes the view, so the series ends before it.
+wait 0.5
+shot 04-arrival-0.5s
+wait 0.5
+shot 05-arrival-1.0s
+wait 0.5
+shot 06-arrival-1.5s
+wait 0.5
+shot 07-arrival-2.0s
+wait 0.5
+shot 08-arrival-2.5s
+wait 0.5
+shot 09-arrival-3.0s
+wait 0.5
+shot 10-arrival-3.5s
+wait 0.5
+shot 11-arrival-4.0s
+wait 0.5
+shot 12-arrival-4.5s
+wait 0.5
+shot 13-arrival-5.0s
+wait 0.5
+shot 14-arrival-5.5s
+wait 0.5
+shot 15-arrival-6.0s
+wait 0.5
+shot 16-arrival-6.5s
+wait 0.5
+shot 17-arrival-7.0s
+wait 0.5
+shot 18-arrival-7.5s
+wait 0.5
+shot 19-arrival-8.0s
+wait 0.5
 # the officers walk to the door: the player follows, 8 m from the nearest one, turned to him
 watch raid 120 80 8
-shot 09-following
+shot 21-following
 wait 4
-shot 10-following-4s
+shot 22-following-4s
 wait 4
-shot 11-following-8s
+shot 23-following-8s
 # inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
 officers inside 90 barber
-shot 12-officers-inside
-# the raid leaves: the officers come out at the door and go back to the cars, which drive off. The player stands on the pavement 8 m
-# from the door, facing it, so that the door and the way out of it are in the picture.
-place 88.97 90 0
-turn 0 0.1
-shot 13-coming-out
-wait 4
-shot 14-going-back
-wait 4
-shot 15-driving-off
+shot 24-officers-inside
+# the raid leaves: the camera stays on the far side; the raid moves on one stage each game hour (search, carry out, leave).
+place 92 146 190
+turn 190 0.1
+wait 2
+hour 12
+wait 1
+shot 26-leaving-12h-26
+wait 1
+shot 27-leaving-12h-27
+wait 1
+shot 28-leaving-12h-28
+wait 1
+shot 29-leaving-12h-29
+wait 1
+hour 13
+wait 1
+shot 30-leaving-13h-30
+wait 1
+shot 31-leaving-13h-31
+wait 1
+shot 32-leaving-13h-32
+wait 1
+shot 33-leaving-13h-33
+wait 1
+hour 14
+wait 1
+shot 34-leaving-14h-34
+wait 1
+shot 35-leaving-14h-35
+wait 1
+shot 36-leaving-14h-36
+wait 1
+shot 37-leaving-14h-37
+wait 1
+hour 15
+wait 1
+shot 38-leaving-15h-38
+wait 1
+shot 39-leaving-15h-39
+wait 1
+shot 40-leaving-15h-40
+wait 1
+shot 41-leaving-15h-41
+wait 1
+hour 16
+wait 1
+shot 42-leaving-16h-42
+wait 1
+shot 43-leaving-16h-43
+wait 1
+shot 44-leaving-16h-44
+wait 1
+shot 45-leaving-16h-45
+wait 1
+shot 99-end

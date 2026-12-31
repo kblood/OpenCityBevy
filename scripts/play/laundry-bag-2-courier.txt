@@ -86,13 +86,15 @@ wait 2
 place 88.97 97 0
 turn 0 0.1
 
-# the money before the courier comes
+# the money before the courier comes. The player stands at the door until the courier's run is made (his car is placed out of sight).
 mark
 hour 10
 wait 30
+# then the camera moves to the side of the way in, on the pavement (110,112), halfway between the courier's car at the kerb
+# (113.75,128.1) and the barber's door (88.97,98.3), turned to the door: he gets out and walks in across the picture.
+place 110 112 -123
+turn -123 0.1
 shot 04-courier-at-10-oclock
-# taken when he is within 60 m of the player, who stands at the front: the player is set 5 m from him, facing him
-watch courier 240 60
 shot 05-courier-taken
 # a picture every half second while he parks, gets out and walks in
 shot c01
@@ -174,17 +176,26 @@ wait 0.5
 shot c39
 wait 0.5
 shot c40
-wait 0.5
-# the walk in: the player follows him, 8 m off, turned to him. He goes in at the door, and is gone from the street then (the courier is
-# removed when he is in); the car stays at the kerb.
-watch courier 120 80 8
+# the walk in, from the same camera: one picture a second until he is in at the door
 shot d01-walk
-wait 4
-shot d02-walk-4s
-wait 4
-shot d03-walk-8s
-wait 4
-shot d04-door-area
+wait 1
+shot d02-walk-1s
+wait 1
+shot d03-walk-2s
+wait 1
+shot d04-walk-3s
+wait 1
+shot d05-walk-4s
+wait 1
+shot d06-walk-5s
+wait 1
+shot d07-walk-6s
+wait 1
+shot d08-walk-7s
+wait 1
+shot d09-walk-8s
+wait 1
+shot d10-walk-9s
 # the delivery itself: he has walked in at the front and nothing is in his hands; then the bag is washed there, and the account rises.
 # A bag that times out goes back to its place and is not washed, so the account rise is the delivery.
 expect courier gone 240
