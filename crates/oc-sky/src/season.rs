@@ -53,6 +53,11 @@ pub fn daylight(season: Option<Season>) -> (f32, f32) {
     }
 }
 
+/// The sunrise and sunset for a moment: the season of the day and the lock when the seasons are on, the old day when not.
+pub fn window(on: bool, day: u32, lock: usize) -> (f32, f32) {
+    daylight(on.then(|| season_now(day, lock)))
+}
+
 /// The hour as the sun sees it: sunrise is 6 and sunset 18, however long the day is. The day is stretched or squeezed in
 /// its two parts, so the sun moves at a steady pace in each; the night is stretched the other way. Continuous at both ends.
 pub fn sun_hour(hour: f32, (rise, set): (f32, f32)) -> f32 {
@@ -129,6 +134,17 @@ mod tests {
         let winter = look_in(7.0, &air, daylight(Some(Season::Winter)));
         let spring = look_in(7.0, &air, daylight(Some(Season::Spring)));
         assert!(winter.night > spring.night, "winter {} spring {}", winter.night, spring.night);
+    }
+
+    #[test]
+    fn the_window_is_the_old_day_until_the_seasons_are_on() {
+        for day in 0..YEAR_DAYS * 2 {
+            for lock in 0..LOCKS.len() {
+                assert_eq!(window(false, day, lock), (6.0, 18.0), "day {day} lock {lock}");
+            }
+        }
+        assert_eq!(window(true, 8, 0), daylight(Some(Season::Summer)));
+        assert_eq!(window(true, 8, 4), daylight(Some(Season::Winter)), "the lock counts once they are on");
     }
 
     #[test]

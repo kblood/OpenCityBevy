@@ -7,7 +7,7 @@ use crate::{
     city_map::{CityMap, Flat, NORTH},
     party::{self, Field, GIFTS, Party, PartyOrder, PartyState},
     settings::{
-        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES,
+        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SEASONS, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES,
     },
     view::{
         EDGED, Icon, Mark, Search, draw_arrow, draw_friend, draw_friend_name, draw_icon, draw_route, draw_search, draw_wide, sixteenth,
@@ -209,9 +209,10 @@ enum Set {
     Tips,
     Fuel,
     Snow,
+    Season,
     Replays,
 }
-const SETS: [Set; 41] = [
+const SETS: [Set; 42] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -252,6 +253,7 @@ const SETS: [Set; 41] = [
     Set::Tips,
     Set::Fuel,
     Set::Snow,
+    Set::Season,
     Set::Replays,
 ];
 fn section(set: Set) -> Section {
@@ -369,6 +371,8 @@ pub struct Pages {
     column: usize,
     pub capture: Option<Capture>,
     pub map: MapView,
+    /// Whether the seasons are on in this build: the Season row is listed only then.
+    pub seasons: bool,
     /// What the player has done, for the statistics page: text and number.
     pub record: Vec<(String, String)>,
     /// The hints to read again: heading and text.
@@ -494,7 +498,13 @@ impl Pages {
             Page::Settings => SECTIONS.iter().map(|s| Item::Section(*s)).chain([Item::Defaults, Item::Back]).collect(),
             Page::Section(s) => {
                 let controls = (s == Section::Hands).then_some(Item::Controls);
-                SETS.iter().filter(|x| section(**x) == s).map(|x| Item::Set(*x)).chain(controls).chain([Item::Back]).collect()
+                let seasons = self.seasons;
+                SETS.iter()
+                    .filter(|x| section(**x) == s && (**x != Set::Season || seasons))
+                    .map(|x| Item::Set(*x))
+                    .chain(controls)
+                    .chain([Item::Back])
+                    .collect()
             }
             Page::Help => {
                 let seen = (0..self.help.len()).map(Item::Hint);
@@ -1080,6 +1090,7 @@ fn set_note(set: Set) -> &'static str {
         Set::Tips => "Short hints, each once, when something is new.",
         Set::Fuel => "Engines use fuel. Filling stations sell it.",
         Set::Snow => "Rare turns a rain to snow now and then. In a winter all of them, and it stays. Roads get slippery.",
+        Set::Season => "Automatic follows the calendar: a season is seven game days. Pick one to keep it.",
         Set::Replays => "Says for a few seconds that a crash or a big jump can be seen again. The key works without it.",
         _ => "",
     }
@@ -1131,6 +1142,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Tips => ("Hints", on(s.tips), None),
         Set::Fuel => ("Cars need fuel", on(s.fuel), None),
         Set::Snow => ("Snow", SNOWS[s.snow].into(), None),
+        Set::Season => ("Season", SEASONS[s.season].into(), None),
         Set::Replays => ("Offer crash replays", on(s.replays), None),
     };
     Row { text: text.into(), right, slider, ..Default::default() }
@@ -1201,6 +1213,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Tips => flip(&mut s.tips, step),
         Set::Fuel => flip(&mut s.fuel, step),
         Set::Snow => pick(&mut s.snow, step, SNOWS.len()),
+        Set::Season => pick(&mut s.season, step, SEASONS.len()),
         Set::Replays => flip(&mut s.replays, step),
     }
 }

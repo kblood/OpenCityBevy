@@ -58,6 +58,7 @@ pub struct SkyPlugin;
 impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Light>()
+            .init_resource::<Seasons>()
             .init_resource::<Told>()
             .init_resource::<Picture>()
             .init_resource::<Beacons>()
@@ -119,14 +120,19 @@ struct Sky {
     /// Something is over the camera; looked up a few times a second.
     roof: bool,
     look_up: f32,
-    /// Sunrise and sunset in hours: the old fixed day until the seasons are on (see `season::daylight`).
-    daylight: (f32, f32),
 }
 impl Default for Sky {
     fn default() -> Sky {
         let (drift, drops) = (DVec2::ZERO, DVec3::ZERO);
-        Sky { skies: Skies::new(SEED), begun: false, drift, drops, fall: Vec3::NEG_Y, roof: false, look_up: 0.0, daylight: (6.0, 18.0) }
+        Sky { skies: Skies::new(SEED), begun: false, drift, drops, fall: Vec3::NEG_Y, roof: false, look_up: 0.0 }
     }
+}
+
+/// Whether the seasons are on, and the lock in the settings (an index into `season::LOCKS`). Off, the sky is the old one.
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct Seasons {
+    pub on: bool,
+    pub lock: usize,
 }
 
 fn go_on(
@@ -767,6 +773,7 @@ fn show_light(
     mut sky: ResMut<Sky>,
     mut light: ResMut<Light>,
     clock: Res<Clock>,
+    seasons: Res<Seasons>,
     view: Res<View>,
     time: Res<Time>,
     town: Option<Res<Town>>,
@@ -783,7 +790,7 @@ fn show_light(
     }
     let mut air = scene.0.and_then(Air::of).unwrap_or_else(|| sky.skies.air());
     air.flash *= flashes.0.clamp(0.0, 1.0);
-    let look = look::look_in(clock.hour, &air, sky.daylight);
+    let look = look::look_in(clock.hour, &air, crate::season::window(seasons.on, clock.day, seasons.lock));
     // In a sequence the game's sky waits; its rain still falls, by the sequence's own clock.
     let (fall, drops) = if filming.on {
         let come = come(&air) * clock.seconds;
