@@ -7,6 +7,7 @@ use super::{
     solids::{Asked, Block, Hidden},
 };
 use crate::{
+    christmas_tree,
     citymesh::{self, PAVEMENT},
     export::CURB,
     look::*,
@@ -45,6 +46,14 @@ pub struct Christmas {
 /// The lit bulbs of a chunk's strings, on the chunk entity they belong to: shown from sunset to sunrise, and only while that chunk is hung.
 #[derive(Component)]
 pub struct ChristmasLit(pub Entity);
+
+/// The solid parts of a Christmas tree: in the town's solids while the tree is up (see `systems::christmas_tree_solids`), out while it is
+/// down. `up` is what the solids were last made to be.
+#[derive(Component)]
+pub struct TreeSolids {
+    pub parts: Vec<(u64, crate::collide::Obb)>,
+    pub up: bool,
+}
 
 /// The tiles of the shopping streets: the streets whose lanes lie in the `downtown` district of the city's graph. Their strings go up.
 fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<String> {
@@ -123,10 +132,27 @@ fn street(
     if strings_on {
         info!("christmas strings: {} chunks, {} bulbs, {} meshes added", strung.len(), bulbs, 2 * strung.len());
     }
+    // One tree on each square, hung with the strings: its solids come and go with it.
+    let mut trees = Vec::new();
+    if strings_on {
+        for (i, at) in christmas_tree::spots(&town.city).into_iter().enumerate() {
+            info!("christmas tree at {:.1}, {:.1}", at.x, at.y);
+            let (hung, lit, bounds) = christmas_tree::meshes(at);
+            let parts =
+                christmas_tree::solids(at).into_iter().enumerate().map(|(j, s)| (christmas_tree::KEY + (i * 8 + j) as u64, s)).collect();
+            let tree = (dress(&stage, &mut meshes, hung), Christmas { strings: vec![bounds] }, TreeSolids { parts, up: false });
+            trees.push((tree, dress(&stage, &mut meshes, lit)));
+        }
+    }
     // Strings do not cast shadows, and are not drawn past what can be made out from the street.
     let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 150.0) };
     for ((drawn, christmas), lit) in strung.into_iter().zip(lit) {
         let chunk = commands.spawn((drawn, Transform::IDENTITY, christmas, Visibility::Hidden, NotShadowCaster, range.clone())).id();
+        commands.spawn((lit, Transform::IDENTITY, ChristmasLit(chunk), Visibility::Hidden, NotShadowCaster, range.clone()));
+    }
+    for ((drawn, christmas, solids), lit) in trees {
+        let chunk =
+            commands.spawn((drawn, Transform::IDENTITY, christmas, solids, Visibility::Hidden, NotShadowCaster, range.clone())).id();
         commands.spawn((lit, Transform::IDENTITY, ChristmasLit(chunk), Visibility::Hidden, NotShadowCaster, range.clone()));
     }
 }

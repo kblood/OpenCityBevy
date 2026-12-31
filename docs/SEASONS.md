@@ -73,7 +73,8 @@ Numbers marked as "odds" are weights in the weather plan (`Rule.next`), not new 
 - Everything goes straight to the calendar when nobody can see the town: on the first frame, when the camera jumps more than 40 m (a teleport, a bed, a load), and when the strings were just made. A black screen that comes with no jump is not caught.
 - Strings cast no shadows and are not drawn past 150 m.
 - Two meshes per chunk: the strung wire with dull bulbs, and the lit bulbs in the glow paint. The whole city adds 852 meshes and 13,008 bulbs. Plays: `strings near` in `christmas-shops` and `christmas-square` asserts that the string nearest the player is hung (by day); `strings near lit` also asserts it is lit (at night). The day is set before the player is placed. The debug variable `OPENCITY_CHRISTMAS=0` leaves them out, for the comparison pictures and frame times.
-- Not yet: a Christmas tree on a square, and lit garlands over shop fronts.
+- A Christmas tree stands at the middle of each of the two squares (`src/christmas_tree.rs`): nine metres, with bulbs and a star. It is hung on the same days as the strings and follows the same rules, and its trunk and tiers are solid only while it is up (`systems::christmas_tree_solids`), so a car stops against it. Plays: `christmas-tree` (`strings near lit`).
+- Not yet: lit garlands over shop fronts.
 - Snow odds apply only when Settings `Snow` is on (`Rare` or `Winter`); with `Off` winter has no snow at all.
 - Hunting season is autumn only, days 15–21; the existing `GAME` list stays as it is.
 - Young animals are spring only, days 1–7.

@@ -148,6 +148,33 @@ fn christmas_bulbs(
     }
 }
 
+/// A Christmas tree is solid while it is up: its solids go into the town when its chunk is shown and out when it is hidden. The chunk
+/// changes only where nobody can see it (see `christmas_lights`), so a car never meets a tree that is not there.
+fn christmas_tree_solids(
+    town: Option<ResMut<oc_contract::Town>>,
+    game: Option<ResMut<crate::game::Game>>,
+    mut trees: Query<(&Visibility, &mut crate::join::shapes::TreeSolids), Changed<Visibility>>,
+) {
+    let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    for (visibility, mut tree) in &mut trees {
+        let up = *visibility == Visibility::Visible;
+        if up == tree.up {
+            continue;
+        }
+        tree.up = up;
+        let parts = tree.parts.clone();
+        crate::join::solids::edit(&mut town, &mut game, |world| {
+            for (key, solid) in parts {
+                if up {
+                    world.put(key, solid);
+                } else {
+                    world.remove(key);
+                }
+            }
+        });
+    }
+}
+
 /// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
 fn season_lock(settings: Res<oc_hud::settings::Settings>, mut seasons: ResMut<oc_sky::plugin::Seasons>) {
     if seasons.lock != settings.season {
@@ -192,7 +219,16 @@ impl Plugin for SystemsPlugin {
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
             .init_resource::<ChristmasCount>()
-            .add_systems(Update, (season_lock, season_swell, season_beach, (christmas_lights, christmas_bulbs).chain(), picture_start));
+            .add_systems(
+                Update,
+                (
+                    season_lock,
+                    season_swell,
+                    season_beach,
+                    (christmas_lights, christmas_bulbs, christmas_tree_solids).chain(),
+                    picture_start,
+                ),
+            );
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
             ($(,)?) => {};
