@@ -11,7 +11,7 @@ use lightyear::crossbeam::CrossbeamIo;
 use lightyear::prelude::client::{ClientPlugins, NetcodeClient, NetcodeConfig as ClientNetcode};
 use lightyear::prelude::server::{ClientOf, NetcodeConfig as ServerNetcode, NetcodeServer, ServerPlugins, ServerUdpIo, Start};
 use lightyear::prelude::*;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 /// Without an answer for so long, the other side is gone. Long, because a game may stand still while it loads a new district or its
@@ -119,9 +119,25 @@ fn conditioned(c: Conditioner) -> RecvLinkConditioner {
     RecvLinkConditioner::new(LinkConditionerConfig { incoming_latency: c.delay, incoming_jitter: c.jitter, good_loss: c.loss, ..default() })
 }
 
+/// Where a host listens: the whole network, or with `local` this machine only, which Windows asks nobody about.
+fn listening(port: u16, local: bool) -> SocketAddr {
+    SocketAddr::new(IpAddr::V4(if local { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED }), port)
+}
+
+/// A guest's own end: on this machine only when the host is, for the same reason.
+fn own_end(server: SocketAddr) -> SocketAddr {
+    let ip = match (server.ip().is_loopback(), server.is_ipv4()) {
+        (true, true) => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        (true, false) => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        (false, true) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        (false, false) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+    };
+    SocketAddr::new(ip, 0)
+}
+
 impl Net {
-    pub fn host(port: u16, conditioner: Option<Conditioner>, memory: Option<MemoryHub>) -> Result<Net, String> {
-        let address = SocketAddr::from(([0, 0, 0, 0], port));
+    pub fn host(port: u16, local: bool, conditioner: Option<Conditioner>, memory: Option<MemoryHub>) -> Result<Net, String> {
+        let address = listening(port, local);
         if memory.is_none() {
             // Asked first, because the library has no way to say that the port is taken.
             std::net::UdpSocket::bind(address).map_err(|e| format!("Cannot open UDP port {port}: {e}. Is another game open on it?"))?;
@@ -165,8 +181,7 @@ impl Net {
             hub.knock(mine.clone(), theirs);
             world.spawn((netcode, link, mine)).id()
         } else {
-            let own = if server.is_ipv4() { SocketAddr::from(([0, 0, 0, 0], 0)) } else { SocketAddr::from(([0u16; 8], 0)) };
-            world.spawn((netcode, link, LocalAddr(own), UdpIo::default())).id()
+            world.spawn((netcode, link, LocalAddr(own_end(server)), UdpIo::default())).id()
         };
         world.trigger(Connect { entity: main });
         world.flush();
@@ -257,6 +272,24 @@ impl Net {
                 self.app.update();
                 std::thread::sleep(Duration::from_millis(10));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A player's own game is open to the network, or nobody could join a friend; a test's and a script's is not.
+    #[test]
+    fn who_can_reach_the_sockets() {
+        let settings = crate::wire::WireSettings::default();
+        assert_eq!(listening(5000, settings.local), "0.0.0.0:5000".parse().unwrap());
+        assert_eq!(listening(5000, true), "127.0.0.1:5000".parse().unwrap());
+        for (server, own) in
+            [("127.0.0.1:5000", "127.0.0.1:0"), ("[::1]:5000", "[::1]:0"), ("192.168.1.9:5000", "0.0.0.0:0"), ("[fd00::9]:5000", "[::]:0")]
+        {
+            assert_eq!(own_end(server.parse().unwrap()), own.parse().unwrap(), "{server}");
         }
     }
 }

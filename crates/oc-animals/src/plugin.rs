@@ -7,6 +7,7 @@ use crate::{
     kennel,
     places::{POND, Places, SEA, ring},
     signs,
+    walks::Led,
     wants::{AnimalMesh, Bulk, Din, Hero, InWater, Lanes, Mover, News, Senses, Swell, Told},
 };
 use bevy::{
@@ -142,6 +143,7 @@ pub(crate) struct Around<'w, 's> {
     shots: MessageReader<'w, 's, Fired>,
     health: Query<'w, 's, &'static Health>,
     walks: Query<'w, 's, &'static mut Walk>,
+    led: Query<'w, 's, (Entity, &'static Body, &'static Owner, &'static OnLead, Has<Dead>, Has<Seated>), With<Person>>,
 }
 
 #[derive(SystemParam)]
@@ -166,6 +168,9 @@ fn din(kind: AlarmKind) -> Option<Din> {
         _ => return None,
     })
 }
+
+/// The owner of a puppet: somebody another player's machine keeps.
+const NET: &str = "net";
 
 /// Without the game's own water it is flat.
 pub(crate) fn still(p: Vec2) -> f32 {
@@ -274,6 +279,24 @@ pub(crate) fn think(
         }
     }
 
+    // The dogs of walkers another player's machine keeps, and whether another player sees ours.
+    let led = near.led.iter().filter(|(_, _, owner, .., seated)| owner.0 == NET && !seated);
+    let led: Vec<Led> = led
+        .map(|(e, body, _, dog, dead, _)| Led {
+            id: e.to_bits() as u32,
+            at: body.at,
+            yaw: body.yaw,
+            velocity: body.velocity,
+            up: !dead,
+            coat: dog.coat,
+            size: f32::from(dog.size) / 100.0,
+        })
+        .collect();
+    fauna.walks.follow(&led);
+    for w in &mut fauna.walks.list {
+        w.held = Turf::friend_within(turf.as_deref(), flat(w.dog.at), WATCHED);
+    }
+
     let water = |p: Vec2| swell.0.as_ref().map_or_else(|| still(p), |s| s(p));
     let senses = Senses {
         solids: &town.solids,
@@ -366,8 +389,17 @@ pub(crate) fn think(
             }
             remove(&mut commands, &near.people, w.entity);
         }
+        if walk.is_none() {
+            commands.entity(w.entity).try_remove::<OnLead>();
+        }
         walk.is_some()
     });
+    for w in &zoo.walkers {
+        if let Some(k) = fauna.walks.list.iter().find(|k| k.id == w.id) {
+            let dog = OnLead { coat: k.dog.coat, size: (k.dog.size * 100.0).round() as u8 };
+            commands.entity(w.entity).try_insert_if_new(dog);
+        }
+    }
 
     let on_foot = hero.filter(|h| h.on_foot && !h.swims);
     zoo.offered = on_foot.and_then(|h| Some((fauna.offer(&h)?, h)));
@@ -624,7 +656,39 @@ mod tests {
         app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at, 0.0)] });
         app.world_mut().resource_mut::<View>().eye = Vec3::new(500.0, 2.0, 0.0);
         (0..60).for_each(|_| app.update());
-        assert_eq!(app.world().get::<Owner>(all[0]).map(|o| o.0), Some(CROWD));
+        // The walk goes on as long as the friend looks, lead and all.
+        assert_eq!(app.world().get::<Owner>(all[0]).map(|o| o.0), Some(US));
+        assert!(app.world().get::<OnLead>(all[0]).is_some());
+        app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at + Vec3::X * 400.0, 0.0)] });
+        (0..60).for_each(|_| app.update());
+        assert!(app.world().get_entity(all[0]).is_err());
+    }
+
+    #[test]
+    fn a_friends_walker_has_a_dog_here_while_they_are_here() {
+        let mut app = game();
+        app.update();
+        let dog = OnLead { coat: 3, size: 104 };
+        let at = Vec3::new(0.0, 0.0, 5.0);
+        let body = Body { at, ..default() };
+        let person = Person { role: Role::Civilian, seed: 1 };
+        let walker = app.world_mut().spawn((body, person, Owner(NET), Act::Move, dog)).id();
+        (0..30).for_each(|_| app.update());
+        let guests = |app: &App| app.world().resource::<Zoo>().fauna.as_ref().unwrap().walks.guests.clone();
+        let one = guests(&app);
+        assert_eq!(one.len(), 1);
+        assert!(one[0].lead().is_some() && one[0].dog.at.distance(at) < 3.0, "{}", one[0].dog.at);
+        // They walk on, and the dog comes along on its lead.
+        for _ in 0..150 {
+            let mut body = app.world_mut().get_mut::<Body>(walker).unwrap();
+            (body.at.x, body.velocity) = (body.at.x + 0.04, Vec3::X * 1.2);
+            app.update();
+        }
+        let now = app.world().get::<Body>(walker).unwrap().at;
+        assert!(guests(&app)[0].dog.at.distance(now) < 3.0, "{} {now}", guests(&app)[0].dog.at);
+        app.world_mut().despawn(walker);
+        app.update();
+        assert!(guests(&app).is_empty());
     }
 
     #[test]
@@ -639,7 +703,7 @@ mod tests {
         (0..60).for_each(|_| app.update());
         assert_eq!(app.world().get::<Owner>(one).map(|o| o.0), Some(US));
         app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at + Vec3::X * 400.0, 0.0)] });
-        (0..2).for_each(|_| app.update());
+        (0..60).for_each(|_| app.update());
         assert!(app.world().get_entity(one).is_err());
     }
 

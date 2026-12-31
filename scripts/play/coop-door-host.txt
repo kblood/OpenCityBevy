@@ -1,0 +1,19 @@
+# Playing together: the host gets into a parked car while the guest looks on from the driver's side. coop-door-guest.txt runs
+# beside it, as coop-host.txt tells.
+title off
+guard
+tap backspace
+weather clear
+hour 13
+place 88.97 93 0
+friend seen 90
+wait 1
+steal parked
+wait 1
+out
+wait 2
+say h-beside
+told g-look 90
+tap f
+say h-tap
+told g-saw 60

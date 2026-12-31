@@ -7,6 +7,8 @@ fn app() -> App {
     app.init_resource::<Time<Real>>().init_resource::<Time>();
     app.init_resource::<AtTitle>().init_resource::<Settings>();
     app.add_message::<SaveRequest>().add_message::<NewGame>().add_message::<Notice>();
+    // No test opens a socket to the network.
+    app.world_mut().resource_mut::<NetAsk>().local = true;
     app
 }
 
@@ -25,6 +27,39 @@ fn alone_there_is_no_turf_and_nothing_is_marked() {
     let keeper = app.world_mut().spawn((Person { role: oc_contract::Role::Shopkeeper, seed: 1 }, Owner("economy"))).id();
     app.update();
     assert!(app.world().get_resource::<Turf>().is_none() && app.world().get::<Fixture>(keeper).is_none());
+}
+
+#[test]
+fn a_keeper_made_this_frame_is_marked_before_the_mirrors_look() {
+    #[derive(Resource, Default)]
+    struct Unmarked(usize);
+    let mut app = app();
+    app.init_resource::<Unmarked>().insert_resource(Side::Host);
+    player(&mut app, 0.0);
+    let make = |mut commands: Commands, mut made: Local<bool>| {
+        if !std::mem::replace(&mut *made, true) {
+            commands.spawn((Person { role: oc_contract::Role::Shopkeeper, seed: 1 }, Owner("economy")));
+        }
+    };
+    let look = |people: Query<(), (With<Person>, Without<Fixture>, Without<Player>)>, mut unmarked: ResMut<Unmarked>| {
+        unmarked.0 += people.iter().count();
+    };
+    app.add_systems(Update, make.in_set(oc_contract::Phase::Show));
+    app.add_systems(Update, look.in_set(MirrorsSystems));
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<Unmarked>().0, 0);
+}
+
+#[test]
+fn only_a_script_keeps_its_game_to_this_machine() {
+    let mut app = app();
+    for local in [false, true] {
+        app.world_mut().resource_mut::<NetAsk>().local = local;
+        app.update();
+        assert_eq!(app.world().resource::<oc_net::wire::WireSettings>().local, local);
+    }
+    assert!(!NetAsk::default().local);
 }
 
 #[test]

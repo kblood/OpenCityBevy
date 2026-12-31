@@ -26,7 +26,10 @@ friend car 10
 friend door
 wait 1.5
 reads 5 ride along
+say b-door
 tap e
+wait 0.7
+shot coop-walk-guest-door
 friend rides 10
 say b-rides
 told a3 30

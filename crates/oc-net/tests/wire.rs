@@ -101,6 +101,7 @@ fn person(number: u8) -> ShownPerson {
         player: Some(number),
         wears: None,
         diver: None,
+        lead: None,
     }
 }
 
@@ -205,8 +206,8 @@ fn a_full_game_and_another_version_say_why() {
     assert_eq!(side(&apps[4]), Side::Alone);
     assert_eq!(log(&apps[0]).came.len(), 3);
 
-    // A guest of 0.5.86 or earlier, and one from later on: both are told what each has, at once.
-    for (protocol, yours) in [(1, "you have 0.5.86 or earlier"), (PROTOCOL + 1, "you have a newer one")] {
+    // Guests of 0.5.86 or earlier and of 0.5.87, and one from later on: both are told what each has, at once.
+    for (protocol, yours) in [(1, "you have 0.5.86 or earlier"), (2, "you have 0.5.87"), (PROTOCOL + 1, "you have a newer one")] {
         let (hub, mut apps) = game(0, None);
         apps[0].world_mut().resource_mut::<WireSettings>().game = "0.5.87".into();
         apps.push(app(&hub, None));
