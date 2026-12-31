@@ -1055,3 +1055,18 @@ fn a_boat_warns_before_its_crew_may_shoot_and_only_so_many_ever_come() {
     }
     assert_eq!((made.len(), boats.len()), (6, 2));
 }
+
+#[test]
+fn a_police_car_that_a_friend_is_near_is_not_taken_back() {
+    let mut g = Game::new(vec![]);
+    g.send(SetStars { stars: 1 });
+    g.run(5.0);
+    assert_eq!(g.count::<Unit>(), 1);
+    // Somebody is near wherever it is: a friend every 200 m. Set now, so that it has no say in who was made here.
+    let others = (-15..=15).flat_map(|x| (-15..=15).map(move |z| (Vec3::new(x as f32 * 200.0, 0.0, z as f32 * 200.0), 0.0))).collect();
+    g.app.insert_resource(oc_contract::Turf { me: Vec3::ZERO, others });
+    g.place(g.me, Vec3::new(0.0, 0.0, -1100.0));
+    g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -1097.0), forward: Vec3::NEG_Z });
+    g.run(0.2);
+    assert_eq!(g.count::<Unit>(), 1, "it went from before the friend");
+}

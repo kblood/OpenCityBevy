@@ -117,10 +117,18 @@ pub struct Skew {
     /// How much later than the quickest nearly all of them come.
     pub spread: f64,
     stale: bool,
+    /// The latest time stamp heard.
+    latest: f64,
 }
 
 impl Skew {
     pub fn arrived(&mut self, now: f64, when: f64) {
+        // A stamp older than one already heard is old news, a thing that has stood still and is sent again: it says nothing about how
+        // the clocks stand, and after a quiet spell it would be all that does.
+        if !self.seen.is_empty() && when < self.latest {
+            return;
+        }
+        self.latest = when;
         let apart = now - when;
         if !self.seen.is_empty() && (apart - self.offset).abs() > 5.0 {
             self.seen.clear();
@@ -264,6 +272,16 @@ mod tests {
         assert!((even.offset - 1000.03).abs() < 1e-6);
         assert!((even.behind(0.05) - 0.1).abs() < 1e-6);
         assert!((skew(0.08).behind(0.05) - 0.15).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_thing_that_stood_and_is_sent_again_does_not_move_the_clock() {
+        let mut s = Skew::default();
+        s.arrived(100.0, 50.0);
+        // A quiet spell, then only a car that was last moved long before.
+        s.arrived(110.0, 52.0 - 6.0);
+        s.settle(110.0);
+        assert!((s.offset - 50.0).abs() < 1e-6, "{}", s.offset);
     }
 
     #[test]

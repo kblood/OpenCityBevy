@@ -200,6 +200,7 @@ mod range;
 mod stock;
 mod story;
 mod wheel;
+mod wire;
 
 use crate::{
     core::Between,
@@ -1762,7 +1763,12 @@ struct Look<'w, 's> {
     desk: custody::Desk<'w, 's>,
     showing: Res<'w, Showing>,
     /// The other players' figures, and every vehicle with whose it is.
-    friends: Query<'w, 's, (&'static Body, Option<&'static Seated>), (With<oc_net::puppets::FriendName>, Without<Player>)>,
+    friends: Query<
+        'w,
+        's,
+        (&'static Body, Option<&'static Seated>, Option<&'static oc_figures::wants::Wears>),
+        (With<oc_net::puppets::FriendName>, Without<Player>),
+    >,
     owned: Query<'w, 's, (&'static Body, &'static Owner), With<Vehicle>>,
     side: Res<'w, oc_net::seam::Side>,
     party: Res<'w, oc_net::seam::Friends>,
@@ -3190,6 +3196,19 @@ fn act(
             }
             done = Some(seated.is_some());
         }
+        "dress" => {
+            // A top of one colour, over whatever the wardrobe gave: it stays until the wardrobe is next used.
+            let colour = u32::from_str_radix(word(1), 16).ok();
+            if let Some(colour) = colour {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut wears) = world.get_mut::<oc_figures::wants::Wears>(me_id) {
+                        wears.0.cloth = colour;
+                        wears.0.top = oc_figures::looks::Top::Jacket;
+                    }
+                });
+            }
+            done = Some(colour.is_some());
+        }
         "speaks" => {
             let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_owned();
             let said = Say { who: "Harbour".into(), text, seconds: number(1, 5.0), kind: Spoken::Mission };
@@ -3423,17 +3442,33 @@ fn act(
             send.party.write(oc_hud::party::PartyOrder::Say(text));
             done = Some(true);
         }
+        // `friend wire 30`: what went over the wire while it waited, and the ping.
+        "friend" if word(1) == "wire" => {
+            let over = number(2, 10.0);
+            if first {
+                commands.queue(|world: &mut bevy::prelude::World| wire::mark(world));
+            }
+            done = (t > over).then(|| {
+                commands.queue(move |world: &mut bevy::prelude::World| wire::report(world, over));
+                true
+            });
+        }
         "friend" => {
             // Their figure where it is here; far off there is none, and only the place is known.
-            let figure =
-                look.friends.iter().next().map(|(b, s)| coop::Figure { at: b.at, yaw: b.yaw, velocity: b.velocity, car: s.map(|s| s.car) });
+            let figure = look.friends.iter().next().map(|(b, s, wears)| coop::Figure {
+                at: b.at,
+                yaw: b.yaw,
+                velocity: b.velocity,
+                car: s.map(|s| s.car),
+                cloth: wears.map(|w| w.0.cloth),
+            });
             let mine = match *look.side {
                 oc_net::seam::Side::Guest(n) => n,
                 _ => 0,
             };
             let friend = figure.or_else(|| {
                 let other = look.party.0.iter().find(|f| f.number != mine)?;
-                Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None })
+                Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None, cloth: None })
             });
             let car = friend.and_then(|f| f.car).and_then(|c| w.cars.iter().find(|w| w.id == c));
             let near = |at: Vec3| at.distance(w.me.at) < 200.0;

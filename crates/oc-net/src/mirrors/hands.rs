@@ -108,6 +108,12 @@ fn let_go(world: &mut World, entity: Entity) {
     world.write_message(Release { entity, to: NET });
 }
 
+/// So long somebody who asks for a car that has just been given to them is not told that it is not to be had.
+const ON_ITS_WAY: f64 = 3.0;
+
+/// What was given away lately: the thing, to whom, and until when that is remembered.
+pub(super) type Given = Vec<(NetId, u8, f64)>;
+
 /// Gives a vehicle of ours to `to`, and with it the city's people who sit in it.
 fn give(world: &mut World, car: Entity, to: u8) {
     let riders: Vec<Entity> = world.get::<Vehicle>(car).map_or_else(Vec::new, |v| v.seats.iter().flatten().copied().collect());
@@ -136,37 +142,59 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
 }
 
 /// Answers [`Word::Want`] and [`Word::Yours`], gives away what was left behind, and on [`Leave`] all that others still see.
-pub(super) fn change(world: &mut World, mut heard: Local<MessageCursor<HeardWord>>, mut leaving: Local<MessageCursor<Leave>>) {
+pub(super) fn change(
+    world: &mut World,
+    mut heard: Local<MessageCursor<HeardWord>>,
+    mut leaving: Local<MessageCursor<Leave>>,
+    mut given: Local<Given>,
+) {
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
     let words: Vec<(u8, Word)> = heard
         .read(world.resource::<Messages<HeardWord>>())
         .filter(|h| matches!(h.what, Word::Want { .. } | Word::Yours { .. }))
         .map(|h| (h.from, h.what.clone()))
         .collect();
-    for (from, word) in words {
-        match word {
-            Word::Want { what } => {
-                let car = world.resource::<Known>().entity(what);
-                match (refusal(world, car, from), car) {
-                    (None, Some(car)) => give(world, car, from),
-                    (why, _) => {
-                        let why = why.unwrap_or_default().to_string();
-                        world.write_message(SendWord { to: Some(from), what: Word::Refused { what, why } });
-                    }
-                }
-            }
-            Word::Yours { what, more } => world.resource_mut::<Coming>().0.push((what, more, now + WAIT)),
-            _ => {}
+    // What has been handed to us comes first: somebody may ask for it back in the same frame.
+    for (_, word) in &words {
+        if let Word::Yours { what, more } = word {
+            given.retain(|g| g.0 != *what);
+            world.resource_mut::<Coming>().0.push((*what, more.clone(), now + WAIT));
         }
     }
     let coming = std::mem::take(&mut world.resource_mut::<Coming>().0);
     let still: Vec<_> = coming.into_iter().filter(|(what, more, until)| !take(world, *what, more.as_deref()) && now < *until).collect();
     world.resource_mut::<Coming>().0 = still;
 
+    given.retain(|g| now < g.2);
+    for (from, word) in words {
+        match word {
+            // The answer is under way: a no on top of it would be wrong. Only while the car is really gone from here.
+            Word::Want { what }
+                if given.iter().any(|g| g.0 == what && g.1 == from)
+                    && world.resource::<Known>().entity(what).is_some_and(|e| net(world, e)) => {}
+            Word::Want { what } => {
+                let car = world.resource::<Known>().entity(what);
+                match (refusal(world, car, from), car) {
+                    (None, Some(car)) => {
+                        give(world, car, from);
+                        given.push((what, from, now + ON_ITS_WAY));
+                    }
+                    (why, _) => {
+                        let why = why.unwrap_or_default().to_string();
+                        world.write_message(SendWord { to: Some(from), what: Word::Refused { what, why } });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     for (car, to) in std::mem::take(&mut world.resource_mut::<Going>().0) {
         // Somebody may have got in since last frame.
         if world.get::<Vehicle>(car).is_some_and(|v| v.seats.iter().all(Option::is_none)) && !net(world, car) {
+            let what = world.resource::<Known>().id(car);
             give(world, car, to);
+            given.extend(what.map(|what| (what, to, now + ON_ITS_WAY)));
         }
     }
     if leaving.read(world.resource::<Messages<Leave>>()).count() > 0 {

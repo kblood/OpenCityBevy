@@ -797,3 +797,20 @@ fn the_same_bus_has_another_full_fare_box_after_four_minutes() {
     assert!(g.tick(true).contains("DEMAND THE FARE BOX"));
     assert_eq!(g.paid, [first, first]);
 }
+
+#[test]
+fn a_bus_at_its_stand_is_not_taken_from_under_a_friend() {
+    let stand = &crate::depot::STANDS[0];
+    let beside = Vec3::new(stand.at.x, 0.0, stand.at.y);
+    let mut g = Game::new(beside + Vec3::Z * 100.0, Vec3::Z);
+    let parked = |g: &Game| g.app.world().resource::<Office>().duty.parked[0].map(|p| p.0);
+    (0..40).for_each(|_| _ = g.tick(false));
+    let bus = parked(&g).expect("a bus at the stand");
+    g.app.insert_resource(Turf { me: beside + Vec3::X * 1000.0, others: vec![(beside, 0.0)] });
+    g.sent_to(beside + Vec3::X * 1000.0);
+    (0..100).for_each(|_| _ = g.tick(false));
+    assert!(parked(&g) == Some(bus) && g.app.world().get_entity(bus).is_ok(), "the bus went with a friend beside it");
+    g.app.world_mut().remove_resource::<Turf>();
+    (0..10).for_each(|_| _ = g.tick(false));
+    assert!(g.app.world().get_entity(bus).is_err());
+}

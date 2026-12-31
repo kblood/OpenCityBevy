@@ -37,6 +37,7 @@ pub(super) fn sail(
     mut office: ResMut<Office>,
     mut commands: Commands,
     mut out: Out,
+    turf: Option<Res<Turf>>,
     boats: Boats,
     people: Query<Has<Dead>, With<Person>>,
 ) {
@@ -44,7 +45,7 @@ pub(super) fn sail(
     let Some(me) = p.me.filter(|_| !p.routes.is_empty()) else { return };
     for which in 0..FERRIES.len() {
         let mut f = std::mem::take(&mut p.ferries[which]);
-        one(which, &mut f, p, me, (&clock, &view), &mut commands, &mut out, &boats, &people);
+        one(which, &mut f, p, me, (&clock, &view, turf.as_deref()), &mut commands, &mut out, &boats, &people);
         p.ferries[which] = f;
     }
 }
@@ -57,7 +58,7 @@ fn one(
     f: &mut Ferry,
     p: &mut Office,
     me: Me,
-    (clock, view): (&Clock, &View),
+    (clock, view, turf): (&Clock, &View, Option<&Turf>),
     commands: &mut Commands,
     out: &mut Out,
     boats: &Boats,
@@ -138,7 +139,7 @@ fn one(
     }
     let at = flat(body.at);
     let far = at.distance(here);
-    if !aboard && far > GOES && (far > 450.0 || unseen(at, 460.0)) {
+    if !aboard && far > GOES && (far > 450.0 || unseen(at, 460.0)) && !Turf::friend_within(turf, at, 450.0) {
         commands.entity(boat.car).try_despawn();
         commands.entity(boat.skipper).try_despawn();
         f.boat = None;

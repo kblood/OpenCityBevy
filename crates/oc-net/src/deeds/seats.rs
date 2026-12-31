@@ -17,9 +17,12 @@ const ROLLING: f32 = 1.0;
 
 struct Wish {
     car: Entity,
+    seat: u8,
     force: bool,
     /// Somebody is being pulled out: the car is asked for when they are gone.
     jacking: bool,
+    /// The car was between two keepers when the key was pressed: nobody has been asked yet.
+    unasked: bool,
     waited: f32,
 }
 
@@ -108,17 +111,36 @@ pub(super) fn hear(
     }
     let Some(me) = names.me() else { return };
     let dt = time.delta_secs();
+    let seats = &mut *seats;
     if let Some(wish) = &mut seats.wish {
         wish.waited += dt;
         let empty = cars.get(wish.car).is_ok_and(|c| c.0.seats[0].is_none_or(|d| d == me || dead.contains(d)));
+        // A passenger who has been sent on to the keeper waits for nothing more.
+        let mut passed_on = false;
+        if wish.unasked
+            && let Some((what, keeper)) = names.theirs(wish.car)
+        {
+            wish.unasked = false;
+            if wish.seat == 0 {
+                word(&mut send, Some(keeper), Word::Want { what });
+            } else {
+                word(&mut send, Some(keeper), Word::GetIn { car: what, seat: wish.seat, force: false });
+                (seats.aboard, passed_on) = (Some(wish.car), true);
+            }
+        }
         if wish.jacking && empty && names.afar(wish.car) {
             (wish.jacking, wish.waited) = (false, 0.0);
             if let Some((what, keeper)) = names.theirs(wish.car) {
                 word(&mut send, Some(keeper), Word::Want { what });
             }
         }
-        if !names.afar(wish.car) && cars.contains(wish.car) {
-            ask.get_in.write(GetIn { who: me, car: wish.car, seat: 0, force: wish.force });
+        if passed_on {
+            seats.wish = None;
+        } else if !names.afar(wish.car) && cars.contains(wish.car) {
+            // A passenger is on the way in already: only the wheel had to wait.
+            if wish.seat == 0 {
+                ask.get_in.write(GetIn { who: me, car: wish.car, seat: 0, force: wish.force });
+            }
             seats.wish = None;
         } else if wish.waited > if wish.jacking { JACKING } else { PATIENCE } || !cars.contains(wish.car) {
             notice(&mut ask.notice, "No answer about that car. Try again.");
@@ -149,7 +171,12 @@ pub(super) fn tell(
     let Some(me) = names.me() else { return };
     for g in get_in.read().filter(|g| g.who == me) {
         let Some((what, keeper)) = names.theirs(g.car) else {
-            seats.wish = None;
+            // Not ours and nobody's to ask just now: it is changing hands, perhaps to us. The key is not forgotten.
+            if !names.afar(g.car) {
+                seats.wish = None;
+            } else if seats.wish.as_ref().is_none_or(|w| w.car != g.car || w.seat != g.seat) {
+                seats.wish = Some(Wish { car: g.car, seat: g.seat, force: g.force, jacking: false, unasked: true, waited: 0.0 });
+            }
             continue;
         };
         if g.seat == 0 {
@@ -158,7 +185,7 @@ pub(super) fn tell(
                 notice(&mut told, "Somebody is at the wheel.");
             } else if seats.wish.as_ref().is_none_or(|w| w.car != g.car) {
                 let jacking = driver.is_some();
-                seats.wish = Some(Wish { car: g.car, force: g.force, jacking, waited: 0.0 });
+                seats.wish = Some(Wish { car: g.car, seat: 0, force: g.force, jacking, unasked: false, waited: 0.0 });
                 let ask = if jacking { Word::GetIn { car: what, seat: 0, force: true } } else { Word::Want { what } };
                 word(&mut send, Some(keeper), ask);
             }

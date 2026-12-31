@@ -4,6 +4,16 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.86 · 30 December 2026
+
+Play together: two to four friends in one city.
+
+- *Play together* on the title page and the pause page. One opens their game, the others type its address and join. On the same network that is all; over the internet the host opens UDP port 47800 in the router, or you all use a network like Tailscale. Everybody needs the same version.
+- Go where you like, also to different towns. You see each other in the street and on the map with your names, fight side by side, and drive or ride along in the same car.
+- Everybody has their own money and their own stars, and can hand money to a friend. The host decides whether you share one purse and whether friends can hurt each other.
+- The missions and the saved game are the host's. What a guest owns in their own game is not touched, and a guest who comes back finds their money again.
+- This is the first version of it, tried with two games on one computer, not yet between two. Boats, aircraft, horses and rooms are not shared yet, and films are shown to the host only.
+
 ## 0.5.85 · 30 December 2026
 
 The PS5 controller, and films in which people look at each other.
