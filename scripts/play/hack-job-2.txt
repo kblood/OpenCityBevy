@@ -1,6 +1,7 @@
 # Quiet Alarm: after Quayle's First Job. Talk to Ivor for the ruggedised rig, buy the handset, the rig and the software for doors and
 # alarms, switch the bank's alarm box off from the counter, and tell Ivor. Ends won.
 # Every `reads` and `reach` is an expectation: the step fails when the word does not come. Look at the picture of a failed step first.
+early
 title off
 tap backspace 3
 guard

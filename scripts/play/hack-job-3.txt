@@ -1,5 +1,6 @@
 # The Decoy: after Quiet Alarm. Set the bank's alarm box off on purpose from the counter, so the police come to the box, and tell Ivor
 # it rang. Ends won. Every `reads` and `reach` is an expectation: the step fails when the word does not come.
+early
 title off
 tap backspace 3
 guard

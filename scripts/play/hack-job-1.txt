@@ -1,5 +1,6 @@
 # Quayle's First Job: talk to Ivor, buy the field handset, put the bank's back camera on loop from the counter, tell Ivor. Ends won.
 # Every `reads` and `reach` is an expectation: the step fails when the word does not come. Look at the picture of a failed step first.
+early
 title off
 tap backspace 3
 guard

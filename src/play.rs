@@ -3680,6 +3680,16 @@ fn act(
             send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
             done = Some(true);
         }
+        // A script for the hacking says so first: without it the game has no hacking, and the steps would fail for no clear reason.
+        "early" => {
+            let on = crate::systems::early();
+            if !on {
+                play.say(now, "NEEDS OPENCITY_EARLY=1: the hacking is off without it");
+                // Nothing after it can pass, so the rest of the script is not played.
+                play.steps.clear();
+            }
+            done = Some(on);
+        }
         "dirty" => {
             // Dirty money as a crime pays it: into the purse, where no shop takes it.
             send.dirty.write(Dirty { amount: number(1, 0.0) as i64, why: "script".into() });

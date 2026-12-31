@@ -66,6 +66,7 @@ impl Plugin for SystemsPlugin {
         if early() {
             add!(oc_hacking::plugin::HackingPlugin);
             add!(crate::hacking::HackingGlue);
+            app.insert_resource(oc_missions::plugin::HackingJobs);
         } else {
             app.init_resource::<oc_hacking::plugin::Hacks>();
         }

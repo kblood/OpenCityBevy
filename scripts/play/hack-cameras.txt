@@ -2,6 +2,7 @@
 # A picture of the camera's place shows in the bottom right corner of the window while it is watched.
 #   the release build: OPENCITY_MUTE=1 OpenCityBevy.exe --play scripts/play/hack-cameras.txt --draw --size 960x540 --out test-results/hack-cameras
 # Every `reads` is an expectation: the step fails when the word does not come. Look at the picture of a failed step before guessing.
+early
 title off
 tap backspace 3
 guard

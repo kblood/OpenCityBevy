@@ -244,12 +244,17 @@ impl Desk {
         !self.shut.contains(id) && self.missions.get(id).is_some_and(|m| m.open(&self.done))
     }
 
-    pub fn read(city: &Path) -> Result<Desk, String> {
+    /// `hacks` adds the hacking jobs, which are only there while the hacking is on.
+    pub fn read(city: &Path, hacks: bool) -> Result<Desk, String> {
         let map = Map::read(city)?;
         let folder = folder(city).ok_or("no assets/missions folder")?;
         let jobs = oc_platform::fs::read_to_string(folder.join("work/jobs.json")).map_err(|e| format!("work/jobs.json: {e}"))?;
         let jobs = serde_json::from_str(&jobs).map_err(|e| format!("work/jobs.json: {e}"))?;
-        Ok(Desk { missions: Mission::read_all(&folder)?, fares: crate::taxi::fares(&map), map, jobs, ..default() })
+        let mut missions = Mission::read_all(&folder)?;
+        if hacks {
+            missions.extend(Mission::read_hacks(&folder)?);
+        }
+        Ok(Desk { missions, fares: crate::taxi::fares(&map), map, jobs, ..default() })
     }
 }
 
@@ -278,8 +283,12 @@ impl Desk {
     }
 }
 
-fn open(town: Res<Town>, mut commands: Commands) {
-    let mut desk = Desk::read(&town.folder).unwrap_or_else(|why| {
+/// Put in by the game while the hacking is on: its jobs are then given out, otherwise they are not there at all.
+#[derive(Resource)]
+pub struct HackingJobs;
+
+fn open(town: Res<Town>, hacks: Option<Res<HackingJobs>>, mut commands: Commands) {
+    let mut desk = Desk::read(&town.folder, hacks.is_some()).unwrap_or_else(|why| {
         error!("no missions: {why}");
         Desk::default()
     });

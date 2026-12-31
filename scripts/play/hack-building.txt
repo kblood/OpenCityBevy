@@ -2,6 +2,7 @@
 # then the alarm set off on purpose: the police come to the box.
 # Every `reads` is an expectation: the step fails when the word does not come. Look at the picture of a failed step before guessing.
 #   the release build: OPENCITY_MUTE=1 OpenCityBevy.exe --play scripts/play/hack-building.txt --draw --size 960x540 --out test-results/hack-building
+early
 title off
 tap backspace 3
 guard

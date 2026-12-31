@@ -617,10 +617,37 @@ impl Mission {
     /// All missions of a folder, by id. A broken file is an error with its name. Its `places.json` is read first, and the names of
     /// the city's anchors are checked when the city export is there.
     pub fn read_all(folder: &Path) -> Result<BTreeMap<String, Mission>, String> {
+        Self::read_dir_missions(folder, folder)
+    }
+
+    /// The hacking jobs, in `hacking/` under the missions folder. They are not in `read_all`, so nothing is given or offered
+    /// them unless the caller asks, as it does only when the hacking is on.
+    pub fn read_hacks(folder: &Path) -> Result<BTreeMap<String, Mission>, String> {
+        Self::read_dir_missions(folder, &folder.join(HACKS))
+    }
+
+    /// Every mission, the hacking jobs too: for checks that must see them all, such as the places they name.
+    pub fn read_with_hacks(folder: &Path) -> Result<BTreeMap<String, Mission>, String> {
+        let mut all = Self::read_all(folder)?;
+        all.extend(Self::read_hacks(folder)?);
+        Ok(all)
+    }
+
+    /// Whether this mission is one of the hacking jobs.
+    pub fn is_hack(&self) -> bool {
+        self.goals.iter().any(|g| matches!(g.what, What::Hack { .. }))
+    }
+}
+
+/// The folder of the hacking jobs, under the missions folder.
+pub const HACKS: &str = "hacking";
+
+impl Mission {
+    fn read_dir_missions(folder: &Path, dir: &Path) -> Result<BTreeMap<String, Mission>, String> {
         let places = Places::read(folder)?;
         let anchors = city_anchors(folder);
         let mut all = BTreeMap::new();
-        for entry in oc_platform::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten() {
+        for entry in oc_platform::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
             let path = entry.path();
             if path.extension().is_none_or(|e| e != "json") {
                 continue;
