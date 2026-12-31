@@ -53,9 +53,20 @@ pub fn daylight(season: Option<Season>) -> (f32, f32) {
     }
 }
 
-/// The sunrise and sunset for a moment: the season of the day and the lock when the seasons are on, the old day when not.
-pub fn window(on: bool, day: u32, lock: usize) -> (f32, f32) {
-    daylight(on.then(|| season_now(day, lock)))
+/// The sunrise and sunset for a moment. Off, the old day. Locked, the locked season's day. Automatic, the calendar's season, and on the
+/// first day of a season the window moves smoothly from the last season's over that day (never a jump at midnight).
+pub fn window(on: bool, day: u32, hour: f32, lock: usize) -> (f32, f32) {
+    if !on {
+        return daylight(None);
+    }
+    if lock != 0 || day % SEASON_DAYS != 0 {
+        return daylight(Some(season_now(day, lock)));
+    }
+    let before = daylight(Some(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS)));
+    let after = daylight(Some(season_of_day(day)));
+    let t = (hour / 24.0).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    (before.0 + (after.0 - before.0) * t, before.1 + (after.1 - before.1) * t)
 }
 
 /// The hour as the sun sees it: sunrise is 6 and sunset 18, however long the day is. The day is stretched or squeezed in
@@ -140,11 +151,29 @@ mod tests {
     fn the_window_is_the_old_day_until_the_seasons_are_on() {
         for day in 0..YEAR_DAYS * 2 {
             for lock in 0..LOCKS.len() {
-                assert_eq!(window(false, day, lock), (6.0, 18.0), "day {day} lock {lock}");
+                assert_eq!(window(false, day, 12.0, lock), (6.0, 18.0), "day {day} lock {lock}");
             }
         }
-        assert_eq!(window(true, 8, 0), daylight(Some(Season::Summer)));
-        assert_eq!(window(true, 8, 4), daylight(Some(Season::Winter)), "the lock counts once they are on");
+        assert_eq!(window(true, 8, 12.0, 0), daylight(Some(Season::Summer)));
+        assert_eq!(window(true, 8, 12.0, 4), daylight(Some(Season::Winter)), "the lock counts once they are on");
+        assert_eq!(window(true, 10, 3.0, 4), daylight(Some(Season::Winter)), "a lock has no blend");
+    }
+
+    #[test]
+    fn the_window_changes_over_a_day_and_never_jumps() {
+        // Walk through a whole year in steps of a tenth of an hour: each step moves the window by a little, midnight included.
+        let mut last = window(true, 0, 0.0, 0);
+        let mut worst: f32 = 0.0;
+        for step in 1..(YEAR_DAYS as usize * 240) {
+            let (day, hour) = ((step / 240) as u32, (step % 240) as f32 / 10.0);
+            let now = window(true, day, hour, 0);
+            worst = worst.max((now.0 - last.0).abs()).max((now.1 - last.1).abs());
+            last = now;
+        }
+        assert!(worst < 0.1, "biggest change in a tenth of an hour: {worst}");
+        // The first day of summer starts as spring ended and finishes as summer.
+        assert_eq!(window(true, 7, 0.0, 0), daylight(Some(Season::Spring)));
+        assert_eq!(window(true, 7, 24.0, 0), daylight(Some(Season::Summer)));
     }
 
     #[test]

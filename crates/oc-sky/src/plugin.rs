@@ -790,7 +790,7 @@ fn show_light(
     }
     let mut air = scene.0.and_then(Air::of).unwrap_or_else(|| sky.skies.air());
     air.flash *= flashes.0.clamp(0.0, 1.0);
-    let look = look::look_in(clock.hour, &air, crate::season::window(seasons.on, clock.day, seasons.lock));
+    let look = look::look_in(clock.hour, &air, crate::season::window(seasons.on, clock.day, clock.hour, seasons.lock));
     // In a sequence the game's sky waits; its rain still falls, by the sequence's own clock.
     let (fall, drops) = if filming.on {
         let come = come(&air) * clock.seconds;
