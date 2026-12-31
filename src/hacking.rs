@@ -568,12 +568,16 @@ fn honk(
     honking.0 = (!done).then_some(w);
 }
 
-/// A car stopped on the road: its driver gets out, walks to the bonnet, looks at the engine, and gets back in. The car stands meanwhile.
+/// The hazard lights of a stopped car, as `Vehicle::blinker` counts them (both indicators).
+const HAZARDS: i8 = 2;
+
+/// A car stopped on the road: its hazard lights go on, its driver gets out, walks to the bonnet, looks at the engine, and gets back in.
+/// The car stands meanwhile, and its lights go out when the driver is back.
 fn driver_out(
     mut stops: MessageReader<CarStopped>,
     mut stopping: ResMut<Stopping>,
     clock: Res<Clock>,
-    vehicles: Query<&Vehicle>,
+    mut vehicles: Query<&mut Vehicle>,
     bodies: Query<&Body>,
     mut releases: MessageWriter<Release>,
     mut get_out: MessageWriter<GetOut>,
@@ -592,6 +596,9 @@ fn driver_out(
         let Some(who) = vehicles.get(s.car).ok().and_then(|v| v.seats[0]) else { continue };
         get_out.write(GetOut { who, dive: false });
         releases.write(Release { entity: who, to: WALKER });
+        if let Ok(mut vehicle) = vehicles.get_mut(s.car) {
+            vehicle.blinker = HAZARDS;
+        }
         stopping.0 = Some(Driver { car: s.car, who, stage: Leave::Out, until: now + GETS_OUT });
     }
     let Some(mut d) = stopping.0 else { return };
@@ -639,6 +646,9 @@ fn driver_out(
             *walk = Walk::default();
             if now >= d.until || seated.contains(d.who) {
                 releases.write(Release { entity: d.who, to: CROWD });
+                if let Ok(mut vehicle) = vehicles.get_mut(d.car) {
+                    vehicle.blinker = 0;
+                }
                 done = true;
             }
         }
@@ -849,6 +859,31 @@ mod tests {
         hack(&mut app, CARS + 9, Kind::CarEngine, Act::Start);
         assert!(app.world().get::<Unstarted>(e).is_none(), "the engine runs");
         assert!(guard_of(&app, e).key, "it runs with its key in it");
+    }
+
+    /// The driver of a stopped car: the car's hazards are on while the driver is out, and off once the driver is back.
+    #[test]
+    fn a_stopped_car_has_its_hazards_on_until_its_driver_is_back() {
+        let mut app = App::new();
+        app.add_message::<CarStopped>()
+            .add_message::<Release>()
+            .add_message::<GetOut>()
+            .add_message::<GetIn>()
+            .init_resource::<Stopping>()
+            .init_resource::<Clock>()
+            .init_resource::<Glances>()
+            .add_systems(Update, driver_out);
+        let driver = app.world_mut().spawn((Body::default(), Walk::default())).id();
+        let car = app.world_mut().spawn((Body::default(), Vehicle { seats: [Some(driver), None, None, None], ..default() })).id();
+        app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
+        app.world_mut().write_message(CarStopped { car });
+        app.update();
+        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, HAZARDS, "the stopped car's hazards are on");
+        // The driver is back: the stop is over and the lights go out.
+        app.world_mut().resource_mut::<Stopping>().0.as_mut().expect("the driver is out").stage = Leave::Back;
+        app.update();
+        assert!(app.world().resource::<Stopping>().0.is_none(), "the driver is done");
+        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, 0, "the hazards go out with the driver");
     }
 
     #[test]
