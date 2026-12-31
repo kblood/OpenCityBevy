@@ -4,6 +4,18 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.88 · 31 December 2026
+
+Playing together: what one of you sees, the other sees too.
+
+- **Everybody needs 0.5.88.** It cannot play with 0.5.87. The game says which version each of you has.
+- You see each other open the car door, climb in and shut it again.
+- Flames and smoke on a burning car are the same for all of you, and so are dogs out for a walk. Soot is shared too, so far only tried on a black car.
+- Shopkeepers and city buses with their passengers no longer vanish near a friend. When you go separate ways, each of you has as many people and cars around you as when you play alone.
+- Known limit: when a friend is moved a long way at once, as when they come back to life at the hospital or take a taxi ride, some people and cars near you can vanish while you look at them. That is next.
+- With a friend about 150 m away the host's game runs a little slower on Low, about 20 % in our measurements, and still above 60 pictures a second there.
+- Not shared yet: boats, aircraft, horses and rooms.
+
 ## 0.5.87 · 31 December 2026
 
 Playing together gets better, and two new people in Larkhaven.

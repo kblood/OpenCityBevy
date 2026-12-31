@@ -15,7 +15,8 @@ use crate::{
 };
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
 use oc_contract::{
-    Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared, Vehicle,
+    Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, OnLead, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared,
+    Vehicle,
 };
 use oc_figures::{looks::Diver, wants::Wears};
 
@@ -232,6 +233,7 @@ type People<'w, 's> = Query<
         Has<Player>,
         Option<&'static Wears>,
         Option<&'static Diver>,
+        Option<&'static OnLead>,
     ),
     (Without<Cast>, Without<Vehicle>, Without<Fixture>),
 >;
@@ -340,7 +342,7 @@ fn mirror(
         }
     }
 
-    for (entity, p, body, owner, act, pastime, seated, holds, dead, player, wears, diver) in &people {
+    for (entity, p, body, owner, act, pastime, seated, holds, dead, player, wears, diver, lead) in &people {
         if net(owner) {
             continue;
         }
@@ -381,6 +383,7 @@ fn mirror(
             player: number,
             wears: wears.map(Box::new),
             diver,
+            lead: lead.copied(),
         };
         let every = interval(others, at, seen);
         if let Some(mine) = mirrored.all.get_mut(&entity)
@@ -399,6 +402,7 @@ fn mirror(
                 || was.player != number
                 || was.wears.as_deref() != wears.as_ref()
                 || was.diver != diver
+                || was.lead != lead.copied()
             {
                 *was = shown();
             }

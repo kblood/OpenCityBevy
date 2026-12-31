@@ -554,6 +554,14 @@ impl Turf {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Fixture;
 
+/// On somebody who walks a dog: what the dog looks like, for a friend's machine to draw one beside its puppet of them.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnLead {
+    pub coat: u8,
+    /// In per cent of the usual size.
+    pub size: u8,
+}
+
 // ---- components ---------------------------------------------------------------------------------------------------------
 
 /// The truth about where something is. Core moves it and copies it to the drawing transform. Systems that guide something

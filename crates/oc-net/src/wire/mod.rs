@@ -73,11 +73,13 @@ pub struct WireSettings {
     pub memory: Option<MemoryHub>,
     /// So many seconds a guest goes on trying before giving up: a host may be slow to open, on a slow disk.
     pub trying: f64,
+    /// A host listens on this machine only: for tests and scripts. A player's game never sets it.
+    pub local: bool,
 }
 
 impl Default for WireSettings {
     fn default() -> Self {
-        Self { protocol: PROTOCOL, game: String::new(), conditioner: None, memory: None, trying: 180.0 }
+        Self { protocol: PROTOCOL, game: String::new(), conditioner: None, memory: None, trying: 180.0, local: false }
     }
 }
 

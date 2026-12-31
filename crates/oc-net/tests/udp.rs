@@ -5,18 +5,20 @@
 
 use bevy::prelude::*;
 use oc_net::seam::{Friends, Join, Leave, Open, Side};
-use oc_net::wire::WirePlugin;
+use oc_net::wire::{WirePlugin, WireSettings};
 use std::time::{Duration, Instant};
 
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins((bevy::app::TaskPoolPlugin::default(), WirePlugin));
+    // On this machine only: Windows asks the person at it about every new program that listens to the network.
+    app.world_mut().resource_mut::<WireSettings>().local = true;
     app
 }
 
 /// A port that was free just now.
 fn port() -> u16 {
-    std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port()
+    std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 fn open(app: &mut App, port: u16) {
