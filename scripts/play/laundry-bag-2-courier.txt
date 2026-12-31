@@ -25,10 +25,12 @@ tap enter
 reads 3 YOURS
 shot 01-front-bought
 wait 1
-# ---- out through the door onto the pavement, facing the door (set down there)
-place 88.97 97 0
+# ---- out through the door on foot, to the pavement north of the door, and a test picture: the camera must be outside
+tap backspace 2
+walk 88.97 95.0
+wait 3
 turn 0 0.1
-tap backspace
+shot 02-outside-test
 wait 1
 
 # ---- at the front, outside: a courier is hired from The Books

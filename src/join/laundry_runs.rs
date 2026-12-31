@@ -1052,7 +1052,8 @@ fn raid(
                     *pedals = Pedals { handbrake: true, ..default() };
                     vehicle.siren = false;
                     vehicle.lights = false;
-                    if (matches!(stage, Stage::Leave) && all_in(&p.duty, &crew_at)) || p.stuck {
+                    // Only once the crew is in: a walk that failed (`stuck`) does not send the car off without them.
+                    if all_in(&p.duty, &crew_at) && (matches!(stage, Stage::Leave) || p.stuck) {
                         p.part = CarPart::Leaving;
                         p.line.reverse();
                         p.leg = 1;
@@ -1069,6 +1070,9 @@ fn raid(
                                 commands.entity(car).try_despawn();
                                 for who in crew {
                                     commands.entity(who).try_despawn();
+                                }
+                                if p.duty.contains(&Duty::Gone) {
+                                    error!("raid {}: car {pi} leaves with an officer given up", raid.front);
                                 }
                                 info!("raid {}: car and its officers are away", raid.front);
                                 p.done = true;

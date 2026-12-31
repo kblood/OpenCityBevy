@@ -25,10 +25,12 @@ tap enter
 reads 3 YOURS
 shot 01-front-bought
 wait 1
-# ---- out through the door onto the pavement, facing the door (set down there)
-place 88.97 97 0
+# ---- out through the door on foot, to the pavement north of the door, and a test picture: the camera must be outside
+tap backspace 2
+walk 88.97 95.0
+wait 3
 turn 0 0.1
-tap backspace
+shot 02-outside-test
 wait 1
 
 # The arrival: the camera stands on the far side of the street, on the pavement, 46 m from the barber's door, facing the two stops
@@ -83,58 +85,81 @@ shot 23-following-8s
 # inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
 officers inside 90 barber
 shot 24-officers-inside
-# the raid leaves: the camera stays on the far side; the raid moves on one stage each game hour (search, carry out, leave).
+# the raid moves on one stage per game hour. The hours are spaced by 10 s, so each officer is in the shop (or walking to the car) before the next:
+# the wait of 40 s lets all four walk in first.
+wait 40
+hour 12
+wait 10
+hour 13
+wait 10
+hour 14
+wait 10
+hour 15
+wait 10
+hour 16
+wait 10
+# the raid leaves: each officer walks in, searches, comes out and back to the car, and the car drives off once all four are in it. The camera stays on the far side of the street, on the stops, with a picture every 5 s.
 place 92 146 190
 turn 190 0.1
 wait 2
-hour 12
-wait 1
-shot 26-leaving-12h-26
-wait 1
-shot 27-leaving-12h-27
-wait 1
-shot 28-leaving-12h-28
-wait 1
-shot 29-leaving-12h-29
-wait 1
-hour 13
-wait 1
-shot 30-leaving-13h-30
-wait 1
-shot 31-leaving-13h-31
-wait 1
-shot 32-leaving-13h-32
-wait 1
-shot 33-leaving-13h-33
-wait 1
-hour 14
-wait 1
-shot 34-leaving-14h-34
-wait 1
-shot 35-leaving-14h-35
-wait 1
-shot 36-leaving-14h-36
-wait 1
-shot 37-leaving-14h-37
-wait 1
-hour 15
-wait 1
-shot 38-leaving-15h-38
-wait 1
-shot 39-leaving-15h-39
-wait 1
-shot 40-leaving-15h-40
-wait 1
-shot 41-leaving-15h-41
-wait 1
-hour 16
-wait 1
-shot 42-leaving-16h-42
-wait 1
-shot 43-leaving-16h-43
-wait 1
-shot 44-leaving-16h-44
-wait 1
-shot 45-leaving-16h-45
-wait 1
+shot 25-leaving-5s
+wait 5
+shot 26-leaving-10s
+wait 5
+shot 27-leaving-15s
+wait 5
+shot 28-leaving-20s
+wait 5
+shot 29-leaving-25s
+wait 5
+shot 30-leaving-30s
+wait 5
+shot 31-leaving-35s
+wait 5
+shot 32-leaving-40s
+wait 5
+shot 33-leaving-45s
+wait 5
+shot 34-leaving-50s
+wait 5
+shot 35-leaving-55s
+wait 5
+shot 36-leaving-60s
+wait 5
+shot 37-leaving-65s
+wait 5
+shot 38-leaving-70s
+wait 5
+shot 39-leaving-75s
+wait 5
+shot 40-leaving-80s
+wait 5
+shot 41-leaving-85s
+wait 5
+shot 42-leaving-90s
+wait 5
+shot 43-leaving-95s
+wait 5
+shot 44-leaving-100s
+wait 5
+shot 45-leaving-105s
+wait 5
+shot 46-leaving-110s
+wait 5
+shot 47-leaving-115s
+wait 5
+shot 48-leaving-120s
+wait 5
+shot 49-leaving-125s
+wait 5
+shot 50-leaving-130s
+wait 5
+shot 51-leaving-135s
+wait 5
+shot 52-leaving-140s
+wait 5
+shot 53-leaving-145s
+wait 5
+shot 54-leaving-150s
+wait 5
 shot 99-end
