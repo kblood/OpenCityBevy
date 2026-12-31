@@ -236,6 +236,8 @@ async function playRoute() {
   lines(child.stdout, process.stdout);
   lines(child.stderr, process.stderr);
   child.stdout.on('data', part => { told += part; });
+  // The game's log lines (what happened, the raid's lines included) are on stderr.
+  child.stderr.on('data', part => { told += part; });
   timer = stop(child, limit + 40);
   child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
   child.on('close', code => {
@@ -246,10 +248,12 @@ async function playRoute() {
     if (script) {
       // The same report as the smoke's, with one check: the script's own verdict.
       const [last = `no verdict, exit ${code}`] = told.match(/^play: .*steps failed.*$/m) ?? [];
-      const ok = code === 0;
+      // A raid play also passes only when every car it sent left with its crew seated and was seen away (see raid-check.mjs).
+      const raid = /laundry-bag-5-raid/.test(basename(script)) ? raidVerdict(told) : { ok: true, checks: [] };
+      const ok = code === 0 && raid.ok;
       mkdirSync(out, { recursive: true });
       writeFileSync(join(out, 'play.log'), told);
-      writeFileSync(report, JSON.stringify({ checks: [{ name: 'script', ok, detail: last }], pass: ok, gpu: null, seconds: (Date.now() - started) / 1000 }));
+      writeFileSync(report, JSON.stringify({ checks: [{ name: 'script', ok: code === 0, detail: last }, ...raid.checks], pass: ok, gpu: null, seconds: (Date.now() - started) / 1000 }));
     }
     if (!existsSync(report)) {
       console.error(`smoke: the game ended with ${code} and no report`);

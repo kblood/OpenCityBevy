@@ -155,4 +155,9 @@ shot leave-15
 wait 6
 shot leave-16
 expect dirty down 5000 240
+walk 200 128 90
+wait 30
+shot away
+wait 30
+shot away-2
 shot end

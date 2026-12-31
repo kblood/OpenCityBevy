@@ -8,7 +8,9 @@
 
 import { readFileSync } from 'node:fs';
 
-export function raidVerdict(text) {
+export function raidVerdict(raw) {
+  // The game's console colours are not part of what it says.
+  const text = raw.replace(/\x1b\[[0-9;]*m/g, '');
   const cars = new Set([...text.matchAll(/raid \S+: car (\d+) comes from/g)].map(m => m[1]));
   const leaving = [...text.matchAll(/car (?:\d+ )?Parked -> Leaving \(officers at [^\n]*/g)].map(m => m[0]);
   const away = [...text.matchAll(/car (?:\d+ )?and its officers are away/g)].length;
