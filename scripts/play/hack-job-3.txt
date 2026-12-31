@@ -20,6 +20,8 @@ wait 1
 choose buy field handset
 choose buy ruggedised rig
 choose buy software: doors and alarms
+tap escape
+wait 0.5
 choose Quay Credit Bank alarm box
 until menu 3
 choose Alarm on, to draw them

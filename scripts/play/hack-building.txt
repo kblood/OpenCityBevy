@@ -24,6 +24,8 @@ reads 5 Bought, $2400
 choose buy software: doors and alarms
 reads 5 Bought, $600
 shot 01-rig-bought
+tap escape
+wait 0.5
 choose Quay Credit Bank alarm box
 until menu 3
 choose Alarm off

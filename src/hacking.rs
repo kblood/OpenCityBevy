@@ -343,17 +343,18 @@ fn nearby(
     }
 
     if let Some(town) = &town {
+        // The lamp nearest the player: its block (BLOCK m around it) then covers the lamps that are nearest the player too.
         let lamps = town.city.tiles.iter().flat_map(|t| &t.lamps).enumerate();
-        for (i, l) in lamps {
-            let at = Vec2::new(l.x, l.z);
-            if here.distance(at) <= NEAR {
-                street.push(Installation {
-                    target: Target::new(LAMPS + i as u32, Kind::Lamps, 1, None, [at.x, at.y]),
-                    label: "Street lamps, this block".into(),
-                    camera: None,
-                });
-                break;
-            }
+        let nearest = lamps
+            .map(|(i, l)| (i, Vec2::new(l.x, l.z)))
+            .filter(|(_, at)| here.distance(*at) <= NEAR)
+            .min_by(|a, b| here.distance(a.1).total_cmp(&here.distance(b.1)));
+        if let Some((i, at)) = nearest {
+            street.push(Installation {
+                target: Target::new(LAMPS + i as u32, Kind::Lamps, 1, None, [at.x, at.y]),
+                label: "Street lamps, this block".into(),
+                camera: None,
+            });
         }
     }
 

@@ -26,6 +26,8 @@ wait 1
 choose buy field handset
 reads 5 Bought, $450
 shot 04-handset-bought
+tap escape
+wait 0.5
 choose Quay Credit Bank camera
 until menu 3
 choose Put on loop
