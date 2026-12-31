@@ -1560,3 +1560,28 @@ fn a_friend_keeps_whom_they_see_and_the_count_stays_down() {
     let total = s.crowd.minds.iter().filter(|m| !m.criminal).count();
     assert!(total <= cap, "{total} for a cap of {cap}");
 }
+
+#[test]
+fn nobody_goes_near_a_friend_even_behind_a_wall() {
+    let mut s = Sim::new();
+    let friend = Vec3::new(70.0, 0.0, 8.5);
+    s.player = Player { at: Vec2::new(70.0, 68.5), on_foot: true, ..s.player };
+    // A wall between the friend's body and the two of them.
+    s.solids = World::from_boxes(vec![Obb::new(Vec3::new(80.0, 3.0, 8.5), Vec3::new(1.0, 6.0, 20.0), 0.0, 0.0, Solid::Solid)]);
+    let mut population = Population::new(5);
+    population.friends = vec![friend];
+    for (id, x) in [(1, 99.0), (2, 150.0)] {
+        let mut stuck = Mind::new(id, 7, false, Vec2::new(x, 8.5), 0.0, 0, 0.0);
+        stuck.stuck = 8;
+        s.crowd.add(stuck);
+    }
+    // Nobody looks their way from here.
+    let eye = Eye { at: Vec3::new(70.0, 2.0, 72.0), forward: Vec3::Z };
+    let at = s.player.at;
+    let player = Player { at, ..s.player };
+    let scene = Scene { now: 1.0, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player, lamps: &[] };
+    population.step(&mut s.crowd, &scene, &s.streets, &eye);
+    assert!(s.crowd.has(1), "29 m from the friend: stays");
+    assert!(!s.crowd.has(2), "80 m from the friend, behind the wall: goes");
+    assert_eq!(population.told.len(), 1, "{:?}", population.told);
+}

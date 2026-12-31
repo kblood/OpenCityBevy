@@ -201,6 +201,26 @@ fn it_begins_behind_the_players_back_and_everybody_leaves_in_the_end() {
     assert!(game.street().people.is_empty() && game.street().cars.is_empty());
 }
 
+#[test]
+fn nobody_leaves_from_before_a_friend() {
+    let mut game = Game::new();
+    game.begin("quarrel");
+    game.stand_by(0, 3.0);
+    let beside = game.app.world().get::<Body>(game.me).unwrap().at;
+    game.send(MissionStarted { id: "m1".into() });
+    game.run(0.2);
+    let friend = |at: Vec3| Turf { me: Vec3::ZERO, others: vec![(at, 0.0)] };
+    game.app.insert_resource(friend(beside));
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at = Vec3::new(450.0, 0.0, 407.0);
+    game.app.world_mut().resource_mut::<View>().eye = Vec3::new(450.0, 2.0, 407.0);
+    game.run(3.0);
+    let there = |g: &Game| g.heard().people.iter().filter(|p| g.app.world().get_entity(**p).is_ok()).count();
+    assert_eq!(there(&game), 2);
+    game.app.insert_resource(friend(Vec3::new(450.0, 0.0, 407.0 + 500.0)));
+    game.run(3.0);
+    assert_eq!(there(&game), 0);
+}
+
 /// Cars along every kerb lane, so many metres apart and so far to the right of its middle.
 fn traffic(game: &mut Game, apart: f32, right: f32) {
     let ways = game.street().ways.clone().expect("the made-up town");

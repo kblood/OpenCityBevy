@@ -1,0 +1,49 @@
+# Playing together: nothing goes from before a friend's eyes. The host's half; coop-stay-guest.txt runs beside it, as
+# coop-host.txt tells. Every `kept` fails if somebody or something watched has gone from within 45 m of either player.
+title off
+guard
+tap backspace
+weather clear
+hour 13
+# Not the stand at the start: that one is to be filled by the host alone, before the guest comes near.
+place 237 275 0
+wait 6
+friend seen 240
+told g-there 120
+
+# ---- passers-by between the two: the host walks off and comes back
+wait 4
+watch people 30
+say p-go
+walk 297 275 150
+wait 3
+shot coop-stay-host-01-walked-off
+walk 237 275 150
+kept 1
+say p-back
+told p-seen 200
+
+# ---- a car rolls with nobody's foot on anything, while the host is far off and the friend 100 m away
+stars 0
+told r-there 60
+say r-now
+roll 9
+place 2108.6 113.9 0
+told r-seen 90
+place 237 275 0
+wait 4
+
+# ---- a dog walker, a scene and the hire stand before the friend's eyes, while the host goes far off
+told c-there 60
+wait 8
+animal dog 20
+encounter quarrel 40
+wait 3
+watch people 45
+shot coop-stay-host-02-before-leaving
+say c-watch
+told c-watching 60
+place 2108.6 113.9 0
+told c-seen 120
+say done
+wait 2

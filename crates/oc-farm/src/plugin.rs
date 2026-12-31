@@ -263,7 +263,9 @@ fn keep(
         let Ok((body, v, owner)) = cars.get(e) else { continue };
         // Wherever it was left: behind the player's back it goes home.
         let gone = if Farm::gap(flat(body.at)) < HOME { flat(body.at).distance(me) > GOES } else { unseen(body.at) };
-        if owner.0 == US && gone && v.seats.iter().all(Option::is_none) && !yard.farm.lends(i) {
+        // Not from before the eyes of a friend.
+        let watched = Turf::friend_within(turf.as_deref(), flat(body.at), GOES);
+        if owner.0 == US && gone && !watched && v.seats.iter().all(Option::is_none) && !yard.farm.lends(i) {
             commands.entity(e).try_despawn();
             ride.entity = None;
         }
@@ -742,6 +744,26 @@ mod tests {
         to(&mut app, Vec3::new(-640.0, 0.0, 420.0));
         runs(&mut app, 3);
         assert!(app.world().get_entity(e).is_err() && van(&app).2 == US);
+    }
+
+    #[test]
+    fn the_van_does_not_go_from_before_a_friend() {
+        let mut app = there();
+        sits(&mut app, true);
+        runs(&mut app, 1);
+        let e = van(&app).0;
+        let town = Vec3::new(-400.0, 0.0, 420.0);
+        app.world_mut().get_mut::<Body>(e).unwrap().at = town;
+        sits(&mut app, false);
+        app.world_mut().get_mut::<Owner>(e).unwrap().0 = US;
+        let friend = |at: Vec3| Turf { me: Vec3::ZERO, others: vec![(at, 0.0)] };
+        app.insert_resource(friend(town));
+        to(&mut app, Vec3::new(400.0, 0.0, 420.0));
+        runs(&mut app, 3);
+        assert!(app.world().get_entity(e).is_ok(), "the friend stands beside it");
+        app.insert_resource(friend(Vec3::new(400.0, 0.0, 420.0)));
+        runs(&mut app, 3);
+        assert!(app.world().get_entity(e).is_err());
     }
 
     #[test]
