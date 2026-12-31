@@ -12,7 +12,7 @@
 //! new goes up from the bottom. A roof therefore comes off before a floor is added under it.
 
 use crate::plots::{DRIVE_HALF, Plot};
-use crate::shape::{BRICK_C, CRANE_C, MIXER_C, POST_C, Part, Piece, Role, SIGN_C, Tag, VAN_C, WOOD_C, front_v, shape};
+use crate::shape::{BRICK_C, CRANE_C, MIXER_C, POST_C, Part, Piece, Role, SIGN_C, TRIM_C, Tag, VAN_C, WOOD_C, front_v, shape};
 use crate::shells::{Build, Roof, Use, WORK_HOURS, cost, refund};
 use std::collections::BTreeMap;
 
@@ -29,6 +29,8 @@ const POST_SPACING: f32 = 6.0;
 const POST_HALF: f32 = 0.07;
 const MIXER_HIGH: f32 = 1.5;
 const BRICK_HIGH: f32 = 0.8;
+/// The height of the pallet under the bricks.
+const PALLET_HIGH: f32 = 0.12;
 /// How high the van stands, and the crane's mast.
 const VAN_HIGH: f32 = 2.6;
 const CRANE_HIGH: f32 = 12.0;
@@ -240,21 +242,30 @@ fn post(at: [f32; 2]) -> Piece {
     }
 }
 
-/// The cement mixer, on the front-left side of the plot, where a crew member stands beside it.
-pub fn mixer(plot: &Plot) -> Part {
+/// The cement mixer, on the front-left side of the plot, where a crew member stands beside it: a frame on four low wheels, a drum of
+/// two stepped boxes on top, and a motor box on the side. Each is a box, in the mixer's colour or the dark of its frame.
+pub fn mixer(plot: &Plot) -> Vec<Part> {
     let hd = plot.deep / 2.0;
-    Part {
-        role: Role::Machine,
-        min: [-DRIVE_HALF - 1.35, 0.0, -hd + 0.5],
-        max: [-DRIVE_HALF - 0.1, MIXER_HIGH, -hd + 1.9],
-        colour: MIXER_C,
+    let (x0, x1, z0, z1) = (-DRIVE_HALF - 1.35, -DRIVE_HALF - 0.1, -hd + 0.5, -hd + 1.9);
+    let part = |min: [f32; 3], max: [f32; 3], colour: u32| Part { role: Role::Machine, min, max, colour };
+    let mut out = Vec::new();
+    for (u, v) in [(x0, z0), (x1 - 0.25, z0), (x0, z1 - 0.25), (x1 - 0.25, z1 - 0.25)] {
+        out.push(part([u, 0.0, v], [u + 0.25, 0.45, v + 0.25], TRIM_C));
     }
+    out.push(part([x0 + 0.15, 0.4, z0 + 0.2], [x1 - 0.15, 0.9, z1 - 0.2], MIXER_C));
+    out.push(part([x0 + 0.3, 0.9, z0 + 0.35], [x1 - 0.3, MIXER_HIGH, z1 - 0.35], MIXER_C));
+    out.push(part([x1 - 0.5, 0.45, z0 + 0.1], [x1 - 0.1, 0.9, z0 + 0.4], TRIM_C));
+    out
 }
 
-/// The pile of bricks on the front-right side of the plot, on pallets, waiting for the masons.
-pub fn bricks(plot: &Plot) -> Part {
+/// The pile of bricks on the front-right side of the plot, on a wooden pallet, waiting for the masons.
+pub fn bricks(plot: &Plot) -> Vec<Part> {
     let hd = plot.deep / 2.0;
-    Part { role: Role::Machine, min: [DRIVE_HALF + 0.3, 0.0, -hd + 0.5], max: [DRIVE_HALF + 1.5, BRICK_HIGH, -hd + 1.3], colour: BRICK_C }
+    let (u0, u1, v0, v1) = (DRIVE_HALF + 0.3, DRIVE_HALF + 1.5, -hd + 0.5, -hd + 1.3);
+    vec![
+        Part { role: Role::Machine, min: [u0, 0.0, v0], max: [u1, PALLET_HIGH, v1], colour: WOOD_C },
+        Part { role: Role::Machine, min: [u0 + 0.05, PALLET_HIGH, v0 + 0.05], max: [u1 - 0.05, BRICK_HIGH, v1 - 0.05], colour: BRICK_C },
+    ]
 }
 
 /// The van, parked on the pavement beside the driveway, where the kerb is.
@@ -379,8 +390,8 @@ pub fn scene_at(plot: &Plot, plan: &Plan, minute: u32) -> Scene {
     let mut workers = Vec::new();
     if working {
         machines.push(van(plot));
-        machines.push(mixer(plot));
-        machines.push(bricks(plot));
+        machines.extend(mixer(plot));
+        machines.extend(bricks(plot));
         if matches!(stage, Some(Stage::Storey(_)) | Some(Stage::Stairs(_)) | Some(Stage::Roof)) {
             machines.extend(crane(plot));
         }

@@ -136,7 +136,7 @@ fn build_paint(colour: u32, size: Vec3, at: Vec3) -> (Paint, Paint) {
         s::FLOOR_C => (plain(Layer::Tiles), plain(Layer::Tiles)),
         s::WOOD_C | s::DOOR_C | s::PANEL_C | s::POST_C => (plain(Layer::Boards), plain(Layer::Boards)),
         s::CEIL_C => (plain(Layer::Plates), plain(Layer::Plates)),
-        s::MIXER_C => (plain(Layer::Gear), plain(Layer::Gear)),
+        s::MIXER_C => (plain(Layer::Plain), plain(Layer::Plain)),
         s::LAMP_C => {
             let p = plain(Layer::Plain).code(LAMP);
             (p, p)
@@ -396,7 +396,7 @@ mod build_paint_tests {
         assert_eq!(build_paint(s::FLOOR_C, big, at).1.layer, Layer::Tiles as u8);
         assert_eq!(build_paint(s::WOOD_C, big, at).0.layer, Layer::Boards as u8);
         assert_eq!(build_paint(s::CEIL_C, big, at).0.layer, Layer::Plates as u8);
-        assert_eq!(build_paint(s::MIXER_C, big, at).0.layer, Layer::Gear as u8);
+        assert_eq!(build_paint(s::MIXER_C, big, at).0.layer, Layer::Plain as u8);
     }
 
     #[test]

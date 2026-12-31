@@ -1,0 +1,57 @@
+# Works Road: a second plot, bought and built, with no straight way in for a van, so the crew walk in on foot from the pavement.
+# Self-contained: it buys and builds the plot itself. Pictures: 18 the crew arriving, 19 the crew working, 20 the crew gone.
+#   node scripts/smoke.mjs --play scripts/play/build-look-works-road.txt --out test-results/build-look-works-road
+# The sign is at (-17.2, -285.8) and the front of the plot is to the east, at x -16. Plot commands go to the first owned plot, so none
+# are used here.
+title off
+tap backspace
+guard
+weather clear
+hour 7.5
+wait 2
+place -14.5 -285.8 -90
+wait 2
+reads 20 E  BUY WORKS ROAD PLOT
+cash 10000
+tap e
+wait 0.3
+choose Buy the plot
+reads 2 Yours: Works Road plot
+tap enter
+reads 3 Yours: Works Road plot
+tap backspace
+wait 1
+tap e
+wait 0.3
+choose A small shell
+wait 0.3
+choose Another floor
+wait 0.3
+choose A garage place
+wait 0.3
+choose A pitched roof
+wait 0.3
+choose Use it as a home
+wait 0.3
+choose Start the work
+reads 2 The work starts
+reads 3 The work starts on Works Road plot
+tap backspace
+
+# ---- from across the road, the crew on foot through the working day, and the house as it stands at the end
+place -4 -267 -90
+wait 1
+turn -90 0.1
+hour 8.5
+wait 1
+wait 60
+crew 2
+shot 18-works-road-crew-arriving
+hour 12.5
+wait 1
+wait 60
+crew 2
+shot 19-works-road-crew-working
+hour 18.5
+wait 60
+shot 20-works-road-crew-gone

@@ -429,6 +429,11 @@ pub struct Hand {
     pub stance: Stance,
     /// When they last asked to get in, so that they ask once a second and not every frame.
     pub ask_at: f64,
+    /// How many ways round an obstacle they have tried (0 for the straight way; see `DETOURS`).
+    pub detour: u8,
+    /// The nearest they have got to their aim, and when they last got nearer: a walker that does not get nearer goes round.
+    pub progress: f32,
+    pub progress_at: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -675,6 +680,43 @@ fn walk_to(walk: &mut Walk, from: Vec3, to: Vec3, speed: f32) -> f32 {
     d.length()
 }
 
+/// Seconds a walker may go without getting nearer its aim before it tries another way round.
+const STUCK_AFTER: f64 = 4.0;
+/// The sideways offsets, in metres, that a stuck walker tries in turn: to one side, the other, then wider.
+const DETOURS: [f32; 4] = [2.5, -2.5, 5.0, -5.0];
+
+/// The point a walker aims at: the target itself, or the target moved sideways by the detour in use.
+fn aim_of(detour: u8, from: Vec3, to: Vec3) -> Vec3 {
+    match detour as usize {
+        0 => to,
+        k => {
+            let d = Vec2::new(to.x - from.x, to.z - from.z).normalize_or_zero();
+            let side = Vec2::new(-d.y, d.x) * DETOURS[k - 1];
+            to + Vec3::new(side.x, 0.0, side.y)
+        }
+    }
+}
+
+/// Walks a person towards `to`, going round when they are stuck: if they have not got nearer for `STUCK_AFTER` seconds, they aim
+/// the next way round, one `DETOURS` offset at a time. Returns how far they are from the aim now.
+fn route(hand: &mut Hand, walk: &mut Walk, from: Vec3, to: Vec3, speed: f32, now: f64) -> f32 {
+    let mut aim = aim_of(hand.detour, from, to);
+    let mut d = Vec2::new(aim.x - from.x, aim.z - from.z);
+    if d.length() < hand.progress - ARRIVED {
+        hand.progress = d.length();
+        hand.progress_at = now;
+    } else if now - hand.progress_at > STUCK_AFTER && (hand.detour as usize) < DETOURS.len() {
+        hand.detour += 1;
+        hand.progress = f32::MAX;
+        hand.progress_at = now;
+        aim = aim_of(hand.detour, from, to);
+        d = Vec2::new(aim.x - from.x, aim.z - from.z);
+    }
+    walk.way = d.normalize_or_zero();
+    walk.speed = speed;
+    d.length()
+}
+
 /// The crew on the plots. The van comes in from off the plot, and parks on the kerb while the work is on. Its crew come out, one
 /// at each spot, and go back in at the end of the day. Nothing is made where somebody can see it.
 #[allow(clippy::too_many_arguments)]
@@ -834,7 +876,16 @@ fn crew(
                 at: gate,
                 yaw: yaw_of(Vec2::new(park.x - gate.x, park.z - gate.z)),
             });
-            commands.entity(person).insert(Hand { plot: i, index: k, van: Entity::PLACEHOLDER, stance: Stance::Walking, ask_at: now });
+            commands.entity(person).insert(Hand {
+                plot: i,
+                index: k,
+                van: Entity::PLACEHOLDER,
+                stance: Stance::Walking,
+                ask_at: now,
+                detour: 0,
+                progress: f32::MAX,
+                progress_at: now,
+            });
             have.insert((i, k));
         }
     }
@@ -862,7 +913,16 @@ fn crew(
                 at: to,
                 yaw: yaw_of(Vec2::new(at.x - to.x, at.z - to.z)),
             });
-            commands.entity(person).insert(Hand { plot: i, index: k, van, stance: Stance::Boarding, ask_at: now });
+            commands.entity(person).insert(Hand {
+                plot: i,
+                index: k,
+                van,
+                stance: Stance::Boarding,
+                ask_at: now,
+                detour: 0,
+                progress: f32::MAX,
+                progress_at: now,
+            });
             have.insert((i, k));
         }
     }
@@ -877,7 +937,7 @@ fn crew(
             if leaving {
                 let park = van_spots(&PLOTS[plot]).0;
                 let gate = walk_in_point(town, view, &PLOTS[plot], park).unwrap_or(body.at);
-                if walk_to(&mut walk, body.at, gate, WALK_SPEED) < REACHED {
+                if route(&mut hand, &mut walk, body.at, gate, WALK_SPEED, now) < REACHED {
                     commands.entity(entity).try_despawn();
                 }
                 continue;
@@ -885,8 +945,10 @@ fn crew(
             let spot = ground(&PLOTS[plot], stages::spot(&PLOTS[plot], hand.index));
             match hand.stance {
                 Stance::Walking => {
-                    if walk_to(&mut walk, body.at, spot, WALK_SPEED) < REACHED {
+                    if route(&mut hand, &mut walk, body.at, spot, WALK_SPEED, now) < REACHED {
                         hand.stance = Stance::Working;
+                        hand.progress = f32::MAX;
+                        hand.progress_at = now;
                         walk.way = Vec2::ZERO;
                     }
                 }
@@ -925,9 +987,14 @@ fn crew(
                         hand.ask_at = now + ASK_EVERY;
                         get_out.write(GetOut { who: entity, dive: false });
                     }
-                } else if walk_to(&mut walk, body.at, spot, WALK_SPEED) < REACHED {
+                } else if !leaving && route(&mut hand, &mut walk, body.at, spot, WALK_SPEED, now) < REACHED {
                     hand.stance = Stance::Working;
+                    hand.progress = f32::MAX;
+                    hand.progress_at = now;
                     walk.way = Vec2::ZERO;
+                } else if leaving {
+                    // Told to go home before they reached their spot: they walk back to the van.
+                    hand.stance = Stance::Boarding;
                 }
             }
             Stance::Working => {
@@ -1307,6 +1374,69 @@ mod tests {
         run_clock(&mut app, 18.5, 0.1, 1200);
         assert_eq!(crew_count(&mut app), (0, 0), "everyone has got back in and gone by six");
         assert!(app.world().resource::<Seen>().get_in >= wanted, "they got back in");
+    }
+
+    /// A hand who has worked all day, and is sent home, walks straight out: the work resets its record of progress, so the walk home
+    /// is not judged stuck from the time it arrived. Had that record stayed, the walk home would start with a detour.
+    #[test]
+    fn a_hand_who_has_worked_all_day_walks_straight_out_when_sent_home() {
+        let mut hand = Hand {
+            plot: 0,
+            index: 0,
+            van: Entity::PLACEHOLDER,
+            stance: Stance::Working,
+            ask_at: 0.0,
+            detour: 0,
+            progress: f32::MAX,
+            progress_at: 0.0,
+        };
+        let mut walk = Walk::default();
+        let gate = Vec3::new(0.0, 0.0, -20.0);
+        // Ten game hours at work, at the spot; the reset is what crew() does on arrival.
+        let closing = 36_000.0;
+        for i in 0..100 {
+            let at = Vec3::new(0.0, 0.0, -(i as f32) * 0.1);
+            route(&mut hand, &mut walk, at, gate, 1.0, closing + f64::from(i) * 0.1);
+        }
+        assert_eq!(hand.detour, 0, "the walk home has no detour: it is not stuck");
+        assert!(walk.way.y < -0.9, "it walks out towards the gate, straight ({:?})", walk.way);
+    }
+
+    /// A walker whose body does not move (a wall in the way) goes round after `STUCK_AFTER` seconds, and does not walk at the wall
+    /// for ever: the aim moves sideways, one way and then the other.
+    #[test]
+    fn a_walker_who_is_stuck_goes_round_and_does_not_walk_for_ever() {
+        let mut hand = Hand {
+            plot: 0,
+            index: 0,
+            van: Entity::PLACEHOLDER,
+            stance: Stance::Walking,
+            ask_at: 0.0,
+            detour: 0,
+            progress: f32::MAX,
+            progress_at: 0.0,
+        };
+        let mut walk = Walk::default();
+        let (from, to) = (Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0));
+        let mut now = 0.0;
+        for _ in 0..50 {
+            route(&mut hand, &mut walk, from, to, 1.0, now);
+            now += 0.1;
+        }
+        assert!(hand.detour >= 1, "stuck for five seconds, it tries a way round");
+        assert!(walk.way.y.abs() > 0.1, "the way round goes sideways, not at the wall ({:?})", walk.way);
+        // A walker who gets nearer is not stuck, and keeps the straight way.
+        let mut free = Hand { detour: 0, progress: f32::MAX, progress_at: 0.0, ..hand };
+        let mut free_walk = Walk::default();
+        let mut at = from;
+        for i in 0..100 {
+            let t = f64::from(i) * 0.1;
+            let left = route(&mut free, &mut free_walk, at, to, 1.0, t);
+            at += Vec3::new(free_walk.way.x, 0.0, free_walk.way.y) * 0.1;
+            assert!(left.is_finite());
+        }
+        assert_eq!(free.detour, 0, "a walker who keeps getting nearer goes the straight way");
+        assert!(at.x > 9.0, "and arrives ({at:?})");
     }
 
     fn van_of(app: &mut App) -> Option<Entity> {

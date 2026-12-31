@@ -70,6 +70,9 @@ pub const GARAGE_DOOR_C: u32 = 0x8f8a7e;
 /// The plaster of a house's outer walls, by plot: a small palette, so that the plots do not all look the same.
 const PLASTER: [u32; 4] = [0xd8c7a6, 0xb9c9b5, 0xc9d3dc, 0xd9b8a0];
 pub const FITTING_C: u32 = 0x6b5a48;
+/// The sofa in the left room, and the sideboard in the right.
+pub const SOFA_C: u32 = 0x3f6b8a;
+pub const SIDEBOARD_C: u32 = 0x6b4f35;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {
@@ -166,6 +169,8 @@ pub enum Fit {
     Table,
     Chair,
     Stool,
+    Sofa,
+    Sideboard,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -331,11 +336,11 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
         push(&mut pieces, tag, Part::new(Role::Roof, [u0, u1], [GARAGE_HIGH, GARAGE_HIGH + SLAB], v, ROOF_C));
         // The open front of the garage has a beam across the top and a garage door under it, so that it reads as a garage.
         push(&mut pieces, tag, Part::new(Role::Trim, [u0, u1], [GARAGE_HIGH - 0.3, GARAGE_HIGH], [v[0], v[0] + 0.2], TRIM_C));
-        push(
-            &mut pieces,
-            tag,
-            Part::new(Role::Trim, [u0 + WALL, u1 - WALL], [0.0, GARAGE_HIGH - 0.3], [v[0] + 0.05, v[0] + 0.1], GARAGE_DOOR_C),
-        );
+        // A roller door of five slats, flush with the front of the opening, so that it reads as a door and not a grey plane.
+        for k in 0..5 {
+            let y = 0.05 + k as f32 * 0.5;
+            push(&mut pieces, tag, Part::new(Role::Trim, [u0 + WALL, u1 - WALL], [y, y + 0.42], [v[0] - 0.02, v[0] + 0.04], GARAGE_DOOR_C));
+        }
         places.push(Place { name: format!("garage {}", i + 1), u: (u0 + u1) / 2.0, v: v[0] + 2.0, storey: 0 });
     }
     // The stone walls on the sides and at the back, which never close the driveway.
@@ -607,8 +612,8 @@ enum Room {
 fn tones(room: Room) -> (u32, u32, u32) {
     match room {
         Room::Hall => (WALL_C, WOOD_C, CEIL_C),
-        Room::Left => (0xc3dcc4, 0x7f9e7a, 0xf3f8f2),
-        Room::Right => (0xfaf2e4, 0xb89868, 0xfffbf4),
+        Room::Left => (0x9dc7b0, 0x6b5a48, 0xf3f8f2),
+        Room::Right => (0xf4c7a1, 0xb89868, 0xfffbf4),
         Room::Back => (0xc2d7ec, 0x5f7fa3, 0xf0f5fb),
     }
 }
@@ -760,6 +765,23 @@ fn fittings(usage: Use, store_room: bool, f: [f32; 8], out: &mut Vec<Piece>, pla
                 out,
                 Tag::Fitting(Fit::Counter),
                 Part::new(Role::Fitting, [hw - WALL - 0.6, hw - WALL], [0.0, 0.9], [iv0 + 0.6, iv0 + 2.4], WOOD_C),
+            );
+            // A sofa with its back to the outer wall of the left room, and a sideboard along the outer wall of the right room.
+            let lmid = (iu0 - hall) / 2.0;
+            push(
+                out,
+                Tag::Fitting(Fit::Sofa),
+                Part::new(Role::Fitting, [lmid - 1.0, lmid + 1.0], [0.0, 0.45], [iv0 + 0.2, iv0 + 0.7], SOFA_C),
+            );
+            push(
+                out,
+                Tag::Fitting(Fit::Sofa),
+                Part::new(Role::Fitting, [lmid - 1.0, lmid + 1.0], [0.45, 0.9], [iv0 + 0.2, iv0 + 0.4], SOFA_C),
+            );
+            push(
+                out,
+                Tag::Fitting(Fit::Sideboard),
+                Part::new(Role::Fitting, [hw - WALL - 0.45, hw - WALL - 0.05], [0.0, 0.9], [iv0 + 2.8, iv0 + 3.6], SIDEBOARD_C),
             );
             // A table lamp on the table.
             push(
