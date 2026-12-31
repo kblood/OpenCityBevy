@@ -6,8 +6,6 @@ use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
 
-/// Whether what is not ready for players yet is in the game: the building plots and the laundry. In every debug build and test, and in a
-/// release build started with `OPENCITY_EARLY=1`, as the plays of those lanes are. Take a plugin out of here when it is ready.
 /// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
 /// The sea's swell for the season, every frame: 1 while the seasons are off (see `early()`).
 fn season_swell(clock: Res<oc_contract::Clock>, on: Res<oc_hud::settings::SeasonsOn>, settings: Res<oc_hud::settings::Settings>, mut swell: ResMut<oc_water::plugin::SeaSwell>) {
@@ -23,8 +21,24 @@ fn season_lock(settings: Res<oc_hud::settings::Settings>, mut seasons: ResMut<oc
     }
 }
 
+/// Whether what is not ready for players yet is in the game: the building plots and the laundry. In every debug build and test, and in a
+/// release build started with `OPENCITY_EARLY=1`, as the plays of those lanes are. Take a plugin out of here when it is ready.
 pub fn early() -> bool {
     cfg!(debug_assertions) || oc_platform::env::var("OPENCITY_EARLY").is_ok_and(|v| v == "1")
+}
+
+/// For the pictures of each season: `OPENCITY_SEASON=Autumn` locks the season on the first frame (the play script sets the hour). Without
+/// it nothing is read, so a player never sees it.
+fn picture_start(mut done: Local<bool>, mut settings: ResMut<oc_hud::settings::Settings>) {
+    if *done {
+        return;
+    }
+    *done = true;
+    if let Ok(name) = oc_platform::env::var("OPENCITY_SEASON") {
+        if let Some(index) = oc_sky::season::LOCKS.iter().position(|lock| lock.eq_ignore_ascii_case(&name)) {
+            settings.season = index;
+        }
+    }
 }
 
 pub struct SystemsPlugin {
@@ -41,7 +55,7 @@ impl Plugin for SystemsPlugin {
         // The seasons are a work in progress: off in a release build, on wherever `early()` is. Off, the sky is the old one.
         app.insert_resource(oc_hud::settings::SeasonsOn(early()))
             .insert_resource(oc_sky::plugin::Seasons { on: early(), lock: 0 })
-            .add_systems(Update, (season_lock, season_swell));
+            .add_systems(Update, (season_lock, season_swell, picture_start));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
             ($(,)?) => {};
