@@ -14,10 +14,14 @@ tap t
 until menu 3
 choose hacking
 until menu 3
+choose Shop
+wait 1
 choose buy field handset
 choose buy ruggedised rig
 choose buy software: doors and alarms
-choose Quay Credit Bank alarm box: Alarm on, to draw them
+choose Quay Credit Bank alarm box
+until menu 3
+choose Alarm on, to draw them
 solve
 reads 10 Done.
 shot 02-rang

@@ -23,6 +23,8 @@ until menu 5
 choose hacking
 until menu 3
 shot 01-the-app
+choose Shop
+wait 1
 choose buy software: the city
 wait 1
 choose buy field handset
@@ -30,16 +32,20 @@ wait 1
 shot 02-bought
 measure before 0 0 240 100
 tap escape
+wait 0.5
+tap escape
+wait 0.5
 tap backspace
 wait 0.5
 tap t
 until menu 5
 choose hacking
 until menu 3
-choose street lamps, this block: lights out
+choose street lamps, this block
+until menu 3
+choose lights out
 solve
 wait 2
-tap escape
 wait 1
 state
 shot 05-lamps-out
@@ -53,14 +59,15 @@ state
 shot 07-lamps-back
 measure after 0 0 240 100
 gauge after above during
-tap escape
 tap backspace
 wait 5
 tap t
 until menu 5
 choose hacking
 until menu 3
-choose traffic lights: green, north and south
+choose traffic lights
+until menu 3
+choose green, north and south
 solve
 wait 2
 shot 03-crossing-held
@@ -68,14 +75,15 @@ wait 10
 state
 shot 04-still-held
 wait 240
-tap escape
 tap backspace
 wait 0.5
 tap t
 until menu 5
 choose hacking
 until menu 3
-choose traffic lights: all red
+choose traffic lights
+until menu 3
+choose all red
 solve
 wait 2
 state
@@ -89,14 +97,15 @@ wait 30
 state
 shot 10-after-red
 place 87.02 140.37 0
-tap escape
 tap backspace
 wait 0.5
 tap t
 until menu 5
 choose hacking
 until menu 3
-choose cash machine: take the cash
+choose cash machine
+until menu 3
+choose take the cash
 solve
 wait 2
 state
