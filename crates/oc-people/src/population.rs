@@ -168,7 +168,14 @@ pub struct Population {
     visiting: Vec<Visit>,
     /// Residents who died in the street: they do not come back.
     dead: BTreeSet<u32>,
+    /// Why offered visitors were or were not born, per reason, for the log: [leavers, others][reason], reasons in [`REASON_NAMES`].
+    pub reasons: [[u32; 6]; 2],
+    /// The game time of the last reasons line.
+    logged: f64,
 }
+
+/// The reasons in [`Population::reasons`], in order: born, allowance, crowd, trouble, solid, eye.
+pub const REASON_NAMES: [&str; 6] = ["born", "allowance", "crowd", "trouble", "solid", "eye"];
 
 /// How far inside their door a resident coming out is born, metres: out of sight behind the glass, and no farther than 1 m from the
 /// door line, so that the first sight of them is at the door.
@@ -194,6 +201,8 @@ impl Population {
             day: 0,
             visiting: Vec::new(),
             dead: BTreeSet::new(),
+            reasons: [[0; 6]; 2],
+            logged: 0.0,
         }
     }
 
@@ -274,7 +283,9 @@ impl Population {
                 v.at = inside + (inside - out).normalize_or_zero() * LEAVE_DEEP;
             }
             // Somebody coming out of their own door is not held back by the allowance for those walking in: they are few, and the player sees them.
+            let who = usize::from(!v.leaving);
             if !v.leaving && births.iter().filter(|b| b.visit.is_some()).count() >= homes {
+                self.reasons[who][1] += 1;
                 continue;
             }
             let y = s.solids.ground(v.at, 1.0, 0.0);
@@ -289,9 +300,20 @@ impl Population {
             };
             let trouble_here = crowd.trouble.around(v.at, SHY).is_some();
             let solid_here = in_solid(s.solids, v.at, y);
-            let free = !crowd_here && !trouble_here && !solid_here;
             // Nobody sees a resident come into being: they appear out of sight, as the rest do.
-            if free && eye.misses(s.solids, v.at, y) {
+            let reason = if crowd_here {
+                2
+            } else if trouble_here {
+                3
+            } else if solid_here {
+                4
+            } else if !eye.misses(s.solids, v.at, y) {
+                5
+            } else {
+                0
+            };
+            self.reasons[who][reason] += 1;
+            if reason == 0 {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
                 let (leaving, number) = (v.leaving, v.number);
                 births.push(Birth {
@@ -309,6 +331,10 @@ impl Population {
                     feed.came_out(number, self.day);
                 }
             }
+        }
+        if std::env::var_os("OC_BIRTH_LOG").is_some() && s.now >= self.logged + 20.0 {
+            self.logged = s.now;
+            println!("BIRTHS t={:.0} {:?} leavers {:?} others {:?}", s.now, REASON_NAMES, self.reasons[0], self.reasons[1]);
         }
         let short = want.saturating_sub(walkers + births.iter().filter(|b| b.visit.is_some()).count()).min(if filling { 14 } else { 4 });
         let rogue = robbers < criminals(s.hour, usual.round() as usize);
