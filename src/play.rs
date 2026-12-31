@@ -156,7 +156,7 @@
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `speaks seconds text` (a spoken line for the HUD, nobody says it aloud),
 //!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was), `alight near` (the nearest
-//!   car within 30 m), `alight look` (turns to that car), `census label` (a line in the log: how many people live and how many cars there are),
+//!   car within 30 m), `alight look` (turns to that car), `census label` (a line in the log: how many people live and how many cars there are), `strings n` (fails unless n Christmas chunks are hung and in the picture),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
@@ -1748,6 +1748,7 @@ struct Look<'w, 's> {
     clock: Res<'w, Clock>,
     view: Res<'w, View>,
     walkers: Option<Res<'w, oc_citylife::plugin::WalkerCount>>,
+    christmas: Option<Res<'w, crate::systems::ChristmasCount>>,
     held: Res<'w, Held>,
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
@@ -3343,6 +3344,14 @@ fn act(
             done = Some(if word(1) == "look" { nearest.is_some() } else { car.is_some() });
         }
         // `census label`: how many live here and how many cars there are, the friends' among them, for the log.
+        "strings" => {
+            // `strings n`: fails unless at least n chunks of Christmas strings are hung and in the picture (the seasons off or the calendar
+            // off the strings' days: none, and so it fails for any n above 0).
+            let need = number(1, 1.0) as usize;
+            let c = look.christmas.as_deref().copied().unwrap_or_default();
+            println!("play: strings {need}: {} chunks hung, {} of them in the picture", c.hung, c.in_view);
+            done = Some(c.in_view >= need);
+        }
         "census" => {
             let living = w.people.iter().filter(|p| !p.dead).count();
             let close = w.people.iter().filter(|p| !p.dead && p.at.distance(w.me.at) < 150.0).count();

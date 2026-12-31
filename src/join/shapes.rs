@@ -15,8 +15,9 @@ use crate::{
 use bevy::{
     camera::{
         primitives::Aabb,
-        visibility::{NoAutoAabb, NoFrustumCulling},
+        visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange},
     },
+    light::NotShadowCaster,
     mesh::MeshTag,
     prelude::*,
 };
@@ -34,17 +35,16 @@ pub fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aa
     (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
 }
 
-/// The Christmas strings of a tile: the wire and the dulled bulbs, hung on the last winter days (see `systems::christmas_lights`). `centre`
-/// and `radius` say where they are, so that they are only taken down or put up where nobody can see them.
+/// The Christmas strings of a chunk: the wire and the dulled bulbs, hung on the last winter days (see `systems::christmas_lights`). `bounds`
+/// is where they are, so that they are only taken down or put up where the camera cannot see them.
 #[derive(Component)]
 pub struct Christmas {
-    pub centre: Vec3,
-    pub radius: f32,
+    pub bounds: Aabb,
 }
 
-/// The lit bulbs of a tile's strings: shown from sunset to sunrise on the days the strings are up.
+/// The lit bulbs of a chunk's strings, on the chunk entity they belong to: shown from sunset to sunrise, and only while that chunk is hung.
 #[derive(Component)]
-pub struct ChristmasLit;
+pub struct ChristmasLit(pub Entity);
 
 /// The tiles of the shopping streets: the streets whose lanes lie in the `downtown` district of the city's graph. Their strings go up.
 fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<String> {
@@ -102,7 +102,8 @@ fn street(
                 .collect();
             for made in citymesh::strings(&lamps) {
                 bulbs += made.bulbs;
-                strung.push((dress(&stage, &mut meshes, made.hung), Christmas { centre: made.centre, radius: made.radius }));
+                let bounds = made.hung.1;
+                strung.push((dress(&stage, &mut meshes, made.hung), Christmas { bounds }));
                 lit.push(dress(&stage, &mut meshes, made.lit));
             }
         }
@@ -122,9 +123,11 @@ fn street(
     if strings_on {
         info!("christmas strings: {} chunks, {} bulbs, {} meshes added", strung.len(), bulbs, 2 * strung.len());
     }
+    // Strings do not cast shadows, and are not drawn past what can be made out from the street.
+    let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 150.0) };
     for ((drawn, christmas), lit) in strung.into_iter().zip(lit) {
-        commands.spawn((drawn, Transform::IDENTITY, christmas, Visibility::Hidden));
-        commands.spawn((lit, Transform::IDENTITY, ChristmasLit, Visibility::Hidden));
+        let chunk = commands.spawn((drawn, Transform::IDENTITY, christmas, Visibility::Hidden, NotShadowCaster, range.clone())).id();
+        commands.spawn((lit, Transform::IDENTITY, ChristmasLit(chunk), Visibility::Hidden, NotShadowCaster, range.clone()));
     }
 }
 

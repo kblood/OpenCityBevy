@@ -263,8 +263,6 @@ pub struct Strings {
     pub hung: (Mesh, Aabb),
     pub lit: (Mesh, Aabb),
     pub bulbs: usize,
-    pub centre: Vec3,
-    pub radius: f32,
 }
 
 /// The five colours of the bulbs: warm white, red, green, blue and amber, in turn along a string.
@@ -335,10 +333,8 @@ pub fn strings(lamps: &[(Vec3, Vec2)]) -> Vec<Strings> {
             let mut lit = Builder::default();
             let wire = Paint::new(0x1c1c1c, Layer::Plain);
             let mut bulbs = 0;
-            let mut points = Vec::new();
             for &(i, j) in chunk {
                 let (from, to) = (lamps[i].0, lamps[j].0);
-                points.extend([from, to]);
                 let steps = ((from.distance(to) / SPACING).ceil() as usize).max(2);
                 let sag = |t: f32| from.lerp(to, t) - Vec3::Y * 0.6 * 4.0 * t * (1.0 - t);
                 let mut prev = from;
@@ -358,9 +354,7 @@ pub fn strings(lamps: &[(Vec3, Vec2)]) -> Vec<Strings> {
                 }
                 bulbs += steps - 1;
             }
-            let centre = points.iter().copied().sum::<Vec3>() / points.len() as f32;
-            let radius = points.iter().map(|p| p.distance(centre)).fold(0.0, f32::max) + 4.0;
-            Strings { hung: hung.finish(), lit: lit.finish(), bulbs, centre, radius }
+            Strings { hung: hung.finish(), lit: lit.finish(), bulbs }
         })
         .collect()
 }
