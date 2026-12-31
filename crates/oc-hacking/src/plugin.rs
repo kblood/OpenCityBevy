@@ -33,7 +33,7 @@ const LOCKED_NEAR: f32 = 40.0;
 /// Why a hack cannot be done yet, in the words of the menu.
 pub fn why_text(why: Refusal) -> String {
     match why {
-        Refusal::TooHard => "needs a better device".into(),
+        Refusal::TooHard => "needs better gear".into(),
         Refusal::NoSoftware(need) => {
             let tool = [Tool::Doors, Tool::Cars, Tool::City].into_iter().find(|t| t.software() == need);
             tool.map_or_else(|| "needs software".into(), |t| format!("needs {}", item_label(Item::Tool(t)).0))
@@ -247,8 +247,19 @@ fn name_of(hacks: &Hacks, installed: &Installed, id: u32) -> String {
         .unwrap_or_default()
 }
 
-/// The longest name of a thing on the first page: with the distance it fits the menu at 960 by 540.
-const LABEL_MAX: usize = 24;
+/// The longest name of a thing in reach on the first page, with its distance after it: a row holds about 38 characters of text and
+/// right-hand column together at 960 by 540, and a row in reach has no reason in its right-hand column.
+const LABEL_MAX: usize = 26;
+/// The longest name of a thing out of reach: its reason sits in the right-hand column, which takes up to about 18 characters.
+const LABEL_GREYED_MAX: usize = 20;
+/// Widest text plus right-hand column of any row at 960x540 (see the width tests).
+const MENU_WIDTH: usize = 38;
+
+/// A greyed thing row: its name shortened so that name and reason together fit the menu width.
+fn greyed_name(name: &str, right: &str) -> MenuRow {
+    let room = MENU_WIDTH.saturating_sub(right.chars().count() + 1).clamp(8, LABEL_GREYED_MAX);
+    MenuRow { text: fit(name, room), right: right.to_string(), greyed: true }
+}
 
 /// The name cut to `max` characters, with an ellipsis when it is longer.
 fn fit(name: &str, max: usize) -> String {
@@ -323,15 +334,14 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
             match thing(installed, id) {
                 Some(inst) => {
                     let dist = here.distance(Vec2::from(inst.target.at));
-                    let text = format!("{} · {:.0} m", fit(&name, LABEL_MAX), dist);
                     match hacks.kit.reaches(&inst.target, dist) {
-                        Ok(()) => MenuRow { text, right: String::new(), greyed: false },
-                        Err(Refusal::TooFar) => MenuRow { text, right: "out of reach".into(), greyed: true },
-                        Err(why) => MenuRow { text, right: why_text(why), greyed: true },
+                        Ok(()) => MenuRow { text: format!("{} · {:.0} m", fit(&name, LABEL_MAX), dist), right: String::new(), greyed: false },
+                        Err(Refusal::TooFar) => greyed_name(&name, "out of reach"),
+                        Err(why) => greyed_name(&name, &why_text(why)),
                     }
                 }
                 // It has driven out of the list's reach: still listed, under its own name, greyed.
-                None => MenuRow { text: format!("{} · gone", fit(&name, LABEL_MAX)), right: "out of reach".into(), greyed: true },
+                None => greyed_name(&name, "out of reach"),
             }
         }
         Row::Act { id, act } => {
@@ -341,7 +351,7 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
             };
             match hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))) {
                 Err(Refusal::TooFar) => MenuRow { text: label, right: "out of reach".into(), greyed: true },
-                Err(why) => MenuRow { text: label, right: why_text(why), greyed: true },
+                Err(why) => greyed_name(&label, &why_text(why)),
                 Ok(()) if !hacks.world.ready(&inst.target, act) => MenuRow { text: label, right: "cooling".into(), greyed: true },
                 Ok(()) => plain(label),
             }
@@ -968,6 +978,35 @@ mod menu_tests {
         assert_eq!(rows.last(), Some(&Row::Close));
     }
 
+    /// Every row of every page: its text and its right-hand column together fit one row at 960 by 540 (about 38 characters).
+    #[test]
+    fn no_row_of_any_page_is_wider_than_the_menu() {
+        let mut hacks = Hacks::default();
+        let mut things: Vec<Installation> = (1..=12)
+            .map(|i| Installation {
+                target: Target::new(i, Kind::ParkedCar, 1, None, [i as f32 * 3.0, 0.0]),
+                label: format!("Very long car name number {i}, parked on the road"),
+                camera: None,
+            })
+            .collect();
+        things.push(Installation {
+            target: Target::new(40, Kind::Alarm, 2, Some(1), [1.0, 0.0]),
+            label: "Quay Credit Bank alarm box with a long name".into(),
+            camera: None,
+        });
+        let inst = Installed(things);
+        open_for_test(&mut hacks, &inst);
+        for page in [Page::Things, Page::Thing(1), Page::Thing(40), Page::Shop] {
+            hacks.page = page;
+            let mut menu = Menu::default();
+            draw(&mut hacks, &inst, Vec3::ZERO, &mut menu, String::new());
+            for row in &menu.rows {
+                let width = row.text.chars().count() + row.right.chars().count();
+                assert!(width <= 38, "{page:?}: '{}' + '{}' is {width} characters", row.text, row.right);
+            }
+        }
+    }
+
     #[test]
     fn every_label_fits_the_page_at_960_by_540() {
         // The menu is about 300 px wide at 960x540: about 36 characters of text and 20 of the right-hand column.
@@ -982,8 +1021,7 @@ mod menu_tests {
         let mut menu = Menu::default();
         draw(&mut hacks, &inst, Vec3::ZERO, &mut menu, String::new());
         for row in &menu.rows {
-            assert!(row.text.chars().count() <= 36, "label too long: {}", row.text);
-            assert!(row.right.chars().count() <= 20, "right column too long: {}", row.right);
+            assert!(row.text.chars().count() + row.right.chars().count() <= 38, "row too long: {} {}", row.text, row.right);
         }
     }
 
