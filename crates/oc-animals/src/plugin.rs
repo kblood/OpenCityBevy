@@ -128,6 +128,9 @@ fn settle(lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
     }
 }
 
+/// As near as this to another player, nobody is taken away for being far from this one.
+const WATCHED: f32 = 70.0;
+
 pub(crate) type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
 
 #[derive(SystemParam)]
@@ -329,8 +332,18 @@ pub(crate) fn think(
                 }
             }
             News::DropWalker(id) => {
-                if let Some(w) = zoo.walkers.iter().find(|w| w.id == id) {
-                    remove(&mut commands, &near.people, w.entity);
+                if let Some(w) = zoo.walkers.iter_mut().find(|w| w.id == id) {
+                    // A friend may be looking at them, so they stay and are the crowd's to take away when nobody does.
+                    let watched = near
+                        .people
+                        .get(w.entity)
+                        .is_ok_and(|p| !p.5 && p.3.0 == US && Turf::friend_within(turf.as_deref(), flat(p.1.at), WATCHED));
+                    if watched {
+                        w.freed = true;
+                        out.release.write(Release { entity: w.entity, to: CROWD });
+                    } else {
+                        remove(&mut commands, &near.people, w.entity);
+                    }
                 }
             }
         }
@@ -591,6 +604,19 @@ mod tests {
         press(&mut app);
         assert_eq!(app.world().resource::<Prompt>().text, "E  GIVE UP");
         assert!(app.world().resource::<Menu>().owner.is_empty());
+    }
+
+    #[test]
+    fn somebody_a_friend_is_looking_at_is_left_to_the_crowd() {
+        let mut app = game();
+        (0..40).for_each(|_| app.update());
+        let all: Vec<Entity> = app.world().resource::<Zoo>().walkers.iter().map(|w| w.entity).collect();
+        assert!(!all.is_empty());
+        let at = app.world().get::<Body>(all[0]).unwrap().at;
+        app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at, 0.0)] });
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(500.0, 2.0, 0.0);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Owner>(all[0]).map(|o| o.0), Some(CROWD));
     }
 
     #[test]
