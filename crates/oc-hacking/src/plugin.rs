@@ -217,7 +217,22 @@ fn near_ids(installed: &Installed, at: Vec3) -> Vec<(u32, String)> {
     fixtures.sort_by(by_distance);
     let mut near: Vec<(f32, u32)> = cars.into_iter().take(NEAREST).chain(fixtures.into_iter().take(FIXTURES)).collect();
     near.sort_by(by_distance);
-    near.into_iter().filter_map(|(_, id)| thing(installed, id).map(|i| (id, i.label.clone()))).collect()
+    // One row for each thing: a car is several installations (its parked acts, its horn, its boot) with one name and one place.
+    let mut out: Vec<(u32, String)> = Vec::new();
+    for (_, id) in near {
+        let Some(inst) = thing(installed, id) else { continue };
+        if out.iter().any(|(listed, _)| group_of(installed, id).contains(listed)) {
+            continue;
+        }
+        out.push((id, inst.label.clone()));
+    }
+    out
+}
+
+/// The installations that are one thing on the phone: the same name at the same place (a car's parked acts, its horn and its boot).
+fn group_of(installed: &Installed, id: u32) -> Vec<u32> {
+    let Some(me) = thing(installed, id) else { return vec![id] };
+    installed.0.iter().filter(|i| i.label == me.label && i.target.at == me.target.at).map(|i| i.target.id).collect()
 }
 
 fn thing(installed: &Installed, id: u32) -> Option<&Installation> {
@@ -282,8 +297,11 @@ pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
             out.push(Row::Shop);
         }
         Page::Thing(id) => {
-            if let Some(inst) = thing(installed, id) {
-                out.extend(inst.target.kind.acts().iter().map(|&act| Row::Act { id, act }));
+            // The acts of every installation that is this thing, each act by the installation that takes it.
+            for member in group_of(installed, id) {
+                if let Some(inst) = thing(installed, member) {
+                    out.extend(inst.target.kind.acts().iter().map(|&act| Row::Act { id: member, act }));
+                }
             }
             out.push(Row::Back);
         }
@@ -897,6 +915,23 @@ mod menu_tests {
         assert!(ids.windows(2).all(|w| w[0] < w[1]), "ordered by distance");
         let cars = Installed((1..=25).map(|i| thing_at(i, Kind::ParkedCar, i as f32)).collect());
         assert_eq!(near_ids(&cars, Vec3::ZERO).len(), NEAREST);
+    }
+
+    #[test]
+    fn a_car_is_one_row_with_the_acts_of_all_its_installations() {
+        let mut hacks = Hacks::default();
+        let car = |id: u32, kind: Kind| Installation {
+            target: Target::new(id, kind, 1, None, [5.0, 0.0]),
+            label: "Mote hatch, parked".into(),
+            camera: None,
+        };
+        let inst = Installed(vec![car(10, Kind::ParkedCar), car(11, Kind::CarLure), car(12, Kind::CarBoot)]);
+        assert_eq!(near_ids(&inst, Vec3::ZERO).len(), 1, "one row for the car");
+        hacks.page = Page::Thing(10);
+        let rows = rows(&hacks, &inst, Vec3::ZERO);
+        assert!(rows.contains(&Row::Act { id: 11, act: Act::Lure }), "the horn is on the car's page");
+        assert!(rows.contains(&Row::Act { id: 12, act: Act::OpenBoot }), "the boot is on the car's page");
+        assert!(rows.contains(&Row::Act { id: 10, act: Act::Unlock }), "the unlock is on the car's page");
     }
 
     #[test]
