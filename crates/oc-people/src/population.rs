@@ -123,6 +123,11 @@ struct Visit {
     /// They have come to their door (or to the front of their house).
     arrived: bool,
     frightened: bool,
+    /// When the watch first saw them (for the log), when they were more than 3 m from the spot inside their door, and whether
+    /// they were reported stuck.
+    born: Option<f64>,
+    out_at: Option<f64>,
+    stuck: bool,
 }
 
 /// Somebody new for the street.
@@ -172,6 +177,8 @@ pub struct Population {
     pub reasons: [[u32; 6]; 2],
     /// The game time of the last reasons line.
     logged: f64,
+    /// The minds that held a leaver back, once each, for the log.
+    blockers: BTreeSet<Id>,
 }
 
 /// The reasons in [`Population::reasons`], in order: born, allowance, crowd, trouble, solid, eye.
@@ -203,6 +210,7 @@ impl Population {
             dead: BTreeSet::new(),
             reasons: [[0; 6]; 2],
             logged: 0.0,
+            blockers: BTreeSet::new(),
         }
     }
 
@@ -231,6 +239,9 @@ impl Population {
             leaving,
             arrived: leaving,
             frightened: false,
+            born: None,
+            out_at: None,
+            stuck: false,
         });
     }
 
@@ -313,6 +324,9 @@ impl Population {
                 0
             };
             self.reasons[who][reason] += 1;
+            if reason == 2 && v.leaving && std::env::var_os("OC_BIRTH_LOG").is_some() {
+                self.log_blocker(crowd, &births, v.at, s.now);
+            }
             if reason == 0 {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
                 let (leaving, number) = (v.leaving, v.number);
@@ -347,9 +361,59 @@ impl Population {
         births
     }
 
+    /// For the log: who stands within a metre of the spot a leaver would be born at, once per mind.
+    fn log_blocker(&mut self, crowd: &Crowd, births: &[Birth], at: Vec2, now: f64) {
+        if let Some(m) = crowd.minds.iter().find(|m| m.at.distance_squared(at) < 1.0) {
+            if self.blockers.insert(m.id) {
+                let visit = self.visiting.iter().find(|x| x.id == m.id);
+                println!(
+                    "BLOCK t={now:.1} id={} doing={:?} visitor={} leaving={:?} speed={:.2} link={} route_left={} at=({:.2},{:.2}) spot=({:.2},{:.2})",
+                    m.id,
+                    m.doing,
+                    visit.is_some(),
+                    visit.map(|x| x.leaving),
+                    m.velocity.length(),
+                    m.link,
+                    m.route.len(),
+                    m.at.x,
+                    m.at.y,
+                    at.x,
+                    at.y
+                );
+            }
+        } else if let Some(b) = births.iter().find(|b| b.at.distance_squared(at) < 1.0) {
+            if self.blockers.insert(b.seed as Id | 1 << 63) {
+                println!("BLOCK t={now:.1} pending birth seed={} leaving={:?} at=({:.2},{:.2})", b.seed, b.visit.as_ref().map(|x| x.leaving), b.at.x, b.at.y);
+            }
+        }
+    }
+
+    /// For the log: the time each leaver takes to walk out of the lobby, and any who do not get out within 40 s.
+    fn watch_leavers(&mut self, crowd: &Crowd, now: f64) {
+        if std::env::var_os("OC_BIRTH_LOG").is_none() {
+            return;
+        }
+        for v in self.visiting.iter_mut().filter(|v| v.leaving) {
+            let born = *v.born.get_or_insert(now);
+            let (Some(m), Some((_, inside))) = (crowd.get(v.id), v.door) else { continue };
+            if v.out_at.is_none() && m.at.distance(inside) > 3.0 {
+                v.out_at = Some(now);
+                println!("LEAVER id={} born t={born:.1} on the pavement after {:.1} s", v.id, now - born);
+            }
+            if v.out_at.is_none() && !v.stuck && now - born > 40.0 {
+                v.stuck = true;
+                println!(
+                    "STUCK id={} still inside after 40 s: doing={:?} speed={:.2} link={} route_left={} at=({:.2},{:.2}) inside=({:.2},{:.2})",
+                    v.id, m.doing, m.velocity.length(), m.link, m.route.len(), m.at.x, m.at.y, inside.x, inside.y
+                );
+            }
+        }
+    }
+
     /// Visitors who have reached the pavement of their door are given the walk in: every step, so that nobody who passes it between
     /// the slower looks at the street is missed.
     fn arrive(&mut self, crowd: &mut Crowd, streets: &Streets, now: f64) {
+        self.watch_leavers(crowd, now);
         for v in self.visiting.iter_mut().filter(|v| !v.arrived) {
             let Some(m) = crowd.get_mut(v.id) else { continue };
             let end = streets.link(v.last).b;
