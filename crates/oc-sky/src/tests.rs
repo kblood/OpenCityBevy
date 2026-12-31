@@ -1098,13 +1098,16 @@ fn the_meadow_blooms_less_in_the_seasons_and_as_before_at_summer() {
     assert!(meadow.contains("let bloom = 1.0 - look.bare.y;"), "{meadow}");
     assert!(meadow.contains("hash(cell + 21.0) < bloom"), "{meadow}");
     // The season's grass tint is in the meadow, before the worn earth and the flowers; Low keeps it in the season block.
-    let tint = meadow.find("c *= tint;").expect("the tint in the meadow");
+    let tint = meadow.find("c = season_grass(c, tint, desat);").expect("the tint in the meadow");
     assert!(tint < meadow.find("worn = ").unwrap() && tint < meadow.find("hash(cell + 21.0)").unwrap(), "{meadow}");
     assert!(RETRO.contains(
-        "base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)));"
+        "base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)), look.bare.z * (1.0 - snowed));"
     ));
     assert!(RETRO.contains("let meadowed = rich > 0.5 && snowed < 0.97 && n.y > 0.7;"));
     assert!(RETRO.contains("if (in.layer == GRASS && look.grass.w > 0.0 && !meadowed) {"));
+    assert!(RETRO.contains(
+        "base = season_grass(base, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)), look.bare.z * (1.0 - snowed));"
+    ));
     assert!(meadow.contains("hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0)"), "the flowers as they were: {meadow}");
 }
 

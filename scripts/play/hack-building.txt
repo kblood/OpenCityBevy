@@ -15,6 +15,8 @@ tap t
 until menu 3
 choose hacking
 until menu 3
+choose Shop
+wait 1
 choose buy field handset
 reads 5 Bought, $450
 choose buy ruggedised rig
@@ -22,7 +24,11 @@ reads 5 Bought, $2400
 choose buy software: doors and alarms
 reads 5 Bought, $600
 shot 01-rig-bought
-choose Quay Credit Bank alarm box: Alarm off
+tap escape
+wait 0.5
+choose Quay Credit Bank alarm box
+until menu 3
+choose Alarm off
 solve
 reads 10 Done.
 shot 02-alarm-off
@@ -31,11 +37,25 @@ wait 5
 nostars
 # The box cools for 240 s after a hack (a level 3 alarm): the player waits at it, and the row is ready again after that.
 wait 245
-choose Quay Credit Bank alarm box: Alarm on, to draw them
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Quay Credit Bank alarm box
+until menu 3
+choose Alarm on, to draw them
 solve
 reads 10 Done.
 shot 03-diverted
 wait 20
-police 20
+# The phone is shut. The patrol stops out on the street, so the view turns to the street and the shot waits for them.
+tap backspace
+wait 1
+face 140 1.5 131
+wait 2
+police 30
+wait 15
 shot 04-police-come
 state

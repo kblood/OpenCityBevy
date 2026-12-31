@@ -40,6 +40,7 @@ fn news<M: Message>(world: &World, cursor: &mut MessageCursor<M>, all: &mut Stri
 
 /// Sends what everybody is and wants at this place in the frame: a line each, the number of the entity before a tab.
 fn snap(phase: &'static str) -> impl FnMut(&mut World) {
+    let mut seen = usize::MAX;
     move |world: &mut World| {
         type Who<'a> = (Option<&'a Owner>, Option<&'a Person>, Option<&'a Vehicle>);
         type How<'a> = (Option<&'a Walk>, Option<&'a Act>, Option<&'a Seated>, Option<&'a Health>, Option<&'a Pedals>);
@@ -47,7 +48,12 @@ fn snap(phase: &'static str) -> impl FnMut(&mut World) {
             return;
         }
         let now = world.resource::<Clock>().seconds;
-        let mut all = format!("{phase}, {} resources came late, at {now:.3}\n", order::late(world));
+        let late = order::late(world);
+        let mut all = format!("{phase}, {late} resources came late, at {now:.3}\n");
+        if late != seen {
+            seen = late;
+            all += &format!("late names, now {late}: {}\n", order::late_names(world).join(" ; "));
+        }
         let mut q = world.query::<(Entity, &Body, Who, How)>();
         for (e, b, (owner, person, car), (walk, act, seated, health, pedals)) in q.iter(world) {
             let what = person.map_or_else(

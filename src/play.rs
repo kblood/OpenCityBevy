@@ -660,6 +660,8 @@ pub(crate) struct Play {
     quiet: f32,
     shut_out: HashSet<Entity>,
     pending: Arc<AtomicUsize>,
+    /// The mean brightness of picture regions, taken by `measure` once each picture is drawn: name and mean (0 dark, 255 light).
+    gauges: Arc<std::sync::Mutex<Vec<(String, f32)>>>,
     dir: PathBuf,
     /// The sequence that runs, and its second.
     film: String,
@@ -2025,7 +2027,7 @@ impl Play {
         self.walk(w, hands, to, true, 0.4);
     }
 
-    fn status(&self, w: &World, cash: i64) {
+    fn status(&self, w: &World, cash: i64, dirty: i64) {
         let car = w.car().map_or("on foot".into(), |c| {
             format!(
                 "in {} seat {} at {:.0} m/s shape {:.2}",
@@ -2036,10 +2038,13 @@ impl Play {
             )
         });
         let count = |role: Role, dead: bool| w.people.iter().filter(|p| p.role == role && p.dead == dead).count();
+        // The cars within 40 m of the player, and how many of them stand still: a red light holds the cross traffic so.
+        let near = w.cars.iter().filter(|c| c.at.distance(w.me.at) < 40.0);
+        let (near_cars, still_cars) = near.fold((0, 0), |(n, s), c| (n + 1, s + usize::from(c.velocity.length() < 0.5)));
         self.say(
             w.clock.seconds,
             format!(
-                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, stars {} cooling {:.2}, holds '{}' {}/{}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
+                "STATE day {} {:.1} h at {:.0} {:.0}, {:.1} up, {car}, act {:?}, health {:.0}, ${cash}, dirty ${dirty}, stars {} cooling {:.2}, holds '{}' {}/{}, near cars {near_cars} still {still_cars}, officers {} ({} dead here; {} seen, {} of them died; {} police cars seen), people {}, cars {}, goal '{}', menu '{}' '{}', prompt '{}'",
                 w.clock.day,
                 w.clock.hour,
                 w.me.at.x,
@@ -2171,6 +2176,7 @@ struct Look<'w, 's> {
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
     view: Res<'w, View>,
+    walkers: Option<Res<'w, oc_citylife::plugin::WalkerCount>>,
     held: Res<'w, Held>,
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
@@ -2521,7 +2527,7 @@ fn act(
             done = (t > number(1, 30.0)).then_some(true);
         }
         "state" => {
-            play.status(&w, look.wallet.cash);
+            play.status(&w, look.wallet.cash, look.wallet.dirty);
             if let Ok((.., Some(health), _)) = look.people.get(me_id) {
                 play.say(w.clock.seconds, format!("STATE health {:.0}, armour {:.0}", health.now, health.armour));
             }
@@ -3571,7 +3577,7 @@ fn act(
                 }
             }
             if t > 9.0 {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
                 done = Some(false);
             }
         }
@@ -3596,7 +3602,7 @@ fn act(
                 point.0 = None;
                 done = Some(true);
             } else if play.part == 0.0 && t > 9.0 {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
                 done = Some(false);
             }
         }
@@ -3614,7 +3620,7 @@ fn act(
                 play.follow(&w, &mut hands);
             }
             if t > number(1, 300.0) {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
                 done = Some(false);
             }
         }
@@ -3661,7 +3667,7 @@ fn act(
             };
             done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
             if done == Some(false) {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "reads" => {
@@ -3676,7 +3682,7 @@ fn act(
             let prompt = format!("{} · {} · {}", w.prompt.text, w.prompt.beside, w.prompt.line()).replace("{interact}", "E");
             done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "advice" => {
@@ -3686,7 +3692,7 @@ fn act(
             done = if shown.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
             if done == Some(false) {
                 play.say(w.clock.seconds, format!("the tip that is shown: {shown}"));
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "page" => {
@@ -3696,7 +3702,7 @@ fn act(
             done = if open.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
             if done == Some(false) {
                 play.say(w.clock.seconds, format!("the page that is open: {open}"));
-                play.status(&w, look.wallet.cash);
+                play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
         "creep" => {
@@ -3845,7 +3851,15 @@ fn act(
                 word(1),
                 look.owned.iter().count()
             );
+            if let Some(c) = look.walkers.as_deref() {
+                println!("play: walkers {}: {} alive, {} within 40 m, nearest ahead {:.1} m", word(1), c.alive, c.near, c.nearest);
+            }
             done = Some(true);
+        }
+        // `walker metres limit`: waits until a beach walker stands ahead of the eye within those metres; fails at the limit.
+        "walker" => {
+            let near = look.walkers.as_deref().is_some_and(|c| c.nearest <= number(1, 25.0));
+            done = if near { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
         }
         "size" => {
             let size = number(1, 2.0) as usize;
@@ -4379,7 +4393,7 @@ fn act(
             let cash = look.wallet.cash;
             done = if cash == number(1, 0.0) as i64 { Some(true) } else { (t > number(2, 5.0)).then_some(false) };
             if done == Some(false) {
-                play.status(&w, cash);
+                play.status(&w, cash, look.wallet.dirty);
             }
         }
         // The player has no star now. Logged as `STARS now n`, next to the changes of the stars that the log already tells.
@@ -4497,6 +4511,43 @@ fn act(
                     }
                     done = Some(true);
                 }
+            }
+        }
+        "measure" => {
+            // The mean brightness of a rectangle of the picture as drawn: `measure name x0 y0 x1 y1`, in the picture's pixels.
+            let rect = [number(2, 0.0) as u32, number(3, 0.0) as u32, number(4, 0.0) as u32, number(5, 0.0) as u32];
+            match output.as_ref().and_then(|o| o.image.clone()) {
+                None => {}
+                Some(image) => {
+                    if first {
+                        let (name, gauges) = (word(1).to_string(), play.gauges.clone());
+                        commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                            let mean = mean_brightness(&shot.image, rect);
+                            if let Ok(mut all) = gauges.lock() {
+                                all.push((name.clone(), mean));
+                            }
+                        });
+                    }
+                    done = Some(true);
+                }
+            }
+        }
+        "gauge" => {
+            // `gauge a below b`: the picture region `a` is darker than `b`; `above`: lighter. Waits until both are measured.
+            let (a, relation, b) = (word(1), word(2), word(3));
+            let all = play.gauges.lock().map(|g| g.clone()).unwrap_or_default();
+            let find = |name: &str| all.iter().rev().find(|(n, _)| n == name).map(|(_, v)| *v);
+            if let (Some(x), Some(y)) = (find(a), find(b)) {
+                let ok = match relation {
+                    "below" => x < y,
+                    "above" => x > y,
+                    _ => false,
+                };
+                let line = format!("play: gauge {a} {x:.1} {relation} {b} {y:.1}: {}", if ok { "as expected" } else { "NOT as expected" });
+                println!("{line}");
+                record(&line);
+
+                done = Some(ok);
             }
         }
         "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
@@ -4933,6 +4984,7 @@ impl Plugin for PlayPlugin {
                 quiet: 0.0,
                 shut_out: HashSet::new(),
                 pending: Arc::default(),
+                gauges: Arc::default(),
                 dir: self.dir.clone(),
                 started: Instant::now(),
                 limit: self.limit,
@@ -5024,6 +5076,25 @@ impl Plugin for PlayPlugin {
     fn finish(&self, app: &mut App) {
         timetable::claim_drawing(app);
     }
+}
+
+/// The mean brightness, 0 to 255, of a rectangle `[x0, y0, x1, y1]` of a picture, in its pixels.
+fn mean_brightness(image: &Image, rect: [u32; 4]) -> f32 {
+    let Some(data) = image.data.as_deref() else { return 0.0 };
+    let size = image.size();
+    let [x0, y0, x1, y1] = rect;
+    let (x1, y1) = (x1.min(size.x), y1.min(size.y));
+    let (mut sum, mut n) = (0.0f32, 0u32);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = ((y * size.x + x) * 4) as usize;
+            if let Some(px) = data.get(i..i + 3) {
+                sum += 0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32;
+                n += 1;
+            }
+        }
+    }
+    if n == 0 { 0.0 } else { sum / n as f32 }
 }
 
 #[cfg(test)]

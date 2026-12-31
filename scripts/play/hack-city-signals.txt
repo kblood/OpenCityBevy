@@ -1,0 +1,44 @@
+# The city, hacked from the phone on a real pavement: the signal crossing at 152.24, 252.68 is held green along the street (north and
+# south), and the cars that stand still rise. No FAILED line in the log.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city-signals.txt --draw --size 960x540 --out test-results/hack-city-signals
+# Look at: the lights of the crossing, green for the street, and the cars held before it.
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 12
+cash 3000
+dirty 200
+place 159.8 262 0
+face 152.24 1.5 252.68
+wait 2
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: the city
+wait 1
+choose buy field handset
+wait 1
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose traffic lights
+until menu 3
+choose green, north and south
+solve
+wait 2
+shot 01-crossing-held
+wait 10
+state
+shot 02-still-held

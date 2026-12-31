@@ -124,12 +124,20 @@ Built and tested (behind `OPENCITY_EARLY=1` in a release build, or any debug bui
   logic, car stop logic, city payout): 51 unit tests with `--all-features`, no Bevy.
 - The `Hacking` phone app (feature `game`): gear purchase, the connection with the arrow puzzle, the camera watch mode (turn, next
   in reach, loop, wipe, stop), the saved gear kit (key `hacking`). Cooldowns keep running while the phone is away. After a
-  connection the list is drawn again; a cooldown that runs out while the list is open redraws it.
+  connection the phone is put away, so its effect can be seen. The menu is pages: the things in reach (nearest ten, fixed while the
+  page is open, a thing out of reach greyed under its name), one thing's acts on its own page, and the shop on its own page. A
+  cooldown that runs out while the list is open redraws it.
 - Camera picture: a render-to-texture view (`crates/oc-hacking/src/view.rs`), full size at 1080 lines or more and half size below,
   at the right edge so it does not cover the menu. Lens near plane 0.6 m, so the camera's own mount and status lamp are not drawn.
   Checked in pictures at 960x540 and 1920x1080 (`test-results/hack-cameras` and `hack-cameras-960`).
 - Back-room cameras, alarm boxes and lights are installed by name (`src/hacking.rs`, `oc-economy::backroom::BACKS`).
 - Traced hacks send a `Summon` to police (`summon` in `src/hacking.rs`, writes `Alarm`).
+- Stopped car: a car you stop for its driver flashes its hazard lights (`Vehicle.blinker = 2`) until the driver is back.
+- Street lamps: lights out on a `Lamps` target begins `What::DarkBlock` for 3 minutes (`world::effect`, `world::land`). The block's
+  centre and start time go to the shader as four uniform slots (`blocks` in `assets/sky/retro.wesl`). The pool of light and the
+  bulb go out with it, the bulb's glow floor too; windows, shop signs and neon stay lit. Nothing hacked gives the old look.
+- Traffic lights: a green for one axis, or all red, holds the crossing for 12 s (`SignalHold`). A crossing's all-red needs no cooldown
+  on a fresh play.
 - The three jobs of Ivor Quayle (`assets/missions/hacking/`): a hack goal waits for its act and latches it until the goal is done.
   They are read only while the hacking is on, so no giver offers a job that cannot be finished. 6 mission tests pass.
 - Play scripts `scripts/play/hack-*.txt`: each starts with `early`, which fails at once with its reason when `OPENCITY_EARLY` is not
@@ -141,8 +149,9 @@ Frame time (release, `fast 15` at the bank counter, `hack-fps-on` and `hack-fps-
 Not verified or not done:
 - Door and lights effects on `oc-interiors` and `oc-economy`: not checked in this round.
 - Cars: rules only; no link to `oc-theft` or `oc-vehicles`.
-- City: traffic override and street lamps are not connected to `oc-traffic` or `oc-sky`. Cash machine payout is not connected to
-  `oc-cash`.
+- City: the lamp block goes dark in the shader, and the crossing holds on `oc-traffic`'s controller. Cash machine payout is wired in
+  the play (`hack-city-cash`) but its money is not checked against `oc-cash` books.
+
 - Controller names: the menu shows keyboard keys only; gamepad button names are not shown, since `oc-hacking` does not depend on
   `oc-hud` bindings.
 - Decoy at the same alarm box: job 2 to job 3 needs a 240 s cooldown at the bank alarm box (level 3). The play waits 245 s. Cooldowns
