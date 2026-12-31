@@ -92,6 +92,8 @@ for (const again of ['', '-2', '-3']) {
 }
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
+// The pictures of each season, which a variable locks, and the frame times of the hacking camera: by hand too.
+const byHandToo = /^(seasons|hack-fps)-/;
 // Two games against each other: scripts/pair.mjs plays them.
 const pair = /^coop(-.*)?-(host|guest)$/;
 if (!script) {
@@ -99,7 +101,7 @@ if (!script) {
   const all = [...listed, ...speed].map(s => s.name).concat('route');
   const unknown = [...skip, ...only].filter(l => !all.some(name => among([l], name)) && !measures.some(m => m.name === l));
   const played = [...listed, ...speed, ...measures];
-  const files = readdirSync(join(root, 'scripts/play')).map(file => basename(file, '.txt')).filter(name => name !== 'list' && !byHand.includes(name) && !pair.test(name));
+  const files = readdirSync(join(root, 'scripts/play')).map(file => basename(file, '.txt')).filter(name => name !== 'list' && !byHand.includes(name) && !byHandToo.test(name) && !pair.test(name));
   const wrong = [
     ...unknown.map(l => `no script is called ${l} (OPENCITY_SMOKE_ONLY or _SKIP)`),
     ...files.filter(name => !played.some(s => s.file === `play/${name}.txt`)).map(name => `scripts/play/${name}.txt is not in scripts/play/list.txt, so nobody plays it`),

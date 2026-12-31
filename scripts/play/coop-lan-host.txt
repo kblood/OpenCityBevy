@@ -1,4 +1,5 @@
 # Two machines, no picture: the host's half; coop-lan-guest.txt runs on the other one. See the log for the numbers.
+# Start it with --lan: without, a script's game is not reached from another machine.
 title off
 guard
 tap backspace

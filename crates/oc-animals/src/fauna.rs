@@ -60,7 +60,7 @@ impl Fauna {
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Creature> {
-        let dogs = self.walks.list.iter().map(|w| &w.dog);
+        let dogs = self.walks.list.iter().chain(&self.walks.guests).map(|w| &w.dog);
         self.birds.all().chain(self.pets.list.iter().map(|p| &p.body)).chain(dogs).chain(self.bay.all()).chain(self.lake.all())
     }
 
@@ -147,7 +147,7 @@ impl Fauna {
         let t = self.owed / STEP;
         self.all().for_each(|c| shapes.draw(&c.between(t), eye, out));
         self.signs.iter().for_each(|s| shapes.board(s, eye, out));
-        for (hand, neck) in self.walks.list.iter().filter_map(|w| w.lead()) {
+        for (hand, neck) in self.walks.list.iter().chain(&self.walks.guests).filter_map(|w| w.lead()) {
             shapes.lead(hand, neck, eye, out);
         }
     }

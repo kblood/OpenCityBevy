@@ -18,7 +18,7 @@ pub const LEVELS: [f32; 3] = [60.0, FULL, 150.0];
 const RING: (f32, f32) = (30.0, 95.0);
 const GONE: f32 = 110.0;
 /// Nobody goes so near a friend, whatever stands between: their camera looks over and round what their body cannot.
-const BY_A_FRIEND: f32 = 45.0;
+const BY_A_FRIEND: f32 = 90.0;
 /// After a jump across the city there is no time to walk in from afar.
 const FILL: f32 = 12.0;
 const BODIES: usize = 8;

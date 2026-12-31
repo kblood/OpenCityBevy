@@ -1,5 +1,5 @@
 // Two games on this computer against each other: one opens its city, the other joins it, and each plays its own script.
-//   node scripts/pair.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--limit <seconds>] [coop] [coop-walk]
+//   node scripts/pair.mjs [--exe <OpenCityBevy.exe>] [--out <dir>] [--limit <seconds>] [--lan] [coop] [coop-walk]
 // A name stands for scripts/play/<name>-host.txt and <name>-guest.txt; without a name both pairs are played, one after the other.
 // They use a port of their own, so that they do not meet another open game on this computer.
 // Exit code 0 when no step failed on either side. The games make no sound.
@@ -13,6 +13,9 @@ const args = process.argv.slice(2);
 const option = (name, or) => { const i = args.indexOf(name); return i < 0 ? or : args.splice(i, 2)[1]; };
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy')));
 const out = resolve(option('--out', join(root, 'test-results/pair')));
+// The host opens its game to the network, as a player's does, and shows its address. Without it the pair stays on this computer, and the
+// script `coop`, which reads the address, fails there. Only for an exe that the firewall knows.
+const lan = args.includes('--lan') ? [args.splice(args.indexOf('--lan'), 1)[0]] : [];
 const limit = Number(option('--limit', '600'));
 const port = String(48000 + process.pid % 1000);
 const env = { ...process.env, OPENCITY_MUTE: '1' };
@@ -38,7 +41,7 @@ function play(name, side, extra) {
 
 let bad = 0;
 for (const name of args.length ? args : ['coop', 'coop-walk']) {
-  const host = play(name, 'host', ['--host', port, '--name', 'Ann']);
+  const host = play(name, 'host', ['--host', port, '--name', 'Ann', ...lan]);
   await new Promise(go => setTimeout(go, 3000));
   const guest = play(name, 'guest', ['--join', `127.0.0.1:${port}`, '--name', 'Ben']);
   for (const { side, code, verdict } of await Promise.all([host, guest])) {
