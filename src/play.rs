@@ -1771,6 +1771,8 @@ struct Look<'w, 's> {
         (With<oc_net::puppets::FriendName>, Without<Player>),
     >,
     owned: Query<'w, 's, (&'static Body, &'static Owner), With<Vehicle>>,
+    /// Whose everybody is, for the head count.
+    whose: Query<'w, 's, (&'static Owner, Has<Dead>), With<Person>>,
     side: Res<'w, oc_net::seam::Side>,
     party: Res<'w, oc_net::seam::Friends>,
     rewatch: Res<'w, oc_rewatch::wants::Showing>,
@@ -2566,6 +2568,13 @@ fn act(
             match own.or(stray).or_else(gator).or_else(fish) {
                 // One may still come.
                 None => done = (t > if word(2).is_empty() { 4.0 } else { 20.0 }).then_some(false),
+                // `animal dog 20 near`: set down 5 m from it.
+                Some(b) if word(3) == "near" => {
+                    let at = flat(b.at) + (w.at() - flat(b.at)).normalize_or(Vec2::NEG_X) * 5.0;
+                    let way = flat(b.at) - at;
+                    place = Some((at, way.x.atan2(way.y)));
+                    done = Some(true);
+                }
                 Some(b) if word(2).is_empty() => {
                     // Whoever sits in a boat has to look over it.
                     let low = if w.me.seated.is_some() { b.at.distance(w.view.eye) * 0.28 } else { -b.half.y };
@@ -3287,8 +3296,10 @@ fn act(
             let close = w.people.iter().filter(|p| !p.dead && p.at.distance(w.me.at) < 150.0).count();
             let of = |owner: &str| look.owned.iter().filter(|(_, o)| o.0 == owner).count();
             let (traffic, friends) = (of(oc_traffic::wants::TRAFFIC), of("net"));
+            let by = |owner: &str| look.whose.iter().filter(|(o, dead)| !dead && o.0 == owner).count();
+            let (crowd, puppets) = (by("people"), by("net"));
             println!(
-                "play: census {}: {living} living, {close} of them within 150 m; {} cars, {traffic} of traffic, {friends} of friends",
+                "play: census {}: {living} living, {close} of them within 150 m, {crowd} of the crowd, {puppets} of friends; {} cars, {traffic} of traffic, {friends} of friends",
                 word(1),
                 look.owned.iter().count()
             );

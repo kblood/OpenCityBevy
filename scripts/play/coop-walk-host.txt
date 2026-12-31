@@ -34,6 +34,8 @@ say a-car
 told b-in 60
 wait 0.7
 shot coop-walk-host-door
+wait 1.2
+shot coop-walk-host-door-2
 told b-rides 60
 friend rides 10
 say a3

@@ -10,13 +10,15 @@ wait 6
 friend seen 240
 told g-there 120
 
-animal dog 30
+animal dog 30 near
+wait 2
+animal dog 10
 wait 1
 say h-dog
 shot coop-look-host-01-dog
 told g-dog 60
 
-place 331 275 90
+place 328 257 90
 wait 1
 say h-moved
 wait 3
