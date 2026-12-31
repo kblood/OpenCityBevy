@@ -892,14 +892,14 @@ fn raid(
                     }
                     CarPart::Leaving => {
                         // The crew that is not in yet goes back to the car on foot, and gets in.
-                        if !seated {
-                            if let Walked::Arrived = walk_on_foot(
+                        if !seated
+                            && let Walked::Arrived = walk_on_foot(
                                 &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, enter, ENTER, now, &mut walk,
-                            ) && ask
-                            {
-                                asked = true;
-                                get_in.write(GetIn { who, car, seat, force: false });
-                            }
+                            )
+                            && ask
+                        {
+                            asked = true;
+                            get_in.write(GetIn { who, car, seat, force: false });
                         }
                     }
                 }
