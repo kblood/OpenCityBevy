@@ -263,6 +263,8 @@ pub struct Strings {
     pub hung: (Mesh, Aabb),
     pub lit: (Mesh, Aabb),
     pub bulbs: usize,
+    /// One box per string (per pair of lamps), with the wire and bulbs and their sag inside it.
+    pub strings: Vec<Aabb>,
 }
 
 /// The five colours of the bulbs: warm white, red, green, blue and amber, in turn along a string.
@@ -333,8 +335,11 @@ pub fn strings(lamps: &[(Vec3, Vec2)]) -> Vec<Strings> {
             let mut lit = Builder::default();
             let wire = Paint::new(0x1c1c1c, Layer::Plain);
             let mut bulbs = 0;
+            let mut spans = Vec::new();
             for &(i, j) in chunk {
                 let (from, to) = (lamps[i].0, lamps[j].0);
+                // The sag lies at most 0.6 m under the line between the two bulbs; the bulbs and wire take 0.15 m more.
+                spans.push(Aabb::from_min_max(from.min(to) - Vec3::new(0.15, 0.75, 0.15), from.max(to) + Vec3::splat(0.15)));
                 let steps = ((from.distance(to) / SPACING).ceil() as usize).max(2);
                 let sag = |t: f32| from.lerp(to, t) - Vec3::Y * 0.6 * 4.0 * t * (1.0 - t);
                 let mut prev = from;
@@ -348,13 +353,14 @@ pub fn strings(lamps: &[(Vec3, Vec2)]) -> Vec<Strings> {
                         let dull = Paint::new(dulled(colour), Layer::Plain);
                         let glow = Paint::new(colour, Layer::Plain).code(GLOW);
                         hung.cuboid(next, Vec3::splat(0.11), Mat3::IDENTITY, 0x3f, dull, dull);
-                        lit.cuboid(next, Vec3::splat(0.11), Mat3::IDENTITY, 0x3f, glow, glow);
+                        // A little larger than the dull bulb, so that the lit one covers it.
+                        lit.cuboid(next, Vec3::splat(0.125), Mat3::IDENTITY, 0x3f, glow, glow);
                     }
                     prev = next;
                 }
                 bulbs += steps - 1;
             }
-            Strings { hung: hung.finish(), lit: lit.finish(), bulbs }
+            Strings { hung: hung.finish(), lit: lit.finish(), bulbs, strings: spans }
         })
         .collect()
 }

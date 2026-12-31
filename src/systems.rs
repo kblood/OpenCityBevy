@@ -37,15 +37,15 @@ fn season_beach(
     }
 }
 
-/// Whether a chunk's strings lie wholly outside what the camera shows. A box that the frustum's planes all cut is in view. A box the eye
-/// stands inside always is, so then its corners and centre are asked instead, and it is out of view only when none of them is in the frustum.
-fn out_of_view(frustum: &Frustum, bounds: &Aabb, eye: Vec3) -> bool {
+/// Whether one string's box is in the picture. A box the frustum's planes all cut counts as in it. A box the eye stands inside always
+/// does, so then its corners and centre are asked instead: it is in the picture only when one of them is in the frustum.
+fn in_picture(frustum: &Frustum, bounds: &Aabb, eye: Vec3) -> bool {
     if !frustum.intersects_obb_identity(bounds) {
-        return true;
+        return false;
     }
     let (low, high): (Vec3, Vec3) = (bounds.min().into(), bounds.max().into());
     if !(eye.cmpge(low).all() && eye.cmple(high).all()) {
-        return false;
+        return true;
     }
     let centre = (low + high) / 2.0;
     let corners = [
@@ -58,20 +58,33 @@ fn out_of_view(frustum: &Frustum, bounds: &Aabb, eye: Vec3) -> bool {
         Vec3::new(low.x, high.y, high.z),
         Vec3::new(high.x, low.y, high.z),
     ];
-    !corners.iter().chain(std::iter::once(&centre)).any(|&p| frustum.intersects_obb_identity(&Aabb::from_min_max(p, p)))
+    corners.iter().chain(std::iter::once(&centre)).any(|&p| frustum.intersects_obb_identity(&Aabb::from_min_max(p, p)))
 }
 
-/// What the camera sees of the Christmas strings, every frame: how many chunks are hung, and how many of those are in the picture. The plays
-/// read it (`strings n`).
+/// Whether a chunk is out of view: none of its strings is in the picture. Only asked when the chunk has to change.
+fn out_of_view(frustum: &Frustum, strings: &[Aabb], eye: Vec3) -> bool {
+    !strings.iter().any(|bounds| in_picture(frustum, bounds, eye))
+}
+
+/// The distance from a point to a box (0 inside it).
+fn distance_to(bounds: &Aabb, point: Vec3) -> f32 {
+    let (centre, half): (Vec3, Vec3) = (bounds.center.into(), bounds.half_extents.into());
+    ((point - centre).abs() - half).max(Vec3::ZERO).length()
+}
+
+/// What the plays read of the Christmas strings, every frame: the chunk with the string nearest the eye, how far that string is, and whether
+/// it is hung and lit.
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct ChristmasCount {
-    pub hung: usize,
-    pub in_view: usize,
+    pub near_chunk: Option<Entity>,
+    pub near_distance: f32,
+    pub near_hung: bool,
+    pub near_lit: bool,
 }
 
-/// The Christmas strings, every frame. They go up and come down on the last winter days, but only where nobody can see them: a string in
-/// view keeps what it has until it is out of view. Everything goes straight to the calendar when nobody can see the town: on the first
-/// frame, when the camera jumps (a teleport, a bed, a load) and when the strings were just made.
+/// The Christmas strings, every frame. They go up and come down on the last winter days, but only where nobody can see them: a chunk in
+/// the picture keeps what it has, and a chunk is only looked at when it has to change. Everything goes straight to the calendar when nobody
+/// can see the town: on the first frame, when the camera jumps (a teleport, a bed, a load) and when the strings were just made.
 fn christmas_lights(
     clock: Res<oc_contract::Clock>,
     on: Res<oc_hud::settings::SeasonsOn>,
@@ -80,7 +93,7 @@ fn christmas_lights(
     made: Query<(), Added<crate::join::shapes::Christmas>>,
     mut count: ResMut<ChristmasCount>,
     mut last: Local<Option<Vec3>>,
-    mut strung: Query<(&crate::join::shapes::Christmas, &mut Visibility), Without<crate::join::shapes::ChristmasLit>>,
+    mut strung: Query<(Entity, &crate::join::shapes::Christmas, &mut Visibility), Without<crate::join::shapes::ChristmasLit>>,
 ) {
     let hung = oc_sky::season::christmas_hung(on.0, clock.day, settings.season);
     let shown = if hung { Visibility::Visible } else { Visibility::Hidden };
@@ -92,25 +105,25 @@ fn christmas_lights(
     };
     *last = view.map(|(at, _)| at);
     let snap = jumped || !made.is_empty();
-    let (mut hung_chunks, mut in_view) = (0, 0);
-    for (christmas, mut visibility) in &mut strung {
+    let mut near = (f32::MAX, None, false);
+    for (entity, christmas, mut visibility) in &mut strung {
         if *visibility != shown {
             let unseen = match view {
-                Some((at, frustum)) => out_of_view(frustum, &christmas.bounds, at),
+                Some((at, frustum)) => out_of_view(frustum, &christmas.strings, at),
                 None => true,
             };
             if snap || unseen {
                 *visibility = shown;
             }
         }
-        if *visibility == Visibility::Visible {
-            hung_chunks += 1;
-            if view.is_some_and(|(at, frustum)| !out_of_view(frustum, &christmas.bounds, at)) {
-                in_view += 1;
+        if let Some((at, _)) = view {
+            let d = christmas.strings.iter().map(|bounds| distance_to(bounds, at)).fold(f32::MAX, f32::min);
+            if d < near.0 {
+                near = (d, Some(entity), *visibility == Visibility::Visible);
             }
         }
     }
-    *count = ChristmasCount { hung: hung_chunks, in_view };
+    *count = ChristmasCount { near_chunk: near.1, near_distance: near.0, near_hung: near.2, near_lit: false };
 }
 
 /// The lit bulbs of the strings, every frame: lit from sunset to sunrise on the days their chunk is hung, and never without it.
@@ -120,6 +133,7 @@ fn christmas_bulbs(
     settings: Res<oc_hud::settings::Settings>,
     chunks: Query<&Visibility, (With<crate::join::shapes::Christmas>, Without<crate::join::shapes::ChristmasLit>)>,
     mut lit: Query<(&crate::join::shapes::ChristmasLit, &mut Visibility)>,
+    mut count: ResMut<ChristmasCount>,
 ) {
     let dark = oc_sky::season::christmas(on.0, clock.day, clock.hour, settings.season);
     for (of, mut visibility) in &mut lit {
@@ -127,6 +141,9 @@ fn christmas_bulbs(
         let want = if dark && up { Visibility::Visible } else { Visibility::Hidden };
         if *visibility != want {
             *visibility = want;
+        }
+        if count.near_chunk == Some(of.0) {
+            count.near_lit = want == Visibility::Visible;
         }
     }
 }
@@ -316,7 +333,7 @@ mod christmas_tests {
 
     /// A chunk of strings with its lit bulbs, both hidden. Returns the chunk's entity.
     fn chunk(app: &mut App, centre: Vec3) -> Entity {
-        let entity = app.world_mut().spawn((Christmas { bounds: chunk_at(centre) }, Visibility::Hidden)).id();
+        let entity = app.world_mut().spawn((Christmas { strings: vec![chunk_at(centre)] }, Visibility::Hidden)).id();
         app.world_mut().spawn((ChristmasLit(entity), Visibility::Hidden));
         entity
     }
@@ -407,6 +424,25 @@ mod christmas_tests {
                 assert!(visible(&app, entity), "fov {fov} aspect {aspect}: a chunk out of the picture goes up");
             }
         }
+    }
+
+    #[test]
+    fn a_string_in_the_middle_of_its_box_goes_up_when_the_player_looks_across_it() {
+        // A thin string box, four metres long along X, with the eye in its middle: looking along it, the picture shows it; looking
+        // across it, its corners are all out of the picture, and the chunk goes up.
+        let string = Aabb::from_min_max(Vec3::new(-4.0, 1.5, -0.5), Vec3::new(4.0, 1.7, 0.5));
+        let mut app = world(26, 12.0);
+        let entity = app.world_mut().spawn((Christmas { strings: vec![string] }, Visibility::Hidden)).id();
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::X, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(visible(&app, entity), "first frame: the calendar is followed");
+        set(&mut app, entity, false);
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::X, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(!visible(&app, entity), "looking along the string in the middle: it is in view and stays down");
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::Z, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(visible(&app, entity), "looking across the string in the middle: it goes up");
     }
 
     #[test]

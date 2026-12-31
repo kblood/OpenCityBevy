@@ -7,23 +7,23 @@ tap backspace 3
 guard
 size 2
 weather clear
-place 2304 0 270
 quality 2
 day 26
 hour 12
+place 2304 0 270
 turn 180 0
 wait 3
 turn 180 0
 wait 1
 shot 01-day
-strings 1
+strings near
 hour 17.5
 wait 2
 shot 02-dusk
 hour 22
 wait 3
 shot 03-night
-strings 1
+strings near lit
 frames 10 night-high
 quality 0
 wait 1

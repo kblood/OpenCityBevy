@@ -35,11 +35,11 @@ pub fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aa
     (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
 }
 
-/// The Christmas strings of a chunk: the wire and the dulled bulbs, hung on the last winter days (see `systems::christmas_lights`). `bounds`
-/// is where they are, so that they are only taken down or put up where the camera cannot see them.
+/// The Christmas strings of a chunk: the wire and the dulled bulbs, hung on the last winter days (see `systems::christmas_lights`).
+/// `strings` holds a box for each string of the chunk, so that the chunk is only taken down or put up where the camera cannot see any of them.
 #[derive(Component)]
 pub struct Christmas {
-    pub bounds: Aabb,
+    pub strings: Vec<Aabb>,
 }
 
 /// The lit bulbs of a chunk's strings, on the chunk entity they belong to: shown from sunset to sunrise, and only while that chunk is hung.
@@ -102,8 +102,8 @@ fn street(
                 .collect();
             for made in citymesh::strings(&lamps) {
                 bulbs += made.bulbs;
-                let bounds = made.hung.1;
-                strung.push((dress(&stage, &mut meshes, made.hung), Christmas { bounds }));
+                let strings = made.strings;
+                strung.push((dress(&stage, &mut meshes, made.hung), Christmas { strings }));
                 lit.push(dress(&stage, &mut meshes, made.lit));
             }
         }
