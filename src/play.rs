@@ -3360,10 +3360,28 @@ fn act(
             }
             done = Some(true);
         }
-        // `walker metres limit`: waits until a beach walker stands ahead of the eye within those metres; fails at the limit.
+        // `walker metres limit`: once a beach walker stands within those metres of the eye, the player is put six metres beside them,
+        // facing them, so that their clothes can be seen; fails at the limit if none came.
         "walker" => {
-            let near = look.walkers.as_deref().is_some_and(|c| c.nearest <= number(1, 25.0));
-            done = if near { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
+            let c = look.walkers.as_deref().copied().unwrap_or_default();
+            match c.closest {
+                Some(at) if c.closest_d <= number(1, 80.0) => {
+                    let eye = look.view.eye;
+                    let away = Vec3::new(at.x - eye.x, 0.0, at.z - eye.z).normalize_or_zero();
+                    let spot = at + Vec3::new(-away.z, 0.0, away.x) * 6.0;
+                    let yaw = (at.x - spot.x).atan2(at.z - spot.z);
+                    send.teleport.write(Teleport { who: me_id, at: Vec3::new(spot.x, at.y, spot.z), yaw });
+                    done = Some(true);
+                }
+                _ => done = (t > number(2, 150.0)).then_some(false),
+            }
+        }
+        // `season name`: the season setting changes as the player's own setting does (Automatic, Spring, Summer, Autumn or Winter), so a
+        // change while the player looks can be played without the menu.
+        "season" => {
+            let index = oc_hud::settings::SEASONS.iter().position(|s| s.eq_ignore_ascii_case(word(1))).unwrap_or(0);
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().season = index);
+            done = Some(true);
         }
         "size" => {
             let size = number(1, 2.0) as usize;
