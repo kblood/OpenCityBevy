@@ -7,7 +7,7 @@
 
 use crate::join::laundry_bag;
 use crate::join::laundry_road::{
-    STOP, Walked, Way, ahead, door_of, drive_pedals, flat, heading, lane_point, line, unseen, walk_on_foot, walk_to,
+    STOP, Walked, Way, ahead, door_of, drive_pedals, flat, heading, line, unseen, walk_on_foot, walk_to,
 };
 use bevy::prelude::*;
 use oc_contract::{
@@ -632,21 +632,19 @@ fn raid(
             let Some((car, crew)) = p.made else {
                 // A place is chosen when there is none, or the one there is comes into sight; a new try is made each second.
                 let seen = eye.is_some_and(|(e, f)| force::in_picture(e, f, p.spot, 90.0));
-                if p.line.is_empty() || seen {
-                    if now >= p.asked {
-                        let mut seed = *made_count ^ (now * 1000.0) as u32;
-                        match roads.as_ref().and_then(|net| raid_spot(net, &traffic.street.graph, raid.door, eye, raid.since, now, &mut seed)) {
-                            Some((spot, road)) => {
-                                p.spot = spot;
-                                p.yaw = heading(road.get(1).map_or(Vec2::Y, |n| *n - spot));
-                                p.line = road;
-                                p.leg = 1;
-                            }
-                            None => {
-                                p.line.clear();
-                                p.asked = now + 1.0;
-                                info!("raid {}: no spot for a police car yet, out of sight of the player", raid.front);
-                            }
+                if (p.line.is_empty() || seen) && now >= p.asked {
+                    let mut seed = *made_count ^ (now * 1000.0) as u32;
+                    match roads.as_ref().and_then(|net| raid_spot(net, &traffic.street.graph, raid.door, eye, raid.since, now, &mut seed)) {
+                        Some((spot, road)) => {
+                            p.spot = spot;
+                            p.yaw = heading(road.get(1).map_or(Vec2::Y, |n| *n - spot));
+                            p.line = road;
+                            p.leg = 1;
+                        }
+                        None => {
+                            p.line.clear();
+                            p.asked = now + 1.0;
+                            info!("raid {}: no spot for a police car yet, out of sight of the player", raid.front);
                         }
                     }
                 }
