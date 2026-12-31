@@ -1853,7 +1853,7 @@ fn act(
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     (mut meter, mut point): (ResMut<Meter>, ResMut<PointAt>),
-    mut mate: Local<coop::Mate>,
+    (mut mate, mut watched): (Local<coop::Mate>, Local<coop::Watch>),
 ) {
     let play = &mut *play;
     if play.done {
@@ -2023,6 +2023,15 @@ fn act(
         cars,
         dt,
     };
+    let mine = match *look.side {
+        oc_net::seam::Side::Guest(n) => n,
+        _ => 0,
+    };
+    let players: Vec<Vec3> = std::iter::once(w.me.at).chain(look.party.0.iter().filter(|f| f.number != mine).map(|f| f.at)).collect();
+    watched.follow(
+        |e| w.people.iter().find(|p| p.id == e).map(|p| p.at).or_else(|| w.cars.iter().find(|c| c.id == e).map(|c| c.at)),
+        &players,
+    );
     play.told.eyes(&w);
     if let Some((other, at)) = play.crash.take() {
         let hit = w.hit(other, at);
@@ -3549,10 +3558,6 @@ fn act(
                 car: s.map(|s| s.car),
                 cloth: wears.map(|w| w.0.cloth),
             });
-            let mine = match *look.side {
-                oc_net::seam::Side::Guest(n) => n,
-                _ => 0,
-            };
             let friend = figure.or_else(|| {
                 let other = look.party.0.iter().find(|f| f.number != mine)?;
                 Some(coop::Figure { at: other.at, yaw: 0.0, velocity: Vec3::ZERO, car: None, cloth: None })
@@ -3580,6 +3585,60 @@ fn act(
                 play.say(w.clock.seconds, text);
             }
             done = does.done;
+        }
+        "watch" => {
+            let (reach, model) = (number(2, 30.0), word(3));
+            let near = |at: Vec3| at.distance(w.me.at) < reach;
+            let many = if word(1) == "cars" {
+                // `still`: those that stand with nobody in them, so that only what is set moving moves.
+                let is = |c: &Wagon| match model {
+                    "" | "any" => true,
+                    "still" => c.velocity.length() < 0.1 && c.vehicle.seats.iter().all(Option::is_none),
+                    name => c.vehicle.model.starts_with(name),
+                };
+                let right = |c: &&Wagon| near(c.at) && is(c);
+                watched.take(w.cars.iter().filter(right).map(|c| (c.id, c.at)))
+            } else {
+                let right = |p: &&Man| near(p.at) && p.role != Role::Player && p.id != me_id;
+                watched.take(w.people.iter().filter(right).map(|p| (p.id, p.at)))
+            };
+            let wanted = words.get(4).and_then(|n| n.parse::<usize>().ok());
+            play.say(w.clock.seconds, format!("watches {many} {}", word(1)));
+            done = Some(wanted.map_or(many > 0, |n| many == n));
+        }
+        "kept" => {
+            done = (t > number(1, 5.0)).then(|| {
+                let (is, text) = watched.kept();
+                play.say(w.clock.seconds, text);
+                is
+            });
+        }
+        "moved" => {
+            let (far, limit) = (watched.moved(), number(2, 10.0));
+            done = if far >= number(1, 2.0) { Some(true) } else { (t > limit).then_some(false) };
+            if done.is_some() {
+                play.say(w.clock.seconds, format!("the watched have moved {far:.1} m"));
+            }
+        }
+        "roll" => {
+            let empty = |c: &&Wagon| !c.afar && c.motion != Motion::Guided && c.half.x > 0.6 && c.vehicle.seats.iter().all(Option::is_none);
+            let far = |c: &Wagon| c.at.distance(w.me.at);
+            if let Some(car) = w.cars.iter().filter(empty).min_by(|a, b| far(a).total_cmp(&far(b))) {
+                let (id, speed, way) = (car.id, number(1, 9.0), Vec3::new(car.yaw.sin(), 0.0, car.yaw.cos()));
+                watched.take(std::iter::once((id, car.at)));
+                play.say(w.clock.seconds, format!("rolls a {} at {:.0}", car.vehicle.model, flat(car.at)));
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut motion) = world.get_mut::<Motion>(id) {
+                        *motion = Motion::Free;
+                    }
+                    if let Some(mut body) = world.get_mut::<Body>(id) {
+                        body.velocity = way * speed;
+                    }
+                });
+                done = Some(true);
+            } else {
+                done = Some(false);
+            }
         }
         "place" => {
             place = Some((to, number(3, 0.0).to_radians()));

@@ -693,7 +693,7 @@ pub(crate) fn move_all(
     fleet: Res<Fleet>,
     clock: Res<Clock>,
     weather: Res<Weather>,
-    centre: Res<Centre>,
+    (centre, turf): (Res<Centre>, Option<Res<Turf>>),
     mut moves: ResMut<Moves>,
     mut cars: Query<CarRow, Without<Person>>,
     mut people: Query<PersonRow, (With<Person>, Without<Seated>)>,
@@ -709,6 +709,8 @@ pub(crate) fn move_all(
     }
     let sim = &mut moves.sim;
     sim.clear();
+    sim.friends.clear();
+    sim.friends.extend(turf.iter().flat_map(|t| &t.others).map(|o| flat(o.0)));
     // Snow on the road is worse than water, and what helps against the one helps against the other.
     let slippery = weather.wet.max(weather.cover).clamp(0.0, 1.0);
     let grip = (1.0 - 0.3 * weather.wet.clamp(0.0, 1.0)).min(1.0 - 0.45 * weather.cover.clamp(0.0, 1.0));

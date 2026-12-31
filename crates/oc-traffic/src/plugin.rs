@@ -2089,6 +2089,33 @@ mod tests {
     }
 
     #[test]
+    fn two_players_far_apart_do_not_make_the_cars_grow_without_end() {
+        let mut app = game();
+        // Two corners of the town, 424 m apart. Both have stood in the first.
+        let there = Vec3::new(-150.0, 0.16, -150.0);
+        let here = Vec3::new(150.0, 0.16, 150.0);
+        let mut me = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        me.single_mut(app.world_mut()).unwrap().at = there;
+        run(&mut app, 30.0);
+        app.insert_resource(Turf { me: here, others: vec![(there, 0.0)] });
+        me.single_mut(app.world_mut()).unwrap().at = here;
+        let mut most = 0;
+        for minute in 0..5 {
+            for _ in 0..12 {
+                run(&mut app, 5.0);
+                most = most.max(ours(&mut app).len());
+            }
+            let all = ours(&mut app);
+            let by = |p: Vec3| all.iter().filter(|c| c.1.at.distance(p) < 160.0).count();
+            println!("minute {}: {} cars, {} by the friend, {} by the player, most {most}", minute + 1, all.len(), by(there), by(here));
+        }
+        assert!(most <= CARS[1], "{most} cars for a cap of {}", CARS[1]);
+        // And those by the friend do not stand in the way of this player's own.
+        let by_me = ours(&mut app).iter().filter(|c| c.1.at.distance(here) < 160.0).count();
+        assert!(by_me > CARS[1] / 2, "only {by_me} cars by this player");
+    }
+
+    #[test]
     fn drivers_see_what_stands_beside_a_friend_far_from_the_player() {
         let mut app = game();
         let there = Vec3::new(30.0, 0.16, 30.0);
