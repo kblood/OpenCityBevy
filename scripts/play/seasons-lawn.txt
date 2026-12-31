@@ -1,0 +1,18 @@
+# The lawn underfoot in each season, at noon, High: the player stands on the grass at the zoo, looking across it. Run once per season
+# with OPENCITY_EARLY=1 and OPENCITY_SEASON=Spring|Summer|Autumn|Winter, as seasons-places.txt. The flowers and the grass tint
+# are both on this ground.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+hour 12
+quality 2
+place -270 -835 0
+turn 90 0
+wait 2
+shot high-lawn
+turn 90 0
+wait 1
+shot high-lawn-turn
+state

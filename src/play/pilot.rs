@@ -293,7 +293,7 @@ mod tests {
         };
         let m = Model::read(include_str!("../../assets/boats/reed_airboat.json")).unwrap();
         let wind = Vec2::new(2.0, 1.0);
-        let mut b = Boat::new(Vec2::new(-187.6, 577.2), 0.0, &Sea::new(0.0, wind, 0.0));
+        let mut b = Boat::new(Vec2::new(-187.6, 577.2), 0.0, &Sea::new(0.0, wind, 0.0, 1.0));
         let (mut steps, mut news) = (0u32, Vec::new());
         let script = include_str!("../../scripts/play/main-16-shallow-end.txt");
         let ways: Vec<Vec<f32>> = script
@@ -315,7 +315,7 @@ mod tests {
                 let both = |a: KeyCode, b: KeyCode| f32::from(keys.contains(&a)) - f32::from(keys.contains(&b));
                 let helm = Helm { drive: both(KeyCode::KeyW, KeyCode::KeyS), steer: both(KeyCode::KeyA, KeyCode::KeyD), brake: false };
                 for _ in 0..4 {
-                    let sea = Sea::new(f64::from(steps) * f64::from(boat::STEP), wind, 0.0);
+                    let sea = Sea::new(f64::from(steps) * f64::from(boat::STEP), wind, 0.0, 1.0);
                     b.step(&m, &helm, [true, false, false, false], &sea, &mut news);
                     steps += 1;
                 }

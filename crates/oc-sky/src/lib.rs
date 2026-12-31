@@ -10,6 +10,7 @@ pub mod fx;
 pub mod look;
 pub mod mesh;
 pub mod roads;
+pub mod season;
 pub mod signals;
 pub mod signs;
 pub mod snow;

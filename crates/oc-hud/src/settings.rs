@@ -30,6 +30,12 @@ pub const LOCKS: [&str; 3] = ["Normal", "Easier", "Hold a key"];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 /// How often it snows: never, now and then, or whenever it would rain.
 pub const SNOWS: [&str; 3] = ["Off", "Rare", "Winter"];
+/// The season the game keeps: Automatic follows the calendar. The same order as `oc_sky::season::LOCKS`. Shown only when the seasons are on.
+pub const SEASONS: [&str; 5] = ["Automatic", "Spring", "Summer", "Autumn", "Winter"];
+/// Whether the seasons are on in this build (see `early()`). Set by the game every frame; not a player's setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct SeasonsOn(pub bool);
 /// What the light, the wet streets and the weather may cost, and how full the city is. docs/LOOK.md says what each step has.
 pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 /// How many people and cars there are: as many as goes with the quality, as many as at High, or as few as at Low.
@@ -116,6 +122,8 @@ pub struct Settings {
     pub fuel: bool,
     /// Index into [`SNOWS`].
     pub snow: usize,
+    /// Index into [`SEASONS`]: the season to keep, or Automatic for the calendar.
+    pub season: usize,
     /// After a crash or a jump the HUD says that it can be seen again. The key works without it too.
     pub replays: bool,
     /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
@@ -176,6 +184,7 @@ impl Default for Settings {
             traffic_stops: true,
             fuel: true,
             snow: 1,
+            season: 0,
             replays: true,
             hidden: Vec::new(),
             foot_view: 1,
@@ -231,6 +240,7 @@ impl Settings {
         self.films = self.films.min(FILMS.len() - 1);
         self.locks = self.locks.min(LOCKS.len() - 1);
         self.snow = self.snow.min(SNOWS.len() - 1);
+        self.season = self.season.min(SEASONS.len() - 1);
         self.colours = self.colours.min(COLOURS.len() - 1);
         self.hidden = view::ICONS.iter().filter(|(i, name)| !i.stays() && self.hides(name)).map(|i| i.1.to_owned()).collect();
         self.fov = self.fov.clamp(FOVS.0, FOVS.1);
