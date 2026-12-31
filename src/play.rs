@@ -3383,6 +3383,12 @@ fn act(
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().season = index);
             done = Some(true);
         }
+        // `day 26` sets the game day (counted from 0), so that a picture can stand in the last winter days: the lights are on then.
+        "day" => {
+            let day = number(1, 0.0) as u32;
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_contract::Clock>().day = day);
+            done = Some(true);
+        }
         "size" => {
             let size = number(1, 2.0) as usize;
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().picture = size);

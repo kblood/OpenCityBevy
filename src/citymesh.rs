@@ -254,6 +254,47 @@ pub fn searchlight() -> [(Mesh, Aabb); 3] {
     [lens, glare, beam]
 }
 
+/// Christmas strings between street lamps, in world space: each bulb is joined to its two nearest neighbours within `STRING_REACH`, and
+/// each string sags between them with small bulbs on it. The bulbs carry the lamp paint, so they glow as the street lamps do, and the
+/// wire is dark. `None` when no two bulbs are near enough.
+pub fn strings(bulbs: &[Vec3]) -> Option<(Mesh, Aabb)> {
+    const STRING_REACH: f32 = 28.0;
+    const SAG: f32 = 0.7;
+    const STEPS: usize = 4;
+    let near = |i: usize| -> Vec<usize> {
+        let mut by: Vec<(f32, usize)> = (0..bulbs.len()).filter(|&j| j != i).map(|j| (bulbs[i].distance(bulbs[j]), j)).collect();
+        by.retain(|(d, _)| *d <= STRING_REACH);
+        by.sort_by(|a, b| a.0.total_cmp(&b.0));
+        by.iter().take(2).map(|(_, j)| *j).collect()
+    };
+    let nearest: Vec<Vec<usize>> = (0..bulbs.len()).map(near).collect();
+    let mut b = Builder::default();
+    let wire = Paint::new(0x2a2a2a, Layer::Plain);
+    let bulb = Paint::new(0xffd27a, Layer::Plain).code(LAMP);
+    let mut any = false;
+    for (i, neighbours) in nearest.iter().enumerate() {
+        for &j in neighbours {
+            // Each pair once: from the lower index, or from the other end when that one does not reach back.
+            if j < i && nearest[j].contains(&i) {
+                continue;
+            }
+            any = true;
+            let (from, to) = (bulbs[i], bulbs[j]);
+            let point = |t: f32| from.lerp(to, t) - Vec3::Y * SAG * 4.0 * t * (1.0 - t);
+            let mut prev = from;
+            for step in 1..=STEPS {
+                let next = point(step as f32 / STEPS as f32);
+                let (mid, len) = ((prev + next) / 2.0, prev.distance(next));
+                let axes = Mat3::from_quat(Quat::from_rotation_arc(Vec3::Y, (next - prev).normalize_or_zero()));
+                b.cuboid(mid, Vec3::new(0.012, len / 2.0, 0.012), axes, 0x3f, wire, wire);
+                b.cuboid(next, Vec3::splat(0.07), Mat3::IDENTITY, 0x3f, bulb, bulb);
+                prev = next;
+            }
+        }
+    }
+    any.then(|| b.finish())
+}
+
 /// The light in the air under street lamps with these bulbs, and round the bulbs: lines and points that the vertex shader spreads towards
 /// the eye.
 pub fn lamp_light(bulbs: &[Vec3]) -> (Mesh, Aabb) {

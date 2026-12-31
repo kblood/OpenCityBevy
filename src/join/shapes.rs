@@ -34,11 +34,17 @@ pub fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aa
     (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
 }
 
+/// The Christmas strings of a tile: hidden until the sky says the lights are on (see `systems::christmas_lights`). Not made at all while
+/// the seasons are off.
+#[derive(Component)]
+pub struct Christmas;
+
 /// Lamps, bins, benches, hydrants and thin trees: each is an entity, so that a car can take it away.
 fn street(
     mut commands: Commands,
     town: Res<Town>,
     stage: Res<Stage>,
+    seasons: Res<oc_hud::settings::SeasonsOn>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut known: Local<HashMap<(String, i32, i32), Drawn>>,
     mut done: Local<bool>,
@@ -51,6 +57,7 @@ fn street(
         let patch = Patch { centre: place, detail, gone: false };
         commands.spawn((drawn, at, tag, patch, Thing(Hidden::key(place)), Visibility::Hidden));
     };
+    let mut lights = Vec::new();
     for tile in &town.city.tiles {
         for l in &tile.lamps {
             let (foot, bulb) = (Vec2::new(l.x, l.z), Vec3::from(l.bulb));
@@ -60,6 +67,12 @@ fn street(
             let drawn = known.entry(key).or_insert_with(|| dress(&stage, &mut meshes, citymesh::lamp(out.length(), bulb.y))).clone();
             let at = Transform::from_xyz(l.x, 0.0, l.z).with_rotation(Quat::from_rotation_y(out.x.atan2(out.y)));
             put(drawn, at, foot, false);
+        }
+        if seasons.0 {
+            let bulbs: Vec<Vec3> = tile.lamps.iter().map(|l| Vec3::from(l.bulb)).collect();
+            if let Some(strings) = citymesh::strings(&bulbs) {
+                lights.push(dress(&stage, &mut meshes, strings));
+            }
         }
         for p in &tile.props {
             let key = (p.kind.clone(), 0, 0);
@@ -73,6 +86,9 @@ fn street(
         for t in tile.trees.iter().filter(|t| citymesh::is_thin(t)) {
             put(dress(&stage, &mut meshes, citymesh::thin_tree(t)), Transform::IDENTITY, Vec2::new(t.x, t.z), false);
         }
+    }
+    for drawn in lights {
+        commands.spawn((drawn, Transform::IDENTITY, Christmas, Visibility::Hidden));
     }
 }
 

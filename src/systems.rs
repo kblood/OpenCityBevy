@@ -36,6 +36,22 @@ fn season_beach(
     }
 }
 
+/// The Christmas strings, every frame: shown in the last winter days and in the dark, and never while the seasons are off.
+fn christmas_lights(
+    clock: Res<oc_contract::Clock>,
+    on: Res<oc_hud::settings::SeasonsOn>,
+    settings: Res<oc_hud::settings::Settings>,
+    mut lights: Query<&mut Visibility, With<crate::join::shapes::Christmas>>,
+) {
+    let shown =
+        if oc_sky::season::christmas(on.0, clock.day, clock.hour, settings.season) { Visibility::Visible } else { Visibility::Hidden };
+    for mut visibility in &mut lights {
+        if *visibility != shown {
+            *visibility = shown;
+        }
+    }
+}
+
 /// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
 fn season_lock(settings: Res<oc_hud::settings::Settings>, mut seasons: ResMut<oc_sky::plugin::Seasons>) {
     if seasons.lock != settings.season {
@@ -79,7 +95,7 @@ impl Plugin for SystemsPlugin {
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
-            .add_systems(Update, (season_lock, season_swell, season_beach, picture_start));
+            .add_systems(Update, (season_lock, season_swell, season_beach, christmas_lights, picture_start));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
             ($(,)?) => {};
