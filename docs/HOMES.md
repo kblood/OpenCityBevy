@@ -68,8 +68,22 @@ They are left for later: the residents' list lacks them because the walkable net
 - Known limit: flush panes in a wall cannot be told from the wall in the collision data.
 - Not measured here: draw calls (left out by the coordinator).
 
-## Play run
+## Play run (release build, 2026-12-31)
 
-`scripts/play/home-doors.txt` runs from the packaged exe. It walks `street` steps to Port Wren homes (known entrances) at 07:30 and
-17:30, a `resident out` / `resident home` series, a knock, and a frame-time corner. There are no Larkhaven steps: a step with no door
-fails and would stop the run.
+`scripts/play/home-doors.txt`, from the release exe, muted, one launch at a time. Port Wren only: the steps stand at known entrances
+of Key Lime Apartments, Egret Flats, house suburb b0_4.11 and Gulfstar Apartments. Result: 0 steps failed, 0 errors
+(`lane-doors-play2/play.log`, 408 s). A first run with the old hung-door coordinates failed 8 `street` steps, because those
+points are 24 m from any known entrance; the coordinates were corrected from the export.
+
+Pictures looked at (this run): `pw-0730-leaves-1` (Residents Lobby, player at the door), `pw-0730-keylime-close` (glass entrance,
+close), `pw-knock-answer` (the door stands open; the line behind it is not in the picture). NOT seen in these pictures: a resident
+coming out through the door, walking over the yard to the pavement, and going home again. The 17:30 frame shows a resident far off
+on the sidewalk, not at a door. So the leaving sequence is not confirmed by pictures yet.
+
+Frame time (5 s `fast`, one run each, same script; other lanes were running on this PC):
+- street doors on: average 12.02 ms, p50 11.22, p95 18.39, p99 23.26, max 33.08 (408 frames)
+- `OPENCITY_NO_STREET_DOORS=1`: average 14.22 ms, p50 12.97, p95 21.07, p99 28.10, max 41.28 (335 frames)
+The doors-off run was slower, so these numbers do not show a cost from the doors; they are not a clean comparison.
+
+Not checked: the 07:30 residents-missing question (the play log has no count of residents), Larkhaven pictures (no doors there), the
+knock line (the answer's words are not in the log).

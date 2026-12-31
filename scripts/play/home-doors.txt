@@ -15,7 +15,7 @@ weather clear
 
 # Port Wren, 07:30: people leave for work. Stand at a home and follow the one who comes out.
 hour 7.5
-street -190.3 35.2 6
+street -166.2 33.1 6
 resident out 5
 wait 0.5
 shot pw-0730-leaves-0
@@ -28,22 +28,22 @@ shot pw-0730-leaves-3
 resident home 5
 wait 2
 shot pw-0730-leaves-end
-street -190.3 35.2 2.5
+street -166.2 33.1 2.5
 wait 2
 shot pw-0730-keylime-close
-street -268.5 345.5 6
+street -244.4 343.5 6
 wait 2
 shot pw-0730-egret-flats-front
-street 36.1 -131.3 6
+street 28.2 -120.3 6
 wait 2
 shot pw-0730-suburb-b0_4.11-front
 
 # Port Wren, 17:30
 hour 17.5
-street -220.2 79.3 6
+street -244.4 81.3 6
 wait 2
 shot pw-1730-gulfstar-front
-street -220.2 79.3 2.5
+street -244.4 81.3 2.5
 wait 2
 shot pw-1730-gulfstar-close
 resident out 5
@@ -65,7 +65,7 @@ shot pw-1730-goes-in
 
 # Knock: at 1 m from a door, the prompt shows; E knocks, and an answer comes or not (one knock in four stays quiet).
 hour 17.5
-street -190.3 35.2 1.0
+street -166.2 33.1 1.0
 wait 1
 shot pw-knock-prompt
 tap e
@@ -73,7 +73,7 @@ wait 3
 shot pw-knock-answer
 
 # Frame time at one busy corner, doors as the run was started (`OPENCITY_NO_STREET_DOORS=1` for the off run). Run with q.py --alone.
-street -190.3 35.2 6
+street -166.2 33.1 6
 wait 2
 fast 5
 shot pw-corner-after-fast
