@@ -100,7 +100,7 @@ fn person(number: u8) -> ShownPerson {
         dead: false,
         player: Some(number),
         wears: None,
-        diver: None,
+        diver: None, lead: None,
     }
 }
 

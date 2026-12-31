@@ -381,6 +381,7 @@ fn mirror(
             player: number,
             wears: wears.map(Box::new),
             diver,
+            lead: None,
         };
         let every = interval(others, at, seen);
         if let Some(mine) = mirrored.all.get_mut(&entity)
