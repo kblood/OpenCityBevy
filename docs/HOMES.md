@@ -68,22 +68,29 @@ They are left for later: the residents' list lacks them because the walkable net
 - Known limit: flush panes in a wall cannot be told from the wall in the collision data.
 - Not measured here: draw calls (left out by the coordinator).
 
-## Play run (release build, 2026-12-31)
+## Joined check and play (release build, 2026-12-31)
 
-`scripts/play/home-doors.txt`, from the release exe, muted, one launch at a time. Port Wren only: the steps stand at known entrances
-of Key Lime Apartments, Egret Flats, house suburb b0_4.11 and Gulfstar Apartments. Result: 0 steps failed, 0 errors
-(`lane-doors-play2/play.log`, 408 s). A first run with the old hung-door coordinates failed 8 `street` steps, because those
-points are 24 m from any known entrance; the coordinates were corrected from the export.
+The joined test (`tests/joined.rs`, `residents_come_out`) stands nine metres from the nearest door of Key Lime at 07:30 and runs three
+minutes: 22 residents were born just inside a door, 17 of them within 60 m of the player; the worst first sight was 0.00 m from a door
+line (the rule is at most 1 m). Residents are born 0.8 m inside their door, out of sight, so the first sight is at the door.
 
-Pictures looked at (this run): `pw-0730-leaves-1` (Residents Lobby, player at the door), `pw-0730-keylime-close` (glass entrance,
-close), `pw-knock-answer` (the door stands open; the line behind it is not in the picture). NOT seen in these pictures: a resident
-coming out through the door, walking over the yard to the pavement, and going home again. The 17:30 frame shows a resident far off
-on the sidewalk, not at a door. So the leaving sequence is not confirmed by pictures yet.
+Per-minute counts from the same-seed runs (out of a door within 60 m, minutes 1-4) are in the lane's report: Key Lime 07:30 went from
+0,0,0,0 to 1,6,0,0; Gulfstar 07:30 from 14,0,0,0 to 7,6,7,9. Two limits, not tuned further:
+- Supply: residents leave a door only when the pick finds one with its walk near the player (about 16,000 candidates a minute, almost
+  none near a door), so there are few to come out.
+- Gulfstar 17:30 falls: taken within 60 m over minutes 1-4 went from 26 to 13.
 
-Frame time (5 s `fast`, one run each, same script; other lanes were running on this PC):
-- street doors on: average 12.02 ms, p50 11.22, p95 18.39, p99 23.26, max 33.08 (408 frames)
-- `OPENCITY_NO_STREET_DOORS=1`: average 14.22 ms, p50 12.97, p95 21.07, p99 28.10, max 41.28 (335 frames)
-The doors-off run was slower, so these numbers do not show a cost from the doors; they are not a clean comparison.
+Play (`scripts/play/home-doors.txt`, release exe, `OPENCITY_EARLY=1`, muted): 3 steps failed in both runs, 0 errors, 0 faults.
+- `resident out` at Key Lime 07:30 picked #0 (Farid Marsh) at the door; he then went in at Volt, 11 s later. The follow does not
+  yet stay on one resident out of their door and back in. Not fixed here beyond the shift-hour correction (see the commit).
+- `resident home` (nobody within the ring in two minutes) and `resident out` at Coral Gate (time up, 0.0 m) also failed.
+- The knock: two knocks at Key Lime 17:30, no answer in either run (one knock in four is quiet), so the answer line is not seen.
 
-Not checked: the 07:30 residents-missing question (the play log has no count of residents), Larkhaven pictures (no doors there), the
-knock line (the answer's words are not in the log).
+Pictures looked at (full size): pw-0730-leaves-1, pw-0730-leaves-2, pw-0730-leaves-3 (a resident inside the lobby walks toward the
+closed glass doors; they are not seen opening the door in these frames), pw-knock-answer (door standing open, no line in the picture),
+pw-0730-keylime-close (empty glass entrance), pw-1730-goes-in (a passer-by on the pavement, not a resident at a door).
+
+Frame time, `q.py --alone`, same script, alternating (p50 of the 5 s `fast` sample per run; other lanes were building on this PC):
+- street doors on: 3.89, 4.04, 3.14 ms; median 3.89 ms (averages 3.95, 4.11, 3.27)
+- `OPENCITY_NO_STREET_DOORS=1`: 4.28, 4.23, 3.11 ms; median 4.23 ms (averages 4.84, 4.32, 3.23)
+No cost from the doors shows here, but the spread between runs is as large as the difference.
