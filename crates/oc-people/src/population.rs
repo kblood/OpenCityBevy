@@ -163,6 +163,22 @@ pub struct Population {
     /// Debug: `OC_RESIDENT_TRACE=1` prints each visitor's birth, their place once a second, and when they go.
     trace: bool,
     trace_at: f64,
+    /// What the street did with the residents who came to it, this game minute: printed once a minute as `intake`.
+    tally: Tally,
+}
+
+/// Counts of the residents' intake in one game minute: offered by the feed, taken, and why each one was refused.
+#[derive(Default)]
+struct Tally {
+    started: bool,
+    minute: i64,
+    offered: u32,
+    taken: u32,
+    no_room: u32,
+    crowd: u32,
+    trouble: u32,
+    solid: u32,
+    seen: u32,
 }
 impl Population {
     pub fn new(seed: u64) -> Population {
@@ -183,6 +199,7 @@ impl Population {
             dead: BTreeSet::new(),
             trace: std::env::var_os("OC_RESIDENT_TRACE").is_some(),
             trace_at: 0.0,
+            tally: Tally::default(),
         }
     }
 
@@ -272,21 +289,45 @@ impl Population {
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
         let (walkers, robbers) = (alive(false), alive(true));
         let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
-        // Residents on their way come first; strangers only fill what is still missing.
-        let room = want.saturating_sub(walkers);
-        for v in self.visitors(streets, centre, s.hour) {
-            if births.iter().filter(|b| b.visit.is_some()).count() >= room {
-                break;
+        // Residents on their way come first; strangers only fill what is still missing. Residents have their own
+        // allowance: a crowd already at its cap must not keep a resident from their own door.
+        let homes = (want / 4).max(2).saturating_sub(self.visiting.len());
+        let minute = (s.now / 60.0).floor() as i64;
+        if minute != self.tally.minute {
+            if self.tally.started {
+                let t = &self.tally;
+                println!(
+                    "intake minute {} offered {} taken {} refused: homes {} crowd {} trouble {} solid {} seen {} (homes {homes} visiting {} want {want} walkers {walkers} at {:.1},{:.1})",
+                    t.minute, t.offered, t.taken, t.no_room, t.crowd, t.trouble, t.solid, t.seen, self.visiting.len(), centre.x, centre.y
+                );
+            }
+            self.tally = Tally { started: true, minute, ..Tally::default() };
+        }
+        let offered = self.visitors(streets, centre, s.hour);
+        self.tally.offered += offered.len() as u32;
+        for v in offered {
+            if births.iter().filter(|b| b.visit.is_some()).count() >= homes {
+                self.tally.no_room += 1;
+                continue;
             }
             let y = s.solids.ground(v.at, 1.0, 0.0);
             let crowded = |p: Vec2| p.distance_squared(v.at) < 2.4 * 2.4;
-            let free = !crowd.minds.iter().any(|m| crowded(m.at))
-                && !s.others.iter().any(|o| crowded(o.at))
-                && !births.iter().any(|b| crowded(b.at))
-                && crowd.trouble.around(v.at, SHY).is_none()
-                && !in_solid(s.solids, v.at, y);
+            let crowd_here = crowd.minds.iter().any(|m| crowded(m.at)) || s.others.iter().any(|o| crowded(o.at)) || births.iter().any(|b| crowded(b.at));
+            let trouble_here = crowd.trouble.around(v.at, SHY).is_some();
+            let solid_here = in_solid(s.solids, v.at, y);
+            let free = !crowd_here && !trouble_here && !solid_here;
             // Nobody sees a resident come into being: they appear out of sight, as the rest do.
-            if free && eye.misses(s.solids, v.at, y) {
+            if !free {
+                if crowd_here {
+                    self.tally.crowd += 1;
+                } else if trouble_here {
+                    self.tally.trouble += 1;
+                } else {
+                    self.tally.solid += 1;
+                }
+            } else if !eye.misses(s.solids, v.at, y) {
+                self.tally.seen += 1;
+            } else {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
                 if self.trace {
                     println!(
@@ -311,6 +352,7 @@ impl Population {
                     plays: None,
                     visit: Some(v),
                 });
+                self.tally.taken += 1;
             }
         }
         let short = want.saturating_sub(walkers + births.iter().filter(|b| b.visit.is_some()).count()).min(if filling { 14 } else { 4 });
