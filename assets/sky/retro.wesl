@@ -113,25 +113,6 @@ fn lamps_at(at: vec2<f32>) -> f32 {
     return clamp((look.lamps.x - 0.75 * noise(at * 0.021)) / 0.25, 0.0, 1.0);
 }
 
-// The street lamps of the blocks a hacker has put out are dark: a soft disc of six metres at the edge, fully dark in its middle.
-// Windows, shop signs and neon use `lamps_at` and stay lit.
-fn blocks_dark(at: vec2<f32>) -> f32 {
-    if (blocks[0].w + blocks[1].w + blocks[2].w + blocks[3].w <= 0.0) { return 1.0; }
-    var lit = 1.0;
-    for (var i = 0u; i < 4u; i++) {
-        let b = blocks[i];
-        if (b.w > 0.0) {
-            lit *= 1.0 - b.w * (1.0 - smoothstep(b.z - 6.0, b.z, distance(at, b.xy)));
-        }
-    }
-    return lit;
-}
-
-// The street lamps that are on at a place: `lamps_at` less the blocks that are out.
-fn street_lamps_at(at: vec2<f32>) -> f32 {
-    return lamps_at(at) * blocks_dark(at);
-}
-
 // How much cloud there is (x), and how deep it is (y).
 fn clouds(p: vec2<f32>) -> vec2<f32> {
     let way = look.drift.xy;
@@ -227,6 +208,25 @@ fn fog_at(distance: f32) -> f32 {
     return smoothstep(look.zenith.w, look.fog.w, distance);
 }
 // ---- ... to here
+
+// The street lamps of the blocks a hacker has put out are dark: a soft disc of six metres at the edge, fully dark in its middle.
+// Windows, shop signs and neon use `lamps_at` and stay lit.
+fn blocks_dark(at: vec2<f32>) -> f32 {
+    if (blocks[0].w + blocks[1].w + blocks[2].w + blocks[3].w <= 0.0) { return 1.0; }
+    var lit = 1.0;
+    for (var i = 0u; i < 4u; i++) {
+        let b = blocks[i];
+        if (b.w > 0.0) {
+            lit *= 1.0 - b.w * (1.0 - smoothstep(b.z - 6.0, b.z, distance(at, b.xy)));
+        }
+    }
+    return lit;
+}
+
+// The street lamps that are on at a place: `lamps_at` less the blocks that are out.
+fn street_lamps_at(at: vec2<f32>) -> f32 {
+    return lamps_at(at) * blocks_dark(at);
+}
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var skins: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
