@@ -39,10 +39,17 @@ walk 61.5 231.5
 turn 90
 wait 2
 turn -90
+# The picture of the cleared plot is taken from the pavement, as shot 01, so the plot is in it (not the camera turned away from it).
+place 36 246 0
+wait 2
+turn 180 0.1
+wait 2
+shot 02-the-plot-cleared
+place 50 228 0
+wait 2
 walk 52 233
 turn 57 0.1
 wait 2
-shot 02-the-plot-cleared
 tap e
 wait 0.3
 choose A small shell
