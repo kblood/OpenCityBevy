@@ -93,7 +93,7 @@ for (const again of ['', '-2', '-3']) {
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
 // The pictures of each season, which a variable locks, and the frame times of the hacking camera: by hand too.
-const byHandToo = /^(seasons|hack-fps)-/;
+const byHandToo = /^((seasons|hack-fps)-|beach-(season-change|walkers)$|citylife-beach-seasons$)/;
 // Two games against each other: scripts/pair.mjs plays them.
 const pair = /^coop(-.*)?-(host|guest)$/;
 if (!script) {

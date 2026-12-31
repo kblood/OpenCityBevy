@@ -63,9 +63,20 @@ pub fn hang(mut commands: Commands, town: Res<Town>, stage: Res<Stage>, mut mesh
 }
 
 /// A lamp that lies in the road shines no more, and does again when it has been put up. Only the square it stands in is made anew.
-pub fn go_out(hidden: Res<Hidden>, mut meshes: ResMut<Assets<Mesh>>, mut squares: Query<(&mut Square, &mut Mesh3d, &mut Aabb)>) {
+pub fn go_out(
+    hidden: Res<Hidden>,
+    blackout: Option<Res<crate::hacking::Blackout>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut squares: Query<(&mut Square, &mut Mesh3d, &mut Aabb)>,
+) {
     for (mut square, mut drawn, mut bounds) in &mut squares {
-        let out: Vec<IVec2> = square.lamps.iter().map(|l| l.0).filter(|at| hidden.has(*at)).collect();
+        // A lamp is out when it lies in the road, or when a hacker has put out its block.
+        let out: Vec<IVec2> = square
+            .lamps
+            .iter()
+            .filter(|l| hidden.has(l.0) || blackout.as_deref().is_some_and(|b| crate::hacking::dark(b, l.1.xz())))
+            .map(|l| l.0)
+            .collect();
         if out == square.out {
             continue;
         }

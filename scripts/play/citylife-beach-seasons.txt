@@ -1,0 +1,25 @@
+# The beach at noon in one season: towels, the volleyball game, the lifeguard and the bathers, pictures only.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Summer node scripts/smoke.mjs --play scripts/play/citylife-beach-seasons.txt --out test-results/beach-summer
+title off
+tap backspace
+guard
+weather clear
+
+hour 12
+place 612 -222 90
+wait 4
+shot 01-beach
+walk 623 -232
+turn 95 0.05
+wait 1
+shot 02-volleyball
+walk 632 -212
+turn 90 0
+shot 03-lifeguard
+place 622 -262 90
+wait 3
+shot 04-towels
+# In the water with them: from the sand their heads are only dots.
+place 666 -263 90
+wait 3
+shot 05-swimmers

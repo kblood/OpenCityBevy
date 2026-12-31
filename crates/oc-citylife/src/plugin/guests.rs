@@ -192,7 +192,9 @@ pub(super) fn minds(
         // Hours have passed in a moment, or the player was carried here: whoever was about to leave has long gone.
         // Nobody leaves the player in the middle of a match.
         let joined = joined.0.filter(|m| m.id == g.venue);
-        let wanted = joined.is_some() || l.open && g.spot < l.grant;
+        // Their spot is one of those the season lets be used, and one of the first `grant` of them.
+        let seat = l.slots.iter().position(|&s| s == g.spot);
+        let wanted = joined.is_some() || l.open && seat.is_some_and(|k| k < l.grant);
         let stays = wanted && matches!(g.state, State::Coming | State::There);
         if places.leapt == now && !stays {
             if !g.recruit {

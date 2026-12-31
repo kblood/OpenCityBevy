@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use glam::Affine3A;
 
 pub use crate::{
-    figure::{Cabin, Carries, Holds, Own, Perch, Wheel},
+    figure::{Cabin, Carries, Holds, Lifted, Own, Perch, Wheel},
     looks::{Diver, FieldDress, Looks},
     swim::{Afloat, Way},
 };
@@ -148,15 +148,6 @@ pub struct CarAim {
     pub from: Vec3,
     /// Where it points, length 1.
     pub way: Vec3,
-}
-
-/// On somebody who lies there and is lifted onto something: the picture goes from how they lie to flat on their back with the hips at
-/// `hips`, `share` of the way. `turn` takes somebody who stands to how they lie then. **Anyone** writes it as often as it changes.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub struct Lifted {
-    pub hips: Vec3,
-    pub turn: Quat,
-    pub share: f32,
 }
 
 /// On somebody limp whom `by` pulls along by the hands. The pull is all in the picture: the body goes where those hands are, `by`

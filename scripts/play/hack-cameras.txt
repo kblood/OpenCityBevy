@@ -15,10 +15,16 @@ tap t
 until menu 3
 choose hacking
 until menu 3
+choose Shop
+wait 1
 choose buy field handset
 reads 5 Bought, $450
 shot 01-handset-bought
-choose Quay Credit Bank camera: Watch
+tap escape
+wait 0.5
+choose Quay Credit Bank camera
+until menu 3
+choose Watch
 solve
 reads 10 Done.
 wait 1

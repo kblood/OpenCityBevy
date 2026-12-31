@@ -144,6 +144,16 @@ pub struct WaitThere {
     pub seconds: f32,
 }
 
+/// Somebody holds the lights of a crossing: the cluster of the crossing nearest `at` keeps to `hold` for `seconds`, whatever waits. Written
+/// by core (a hacker's app), answered by traffic. Nothing is held when no crossing is within reach.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Message, Clone, Copy, Debug)]
+pub struct SignalHold {
+    pub at: glam::Vec2,
+    pub hold: crate::signals::Hold,
+    pub seconds: f32,
+}
+
 /// A street that is closed to traffic now, from one end to the other, such as for a race. Whoever closes it writes it, and `None`
 /// when it is over. Cars that are in it drive out; no others turn into it.
 #[cfg(feature = "game")]

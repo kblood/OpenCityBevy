@@ -19,6 +19,23 @@ fn season_swell(
     }
 }
 
+/// The beach's share of the usual crowd for the season, every frame: 1 while the seasons are off (see `early()`).
+fn season_beach(
+    clock: Res<oc_contract::Clock>,
+    on: Res<oc_hud::settings::SeasonsOn>,
+    settings: Res<oc_hud::settings::Settings>,
+    mut beach: ResMut<oc_citylife::plugin::BeachSeason>,
+) {
+    let shore = oc_citylife::places::Shore {
+        towels: oc_sky::season::beach_share(on.0, clock.day, settings.season),
+        walkers: oc_sky::season::walkers_share(on.0, clock.day, settings.season),
+        plain: oc_sky::season::plain_walkers(on.0, clock.day, settings.season),
+    };
+    if beach.0 != shore {
+        beach.0 = shore;
+    }
+}
+
 /// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
 fn season_lock(settings: Res<oc_hud::settings::Settings>, mut seasons: ResMut<oc_sky::plugin::Seasons>) {
     if seasons.lock != settings.season {
@@ -61,7 +78,8 @@ impl Plugin for SystemsPlugin {
         let on = early();
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
-            .add_systems(Update, (season_lock, season_swell, picture_start));
+            .insert_resource(oc_citylife::plugin::BeachSeason::default())
+            .add_systems(Update, (season_lock, season_swell, season_beach, picture_start));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
             ($(,)?) => {};

@@ -823,7 +823,7 @@ impl Told {
             _ => return None,
         };
         if done == Some(false) {
-            play.status(w, 0);
+            play.status(w, 0, 0);
             self.wrong += 1;
             if self.story && self.wrong >= 4 {
                 // This one goes away as every step that is done.

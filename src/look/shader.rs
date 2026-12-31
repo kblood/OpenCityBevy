@@ -79,17 +79,38 @@ mod tests {
         );
     }
 
+    /// The street lamps go out with a block, and the windows, signs and neon round them stay lit.
+    #[test]
+    fn the_pool_of_a_street_lamp_goes_out_and_the_neon_does_not() {
+        let source = include_str!("../../assets/sky/retro.wesl");
+        let pool: Vec<&str> = source.lines().filter(|l| l.contains("LAMP_LIGHT * pool")).collect();
+        assert_eq!(pool.len(), 1, "one line gives the light on the ground");
+        let (lamp, neon) = pool[0].split_once(" + ").expect("the pool and the neon are added");
+        assert!(lamp.contains("street_lamps_at(in.world.xz)"), "{lamp}");
+        assert!(!neon.contains("street_lamps_at") && neon.contains("neon_light(in.world.xz) * low * 1.05 * lamps * lit"), "{neon}");
+        assert!(source.contains("let street = street_lamps_at(in.world.xz);"), "the bulb uses the street lamps too");
+        assert!(source.contains("return lamps_at(at) * blocks_dark(at);"), "the street lamps are the windows' lamps less the blocks out");
+    }
+
+    /// The bulb's glow keeps a floor by night, but a hacked block's bulbs go out for good, floor and all.
+    #[test]
+    fn a_hacked_bulb_has_no_glow_floor() {
+        let source = include_str!("../../assets/sky/retro.wesl");
+        assert!(source.contains("glow = max(street, 0.35 * blocks_dark(in.world.xz));"), "the floor goes with the blackout");
+        assert!(!source.contains("glow = max(street, 0.35);"), "no floor without the blackout");
+    }
+
     #[test]
     fn the_browser_gets_one_uniform_with_all_that_is_in_five() {
         let source = include_str!("../../assets/sky/retro.wesl");
         let web = joined(source);
-        assert_eq!(source.matches("var<uniform>").count(), 5);
+        assert_eq!(source.matches("var<uniform>").count(), 6);
         assert_eq!(web.matches("var<uniform>").count(), 1);
         for (theirs, ours) in INSTEAD {
             assert_eq!([source, &web].map(|s| (s.matches(theirs).count(), s.matches(ours).count())), [(1, 0), (0, 1)], "{theirs}");
         }
         // The order is that of the struct in `joined.rs`.
-        let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 3>,\n    bulbs: array<vec4<f32>, 24>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n    soft: vec4<f32>,\n};";
+        let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 3>,\n    bulbs: array<vec4<f32>, 24>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n    blocks: array<vec4<f32>, 4>,\n    soft: vec4<f32>,\n};";
         assert!(web.contains(fields), "{}", &web[web.len() - 400..]);
         // And one program for both materials.
         assert_eq!([TWO, LOW].map(|t| source.matches(t).count()), [1, 1]);
@@ -97,7 +118,7 @@ mod tests {
         assert!(web.contains("\nconst LOW_ONLY: bool = false;\n") && web.contains("select(live.look.beam_dir.w, 0.0, LOW_ONLY)"));
         assert_eq!(web.matches("(live.soft.x > 0.5)").count(), source.matches("BLENDED").count() - 2);
         // Nothing names a uniform on its own, where this would miss it: code words are followed by a point or a bracket.
-        for (word, after) in [("look", '.'), ("bulbs", '['), ("rooms", '['), ("shades", '[')] {
+        for (word, after) in [("look", '.'), ("bulbs", '['), ("rooms", '['), ("shades", '['), ("blocks", '[')] {
             for line in source.lines().filter(|l| declared(l).is_none()).map(|l| l.split("//").next().unwrap()) {
                 for (at, _) in line.match_indices(word) {
                     let (before, next) = (line[..at].chars().next_back(), line[at + word.len()..].chars().next());
