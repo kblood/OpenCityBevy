@@ -1,5 +1,6 @@
-# The raid: the front is bought, the player stands beside it facing the door; at heat 100 the police cars come from far off, the officers
-# get out and go in. The player is set 3 m from the nearest officer (watch raid), and the pictures follow every half second.
+# The raid: the front is bought; the player stands on the pavement opposite the barber, turned to the door, for the whole raid. At heat 100
+# the police cars come from far off, the officers walk to the door, in to the counter, and the raid counts once they are inside.
+# Pictures are taken at the parts of the raid (about every 5 s), not every half second.
 tap backspace 3
 title off
 weather clear
@@ -37,88 +38,19 @@ mark
 heat 100
 hour 11
 wait 20
-watch raid 200 200 3
-shot 04-raid-officer-beside
-shot r01
-wait 0.5
-shot r02
-wait 0.5
-shot r03
-wait 0.5
-shot r04
-wait 0.5
-shot r05
-wait 0.5
-shot r06
-wait 0.5
-shot r07
-wait 0.5
-shot r08
-wait 0.5
-shot r09
-wait 0.5
-shot r10
-wait 0.5
-shot r11
-wait 0.5
-shot r12
-wait 0.5
-shot r13
-wait 0.5
-shot r14
-wait 0.5
-shot r15
-wait 0.5
-shot r16
-wait 0.5
-shot r17
-wait 0.5
-shot r18
-wait 0.5
-shot r19
-wait 0.5
-shot r20
-wait 0.5
-shot r21
-wait 0.5
-shot r22
-wait 0.5
-shot r23
-wait 0.5
-shot r24
-wait 0.5
-shot r25
-wait 0.5
-shot r26
-wait 0.5
-shot r27
-wait 0.5
-shot r28
-wait 0.5
-shot r29
-wait 0.5
-shot r30
-wait 0.5
-shot r31
-wait 0.5
-shot r32
-wait 0.5
-shot r33
-wait 0.5
-shot r34
-wait 0.5
-shot r35
-wait 0.5
-shot r36
-wait 0.5
-shot r37
-wait 0.5
-shot r38
-wait 0.5
-shot r39
-wait 0.5
-shot r40
-wait 0.5
+shot 04-before-the-cars
+wait 5
+shot 05-after-5s
+wait 5
+shot 06-after-10s
+wait 5
+shot 07-after-15s
+wait 5
+shot 08-after-20s
+wait 5
+shot 09-after-25s
+wait 5
+shot 10-after-30s
 # inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
 officers inside 90 barber
-shot 05-officers-inside
+shot 11-officers-inside
