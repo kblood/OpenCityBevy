@@ -830,8 +830,8 @@ impl Play {
     fn resident_step(&mut self, w: &World, hands: &mut Hands, shared: &Mutex<Residents>, verb: &str, arg: f32, t: f32) -> Option<bool> {
         let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
         let Some((centre, day, hour)) = r.last else {
-            println!("play: the street has not asked yet");
-            return Some(true);
+            self.say(w.clock.seconds, "play: the street has not asked yet");
+            return Some(false);
         };
         let number = match (self.resident, verb) {
             (Some(n), _) => n,
@@ -839,13 +839,13 @@ impl Play {
             (None, _) => match visit::nearest(&mut r, centre, 60.0, day, hour) {
                 Some(n) => n,
                 None => {
-                    println!("play: nobody out of doors within 60 m");
-                    return Some(true);
+                    self.say(w.clock.seconds, "play: nobody out of doors within 60 m");
+                    return Some(false);
                 }
             },
         };
         if self.resident.is_none() {
-            println!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour));
+            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour)));
         }
         self.resident = Some(number);
         let lives = &r.lives;
@@ -853,14 +853,14 @@ impl Play {
         let at = here.at();
         if let Where::Inside { place, .. } = here {
             let door = lives.place(place).door;
-            println!("play: #{number} went in at {} x {:.1} z {:.1}", lives.place(place).name, door.x, door.y);
+            self.say(w.clock.seconds, format!("play: #{number} went in at {} x {:.1} z {:.1}", lives.place(place).name, door.x, door.y));
             self.resident = None;
             return Some(true);
         }
         if t >= arg && verb != "find" {
-            println!("play: time is up with #{number} at x {:.1} z {:.1}", at.x, at.y);
+            self.say(w.clock.seconds, format!("play: time is up with #{number} at x {:.1} z {:.1}", at.x, at.y));
             self.resident = None;
-            return Some(true);
+            return Some(false);
         }
         let heading = match here {
             Where::Walking { to, .. } => (lives.place(to).door - at).normalize_or_zero(),
@@ -870,7 +870,7 @@ impl Play {
         if verb == "find" {
             let arrived = self.walk(w, hands, at, false, 6.0);
             if arrived {
-                println!("play: #{number} is at x {:.1} z {:.1}", at.x, at.y);
+                self.say(w.clock.seconds, format!("play: #{number} is at x {:.1} z {:.1}", at.x, at.y));
                 self.resident = None;
                 return Some(true);
             }
@@ -884,14 +884,14 @@ impl Play {
     fn resident_stand(&mut self, w: &World, hands: &mut Hands, shared: &Mutex<Residents>, verb: &str, metres: f32, t: f32) -> Option<bool> {
         let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
         let Some((centre, day, hour)) = r.last else {
-            println!("play: the street has not asked yet");
-            return Some(true);
+            self.say(w.clock.seconds, "play: the street has not asked yet");
+            return Some(false);
         };
         let number = match self.resident {
             Some(n) => n,
             None if verb == "door" => {
-                println!("play: no resident to wait for");
-                return Some(true);
+                self.say(w.clock.seconds, "play: no resident to wait for");
+                return Some(false);
             }
             None => {
                 let want = |here: &Where, lives: &oc_lives::Lives| match (verb, here) {
@@ -902,29 +902,30 @@ impl Play {
                 match visit::nearest_where(&mut r, centre, visit::RING, day, hour, want) {
                     Some(n) => n,
                     None if t >= 120.0 => {
-                        println!("play: nobody for `resident {verb}` within the ring in two minutes");
-                        return Some(true);
+                        self.say(w.clock.seconds, format!("play: nobody for `resident {verb}` within the ring in two minutes"));
+                        return Some(false);
                     }
                     None => return None,
                 }
             }
         };
         if self.resident != Some(number) {
-            println!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour));
+            self.say(w.clock.seconds, format!("play: {verb} #{number}: {}", visit::describe(&r.lives, number, day, hour)));
         }
         self.resident = Some(number);
         let lives = &r.lives;
         let here = where_is(lives, &lives.resident(number), day, hour);
         let at = here.at();
         if let Where::Inside { place, .. } = here {
-            println!(
+            self.say(w.clock.seconds, format!(
                 "play: #{number} went in at {} x {:.1} z {:.1}",
                 lives.place(place).name,
                 lives.place(place).door.x,
                 lives.place(place).door.y
-            );
+            ));
             self.resident = None;
-            return Some(true);
+            // Going in is what `home` waits for; for `out` and `door` it means the resident was never seen coming out.
+            return Some(verb == "home");
         }
         let goes = match here {
             Where::Walking { to, .. } => to,
@@ -936,12 +937,13 @@ impl Play {
         match verb {
             "door" => {
                 if dist < 1.2 || t >= metres {
-                    println!(
+                    self.say(w.clock.seconds, format!(
                         "play: #{number} at {:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}",
                         dist, door.x, door.y, at.x, at.y
-                    );
+                    ));
                     self.resident = None;
-                    return Some(true);
+                    // On the threshold is the wanted case; time up with the resident still out is a failure.
+                    return Some(dist < 1.2);
                 }
                 None
             }
@@ -949,16 +951,16 @@ impl Play {
                 let stand = door + (at - door).normalize_or_zero() * metres;
                 let arrived = self.walk(w, hands, stand, false, 1.0);
                 if arrived && dist <= metres + 0.5 {
-                    println!(
+                    self.say(w.clock.seconds, format!(
                         "play: #{number} walking, {dist:.1} m from the door x {:.1} z {:.1}, at x {:.1} z {:.1}",
                         door.x, door.y, at.x, at.y
-                    );
+                    ));
                     return Some(true);
                 }
                 if t >= 150.0 {
-                    println!("play: time is up for `resident home` with #{number} at {dist:.1} m");
+                    self.say(w.clock.seconds, format!("play: time is up for `resident home` with #{number} at {dist:.1} m"));
                     self.resident = None;
-                    return Some(true);
+                    return Some(false);
                 }
                 None
             }
@@ -967,13 +969,13 @@ impl Play {
                 let stand = door + if to_me == Vec2::ZERO { Vec2::X } else { to_me } * metres;
                 let arrived = self.walk(w, hands, stand, false, 1.0);
                 if arrived && dist <= 2.0 {
-                    println!("play: #{number} at their door, {dist:.1} m off x {:.1} z {:.1}", door.x, door.y);
+                    self.say(w.clock.seconds, format!("play: #{number} at their door, {dist:.1} m off x {:.1} z {:.1}", door.x, door.y));
                     return Some(true);
                 }
                 if t >= 60.0 {
-                    println!("play: time is up for `resident out` with #{number} at {dist:.1} m");
+                    self.say(w.clock.seconds, format!("play: time is up for `resident out` with #{number} at {dist:.1} m"));
                     self.resident = None;
-                    return Some(true);
+                    return Some(false);
                 }
                 None
             }
