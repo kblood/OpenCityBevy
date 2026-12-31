@@ -1830,6 +1830,13 @@ fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .map_or(0.0, |(_, yaw)| yaw);
+    // A place called `stairs` is set to face along the plot's own +v, which is the way the stairs climb.
+    let yaw = if name.starts_with("stairs") {
+        let d = plot.at(place.u, place.v + 1.0) - plot.at(place.u, place.v);
+        d.x.atan2(d.y)
+    } else {
+        yaw
+    };
     Ok((Vec3::new(at.x, floor + 0.5, at.y), yaw))
 }
 

@@ -508,6 +508,9 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
     let rw = [hall + WALL, hw - WALL];
     places.push(Place { name: "front door".into(), u: 0.0, v: vf - 0.6, storey: 0 });
     places.push(Place { name: "hall".into(), u: 0.0, v: iv0 + 2.5, storey: 0 });
+    // The foot of the first flight, just inside the back room: the stairs climb from here in the direction of the room.
+    let foot = stair_footprint(iu0, iu1, b0, 0);
+    places.push(Place { name: "stairs foot 0".into(), u: (foot[0] + foot[1]) / 2.0, v: b0 + 0.4, storey: 0 });
     // The rooms in the world, for the light and the sound: the hall, the two front rooms and the back room, on each storey.
     let usage = build.fitting.unwrap_or(if build.store { Use::Shop } else { Use::Home });
     let rooms = [

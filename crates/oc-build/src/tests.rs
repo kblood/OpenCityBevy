@@ -310,8 +310,18 @@ fn every_room_of_every_shell_is_closed_on_every_side_and_up() {
     for p in PLOTS {
         for shell in Shell::ALL.into_iter().filter(|s| shell_fits(&p, *s)) {
             for floors in 0..=2u8 {
-                for roof in [Roof::Flat, Roof::Pitched] {
-                    let b = Build { floors, roof: Some(roof), fitting: Some(Use::Home), store: false, garages: 0, shell: Some(shell), ..Build::default() };
+                for (roof, fitting) in
+                    [(Roof::Flat, Use::Home), (Roof::Pitched, Use::Home), (Roof::Flat, Use::Shop), (Roof::Flat, Use::Club)]
+                {
+                    let b = Build {
+                        floors,
+                        roof: Some(roof),
+                        fitting: Some(fitting),
+                        store: fitting == Use::Shop,
+                        garages: 0,
+                        shell: Some(shell),
+                        ..Build::default()
+                    };
                     if !allowed(&p, &b) {
                         continue;
                     }
@@ -321,7 +331,8 @@ fn every_room_of_every_shell_is_closed_on_every_side_and_up() {
                         let eye = [pl.u, pl.storey as f32 * crate::shape::STOREY + 1.6, pl.v];
                         for d in &rays {
                             if !s.parts().any(|part| meets(eye, *d, part.min, part.max)) {
-                                faults.push(format!("{} {:?} {roof:?} floors {floors} {}: open to {d:?}", p.id, shell, pl.name));
+                                faults
+                                    .push(format!("{} {:?} {roof:?} {fitting:?} floors {floors} {}: open to {d:?}", p.id, shell, pl.name));
                             }
                         }
                     }

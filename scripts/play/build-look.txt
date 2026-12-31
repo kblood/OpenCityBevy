@@ -143,6 +143,10 @@ wait 2
 # The build must be what the picture is of: a second floor, a garage, the home's fittings upstairs. A missing one fails here.
 plot dining 1
 plot garage 1
+# The picture is of the front: stand at the gate first, the checks above were made inside.
+place 36 246 0
+turn 180 0.1
+wait 2
 shot 07-finished-front-by-day
 # Frame cost in front of the finished two-floor house, from the pavement at the gate.
 place 36 246 0
@@ -183,12 +187,9 @@ shot 13-the-right-room-ground
 plot back room 0
 wait 1
 shot 14-the-back-room-ground
-plot left room 1
+# Upstairs: walk to the foot of the first flight and climb it. The picture shows whether the player is on the first storey.
+plot stairs foot 0
 wait 1
-shot 15-the-left-room-upstairs
-plot right room 1
+hold w 7
 wait 1
-shot 16-the-right-room-upstairs
-plot back room 1
-wait 1
-shot 17-the-back-room-upstairs
+shot 15-the-stairs-climbed
