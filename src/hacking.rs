@@ -226,8 +226,6 @@ impl Plugin for HackingGlue {
                     nearby.run_if(resource_exists::<Rooms>).before(oc_hacking::plugin::serve),
                     // The hack's message is read in the frame it is written: `nearby` drops the installation once the phone is shut.
                     landed.after(oc_hacking::plugin::announce),
-
-
                     effects.after(landed),
                     lamps_out.after(effects),
                     blocks_out.after(lamps_out),
@@ -1078,7 +1076,6 @@ mod tests {
 
     #[test]
     fn a_hack_on_a_car_that_is_no_longer_there_does_nothing() {
-
         let mut app = glue();
         hack(&mut app, CARS + 40, Kind::ParkedCar, Act::Unlock);
         assert!(app.world().resource::<Seen>().panels.is_empty());

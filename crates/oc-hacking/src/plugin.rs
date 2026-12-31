@@ -872,7 +872,6 @@ pub fn announce(mut hacks: ResMut<Hacks>, mut hacked: MessageWriter<Hacked>) {
     }
 }
 
-
 fn apply(hacks: &mut Hacks, target: &Target, act: Act, wallet: &mut Wallet) {
     match act {
         Act::Loop => {
