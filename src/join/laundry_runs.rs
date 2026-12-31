@@ -24,6 +24,7 @@ use oc_laundry::{
     plugin::{Laundering, Outbound},
 };
 use oc_people::plugin::Pavement;
+use oc_police::{force, roads::Roads};
 use oc_traffic::{graph::Graph, plugin::Traffic};
 
 /// A run or a raid is acted out only while the player is nearer than this to its place.
@@ -45,9 +46,8 @@ const RAID_GIVE_UP: f64 = 600.0;
 const PARKED_FOR: f64 = 20.0;
 /// How often a request to get in or out is repeated.
 const ASK: f64 = 0.6;
-/// The police cars come from this far away on the road, over at least this much road.
-const COME_FROM: f32 = 200.0;
-const COME_LONG: f32 = 120.0;
+/// A raid's car that finds no spot out of sight takes the first one after this many seconds, whatever can see it.
+const RAID_SPOT_WAIT: f64 = 20.0;
 /// Two police cars come to a raid.
 const RAID_CARS: usize = 2;
 /// Who made these people and cars: the laundry, and nobody else may remove them.
@@ -192,23 +192,24 @@ impl Runs {
 
 // ---- starting them -----------------------------------------------------------------------------------------------------
 
-/// Where a police car may come from: points on the road about [`COME_FROM`] metres away, in different directions, and the road
-/// from each to the door.
-fn approaches(graph: &Graph, door: Vec2) -> Vec<(Vec2, Vec<Vec2>)> {
-    let mut out: Vec<(Vec2, Vec<Vec2>)> = vec![];
-    for k in 0..8 {
-        let a = k as f32 * std::f32::consts::TAU / 8.0;
-        let Some(spot) = lane_point(graph, door + Vec2::new(a.sin(), a.cos()) * COME_FROM) else { continue };
-        let Some(road) = line(graph, spot, door) else { continue };
-        let long: f32 = road.windows(2).map(|w| w[0].distance(w[1])).sum();
-        if long >= COME_LONG && out.iter().all(|(s, _)| s.distance(spot) > 30.0) {
-            out.push((spot, road));
-        }
-        if out.len() == RAID_CARS {
-            break;
-        }
-    }
-    out
+/// The police road net of the city, read as the police read it (graph.json), for the raid's cars.
+fn load_roads(folder: &std::path::Path) -> Option<Roads> {
+    Roads::parse(&std::fs::read_to_string(folder.join("graph.json")).ok()?).ok()
+}
+
+/// Where a raid's police car comes from: the police's own entry rule (a lane point out of the picture, near the door, see
+/// `force::entry`), and the road from there to the door. After [`RAID_SPOT_WAIT`] seconds without one out of sight, any spot will do.
+fn raid_spot(net: &Roads, graph: &Graph, door: Vec2, eye: Option<(Vec3, Vec3)>, since: f64, now: f64, seed: &mut u32) -> Option<(Vec2, Vec<Vec2>)> {
+    let mut chance = || {
+        *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (*seed >> 8) as f32 / 16_777_216.0
+    };
+    let hidden = |at: Vec2, _: f32| eye.is_none_or(|(e, f)| !force::in_picture(e, f, at, 90.0));
+    let found = force::entry(net, door, hidden, &mut chance)
+        .or_else(|| (now - since > RAID_SPOT_WAIT).then(|| force::entry(net, door, |_, _| true, &mut chance)).flatten());
+    let (spot, _) = found?;
+    let road = line(graph, spot, door)?;
+    Some((spot, road))
 }
 
 /// The courier's bag reaches the front: the rules deliver it there, and wash what they can.
@@ -308,12 +309,12 @@ fn start(
                     continue;
                 }
                 let door = door_of(&town.folder, shop.id, shop.counter);
-                let cars: Vec<Patrol> = approaches(&traffic.street.graph, door)
-                    .into_iter()
-                    .map(|(spot, road)| Patrol {
-                        spot,
-                        yaw: heading(road.get(1).map_or(Vec2::Y, |n| *n - spot)),
-                        line: road,
+                // The cars' places are chosen when they are made, out of sight (see `raid_spot`).
+                let cars: Vec<Patrol> = (0..RAID_CARS)
+                    .map(|_| Patrol {
+                        spot: door,
+                        yaw: 0.0,
+                        line: vec![],
                         leg: 1,
                         made: None,
                         part: CarPart::Coming,
@@ -323,18 +324,15 @@ fn start(
                         stuck: false,
                     })
                     .collect();
-                info!("raid {front}: {} car spots at the door {door:?}: {:?}", cars.len(), cars.iter().map(|p| p.spot).collect::<Vec<_>>());
-                if !cars.is_empty() {
-                    runs.raids.push(Raid {
-                        front,
-                        door,
-                        counter: shop.counter,
-                        stage: Stage::Arrive,
-                        cars,
-                        since: clock.seconds,
-                        wished: false,
-                    });
-                }
+                runs.raids.push(Raid {
+                    front,
+                    door,
+                    counter: shop.counter,
+                    stage: Stage::Arrive,
+                    cars,
+                    since: clock.seconds,
+                    wished: false,
+                });
             }
             Event::Raid { front, stage } => {
                 if let Some(raid) = runs.raids.iter_mut().find(|r| r.front == front) {
@@ -588,7 +586,7 @@ fn raid(
     mut commands: Commands,
     clock: Res<Clock>,
     view: Option<Res<View>>,
-    (town, pavement): (Res<Town>, Res<Pavement>),
+    (town, pavement, traffic, mut roads): (Res<Town>, Res<Pavement>, Res<Traffic>, Local<Option<Roads>>),
     mut runs: ResMut<Runs>,
     me: Query<&Body, With<Player>>,
     mut walkers: Query<(&Body, &mut Walk, Has<Seated>), With<Person>>,
@@ -606,6 +604,9 @@ fn raid(
     let me = me.single().ok().map(|b| flat(b.at));
     let eye = view.map(|v| (v.eye, v.forward));
     let ground = |p: Vec2| town.solids.ground(p, 1.0, 0.0);
+    if roads.is_none() {
+        *roads = load_roads(&town.folder);
+    }
     let mut gone_raids = vec![];
     let runs = &mut *runs;
     for (ri, raid) in runs.raids.iter_mut().enumerate() {
@@ -629,8 +630,27 @@ fn raid(
         }
         for p in raid.cars.iter_mut().filter(|p| !p.done) {
             let Some((car, crew)) = p.made else {
-                // Made when nobody sees where the cars come from.
-                if unseen(eye, p.spot) {
+                // A place is chosen when there is none, or the one there is comes into sight; a new try is made each second.
+                let seen = eye.is_some_and(|(e, f)| force::in_picture(e, f, p.spot, 90.0));
+                if p.line.is_empty() || seen {
+                    if now >= p.asked {
+                        let mut seed = *made_count ^ (now * 1000.0) as u32;
+                        match roads.as_ref().and_then(|net| raid_spot(net, &traffic.street.graph, raid.door, eye, raid.since, now, &mut seed)) {
+                            Some((spot, road)) => {
+                                p.spot = spot;
+                                p.yaw = heading(road.get(1).map_or(Vec2::Y, |n| *n - spot));
+                                p.line = road;
+                                p.leg = 1;
+                            }
+                            None => {
+                                p.line.clear();
+                                p.asked = now + 1.0;
+                                info!("raid {}: no spot for a police car yet, out of sight of the player", raid.front);
+                            }
+                        }
+                    }
+                }
+                if !p.line.is_empty() {
                     *made_count += 1;
                     let car = commands.spawn_empty().id();
                     let crew = [commands.spawn_empty().id(), commands.spawn_empty().id()];
