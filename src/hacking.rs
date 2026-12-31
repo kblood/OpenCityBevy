@@ -844,7 +844,7 @@ mod tests {
             .init_resource::<Hacks>()
             .init_resource::<Blackout>()
             .init_resource::<Seen>()
-            .add_systems(Update, (effects, lamps_out.after(effects), horn.after(effects), tally.after(effects)));
+            .add_systems(Update, (effects, lamps_out.after(effects), horn.after(effects), tally.after(horn)));
         app
     }
 

@@ -1900,6 +1900,7 @@ mod tests {
                         6 => BULBS + SEATED,
                         7 => 3 * ROOMS,
                         9 => SHADES * SHADE_ROWS,
+                        11 => 4,
                         _ => 0,
                     };
                     asked.contains("var<uniform>") && min_binding_size.map(|s| s.get()) == Some(rows as u64 * 16)
