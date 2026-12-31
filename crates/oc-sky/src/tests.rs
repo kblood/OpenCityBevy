@@ -1248,3 +1248,48 @@ fn the_block_has_everything_in_its_place() {
     assert!(light.block()[23].x < 0.3 * 9.0);
     assert!(facing(0.0).distance(Vec3::Z) < 1e-6);
 }
+
+/// The seasons' odds: over an even grid of rolls each kind comes up as often as its weight says, to within half a point.
+#[test]
+fn the_season_odds_come_up_as_the_table_says() {
+    use crate::{season::Season as Calendar, weather::{Kind, season_odds, season_pick}};
+    let n = 100_000;
+    for season in [Calendar::Spring, Calendar::Summer, Calendar::Autumn, Calendar::Winter] {
+        let table = season_odds(season);
+        let total: f32 = table.iter().map(|(_, w)| w).sum();
+        assert!((total - 1.0).abs() < 1e-4, "{season:?} adds up to {total}");
+        for (kind, weight) in table {
+            let got = (0..n).filter(|i| season_pick(season, true, (*i as f32 + 0.5) / n as f32) == *kind).count();
+            let share = got as f32 / n as f32;
+            assert!((share - weight).abs() < 0.005, "{season:?} {kind:?}: {share} against {weight}");
+        }
+    }
+    // Without the snow setting the snow odds go to the others in proportion, and no snow comes at all.
+    let winter = season_odds(Calendar::Winter);
+    let rest: f32 = winter.iter().filter(|(k, _)| *k != Kind::Snow).map(|(_, w)| w).sum();
+    for (kind, weight) in winter.iter().filter(|(k, _)| *k != Kind::Snow) {
+        let got = (0..n).filter(|i| season_pick(Calendar::Winter, false, (*i as f32 + 0.5) / n as f32) == *kind).count();
+        let share = got as f32 / n as f32;
+        assert!((share - weight / rest).abs() < 0.005, "without snow {kind:?}: {share}");
+    }
+    assert!((0..n).all(|i| season_pick(Calendar::Winter, false, (i as f32 + 0.5) / n as f32) != Kind::Snow));
+}
+
+/// The plan itself with the seasons on and the snow setting off: a winter's plan never snows, and it does change its weather.
+#[test]
+fn a_winter_without_the_snow_setting_never_snows() {
+    use crate::{season::Season as Calendar, weather::{Kind, Skies}};
+    for seed in 1..=4u64 {
+        let mut skies = Skies::new(seed);
+        skies.set_odds(Some(Calendar::Winter));
+        let mut seen = std::collections::HashSet::new();
+        let mut strikes = Vec::new();
+        for _ in 0..40_000 {
+            skies.advance(0.5, &mut strikes);
+            seen.insert(skies.kind());
+        }
+        assert!(!seen.contains(&Kind::Snow), "seed {seed} snowed: {seen:?}");
+        assert!(seen.len() > 1, "seed {seed} never changed: {seen:?}");
+    }
+}
+

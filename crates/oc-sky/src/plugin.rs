@@ -140,6 +140,7 @@ fn go_on(
     mut clock: ResMut<Clock>,
     mut weather: ResMut<Weather>,
     (season, told): (Option<Res<Season>>, Res<Told>),
+    seasons: Res<Seasons>,
     mut orders: MessageReader<SkyOrder>,
     mut lightning: MessageWriter<Lightning>,
     mut new: Local<Vec<Strike>>,
@@ -187,6 +188,8 @@ fn go_on(
     if let Some(season) = season {
         sky.skies.set_season(*season);
     }
+    // While the seasons are on, the turns of the weather pick from that season's odds (or the lock's).
+    sky.skies.set_odds(seasons.on.then(|| crate::season::season_now(clock.day, seasons.lock)));
     let dt = clock.dt;
     let Clock { day, hour, .. } = &mut *clock;
     look::tick(day, hour, dt);
