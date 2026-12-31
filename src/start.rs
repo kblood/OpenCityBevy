@@ -15,7 +15,12 @@ use bevy::{
 };
 use oc_economy::save::Store;
 use oc_hud::wants::{AtTitle, SettingsFile};
-use std::{path::Path, time::Duration};
+use oc_platform::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 
 fn count_errors(_: &mut App) -> Option<BoxedLayer> {
     Some(smoke::ErrorCounter.boxed())
@@ -64,6 +69,32 @@ pub fn add_bare(app: &mut App, assets: &Path, threads: usize) {
     ));
 }
 
+/// Where an automatic run keeps its saved games. No run before it can have had the folder, though Windows gives a process
+/// the number of one that has ended, and no other game in this process has it. It is taken away with the game.
+#[derive(Resource)]
+struct OwnFolder(PathBuf);
+
+impl OwnFolder {
+    fn new() -> Self {
+        static MADE: AtomicU32 = AtomicU32::new(0);
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let name = format!("opencity-bevy-{}-{since}-{}", oc_platform::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+        Self(oc_platform::env::temp_dir().join(name))
+    }
+}
+
+impl Drop for OwnFolder {
+    fn drop(&mut self) {
+        // A page in a browser is never left this way, and keeps nothing on a disk.
+        #[cfg(not(target_family = "wasm"))]
+        {
+            // Not while a save is on its way into it.
+            Store::new(&self.0).wait();
+            _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
 /// The game itself, after Bevy's plugins. An `automatic` run is silent, and nothing of the player's own is read or written.
 pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
     if bare {
@@ -74,7 +105,9 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
     order::fill_up(app);
     let mut saves = None;
     if automatic {
-        saves = Some(Store::new(oc_platform::env::temp_dir().join(format!("opencity-bevy-{}", oc_platform::process::id()))));
+        let own = OwnFolder::new();
+        saves = Some(Store::new(&own.0));
+        app.insert_resource(own);
         app.insert_resource(oc_sound::wants::Muted).insert_resource(SettingsFile(None)).insert_resource(FilmsOff(true));
     }
     app.insert_resource(oc_scenes::plugin::SceneFolder(assets.join("scenes")));
@@ -85,5 +118,32 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
     ));
     if !app.is_plugin_added::<AudioPlugin>() {
         app.init_asset::<AudioSource>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_automatic_run_has_a_folder_of_its_own_and_takes_only_that_one_away() {
+        let (first, second) = (OwnFolder::new(), OwnFolder::new());
+        let (one, two) = (first.0.clone(), second.0.clone());
+        assert_ne!(one, two, "two games in one process share their saves");
+        // Never the folder under the number of the process alone, which an earlier run can have left, nor the player's own.
+        let old = std::env::temp_dir().join(format!("opencity-bevy-{}", std::process::id()));
+        for own in [&one, &two] {
+            assert!(!own.exists() && *own != old && own.parent() == Some(std::env::temp_dir().as_path()), "{own:?}");
+            assert!(!Store::usual().path(0).starts_with(own), "{own:?} holds the player's saves");
+        }
+        for folder in [&one, &two] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("auto.json"), "a save").unwrap();
+        }
+        drop(first);
+        assert!(!one.exists(), "its own folder is left behind");
+        assert!(two.join("auto.json").exists(), "another game's folder went with it");
+        drop(second);
+        assert!(!two.exists());
     }
 }

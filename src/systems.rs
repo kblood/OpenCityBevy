@@ -2,6 +2,7 @@
 //! from [`Phase`](oc_contract::Phase), not from here.
 
 use crate::{join::JoinPlugin, timetable};
+use bevy::camera::primitives::{Aabb, Frustum};
 use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
@@ -33,6 +34,117 @@ fn season_beach(
     };
     if beach.0 != shore {
         beach.0 = shore;
+    }
+}
+
+/// Whether one string's box is in the picture. A box the frustum's planes all cut counts as in it. A box the eye stands inside always
+/// does, so then its corners and centre are asked instead: it is in the picture only when one of them is in the frustum.
+fn in_picture(frustum: &Frustum, bounds: &Aabb, eye: Vec3) -> bool {
+    if !frustum.intersects_obb_identity(bounds) {
+        return false;
+    }
+    let (low, high): (Vec3, Vec3) = (bounds.min().into(), bounds.max().into());
+    if !(eye.cmpge(low).all() && eye.cmple(high).all()) {
+        return true;
+    }
+    let centre = (low + high) / 2.0;
+    let corners = [
+        low,
+        high,
+        Vec3::new(low.x, low.y, high.z),
+        Vec3::new(low.x, high.y, low.z),
+        Vec3::new(high.x, low.y, low.z),
+        Vec3::new(high.x, high.y, low.z),
+        Vec3::new(low.x, high.y, high.z),
+        Vec3::new(high.x, low.y, high.z),
+    ];
+    corners.iter().chain(std::iter::once(&centre)).any(|&p| frustum.intersects_obb_identity(&Aabb::from_min_max(p, p)))
+}
+
+/// Whether a chunk is out of view: none of its strings is in the picture. Only asked when the chunk has to change.
+fn out_of_view(frustum: &Frustum, strings: &[Aabb], eye: Vec3) -> bool {
+    !strings.iter().any(|bounds| in_picture(frustum, bounds, eye))
+}
+
+/// The distance from a point to a box (0 inside it).
+fn distance_to(bounds: &Aabb, point: Vec3) -> f32 {
+    let (centre, half): (Vec3, Vec3) = (bounds.center.into(), bounds.half_extents.into());
+    ((point - centre).abs() - half).max(Vec3::ZERO).length()
+}
+
+/// What the plays read of the Christmas strings, every frame: the chunk with the string nearest the eye, how far that string is, and whether
+/// it is hung and lit.
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct ChristmasCount {
+    pub near_chunk: Option<Entity>,
+    pub near_distance: f32,
+    pub near_hung: bool,
+    pub near_lit: bool,
+}
+
+/// The Christmas strings, every frame. They go up and come down on the last winter days, but only where nobody can see them: a chunk in
+/// the picture keeps what it has, and a chunk is only looked at when it has to change. Everything goes straight to the calendar when nobody
+/// can see the town: on the first frame, when the camera jumps (a teleport, a bed, a load) and when the strings were just made.
+fn christmas_lights(
+    clock: Res<oc_contract::Clock>,
+    on: Res<oc_hud::settings::SeasonsOn>,
+    settings: Res<oc_hud::settings::Settings>,
+    eyes: Query<(&GlobalTransform, &Frustum), With<crate::stage::SceneCamera>>,
+    made: Query<(), Added<crate::join::shapes::Christmas>>,
+    mut count: ResMut<ChristmasCount>,
+    mut last: Local<Option<Vec3>>,
+    mut strung: Query<(Entity, &crate::join::shapes::Christmas, &mut Visibility), Without<crate::join::shapes::ChristmasLit>>,
+) {
+    let hung = oc_sky::season::christmas_hung(on.0, clock.day, settings.season);
+    let shown = if hung { Visibility::Visible } else { Visibility::Hidden };
+    // The view of the game: the scene camera, which draws the town into the picture the window shows.
+    let view = eyes.iter().next().map(|(at, frustum)| (at.translation(), frustum));
+    let jumped = match (view, *last) {
+        (Some((at, _)), Some(was)) => at.distance(was) > 40.0,
+        _ => true,
+    };
+    *last = view.map(|(at, _)| at);
+    let snap = jumped || !made.is_empty();
+    let mut near = (f32::MAX, None, false);
+    for (entity, christmas, mut visibility) in &mut strung {
+        if *visibility != shown {
+            let unseen = match view {
+                Some((at, frustum)) => out_of_view(frustum, &christmas.strings, at),
+                None => true,
+            };
+            if snap || unseen {
+                *visibility = shown;
+            }
+        }
+        if let Some((at, _)) = view {
+            let d = christmas.strings.iter().map(|bounds| distance_to(bounds, at)).fold(f32::MAX, f32::min);
+            if d < near.0 {
+                near = (d, Some(entity), *visibility == Visibility::Visible);
+            }
+        }
+    }
+    *count = ChristmasCount { near_chunk: near.1, near_distance: near.0, near_hung: near.2, near_lit: false };
+}
+
+/// The lit bulbs of the strings, every frame: lit from sunset to sunrise on the days their chunk is hung, and never without it.
+fn christmas_bulbs(
+    clock: Res<oc_contract::Clock>,
+    on: Res<oc_hud::settings::SeasonsOn>,
+    settings: Res<oc_hud::settings::Settings>,
+    chunks: Query<&Visibility, (With<crate::join::shapes::Christmas>, Without<crate::join::shapes::ChristmasLit>)>,
+    mut lit: Query<(&crate::join::shapes::ChristmasLit, &mut Visibility)>,
+    mut count: ResMut<ChristmasCount>,
+) {
+    let dark = oc_sky::season::christmas(on.0, clock.day, clock.hour, settings.season);
+    for (of, mut visibility) in &mut lit {
+        let up = chunks.get(of.0).is_ok_and(|v| *v == Visibility::Visible);
+        let want = if dark && up { Visibility::Visible } else { Visibility::Hidden };
+        if *visibility != want {
+            *visibility = want;
+        }
+        if count.near_chunk == Some(of.0) {
+            count.near_lit = want == Visibility::Visible;
+        }
     }
 }
 
@@ -79,7 +191,8 @@ impl Plugin for SystemsPlugin {
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
-            .add_systems(Update, (season_lock, season_swell, season_beach, picture_start));
+            .init_resource::<ChristmasCount>()
+            .add_systems(Update, (season_lock, season_swell, season_beach, (christmas_lights, christmas_bulbs).chain(), picture_start));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
             ($(,)?) => {};
@@ -184,5 +297,166 @@ mod tests {
         hacking(&mut app, true);
         assert!(app.world().get_resource::<Messages<oc_hacking::plugin::Open>>().is_some());
         assert!(app.world().get_resource::<oc_missions::plugin::HackingJobs>().is_some());
+    }
+}
+
+#[cfg(test)]
+mod christmas_tests {
+    use super::*;
+    use crate::join::shapes::{Christmas, ChristmasLit};
+    use crate::stage::SceneCamera;
+    use bevy::camera::{CameraProjection, PerspectiveProjection};
+
+    /// A chunk of strings, 16 m square and 2 m high, centred on `centre`.
+    fn chunk_at(centre: Vec3) -> Aabb {
+        Aabb::from_min_max(centre - Vec3::new(8.0, 1.0, 8.0), centre + Vec3::new(8.0, 1.0, 8.0))
+    }
+
+    /// A camera at `at` looking along `forward`, with this vertical field of view and aspect ratio, and its frustum.
+    fn eye(at: Vec3, forward: Vec3, fov_deg: f32, aspect: f32) -> (GlobalTransform, Frustum) {
+        let projection = PerspectiveProjection { fov: fov_deg.to_radians(), aspect_ratio: aspect, near: 0.1, far: 300.0, ..default() };
+        let transform = GlobalTransform::from(Transform::from_translation(at).looking_to(forward, Vec3::Y));
+        let frustum = projection.compute_frustum(&transform);
+        (transform, frustum)
+    }
+
+    /// The game's Christmas systems on a camera-less world, on `day` at `hour`, with the seasons on and the season set to automatic.
+    fn world(day: u32, hour: f32) -> App {
+        let mut app = App::new();
+        app.insert_resource(oc_contract::Clock { seconds: 0.0, dt: 0.0, day, hour });
+        app.insert_resource(oc_hud::settings::SeasonsOn(true));
+        app.insert_resource(oc_hud::settings::Settings { season: 0, ..Default::default() });
+        app.init_resource::<ChristmasCount>();
+        app.add_systems(Update, (christmas_lights, christmas_bulbs).chain());
+        app
+    }
+
+    /// A chunk of strings with its lit bulbs, both hidden. Returns the chunk's entity.
+    fn chunk(app: &mut App, centre: Vec3) -> Entity {
+        let entity = app.world_mut().spawn((Christmas { strings: vec![chunk_at(centre)] }, Visibility::Hidden)).id();
+        app.world_mut().spawn((ChristmasLit(entity), Visibility::Hidden));
+        entity
+    }
+
+    /// The scene camera, placed (or moved) at `at` looking along `forward`.
+    fn look(app: &mut App, at: Vec3, forward: Vec3, fov_deg: f32, aspect: f32) {
+        let (transform, frustum) = eye(at, forward, fov_deg, aspect);
+        let world = app.world_mut();
+        let camera = match world.query_filtered::<Entity, With<SceneCamera>>().iter(world).next() {
+            Some(camera) => camera,
+            None => world.spawn(SceneCamera).id(),
+        };
+        world.entity_mut(camera).insert((transform, frustum));
+    }
+
+    fn visible(app: &App, entity: Entity) -> bool {
+        *app.world().get::<Visibility>(entity).unwrap() == Visibility::Visible
+    }
+
+    fn lit_shown(app: &mut App) -> bool {
+        let world = app.world_mut();
+        let mut lit = world.query::<(&ChristmasLit, &Visibility)>();
+        lit.iter(world).all(|(_, v)| *v == Visibility::Visible)
+    }
+
+    fn set(app: &mut App, entity: Entity, shown: bool) {
+        *app.world_mut().get_mut::<Visibility>(entity).unwrap() = if shown { Visibility::Visible } else { Visibility::Hidden };
+    }
+
+    #[test]
+    fn lit_bulbs_show_only_with_their_chunk_and_in_the_dark() {
+        let mut app = world(26, 22.0);
+        let chunk_entity = chunk(&mut app, Vec3::new(0.0, 5.0, 40.0));
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::Z, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(visible(&app, chunk_entity) && lit_shown(&mut app), "the first frame puts the calendar's strings up, lit at night");
+        // Put the chunk down while the camera looks at it: its lit bulbs must go with it, even in the dark.
+        set(&mut app, chunk_entity, false);
+        app.update();
+        assert!(!lit_shown(&mut app), "lit bulbs never show without their chunk");
+        // Daylight: the bulbs go out, the chunk stays.
+        set(&mut app, chunk_entity, true);
+        app.world_mut().resource_mut::<oc_contract::Clock>().hour = 12.0;
+        app.update();
+        assert!(!lit_shown(&mut app) && visible(&app, chunk_entity));
+    }
+
+    #[test]
+    fn a_chunk_round_the_player_goes_up_when_they_look_away() {
+        let mut app = world(26, 12.0);
+        let chunk_entity = chunk(&mut app, Vec3::new(0.0, 5.0, 0.0));
+        // The player stands at the chunk's +X wall and looks out through it: the chunk is behind them, out of view.
+        look(&mut app, Vec3::new(7.9, 1.6, 0.0), Vec3::X, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(visible(&app, chunk_entity), "first frame: the calendar is followed");
+        set(&mut app, chunk_entity, false);
+        app.update();
+        assert!(visible(&app, chunk_entity), "a chunk the player stands in and looks away from goes up");
+        // Looking back at it inside the chunk: it is in view and stays down.
+        set(&mut app, chunk_entity, false);
+        look(&mut app, Vec3::new(7.9, 1.6, 0.0), Vec3::NEG_X, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(!visible(&app, chunk_entity), "a chunk in view keeps what it has");
+    }
+
+    #[test]
+    fn no_change_inside_the_frustum_and_a_change_outside_it() {
+        for fov in [60.0_f32, 71.0] {
+            for aspect in [16.0_f32 / 9.0, 21.0 / 9.0] {
+                let half = ((fov / 2.0).to_radians().tan() * aspect).atan().to_degrees();
+                // Inside the picture, near the edge: a chunk 40 m away, at 0.8 of the half angle, must not be moved.
+                let mut app = world(26, 12.0);
+                let entity =
+                    chunk(&mut app, Vec3::new((0.8 * half).to_radians().sin() * 40.0, 5.0, (0.8 * half).to_radians().cos() * 40.0));
+                look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::Z, fov, aspect);
+                app.update();
+                set(&mut app, entity, false);
+                app.update();
+                assert!(!visible(&app, entity), "fov {fov} aspect {aspect}: a chunk in the picture is not moved");
+                // Well outside the edge: the same distance, 25 degrees past the half angle, goes up.
+                let mut app = world(26, 12.0);
+                let angle = (half + 25.0).to_radians();
+                let entity = chunk(&mut app, Vec3::new(angle.sin() * 40.0, 5.0, angle.cos() * 40.0));
+                look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::Z, fov, aspect);
+                app.update();
+                set(&mut app, entity, false);
+                app.update();
+                assert!(visible(&app, entity), "fov {fov} aspect {aspect}: a chunk out of the picture goes up");
+            }
+        }
+    }
+
+    #[test]
+    fn a_string_in_the_middle_of_its_box_goes_up_when_the_player_looks_across_it() {
+        // A thin string box, four metres long along X, with the eye in its middle: looking along it, the picture shows it; looking
+        // across it, its corners are all out of the picture, and the chunk goes up.
+        let string = Aabb::from_min_max(Vec3::new(-4.0, 1.5, -0.5), Vec3::new(4.0, 1.7, 0.5));
+        let mut app = world(26, 12.0);
+        let entity = app.world_mut().spawn((Christmas { strings: vec![string] }, Visibility::Hidden)).id();
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::X, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(visible(&app, entity), "first frame: the calendar is followed");
+        set(&mut app, entity, false);
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::X, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(!visible(&app, entity), "looking along the string in the middle: it is in view and stays down");
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::Z, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(visible(&app, entity), "looking across the string in the middle: it goes up");
+    }
+
+    #[test]
+    fn everything_goes_straight_to_the_calendar_on_the_first_frame() {
+        // A load on day 26 with the camera facing away from the street: the strings are up at once.
+        let mut app = world(26, 12.0);
+        let entity = chunk(&mut app, Vec3::new(0.0, 5.0, 40.0));
+        look(&mut app, Vec3::new(0.0, 1.6, 0.0), Vec3::NEG_Z, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(visible(&app, entity));
+        // Off the calendar days they come down as soon as the camera jumps, even though the street is in view.
+        app.world_mut().resource_mut::<oc_contract::Clock>().day = 10;
+        look(&mut app, Vec3::new(0.0, 1.6, -100.0), Vec3::Z, 60.0, 16.0 / 9.0);
+        app.update();
+        assert!(!visible(&app, entity), "after a jump, the strings follow the calendar");
     }
 }

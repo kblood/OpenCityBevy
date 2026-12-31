@@ -368,10 +368,13 @@ pub struct WalkerCount {
     pub alive: usize,
     pub near: usize,
     pub nearest: f32,
+    /// The walker nearest the eye in any direction, and how far off.
+    pub closest: Option<Vec3>,
+    pub closest_d: f32,
 }
 impl Default for WalkerCount {
     fn default() -> WalkerCount {
-        WalkerCount { alive: 0, near: 0, nearest: f32::INFINITY }
+        WalkerCount { alive: 0, near: 0, nearest: f32::INFINITY, closest: None, closest_d: f32::INFINITY }
     }
 }
 
@@ -392,6 +395,9 @@ fn count_walkers(places: Res<Places>, view: Res<View>, guests: Query<(&Guest, &B
             }
             if d > 0.0 && to.dot(forward) > 0.5 * d {
                 now.nearest = now.nearest.min(d);
+            }
+            if d < now.closest_d {
+                (now.closest_d, now.closest) = (d, Some(body.at));
             }
         }
     }

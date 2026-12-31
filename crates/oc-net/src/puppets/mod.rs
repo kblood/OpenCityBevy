@@ -14,11 +14,14 @@ mod vehicles;
 pub use motion::{Play, Pose, Shift, Skew, Track};
 
 use crate::{
-    mirrors::Known,
+    mirrors::{Known, heir},
     protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
     seam::{self, Friends, Numbered, Side},
 };
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::{
+    ecs::{entity::EntityHashMap, system::SystemParam},
+    prelude::*,
+};
 use oc_contract::*;
 use std::collections::HashMap;
 
@@ -192,6 +195,7 @@ fn retire(
     mut puppets: Query<(Entity, &Puppet, &mut Follow, Option<&Owner>, Option<&Vehicle>, Option<&Person>)>,
     players: Query<(), With<Player>>,
     (friends, view, bodies): (Res<Friends>, Option<Res<View>>, Query<&Body>),
+    (mine, seats, cars): (Query<&Body, With<Player>>, Query<&Seated>, Query<&Vehicle>),
     mut release: MessageWriter<Release>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -216,9 +220,32 @@ fn retire(
                 known.forget(entity);
             }
         } else if !playing || now - *follow.gone.get_or_insert(now) >= GONE {
-            // The cars and people a friend who has left kept stay as long as they are looked at; the friend does not.
+            // What a friend who has gone kept, or all of the host's when the game with friends is over: this machine takes over
+            // what is near it, as far as it would have been told of it, if nobody else who stays is nearer. The friend goes.
             let left = playing && !friends.0.iter().any(|f| f.number == follow.keeper);
             let friend = person.is_some_and(|p| p.role == Role::Player);
+            let reach = if vehicle.is_some() { 350.0 } else { 160.0 };
+            let here = mine.single().ok().zip(bodies.get(entity).ok()).map(|(me, b)| (me.at.distance(b.at), b.at));
+            let nearest = |(d, at): (f32, Vec3)| {
+                let others = friends.0.iter().filter(|f| Some(f.number) != self::me(*side));
+                !playing || others.into_iter().all(|f| f.at.distance(at) >= d)
+            };
+            if (left || !playing) && !friend && here.is_some_and(|h| h.0 < reach && nearest(h)) {
+                let seated = seats.get(entity).ok().filter(|_| person.is_some());
+                let car = seated.map_or(vehicle, |s| cars.get(s.car).ok());
+                let driven = car.filter(|v| v.seats[0].is_some()).map(|v| v.keeper);
+                commands.entity(entity).try_remove::<(Puppet, Follow, FriendName)>();
+                commands.entity(entity).try_insert(Owner("core"));
+                if seated.is_none() {
+                    commands.entity(entity).try_insert(Motion::Free);
+                }
+                release.write(Release { entity, to: heir(person.map(|p| p.role), seated.map(|s| s.seat), driven) });
+                if !playing {
+                    commands.entity(entity).try_remove::<Numbered>();
+                    known.forget(entity);
+                }
+                continue;
+            }
             if left && !friend && view.is_some() && bodies.get(entity).is_ok_and(|b| !unseen(b.at, view.as_deref())) {
                 commands.entity(entity).try_remove::<FriendName>();
                 continue;
@@ -233,6 +260,24 @@ fn retire(
                 let (what, keeper, far) = (what.unwrap_or_default(), follow.keeper, body.at.distance(view.eye));
                 info!("coop: {what} of player {keeper} taken away in sight, {far:.0} m off, at {:.0}: {why}", body.at);
             }
+            commands.entity(entity).try_despawn();
+            known.forget(entity);
+        }
+    }
+}
+
+/// So long a thing that was given away is kept without its new keeper's mirror.
+const UNHEARD: f64 = 3.0;
+
+type Given<'w, 's> = Query<'w, 's, (Entity, &'static Owner), (With<Numbered>, Without<Puppet>)>;
+
+/// What was given away, and whose new keeper says nothing of it to this machine, is too far off for this player to be told of:
+/// it goes. Left alone it would stand frozen in the street for ever.
+fn forsaken(mut commands: Commands, time: Res<Time<Real>>, mut known: ResMut<Known>, given: Given, mut since: Local<EntityHashMap<f64>>) {
+    let now = time.elapsed_secs_f64();
+    since.retain(|e, _| given.get(*e).is_ok_and(|g| g.1.0 == NET));
+    for (entity, owner) in &given {
+        if owner.0 == NET && now - *since.entry(entity).or_insert(now) >= UNHEARD {
             commands.entity(entity).try_despawn();
             known.forget(entity);
         }
@@ -300,7 +345,7 @@ impl Plugin for PuppetsPlugin {
         app.add_message::<GetIn>().add_message::<GetOut>().add_message::<Teleport>();
         // With `Side::Alone` and no puppet left, nothing of this runs.
         let playing = |side: Res<Side>, puppets: Query<(), With<Follow>>| *side != Side::Alone || !puppets.is_empty();
-        app.add_systems(Update, ((disown, arrive, retire).chain().after(Phase::Input).before(Phase::Think),).run_if(playing));
+        app.add_systems(Update, ((disown, arrive, retire, forsaken).chain().after(Phase::Input).before(Phase::Think),).run_if(playing));
         app.add_systems(Update, (vehicles::dress, people::dress, people::act).chain().in_set(Phase::Think).run_if(playing));
         app.add_systems(Update, (people::overhear, guide).chain().in_set(Phase::Move).run_if(playing));
     }
