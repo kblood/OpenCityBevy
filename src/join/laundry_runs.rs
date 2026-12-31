@@ -861,7 +861,7 @@ fn raid(
     mut made: MessageWriter<MakeCar>,
     mut alarm: MessageWriter<Alarm>,
     mut made_count: Local<u32>,
-    (wallet, player, wanted, dead): (Res<Wallet>, Query<Entity, With<Player>>, Res<Wanted>, Query<(), With<Dead>>),
+    (mut wallet, player, wanted, dead): (ResMut<Wallet>, Query<Entity, With<Player>>, Res<Wanted>, Query<(), With<Dead>>),
     (mut wishes, mut ends): (MessageWriter<ArrestWish>, MessageWriter<ArrestEnd>),
 ) {
     let now = clock.seconds;
@@ -911,6 +911,11 @@ fn raid(
                     ends.write(ArrestEnd { officer });
                 }
             }
+            // The player was arrested, the wish has landed and the stars are off again: the police take the dirty money they carry.
+            if wanted.stars == 0 && now - raid.wished_at > WISH_LANDS && wallet.dirty > 0 {
+                info!("raid {}: the police take ${} in dirty money from the player", raid.front, wallet.dirty);
+                wallet.dirty = 0;
+            }
             info!("raid {}: the arrest is over; the wished officers go back to their car", raid.front);
         }
         // The cars standing near the door: a walk to the door or the counter goes round them. A moving car is not in the way.
@@ -931,10 +936,12 @@ fn raid(
                 .filter(|(j, q)| *j != pi && !q.done && !q.line.is_empty())
                 .filter_map(|(_, q)| q.line.last().copied())
                 .collect();
-            // A car already standing by the front (a police car of the town, too) takes its place: the stop is the next free one.
+            // A police car already standing by the front takes its place: the stop is the next free one.
             taken.extend(
                 cars.iter()
-                    .filter(|(b, _, _)| b.velocity.length() < 0.5 && flat(b.at).distance(raid.door) < STAND_REACH)
+                    .filter(|(b, _, v)| {
+                        v.keeper == Keeper::Police && b.velocity.length() < 0.5 && flat(b.at).distance(raid.door) < STAND_REACH
+                    })
                     .map(|(b, _, _)| flat(b.at)),
             );
             let p = &mut raid.cars[pi];
