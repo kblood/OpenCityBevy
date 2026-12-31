@@ -629,6 +629,8 @@ pub enum Role {
     Medic,
     Firefighter,
     Shopkeeper,
+    /// Builds on a plot: hard hat and hi-vis vest.
+    Builder,
     /// Belongs to a mission; crowd and police leave it alone.
     Story,
 }

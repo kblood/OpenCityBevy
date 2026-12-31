@@ -20,11 +20,11 @@ pub const MAX_GARAGES: u8 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Shell {
-    /// 8 × 10 m.
+    /// 8 by 10 m.
     S,
-    /// 12 × 14 m.
+    /// 12 by 14 m.
     M,
-    /// 16 × 20 m.
+    /// 16 by 20 m.
     L,
 }
 
