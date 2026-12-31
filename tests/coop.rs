@@ -362,9 +362,9 @@ fn meet(assets: &Path) -> [City; 2] {
     // As from the command line: the host's game still shows its title page.
     g[0].app.world_mut().resource_mut::<AtTitle>().0 = true;
     run(&mut g, 0.5);
-    g[0].app.insert_resource(NetAsk { host: Some(47800), name: Some("Ann".into()), join: None });
+    g[0].app.insert_resource(NetAsk { host: Some(47800), name: Some("Ann".into()), join: None, local: true });
     run(&mut g, 0.2);
-    g[1].app.insert_resource(NetAsk { join: Some("memory".into()), name: Some("Ben".into()), host: None });
+    g[1].app.insert_resource(NetAsk { join: Some("memory".into()), name: Some("Ben".into()), host: None, local: true });
     until(&mut g, "Ben gets in", |g| g[1].side() == Side::Guest(1) && g[0].app.world().resource::<Friends>().0.len() == 2);
     until(&mut g, "Ben is put beside Ann", |g| g[1].here().distance(g[0].here()) < 8.0);
     run(&mut g, 3.0);

@@ -1,5 +1,6 @@
 # Two games, the host's half of the check that damage and open doors are the same on both; see coop-lan-dents-guest.txt.
 # `marked` writes to the log what this machine has of the nearest car. The two logs must agree.
+# Start it with --lan: without, a script's game is not reached from another machine.
 title off
 guard
 tap backspace

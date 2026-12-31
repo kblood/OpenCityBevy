@@ -46,6 +46,8 @@ pub struct NetAsk {
     /// Join this address.
     pub join: Option<String>,
     pub name: Option<String>,
+    /// An opened game is reached from this machine only: a script's, unless it asks for the network with `--lan`.
+    pub local: bool,
 }
 
 pub struct NetPlugin;
@@ -60,6 +62,7 @@ impl Plugin for NetPlugin {
         #[cfg(not(target_arch = "wasm32"))]
         {
             app.world_mut().resource_mut::<oc_net::wire::WireSettings>().game = env!("CARGO_PKG_VERSION").into();
+            app.add_systems(PreUpdate, reach);
         }
         app.add_systems(Update, baggage::holds.run_if(not(seam::alone)).before(MirrorsSystems).after(oc_contract::Phase::Show));
         app.add_systems(Update, twins::one_of_two.run_if(not(seam::alone)).after(oc_contract::Phase::Show).before(MirrorsSystems));
@@ -68,11 +71,22 @@ impl Plugin for NetPlugin {
         app.add_systems(PreUpdate, (turf.run_if(not(seam::alone)), no_turf.run_if(seam::alone).run_if(resource_exists::<Turf>)));
         app.add_systems(
             Update,
-            (asked, orders, news, show, rules, guest, posts.run_if(not(seam::alone)), welcome.run_if(not(seam::alone)))
+            (asked, orders, news, show, rules, guest, welcome.run_if(not(seam::alone)))
                 .chain()
                 // What leaves must be seen by the mirrors in the same frame, or what they hand over is never sent.
                 .before(MirrorsSystems),
         );
+        // After the game has made its people of this frame, and before the mirrors look: one seen unmarked is sent, and stands
+        // twice on the other machine until the mark takes it away again.
+        app.add_systems(Update, posts.run_if(not(seam::alone)).after(oc_contract::Phase::Show).before(MirrorsSystems));
+    }
+}
+
+/// How far an opened game is reached, as the command line asked.
+#[cfg(not(target_arch = "wasm32"))]
+fn reach(ask: Res<NetAsk>, mut wire: ResMut<oc_net::wire::WireSettings>) {
+    if wire.local != ask.local {
+        wire.local = ask.local;
     }
 }
 
@@ -248,6 +262,7 @@ fn show(
     scores: Res<Scoreboard>,
     stars: Res<TheirStars>,
     mut party: ResMut<Party>,
+    ask: Res<NetAsk>,
 ) {
     let state = match *side {
         Side::Host => PartyState::Open,
@@ -270,7 +285,7 @@ fn show(
         friends.0.iter().map(player).collect()
     };
     let addresses = match state {
-        PartyState::Open if party.state != PartyState::Open => local_addresses(),
+        PartyState::Open if party.state != PartyState::Open && !ask.local => local_addresses(),
         PartyState::Open => party.addresses.clone(),
         _ => Vec::new(),
     };

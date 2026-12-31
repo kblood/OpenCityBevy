@@ -169,7 +169,7 @@ impl Session {
 
     pub fn open(world: &mut World, port: u16, name: &str) -> Option<Session> {
         let settings = world.resource::<WireSettings>().clone();
-        match Net::host(port, settings.conditioner, settings.memory) {
+        match Net::host(port, settings.local, settings.conditioner, settings.memory) {
             Ok(net) => {
                 let part = Part::Host { peers: Vec::new() };
                 let session = Session::new(world, Some(net), part, name);

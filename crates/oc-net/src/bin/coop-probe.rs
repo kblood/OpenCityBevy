@@ -2,7 +2,7 @@
 //! `coop-probe host|join <address> [--seconds n] [--keep n] [--delay ms] [--loss percent]`
 //!
 //! Each keeps `n` mirrors, people who walk and cars that drive in a small square, all seen by everybody. `host` takes the address
-//! as `[...]:port` and opens the port; `--delay` and `--loss` spoil what comes in, so give them to both for a bad line both ways.
+//! as `[...]:port` and opens the port, on this machine only unless `--lan` is given; `--delay` and `--loss` spoil what comes in, so give them to both for a bad line both ways.
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::prelude::*;
@@ -13,7 +13,7 @@ use oc_net::wire::{Conditioner, DEFAULT_PORT, WirePlugin, WireSettings, WireStat
 use std::process::ExitCode;
 use std::time::Duration;
 
-const USAGE: &str = "coop-probe host|join <address> [--seconds n] [--keep n] [--delay ms] [--loss percent]";
+const USAGE: &str = "coop-probe host|join <address> [--seconds n] [--keep n] [--delay ms] [--loss percent] [--lan]";
 
 #[derive(Resource, Clone)]
 struct Options {
@@ -22,6 +22,8 @@ struct Options {
     seconds: f64,
     keep: u32,
     conditioner: Option<Conditioner>,
+    /// The host is reached from other machines too.
+    lan: bool,
 }
 
 fn options() -> Option<Options> {
@@ -31,9 +33,13 @@ fn options() -> Option<Options> {
         "join" => false,
         _ => return None,
     };
-    let mut o = Options { host, address: args.next()?, seconds: 20.0, keep: 20, conditioner: None };
+    let mut o = Options { host, address: args.next()?, seconds: 20.0, keep: 20, conditioner: None, lan: false };
     let (mut delay, mut loss) = (0u64, 0.0f32);
     while let Some(flag) = args.next() {
+        if flag == "--lan" {
+            o.lan = true;
+            continue;
+        }
         let value = args.next()?;
         match flag.as_str() {
             "--seconds" => o.seconds = value.parse().ok()?,
@@ -77,7 +83,7 @@ fn main() -> ExitCode {
         bevy::log::LogPlugin { level: bevy::log::Level::WARN, ..default() },
         WirePlugin,
     ))
-    .insert_resource(WireSettings { conditioner: options.conditioner, ..default() })
+    .insert_resource(WireSettings { conditioner: options.conditioner, local: !options.lan, ..default() })
     .insert_resource(options)
     .init_resource::<Seen>()
     .add_systems(Startup, start)
