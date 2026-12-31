@@ -1588,7 +1588,11 @@ fn the_council_letter_places_are_on_the_pavement_and_the_kerb() {
     let stop = json["goals"].as_array().unwrap().iter().find(|g| g["goal"] == "go" && g["car"] == "bench").map(|g| xz(&g["to"])).unwrap();
     // Off every lane's centre: the carriageway is within 3.5 m of it, and the talk's radius is 4 m.
     let lane_off = |p: Vec2| {
-        map.lanes.iter().filter(|l| !l.turn).flat_map(|l| l.line.windows(2).map(|s| segment_off(p, s[0], s[1]))).fold(f32::INFINITY, f32::min)
+        map.lanes
+            .iter()
+            .filter(|l| !l.turn)
+            .flat_map(|l| l.line.windows(2).map(|s| segment_off(p, s[0], s[1])))
+            .fold(f32::INFINITY, f32::min)
     };
     let person_ok = |p: Vec2| {
         let pavement = map.pavement(p).map_or(f32::INFINITY, |(at, _, _)| at.distance(p));
@@ -1628,7 +1632,7 @@ fn the_council_letter_places_are_on_the_pavement_and_the_kerb() {
         wrong.push(format!("the stop {stop:?} is not a place a van can stand"));
     }
     if !walk(dorrit) {
-        wrong.push(format!("no free walk from the stop to Dorrit"));
+        wrong.push("no free walk from the stop to Dorrit".to_string());
     }
     assert!(wrong.is_empty(), "{}", wrong.join("; "));
 }
