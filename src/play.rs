@@ -3540,7 +3540,13 @@ fn act(
             let (reach, model) = (number(2, 30.0), word(3));
             let near = |at: Vec3| at.distance(w.me.at) < reach;
             let many = if word(1) == "cars" {
-                let right = |c: &&Wagon| near(c.at) && (model.is_empty() || model == "any" || c.vehicle.model.starts_with(model));
+                // `still`: those that stand with nobody in them, so that only what is set moving moves.
+                let is = |c: &Wagon| match model {
+                    "" | "any" => true,
+                    "still" => c.velocity.length() < 0.1 && c.vehicle.seats.iter().all(Option::is_none),
+                    name => c.vehicle.model.starts_with(name),
+                };
+                let right = |c: &&Wagon| near(c.at) && is(c);
                 watched.take(w.cars.iter().filter(right).map(|c| (c.id, c.at)))
             } else {
                 let right = |p: &&Man| near(p.at) && p.role != Role::Player && p.id != me_id;
