@@ -3,7 +3,7 @@
 
 use crate::sculpt::rgb;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mask {
     /// A folded cloth over nose and mouth.
     Cloth,
@@ -13,7 +13,7 @@ pub enum Mask {
     Painted,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Frames {
     /// Thin rims with clear glass.
     Reading,
@@ -24,7 +24,7 @@ pub enum Frames {
     Wide,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Feet {
     #[default]
     Plain,
@@ -37,7 +37,7 @@ pub enum Feet {
 }
 
 /// A full beard is `Looks::beard`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Beard {
     Stubble,
     Moustache,
@@ -47,7 +47,7 @@ pub enum Beard {
 }
 
 /// Patterns round an arm, seen where the sleeve ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Tattoo {
     Bands,
     Waves,
@@ -72,7 +72,7 @@ impl Tattoo {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct More {
     pub mask: Option<(Mask, u32)>,
     pub frames: Option<(Frames, u32)>,

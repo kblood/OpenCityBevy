@@ -14,6 +14,29 @@ use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Instant;
 
+/// The host's sentence to a guest whose game is another one. Its first words stay, so that a guest can tell it apart.
+fn another_version(host: &str, yours: &str) -> String {
+    let host = if host.is_empty() { "another one" } else { host };
+    format!("Not the same version of OpenCity. The host has {host}; you have {yours}. Both must have the same.")
+}
+
+/// All that a host knows of another game is the protocol it speaks. Protocol 1 was spoken up to 0.5.86.
+fn older_or_newer(theirs: u32, ours: u32) -> &'static str {
+    match theirs {
+        1 => "0.5.86 or earlier",
+        t if t < ours => "an older one",
+        _ => "a newer one",
+    }
+}
+
+/// A host of 0.5.86 or earlier speaks of protocols; say it as the newer ones do.
+fn plainly(why: String, game: &str) -> String {
+    if game.is_empty() || !why.contains("theirs speaks protocol 1,") {
+        return why;
+    }
+    format!("Not the same version of OpenCity. The host has 0.5.86 or earlier; you have {game}. Both must have the same.")
+}
+
 const EVERY: f64 = 0.5;
 /// So long one attempt at reaching the host may take. Then a new one is made, with a new token: the host may have stood still.
 const ATTEMPT: f64 = 10.0;
@@ -217,7 +240,8 @@ impl Session {
     }
 
     fn receive_host(&mut self, world: &mut World) {
-        let (now, protocol) = (self.now(), world.resource::<WireSettings>().protocol);
+        let now = self.now();
+        let WireSettings { protocol, game, .. } = world.resource::<WireSettings>().clone();
         let Some(net) = &mut self.net else { return };
         net.pump();
         let Part::Host { peers } = &mut self.part else {
@@ -233,10 +257,7 @@ impl Session {
                 (Parcel::Hello { protocol: theirs, name }, None) => {
                     let free = (1..=MOST_GUESTS).find(|n| peers.iter().all(|p| p.number != *n));
                     let why = match free {
-                        _ if theirs != protocol => Some(format!(
-                            "The host runs a different version of the game (theirs speaks protocol {protocol}, yours {theirs}). \
-                             Update so that both are the same."
-                        )),
+                        _ if theirs != protocol => Some(another_version(&game, older_or_newer(theirs, protocol))),
                         None => Some(format!("The game is full: {} are playing already.", MOST_GUESTS + 1)),
                         Some(_) => None,
                     };
@@ -347,7 +368,7 @@ impl Session {
                         world.write_message(Came { number, name });
                     }
                 }
-                Parcel::Refuse { why } => return Err(Over(Some(why))),
+                Parcel::Refuse { why } => return Err(Over(Some(plainly(why, &settings.game)))),
                 Parcel::Bye => return Err(Over(Some("The host closed the game.".into()))),
                 Parcel::Came { number, name } => {
                     world.resource_mut::<Friends>().0.push(friend(number, &name, 0, Vec3::ZERO, 0.0));
@@ -554,5 +575,20 @@ fn apply(mirrors: &mut Mirrors, world: &mut World, parcel: Parcel, now: f64) {
         Parcel::Gone { from, id, .. } => mirrors.gone(world, from, id),
         Parcel::Places { from, bytes, .. } => mirrors.places(world, from, &bytes, now),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The very words of a host of 0.5.86, as a guest of today shows them.
+    #[test]
+    fn an_old_hosts_refusal_names_both_versions() {
+        let old = "The host runs a different version of the game (theirs speaks protocol 1, yours 2). \
+                   Update so that both are the same.";
+        let shown = plainly(old.into(), "0.5.87");
+        assert!(shown.contains("The host has 0.5.86 or earlier; you have 0.5.87."), "{shown}");
+        assert_eq!(plainly("The game is full.".into(), "0.5.87"), "The game is full.");
     }
 }

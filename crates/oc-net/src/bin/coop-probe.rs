@@ -155,6 +155,8 @@ fn keep(
                     holds: String::new(),
                     dead: false,
                     player: (i == 0).then_some(me),
+                    wears: None,
+                    diver: None,
                 });
             }
         }

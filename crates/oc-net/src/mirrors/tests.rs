@@ -573,3 +573,19 @@ fn two_hundred_people_and_a_hundred_and_fifty_cars_cost_little() {
     println!("mirrors: {cost:?} a frame (whole update {with:?}, without {without:?}), median of 300");
     assert!(cost < Duration::from_micros(300), "{cost:?}");
 }
+
+#[test]
+fn a_players_clothes_go_over_and_change_with_them() {
+    use oc_figures::looks::{Kind, Looks};
+    let mut net = Net::new(&[x(0.0), x(10.0)]);
+    let me = net.0[0].me;
+    let mut looks = Looks::new(Kind::Player, 0);
+    looks.cloth = 0x2233aa;
+    net.app(0).world_mut().entity_mut(me).insert(Wears(looks));
+    net.tick();
+    assert_eq!(part::<ShownPerson>(net.app(0), me).wears.as_deref(), Some(&looks));
+    looks.cloth = 0xaa3322;
+    net.app(0).world_mut().entity_mut(me).insert(Wears(looks));
+    net.tick();
+    assert_eq!(part::<ShownPerson>(net.app(0), me).wears.as_deref(), Some(&looks));
+}
