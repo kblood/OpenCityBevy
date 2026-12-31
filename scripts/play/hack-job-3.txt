@@ -27,6 +27,8 @@ solve
 reads 10 Done.
 shot 02-rang
 wait 20
+tap backspace
+wait 1
 police 20
 shot 03-police-come
 # The siren goes to the box; the player only stood at the counter, so no star comes for it.

@@ -124,7 +124,9 @@ Built and tested (behind `OPENCITY_EARLY=1` in a release build, or any debug bui
   logic, car stop logic, city payout): 51 unit tests with `--all-features`, no Bevy.
 - The `Hacking` phone app (feature `game`): gear purchase, the connection with the arrow puzzle, the camera watch mode (turn, next
   in reach, loop, wipe, stop), the saved gear kit (key `hacking`). Cooldowns keep running while the phone is away. After a
-  connection the list is drawn again; a cooldown that runs out while the list is open redraws it.
+  connection the phone is put away, so its effect can be seen. The menu is pages: the things in reach (nearest ten, fixed while the
+  page is open, a thing out of reach greyed under its name), one thing's acts on its own page, and the shop on its own page. A
+  cooldown that runs out while the list is open redraws it.
 - Camera picture: a render-to-texture view (`crates/oc-hacking/src/view.rs`), full size at 1080 lines or more and half size below,
   at the right edge so it does not cover the menu. Lens near plane 0.6 m, so the camera's own mount and status lamp are not drawn.
   Checked in pictures at 960x540 and 1920x1080 (`test-results/hack-cameras` and `hack-cameras-960`).
