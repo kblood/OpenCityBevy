@@ -223,6 +223,15 @@ fn retire(
                 commands.entity(entity).try_remove::<FriendName>();
                 continue;
             }
+            if let Some((p, body)) = person.zip(bodies.get(entity).ok())
+                && let Some(view) = view.as_deref()
+                && !unseen(body.at, Some(view))
+                && body.at.distance(view.eye) < 100.0
+            {
+                let why = if playing { "its keeper no longer sends it" } else { "no longer together" };
+                let (role, keeper, far) = (p.role, follow.keeper, body.at.distance(view.eye));
+                info!("coop: {role:?} of player {keeper} taken away in sight, {far:.0} m off, at {:.0}: {why}", body.at);
+            }
             commands.entity(entity).try_despawn();
             known.forget(entity);
         }
