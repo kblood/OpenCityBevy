@@ -105,7 +105,12 @@ pub struct Level {
     only_car: bool,
     cooling: f32,
     now: f64,
+    /// When an officer was paid: what was done before it is squared (see [`Level::square`]).
+    squared: Option<f64>,
 }
+
+/// For how long what was done before a bribe is squared.
+pub const SQUARED_FOR: f64 = 60.0;
 
 impl Level {
     pub fn heat(&self) -> f32 {
@@ -201,6 +206,7 @@ impl Level {
     pub fn commit(&mut self, offence: Offence, now: f64) -> u32 {
         if let Some(act) = self.acts.back_mut()
             && now - act.began < crate::crimes::ONE_ACT
+            && !self.past(act.began, now)
         {
             if !act.offences.contains(&offence) {
                 act.offences.push(offence);
@@ -342,6 +348,10 @@ impl Level {
             }
             let call = self.calls.remove(i);
             let Some(act) = self.acts.iter_mut().find(|a| a.id == call.act) else { continue };
+            // What was done before the officers were paid is squared: a call about it opens nothing.
+            if self.squared.is_some_and(|s| now < s + SQUARED_FOR && act.began < s) {
+                continue;
+            }
             self.heat = act.count(call.offence, self.heat).min(MAX_HEAT);
             learned.push(call.offence);
             if !self.identified() {
@@ -395,9 +405,24 @@ impl Level {
         }
     }
 
-    /// Everything is forgotten, also the calls on their way.
+    /// Everything is forgotten, also the calls on their way. A squaring stays.
     pub fn clear(&mut self) {
-        *self = Level { next_act: self.next_act, now: self.now, ..Level::default() };
+        *self = Level { next_act: self.next_act, now: self.now, squared: self.squared, ..Level::default() };
+    }
+
+    /// Squares what was done before `paid` (an officer was paid then): the stars and the calls about it go, and for [`SQUARED_FOR`]
+    /// seconds nobody raises a star for it. Whatever is done after `paid` counts at once. Asking again with the same time does nothing.
+    pub fn square(&mut self, paid: f64) {
+        if self.squared == Some(paid) {
+            return;
+        }
+        self.clear();
+        self.squared = Some(paid);
+    }
+
+    /// Whether an act that began at `began` is past and squared at `now`.
+    fn past(&self, began: f64, now: f64) -> bool {
+        self.squared.is_some_and(|s| now < s + SQUARED_FOR && began < s)
     }
 
     /// At least this many stars, for missions; the police start from `at`.
@@ -485,6 +510,27 @@ mod tests {
         // Seen, they are known.
         l.identify(&drives(1), now);
         assert!(l.fits(&at(0.0)));
+    }
+
+    #[test]
+    fn a_paid_officer_squares_what_was_done_before_and_not_what_comes_after() {
+        let mut l = Level::default();
+        let act = l.commit(Offence::Assault, 0.0);
+        l.call(7, act, Offence::Assault, Vec3::ZERO, 0.0, 1.0, false, &at(0.0));
+        // Paid at 0.5 s, before the call lands at 1 s: the call is squared.
+        l.square(0.5);
+        let now = run(&mut l, 0.5, 2.0, &at(0.0));
+        assert_eq!(l.stars(), 0, "the call about the past opens nothing");
+        // Another officer in sight calls about the same act: still nothing.
+        l.call(8, act, Offence::Assault, Vec3::ZERO, now, 1.0, false, &at(0.0));
+        let now = run(&mut l, now, 2.0, &at(0.0));
+        assert_eq!(l.stars(), 0, "nobody raises a star for what is already past");
+        // Hit somebody after the payment: a new act, and a star.
+        let new = l.commit(Offence::Assault, now);
+        assert_ne!(new, act, "a new crime is a new act");
+        l.call(9, new, Offence::Assault, Vec3::ZERO, now, 1.0, false, &at(0.0));
+        run(&mut l, now, 2.0, &at(0.0));
+        assert_eq!(l.stars(), 1, "a crime after the payment counts");
     }
 
     #[test]

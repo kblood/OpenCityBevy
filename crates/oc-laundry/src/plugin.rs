@@ -166,6 +166,7 @@ fn bribe_here(
             // A paid officer takes the money and the star with it: nobody is looking for the player for this.
             if b.outcome == crate::Outcome::Paid {
                 wanted.stars = 0;
+                wanted.squared_at = Some(clock.seconds);
             }
             wallet.take(b.clean);
             wallet.dirty = l.dirty;

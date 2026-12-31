@@ -241,6 +241,9 @@ pub struct Wanted {
     pub last_known: Option<Vec3>,
     /// 0 to 1 while they lose track; the stars go at 1.
     pub cooling: f32,
+    /// When an officer was paid off (a bribe taken). What was done before then is squared for a while: nobody raises a star for it
+    /// (see the police's `Level::square`). A crime after it counts at once.
+    pub squared_at: Option<f64>,
 }
 
 /// Written by the DualSense glue each frame: a DualSense is plugged in and takes the motors itself, so the other rumble stays quiet.
