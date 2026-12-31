@@ -549,7 +549,6 @@ struct Visitors {
 struct Follow {
     seed: u32,
     door: Vec2,
-    out: Vec2,
     since: f64,
     dists: Vec<f32>,
     gone_at: Option<f64>,
@@ -1068,9 +1067,12 @@ impl Play {
                 }
                 return None;
             };
-            self.vis.follow = Some(Follow { seed: figure.seed, door, out, since: now, pictures: 0, ..Follow::default() });
+            self.vis.follow = Some(Follow { seed: figure.seed, door, since: now, pictures: 0, ..Follow::default() });
             self.vis.pictures = 0;
-            self.say(now, format!("play: follow {which} seed {} drawn {:.2} m from the door", figure.seed, flat3(figure.at).distance(door)));
+            self.say(
+                now,
+                format!("play: follow {which} seed {} drawn {:.2} m from the door", figure.seed, flat3(figure.at).distance(door)),
+            );
             return None;
         };
         let mut f = follow;
