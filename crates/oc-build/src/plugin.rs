@@ -74,6 +74,8 @@ pub struct Clearing {
 
 /// Metres a second for the van and for a person on foot.
 const VAN_SPEED: f32 = 8.0;
+/// Half the width of a van, for the road it has to drive.
+const VAN_HALF: f32 = 1.4;
 const WALK_SPEED: f32 = 1.4;
 /// How far off the plot the van comes from and goes back to, so that it is never in sight when it appears.
 const VAN_OUT: f32 = 40.0;
@@ -436,6 +438,41 @@ fn van_spots(plot: &Plot) -> (Vec3, Vec3) {
     (ground(plot, [u, v]), ground(plot, [u, v - VAN_OUT]))
 }
 
+/// Where the van starts its drive in: the first place on its line in, from the farthest, that has nothing solid between it and the
+/// park. A van drives straight and does not go round: a fence or a barrier across the road, between its start and its park, pins it
+/// against the thing at full speed until it burns, with whoever rides in it. No such place means no van this time.
+fn clear_approach(town: Option<&Town>, plot: &Plot, park: Vec3, far: Vec3) -> Option<Vec3> {
+    let Some(town) = town else { return Some(far) };
+    let van = stages::van(plot);
+    let (u, v) = ((van.min[0] + van.max[0]) / 2.0, (van.min[2] + van.max[2]) / 2.0);
+    for out in [VAN_OUT, 32.0, 26.0, 20.0, 16.0, 12.0, 8.0] {
+        let spawn = ground(plot, [u, v - out]);
+        let (dir, len) = (Vec3::new(spawn.x - park.x, 0.0, spawn.z - park.z).normalize_or_zero(), (spawn - park).with_y(0.0).length());
+        if len < 0.5 {
+            continue;
+        }
+        if town.solids.sweep(Vec3::new(park.x, 1.0, park.z), dir, len, VAN_HALF) >= len {
+            return Some(spawn);
+        }
+    }
+    None
+}
+
+/// Whether a moving car is on the van's way from `at` to `to`, or close enough to reach it in the next moments. A van does not
+/// steer, so it waits for the car to go by: a car hitting it turns it loose from its drive, and the crew in it are hurt.
+fn road_ahead(road: &[Vec3], at: Vec3, to: Vec3) -> bool {
+    let fwd = Vec2::new(to.x - at.x, to.z - at.z).normalize_or_zero();
+    if fwd == Vec2::ZERO {
+        return false;
+    }
+    let side = Vec2::new(-fwd.y, fwd.x);
+    road.iter().any(|c| {
+        let rel = Vec2::new(c.x - at.x, c.z - at.z);
+        let ahead = rel.dot(fwd);
+        ahead > -3.0 && ahead < 12.0 && rel.dot(side).abs() < 3.5
+    })
+}
+
 /// The door of a seat, on the ground: the seats on the left have their doors on the left, and the back seats stand further back.
 fn door(park: Vec3, yaw: f32, seat: usize) -> Vec3 {
     let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
@@ -579,7 +616,10 @@ fn crew(
     mut get_out: MessageWriter<GetOut>,
     mut vans: Query<(Entity, &mut Van, Option<&mut Body>)>,
     mut hands: Query<(Entity, &mut Hand, &Body, &mut Walk, Has<Seated>), Without<Van>>,
+    moving: Query<(&Body, &Motion), Without<Van>>,
 ) {
+    // The cars on the road that move, where a van must not drive into them.
+    let road: Vec<Vec3> = moving.iter().filter(|(_, m)| **m != Motion::Still).map(|(b, _)| b.at).collect();
     let (now, dt) = (clock.seconds, clock.dt);
     let working = (DAY_START..DAY_END).contains(&clock.hour);
     let town = town.as_deref();
@@ -615,7 +655,7 @@ fn crew(
         let target = if van.leaving { van.spawn } else { van.park };
         let may_go = !van.leaving || !out_of_van.contains(&entity) || now - van.left_at > LEFT_WAIT;
         let left = Vec2::new(target.x - body.at.x, target.z - body.at.z);
-        if may_go && left.length() > ARRIVED {
+        if may_go && left.length() > ARRIVED && !road_ahead(&road, body.at, target) {
             let dir = left.normalize();
             let step = (VAN_SPEED * dt).min(left.length());
             body.at += Vec3::new(dir.x, 0.0, dir.y) * step;
@@ -625,9 +665,6 @@ fn crew(
             body.velocity = Vec3::ZERO;
         }
         let arrived = Vec2::new(target.x - body.at.x, target.z - body.at.z).length() <= ARRIVED;
-        if van.leaving && arrived {
-            commands.entity(entity).try_despawn();
-        }
         here.insert(entity, (body.at, body.yaw, arrived && !van.leaving, van.plot));
     }
     // A van is wanted where its plot has no van yet, and a van may come only where nobody sees it.
@@ -636,6 +673,7 @@ fn crew(
             continue;
         }
         let (park, spawn) = van_spots(plot);
+        let Some(spawn) = clear_approach(town, plot, park, spawn) else { continue };
         if !unseen(view, town, spawn) {
             continue;
         }
