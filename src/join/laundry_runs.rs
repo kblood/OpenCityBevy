@@ -7,7 +7,8 @@
 
 use crate::join::laundry_bag;
 use crate::join::laundry_road::{
-    STOP, Walked, Way, ahead, car_box, door_of, drive_pedals, flat, heading, line, unseen, walk_on_foot, walk_to,
+    ENTER, STOP, Walked, Way, ahead, beside_car, car_box, door_of, drive_pedals, flat, free_point, heading, line, unseen, walk_on_foot,
+    walk_to,
 };
 use bevy::prelude::*;
 use oc_city::collide::Obb;
@@ -34,6 +35,8 @@ const NEAR: f32 = 250.0;
 const GET_IN: f32 = 2.5;
 /// Cars standing within this of a walker are in the way of his way on foot.
 const STAND_REACH: f32 = 60.0;
+/// How long a courier may take to get out of his own car before the way on foot is planned anyway.
+const LEAVE_WAIT: f64 = 5.0;
 const DOOR: f32 = 1.5;
 /// A courier who has not been made by now is forgotten, and one who has not got there. The bag goes back to its place, undelivered.
 const GIVE_UP: f64 = 240.0;
@@ -115,8 +118,10 @@ struct Courier {
     since: f64,
     asked: f64,
     parked_at: f64,
-    /// The way on foot to the door, once the courier is out of the car.
+    /// The way on foot to the door, once the courier is out of the car (and back to the car, after a failed way).
     foot: Option<Way>,
+    /// When the courier began to get out of his own car: the way on foot is planned once he is out of its box, or after `LEAVE_WAIT`.
+    left_since: Option<f64>,
     /// The least distance to the place they are going now, and when it was last got under. A trip goes on while it gets closer.
     best: f32,
     best_at: f64,
@@ -314,6 +319,7 @@ fn start(
                     asked: 0.0,
                     parked_at: 0.0,
                     foot: Some(Way::new(door, way.path.iter().map(|p| Vec2::from_array(*p)).collect(), clock.seconds, 1)),
+                    left_since: None,
                     best: f32::MAX,
                     best_at: clock.seconds,
                     said: clock.seconds,
@@ -347,7 +353,7 @@ fn start(
                 runs.raids.push(Raid {
                     front,
                     door,
-                    counter: shop.counter,
+                    counter: free_point(&town.solids, &[], shop.counter, door),
                     stage: Stage::Arrive,
                     cars,
                     since: clock.seconds,
@@ -492,7 +498,7 @@ fn courier(
         // The people and the car are made by the core at the next frame.
         let Ok((body, mut walk, seated)) = walkers.get_mut(person) else { continue };
         // On foot, the way avoids the cars standing near the walker: his own first, then the rest. A moving car is not in the way of a walk.
-        let stood: Vec<Obb> = if c.part == Part::ToDoor {
+        let stood: Vec<Obb> = if matches!(c.part, Part::ToDoor | Part::Back) {
             cars.iter().filter(|(b, _)| b.velocity.length() < 0.5 && flat(b.at).distance(flat(body.at)) < STAND_REACH).map(|(b, _)| car_box(b.at, b.yaw, b.half)).collect()
         } else {
             vec![]
@@ -539,6 +545,12 @@ fn courier(
                 if seated {
                     continue;
                 }
+                // Out of his own car first: the way is planned from outside its box, or after `LEAVE_WAIT` anyway.
+                let since = *c.left_since.get_or_insert(now);
+                if car_box(vehicle.at, vehicle.yaw, vehicle.half).touches(flat(body.at), 0.0) && now - since < LEAVE_WAIT {
+                    *walk = Walk::default();
+                    continue;
+                }
                 match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &stood, &mut runs.may_plan, flat(body.at), c.door, DOOR, now, &mut walk) {
                     Walked::Arrived => {
                         info!("courier: arrived on foot at the door {:?}", c.door);
@@ -560,10 +572,21 @@ fn courier(
             }
             Part::Back => {
                 if !seated {
-                    let dist = walk_to(flat(body.at), car_at, &mut walk);
-                    if dist < GET_IN && now >= c.asked {
-                        c.asked = now + ASK;
-                        get_in.write(GetIn { who: person, car, seat: 0, force: false });
+                    // Back on foot to the side of the car that faces the door: never through the car itself.
+                    let spot = beside_car(&town.solids, &stood, car_at, car_yaw, vehicle.half.x, c.door);
+                    match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &stood, &mut runs.may_plan, flat(body.at), spot, ENTER, now, &mut walk) {
+                        Walked::Arrived => {
+                            if now >= c.asked {
+                                c.asked = now + ASK;
+                                get_in.write(GetIn { who: person, car, seat: 0, force: false });
+                            }
+                        }
+                        Walked::Stuck => {
+                            // No way back on foot: straight across, as before.
+                            info!("courier: no way on foot back to the car from {:?}; walking straight", flat(body.at));
+                            walk_to(flat(body.at), spot, &mut walk);
+                        }
+                        Walked::Walking => {}
                     }
                     *pedals = Pedals { handbrake: true, ..default() };
                 } else {
@@ -789,6 +812,8 @@ fn raid(
             for (k, &who) in crew.iter().enumerate() {
                 let (at, seated) = crew_at[k];
                 let Ok((_, mut walk, _)) = walkers.get_mut(who) else { continue };
+                // The side of the police car that faces the door: where an officer gets in from.
+                let enter = beside_car(&town.solids, &stood, car_at, car_yaw, vehicle_body.half.x, raid.door);
                 let seat = k as u8;
                 match p.part {
                     CarPart::Coming => {
@@ -851,7 +876,7 @@ fn raid(
                                     Walked::Walking => {}
                                 },
                                 Duty::ToCar => match walk_on_foot(
-                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, car_at, GET_IN, now, &mut walk,
+                                    &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, enter, ENTER, now, &mut walk,
                                 ) {
                                     Walked::Arrived => {
                                         if ask {
@@ -869,7 +894,7 @@ fn raid(
                         // The crew that is not in yet goes back to the car on foot, and gets in.
                         if !seated {
                             if let Walked::Arrived = walk_on_foot(
-                                &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, car_at, GET_IN, now, &mut walk,
+                                &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, enter, ENTER, now, &mut walk,
                             ) && ask
                             {
                                 asked = true;
