@@ -267,7 +267,7 @@ fn arrow_word(arrow: Arrow) -> &'static str {
     }
 }
 
-fn serve(
+pub fn serve(
     time: Res<Clock>,
     mut hacks: ResMut<Hacks>,
     installed: Res<Installed>,

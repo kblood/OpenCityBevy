@@ -8,12 +8,12 @@ use bevy::prelude::*;
 use oc_bodywork::{BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
 use crate::join::laundry_road::{flat, walk_to};
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role, Seated, Town, Unstarted, Vehicle, Walk};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role, Seated, Town, Unstarted, Vehicle, Walk};
 use oc_figures::wants::Glance;
 use oc_economy::backroom::BACKS;
 use oc_hacking::{
     cameras::Camera as HackCamera,
-    plugin::{HackDone, Hacks, Installation, Installed, Open, Summon},
+    plugin::{act_name, Hacks, Installation, Installed, Open, Summon},
     session::Told,
     target::{Act, Axis as HackAxis, Kind, Target},
     world::What,
@@ -182,6 +182,9 @@ pub struct HackingGlue;
 impl Plugin for HackingGlue {
     fn build(&self, app: &mut App) {
         app.init_resource::<Blackout>()
+            .init_resource::<Near>()
+            .add_message::<HackDone>()
+            .add_message::<Hacked>()
             .add_message::<Honk>()
             .add_message::<CarStopped>()
             .init_resource::<HornPlay>()
@@ -192,9 +195,10 @@ impl Plugin for HackingGlue {
             (
                 row,
                 forward.before(nearby),
-                install.run_if(resource_exists::<Rooms>),
-                nearby.before(oc_hacking::plugin::serve),
-                effects.after(oc_hacking::plugin::serve),
+                install.run_if(resource_exists::<Rooms>).before(nearby),
+                nearby.run_if(resource_exists::<Rooms>).before(oc_hacking::plugin::serve),
+                landed.after(oc_hacking::plugin::serve),
+                effects.after(landed),
                 lamps_out.after(effects),
                 look_up.after(effects),
                 honk.after(effects),
@@ -230,10 +234,38 @@ fn install(rooms: Res<Rooms>, mut installed: ResMut<Installed>, mut done: Local<
     installed.0 = places(&rooms);
 }
 
+/// A hack that went in, as the effects read it: the target, its kind and act, and where it stands.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HackDone {
+    pub target: u32,
+    pub kind: Kind,
+    pub act: Act,
+    pub at: Vec3,
+}
+
+/// The car installations near the player while the phone is open: which entity each one is, and how many of the installed list they are at its end.
+#[derive(Resource, Default)]
+pub struct Near {
+    added: usize,
+    cars: Vec<(u32, Entity)>,
+}
+
+/// The Hacking app reports a hack that went in; this turns it into a [`HackDone`] with the installation it was made on.
+fn landed(mut hacked: MessageReader<Hacked>, installed: Res<Installed>, mut done: MessageWriter<HackDone>) {
+    for h in hacked.read() {
+        let Some(inst) = installed.0.iter().find(|i| i.target.id == h.target) else { continue };
+        let Some(act) = inst.target.kind.acts().iter().copied().find(|a| act_name(*a) == h.act) else { continue };
+        let at = Vec3::new(inst.target.at[0], 0.0, inst.target.at[1]);
+        done.write(HackDone { target: h.target, kind: inst.target.kind, act, at });
+    }
+}
+
 /// The things near the player that a hack can change, while the phone is open or a connection runs. Nothing is looked at otherwise.
 #[allow(clippy::type_complexity)]
 fn nearby(
-    mut hacks: ResMut<Hacks>,
+    hacks: Res<Hacks>,
+    mut installed: ResMut<Installed>,
+    mut near: ResMut<Near>,
     mut opens: MessageReader<Open>,
     player: Query<&Body, With<Player>>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, Option<&Guarded>, Has<Unstarted>)>,
@@ -241,11 +273,12 @@ fn nearby(
     town: Option<Res<Town>>,
 ) {
     let opened = opens.read().count() > 0;
+    // What was added last time is taken out first: the list is made anew while the phone is open, and is empty when it is shut.
+    let keep = installed.0.len().saturating_sub(near.added);
+    installed.0.truncate(keep);
+    near.added = 0;
+    near.cars.clear();
     if !(opened || hacks.open || hacks.session.is_some() || hacks.watching.is_some()) {
-        if !hacks.street.is_empty() || !hacks.cars.is_empty() {
-            hacks.street.clear();
-            hacks.cars.clear();
-        }
         return;
     }
     let Ok(body) = player.single() else { return };
@@ -324,8 +357,9 @@ fn nearby(
         }
     }
 
-    hacks.street = street;
-    hacks.cars = found;
+    near.added = street.len();
+    installed.0.extend(street);
+    near.cars = found;
 }
 
 /// A model name as a word on the phone: `mote_hatch` is "Mote hatch".
@@ -342,20 +376,19 @@ fn pretty(model: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 fn effects(
     mut done: MessageReader<HackDone>,
-    hacks: Res<Hacks>,
+    near: Res<Near>,
     mut blackout: ResMut<Blackout>,
     mut commands: Commands,
     mut guards: Query<&mut Guarded>,
     mut holds: MessageWriter<SignalHold>,
     mut waits: MessageWriter<WaitThere>,
     mut panels: MessageWriter<OpenPanel>,
-    mut sounds: MessageWriter<PlaySound>,
     mut honks: MessageWriter<Honk>,
     mut stops: MessageWriter<CarStopped>,
 ) {
     for d in done.read() {
         let at = Vec2::new(d.at.x, d.at.z);
-        let car = hacks.cars.iter().find(|(id, _)| *id == d.target).map(|(_, e)| *e);
+        let car = near.cars.iter().find(|(id, _)| *id == d.target).map(|(_, e)| *e);
         match (d.kind, d.act) {
             (Kind::ParkedCar, Act::Unlock | Act::AlarmOff) => {
                 let Some(car) = car else { continue };
@@ -749,6 +782,7 @@ mod tests {
             .add_message::<CarStopped>()
             .init_resource::<HornPlay>()
             .init_resource::<Clock>()
+            .init_resource::<Near>()
             .init_resource::<Hacks>()
             .init_resource::<Blackout>()
             .init_resource::<Seen>()
@@ -785,7 +819,7 @@ mod tests {
 
     fn car(app: &mut App, id: u32, guard: Guard) -> Entity {
         let e = app.world_mut().spawn((Guarded(guard), Unstarted)).id();
-        app.world_mut().resource_mut::<Hacks>().cars.push((id, e));
+        app.world_mut().resource_mut::<Near>().cars.push((id, e));
         e
     }
 
@@ -882,7 +916,7 @@ mod tests {
     #[test]
     fn only_the_cars_near_the_player_are_in_the_phone_while_it_is_open() {
         let mut app = App::new();
-        app.add_message::<Open>().init_resource::<Hacks>();
+        app.add_message::<Open>().init_resource::<Hacks>().init_resource::<Installed>().init_resource::<Near>();
         app.add_systems(Update, nearby);
         app.world_mut().spawn((Player, Body { at: Vec3::ZERO, ..default() }));
         let near = app
@@ -901,10 +935,10 @@ mod tests {
         ));
         // Shut: nothing is looked at.
         app.update();
-        assert!(app.world().resource::<Hacks>().cars.is_empty());
+        assert!(app.world().resource::<Near>().cars.is_empty());
         app.world_mut().write_message(Open);
         app.update();
-        let cars = app.world().resource::<Hacks>().cars.clone();
+        let cars = app.world().resource::<Near>().cars.clone();
         assert_eq!(
             cars.len(),
             3,
