@@ -120,5 +120,5 @@ wait 0.5
 shot r40
 wait 0.5
 # inside the room: from the door (z 97.4) to the counter (z 103) and a little beyond, within 3 m of its sides
-officers inside 90 85 97 92 108
+officers inside 90 barber
 shot 05-officers-inside

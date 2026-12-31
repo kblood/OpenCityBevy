@@ -3376,16 +3376,18 @@ fn act(
             }
         }
         "officers" if word(1) == "inside" => {
-            // `officers inside 90 x0 z0 x1 z1`: one officer on foot stands within the rectangle (the shop's room, from the door to the
-            // counter and a little beyond) within so many seconds. A radius would count an officer in the street outside.
-            let (x0, z0, x1, z1) = (number(3, 0.0), number(4, 0.0), number(5, 0.0), number(6, 0.0));
-            let inside = w.people.iter().any(|p| {
-                p.role == Role::Officer && !p.dead && p.seated.is_none() && (x0..=x1).contains(&p.at.x) && (z0..=z1).contains(&p.at.z)
+            // `officers inside 90 barber`: one officer on foot stands within the room of that name, as the room table has it, within so
+            // many seconds. A radius would count an officer in the street outside.
+            let rect = oc_interiors::rooms().into_iter().find(|r| r.name == word(3)).map(|r| (r.low, r.high));
+            let inside = rect.is_some_and(|(lo, hi)| {
+                w.people.iter().any(|p| {
+                    p.role == Role::Officer && !p.dead && p.seated.is_none() && (lo.x..=hi.x).contains(&p.at.x) && (lo.y..=hi.y).contains(&p.at.z)
+                })
             });
             done = if inside { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
             if done == Some(false) {
                 let near: Vec<Vec3> = w.people.iter().filter(|p| p.role == Role::Officer && !p.dead).map(|p| p.at).collect();
-                println!("officers inside [{x0}, {z0}] to [{x1}, {z1}] never came; officers at {near:?}");
+                println!("officers inside {:?} never came; officers at {near:?}", rect);
             }
         }
         "officers" => {
