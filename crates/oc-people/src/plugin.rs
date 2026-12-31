@@ -1468,7 +1468,6 @@ mod sit_tests {
     use super::*;
     use crate::mind::Seat;
     use bevy::ecs::system::RunSystemOnce;
-    use std::f32::consts::PI;
 
     fn seat(at: Vec2, yaw: f32) -> Seat {
         Seat { at, yaw, up: at + Vec2::new(0.0, 0.7) }

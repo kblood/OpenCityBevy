@@ -1536,7 +1536,7 @@ impl crate::population::Feed for Fake {
 }
 
 fn visitor(number: u32, at: Vec2, route: Vec<u32>) -> crate::population::Visitor {
-    crate::population::Visitor { number, seed: 9, at, route, door: None, yard: Vec::new(), leaving: false }
+    crate::population::Visitor { number, seed: 9, at, route, door: None, yard: Vec::new(), glass: false, leaving: false }
 }
 
 /// A pavement point near the end of a link, out of sight of the eye, a few tens of metres from the player: (link, point, ground).
@@ -1712,6 +1712,7 @@ impl crate::population::Feed for Spots {
                     route: vec![link],
                     door: None,
                     yard: Vec::new(),
+                    glass: false,
                     leaving: false,
                 }
             })
@@ -1891,17 +1892,21 @@ fn two_players_150_m_apart_stay_under_the_cap() {
     assert!(living(&s) <= cap + beside, "{} with {beside} beside the friend, cap {cap}", living(&s));
 }
 
-/// A point in the view is seen even behind glass (the sweep counts the glass as a wall); one to the side is not in the view.
+/// The glass check: a point in the view, nearer than `FACES`, is seen whatever the solids say (a glass front would count as a wall in
+/// the sweep); a point to the side or past `FACES` is not. `misses` still says true behind a solid wall in the view.
 #[test]
-fn what_is_in_view_is_seen_through_glass() {
-    use crate::population::Eye;
-    let glass = Obb::new(Vec3::new(0.0, 1.5, 5.0), Vec3::new(10.0, 3.0, 0.2), 0.0, 0.0, Solid::Solid);
-    let solids = World::from_boxes(vec![glass]);
+fn glass_check_sees_the_view_and_misses_stay_for_walls() {
+    use crate::population::{Eye, FACES};
+    let wall = Obb::new(Vec3::new(0.0, 1.5, 5.0), Vec3::new(10.0, 3.0, 0.2), 0.0, 0.0, Solid::Solid);
+    let solids = World::from_boxes(vec![wall]);
     let eye = Eye { at: Vec3::new(0.0, 2.3, 0.0), forward: Vec3::Z };
-    // Ten metres ahead, behind the glass: in view, so not missed, whatever the solids say.
-    assert!(!eye.misses(&solids, Vec2::new(0.0, 10.0), 0.0), "in view behind glass");
-    // The same point with nothing in the way: in view.
-    assert!(!eye.misses(&World::from_boxes(Vec::new()), Vec2::new(0.0, 10.0), 0.0));
-    // Ten metres to the side, out of the view: missed, so a birth may come there.
-    assert!(eye.misses(&solids, Vec2::new(10.0, 0.0), 0.0), "out of the view");
+    // Ten metres ahead, behind the wall: faces, so a leaver is not born there.
+    assert!(eye.faces(Vec2::new(0.0, 10.0)), "in the view");
+    // To the side: not in the view.
+    assert!(!eye.faces(Vec2::new(10.0, 0.0)), "to the side");
+    // Past the reach of the view.
+    assert!(!eye.faces(Vec2::new(0.0, FACES + 1.0)), "too far");
+    // Ten metres ahead behind a solid wall: the sweep still hides it, so house births keep `misses`.
+    assert!(eye.misses(&solids, Vec2::new(0.0, 10.0), 0.0), "a wall hides it");
+    assert!(!eye.misses(&World::from_boxes(Vec::new()), Vec2::new(0.0, 10.0), 0.0), "nothing in the way: seen");
 }

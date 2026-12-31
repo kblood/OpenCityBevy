@@ -52,11 +52,6 @@ impl Eye {
         if flat.length() > 4.0 && flat.normalize().dot(ahead) < 0.4 {
             return true;
         }
-        // In the view: seen, whatever the solids say. The sweep cannot tell glass from a wall, so a lobby's glass front (and what is
-        // behind it) would count as a wall: births would then come in full view through the glass.
-        if flat.length() > 4.0 {
-            return false;
-        }
         [0.9, 1.7].into_iter().all(|height| {
             let to = to + Vec3::Y * height;
             let length = to.length().max(0.01);
@@ -64,6 +59,19 @@ impl Eye {
         })
     }
 }
+
+impl Eye {
+    /// In the view, nearer than [`FACES`] metres: the cone of the camera, whatever stands in the way. The sweep of [`Eye::misses`]
+    /// cannot tell a glass front from a wall, so a glass door's inside would be counted as hidden: this is the check for glass.
+    pub fn faces(&self, p: Vec2) -> bool {
+        let to = Vec2::new(p.x, p.y) - Vec2::new(self.at.x, self.at.z);
+        let ahead = Vec2::new(self.forward.x, self.forward.z).normalize_or_zero();
+        to.length() < FACES && to.length() > 0.01 && to.normalize().dot(ahead) >= 0.4
+    }
+}
+
+/// How far the camera's view of a glass door's inside reaches, metres: beyond it a leaver is born out of sight in any case.
+pub const FACES: f32 = 45.0;
 
 pub fn wanted(streets: &Streets, at: Vec2, hour: f32, rain: f32) -> usize {
     (FULL * streets.busy(at) * out_walking(hour, rain)).round() as usize
@@ -94,6 +102,8 @@ pub struct Visitor {
     pub door: Option<(Vec2, Vec2)>,
     /// The corner their way over the yard turns at, between the pavement and the point outside the door. Empty for a straight way.
     pub yard: Vec<Vec2>,
+    /// Their door is glass (a lobby or a flat's): a leaver is not born where the player can see them (see [`Eye::faces`]).
+    pub glass: bool,
     /// They come out of their door now: they start inside, and walk out first.
     pub leaving: bool,
 }
@@ -323,7 +333,7 @@ impl Population {
                 3
             } else if solid_here {
                 4
-            } else if !eye.misses(s.solids, v.at, y) {
+            } else if !eye.misses(s.solids, v.at, y) || (v.leaving && v.glass && eye.faces(v.at)) {
                 5
             } else {
                 0
