@@ -1,9 +1,0 @@
-films off
-new-game
-wait 2
-tap backspace 3
-wait 1
-weather clear
-hour 7.5
-street -166.2 33.1 6
-wait 15

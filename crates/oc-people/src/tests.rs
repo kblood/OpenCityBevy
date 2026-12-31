@@ -1917,3 +1917,15 @@ fn glass_check_sees_the_view_and_misses_stay_for_walls() {
     assert!(eye.misses(&solids, Vec2::new(0.0, 10.0), 0.0), "a wall hides it");
     assert!(!eye.misses(&World::from_boxes(Vec::new()), Vec2::new(0.0, 10.0), 0.0), "nothing in the way: seen");
 }
+
+/// A house's wood door, shut, is solid: from the view a point just inside it is missed by the sweep, so a house leaver (no glass)
+/// is not born in sight. Only glass leavers get [`Eye::faces`].
+#[test]
+fn a_shut_house_door_hides_its_inside_from_the_view() {
+    use crate::population::Eye;
+    let door = Obb::new(Vec3::new(0.0, 1.2, 5.0), Vec3::new(0.5, 1.2, 0.05), 0.0, 0.0, Solid::Solid);
+    let solids = World::from_boxes(vec![door]);
+    let eye = Eye { at: Vec3::new(0.0, 1.6, 0.0), forward: Vec3::Z };
+    assert!(eye.misses(&solids, Vec2::new(0.0, 6.0), 0.0), "behind a shut door");
+    assert!(!eye.misses(&World::from_boxes(Vec::new()), Vec2::new(0.0, 6.0), 0.0), "with no door in the way");
+}

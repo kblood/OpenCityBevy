@@ -1571,4 +1571,25 @@ mod sit_tests {
         assert!((flat(body.at) - second.at).length() < 0.01, "ends on the new seat, at {:?}", body.at);
         assert!(state(&world, id).1.is_none());
     }
+
+    /// 0.6 s rise: the body is at its standing spot, within a decimetre, when it becomes free, and it does not move before that
+    /// (the mind walks on from that spot, so it must not be ahead of the body).
+    #[test]
+    fn rising_ends_within_a_decimetre_of_the_standing_spot() {
+        let (mut world, id) = person();
+        let sitting = seat(Vec2::new(1.0, 2.0), 0.0);
+        set_seat(&mut world, id, Some(sitting));
+        run(&mut world, 10);
+        set_seat(&mut world, id, None);
+        let mut frames = 0;
+        while state(&world, id).2 == Motion::Guided && frames < 20 {
+            run(&mut world, 1);
+            frames += 1;
+            assert_eq!(world.get::<Body>(id).unwrap().velocity, Vec3::ZERO, "the body is still while it rises");
+        }
+        assert_eq!(state(&world, id).2, Motion::Free);
+        let body = world.get::<Body>(id).unwrap();
+        assert!(flat(body.at).distance(sitting.up) < 0.1, "at {:?}, standing spot {:?}", body.at, sitting.up);
+        assert!(frames >= 6, "rose in {frames} frames of 0.1 s: 0.6 s");
+    }
 }
