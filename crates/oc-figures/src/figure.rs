@@ -13,8 +13,8 @@ use crate::{
     rig::*,
     sculpt::{Batch, Shape},
     swim::{Afloat, Swim, Way},
-    wants::Lifted,
 };
+
 use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::World;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -22,7 +22,19 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 mod cabin;
 mod grip;
 mod own;
+/// On somebody who lies there and is lifted onto something: the picture goes from how they lie to flat on their back with the hips at
+/// `hips`, `share` of the way. `turn` takes somebody who stands to how they lie then. **Anyone** writes it as often as it changes.
+/// Kept here, not in `wants`, so the figure builds without the game feature; `wants` re-exports it.
+#[cfg_attr(feature = "game", derive(bevy::ecs::component::Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lifted {
+    pub hips: Vec3,
+    pub turn: Quat,
+    pub share: f32,
+}
+
 pub use cabin::{Cabin, LOCK, Wheel};
+
 pub use grip::ROD;
 pub use own::{EYE_IN_A_CAR, Own, RIM, WHEEL, WHEEL_LEANS, eye_over_the_hips};
 

@@ -19,6 +19,8 @@ tap t
 until menu 3
 choose hacking
 until menu 3
+choose Shop
+wait 1
 choose buy field handset
 reads 5 Bought, $450
 choose buy ruggedised rig
@@ -26,16 +28,19 @@ reads 5 Bought, $2400
 choose buy software: doors and alarms
 reads 5 Bought, $600
 shot 02-gear-bought
-choose Quay Credit Bank alarm box: Alarm off
+tap escape
+wait 0.5
+choose Quay Credit Bank alarm box
+until menu 3
+choose Alarm off
 solve
 reads 10 Done.
 shot 03-alarm-off
 # A clean hack is seen by nobody: no star comes after it, not even a few seconds on.
 wait 5
 nostars
-# The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
+# A finished hack puts the phone away by itself: no Escape here, or the game's pause menu opens and the world stops.
 wait 3
-tap escape
 wait 1
 walk 58.5 138.5 90
 tap e
