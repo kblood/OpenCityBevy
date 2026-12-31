@@ -224,10 +224,13 @@ impl Plugin for HackingGlue {
                     forward.before(nearby),
                     install.run_if(resource_exists::<Rooms>).before(nearby),
                     nearby.run_if(resource_exists::<Rooms>).before(oc_hacking::plugin::serve),
-                    landed.after(oc_hacking::plugin::serve),
+                    // The hack's message is read in the frame it is written: `nearby` drops the installation once the phone is shut.
+                    landed.after(oc_hacking::plugin::announce),
+
+
                     effects.after(landed),
                     lamps_out.after(effects),
-                    blocks_out.after(effects),
+                    blocks_out.after(lamps_out),
                     look_up.after(effects),
                     honk.after(effects),
                     driver_out.after(effects),
@@ -281,8 +284,14 @@ pub struct Near {
 /// The Hacking app reports a hack that went in; this turns it into a [`HackDone`] with the installation it was made on.
 fn landed(mut hacked: MessageReader<Hacked>, installed: Res<Installed>, mut done: MessageWriter<HackDone>) {
     for h in hacked.read() {
-        let Some(inst) = installed.0.iter().find(|i| i.target.id == h.target) else { continue };
-        let Some(act) = inst.target.kind.acts().iter().copied().find(|a| act_name(*a) == h.act) else { continue };
+        let Some(inst) = installed.0.iter().find(|i| i.target.id == h.target) else {
+            warn!("a hack on target {} went in, but no installation has it: it is lost", h.target);
+            continue;
+        };
+        let Some(act) = inst.target.kind.acts().iter().copied().find(|a| act_name(*a) == h.act) else {
+            warn!("a hack on target {} has no act named {}: it is lost", h.target, h.act);
+            continue;
+        };
         let at = Vec3::new(inst.target.at[0], 0.0, inst.target.at[1]);
         done.write(HackDone { target: h.target, kind: inst.target.kind, act, at });
     }
@@ -464,6 +473,7 @@ fn effects(
                 holds.write(SignalHold { at, hold: Hold::AllRed, seconds: HOLD });
             }
             (Kind::Lamps, Act::LightsOut) => blackout.0.push((d.target, at, clock.seconds)),
+
             _ => {}
         }
     }
@@ -993,8 +1003,82 @@ mod tests {
         assert!(app.world().resource::<Blackout>().0.is_empty(), "the lamps are on again");
     }
 
+    /// The glue as the app has it, with the plugin's `serve` and `announce` and the city's traffic lights, and nothing else. Time runs
+    /// at a tenth of a second a frame, so a connection takes its turn.
+    fn real_app() -> App {
+        let mut app = App::new();
+        app.add_message::<Open>()
+            .add_message::<Summon>()
+            .add_message::<oc_contract::Crime>()
+            .add_message::<Alarm>()
+            .add_message::<oc_contract::Notice>()
+            .add_message::<oc_missions::wants::AppOpened>()
+            .add_message::<SignalHold>()
+            .add_message::<WaitThere>()
+            .add_message::<OpenPanel>()
+            .add_message::<PlaySound>()
+            .add_message::<Release>()
+            .add_message::<GetIn>()
+            .add_message::<GetOut>()
+            .add_plugins(HackingGlue)
+            .init_resource::<oc_hacking::plugin::Hacks>()
+            .init_resource::<Installed>()
+            .init_resource::<oc_contract::Menu>()
+            .init_resource::<oc_contract::Pressed>()
+            .init_resource::<oc_contract::Wallet>()
+            .insert_resource(Clock { dt: 0.1, ..default() })
+            .init_resource::<Rooms>()
+            .init_resource::<PhoneApps>()
+            .init_resource::<oc_hacking::view::Screen>()
+            .init_resource::<Seen>()
+            .add_systems(Update, (oc_hacking::plugin::serve, oc_hacking::plugin::announce.after(oc_hacking::plugin::serve)))
+            .add_systems(Update, tally.after(effects));
+        app
+    }
+
+    /// A hack that finishes closes the phone. In that same frame the crossing must be held, and it must still be held in the next
+    /// frame, when `nearby` has dropped the installation (the phone is shut and nothing is in the list). Found in the lamp play: the
+    /// hack was lost when `landed` ran before `announce`, so it read the message a frame late, after the installation was gone.
+    #[test]
+    fn a_finished_hack_on_traffic_lights_holds_the_crossing_in_its_own_frame() {
+        let mut app = real_app();
+        let junction = oc_traffic::wants::Junction { id: "j".into(), at: Vec2::new(1.0, 2.0), lamps: default(), walk: default() };
+        app.insert_resource(Signals { junctions: vec![junction], ..default() });
+        app.world_mut().spawn((Player, Body { at: Vec3::new(1.0, 0.0, 2.0), ..default() }, oc_contract::Act::Move));
+        let target = Target::new(SIGNALS, Kind::Signal, 2, None, [1.0, 2.0]);
+        let session = oc_hacking::session::Session::new(target, Act::GreenFor(HackAxis::NorthSouth), 7).expect("a session for this gear");
+        app.world_mut().resource_mut::<oc_hacking::plugin::Hacks>().session = Some(session);
+        // The player presses the arrow the puzzle asks for, one a frame, until the connection ends.
+        let mut frames = 0;
+        while app.world().resource::<oc_hacking::plugin::Hacks>().session.is_some() {
+            frames += 1;
+            assert!(frames < 3000, "the connection ends");
+            let arrow = {
+                let hacks = app.world().resource::<oc_hacking::plugin::Hacks>();
+                hacks.session.as_ref().and_then(|s| s.puzzle()).and_then(|p| p.next())
+            };
+            let just = arrow
+                .map(|a| match a {
+                    oc_hacking::puzzle::Arrow::Up => oc_contract::Action::Up,
+                    oc_hacking::puzzle::Arrow::Down => oc_contract::Action::Down,
+                    oc_hacking::puzzle::Arrow::Left => oc_contract::Action::Left,
+                    oc_hacking::puzzle::Arrow::Right => oc_contract::Action::Right,
+                })
+                .into_iter()
+                .collect();
+            app.world_mut().resource_mut::<oc_contract::Pressed>().just = just;
+            app.update();
+            app.world_mut().resource_mut::<oc_contract::Pressed>().just.clear();
+        }
+        // The connection ended in the frame it was carried out: the crossing is held then, not a frame later.
+        assert_eq!(app.world().resource::<Seen>().holds.len(), 1, "the crossing is held in the frame the hack goes in");
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().holds.len(), 1, "and it is still one hold a frame later");
+    }
+
     #[test]
     fn a_hack_on_a_car_that_is_no_longer_there_does_nothing() {
+
         let mut app = glue();
         hack(&mut app, CARS + 40, Kind::ParkedCar, Act::Unlock);
         assert!(app.world().resource::<Seen>().panels.is_empty());

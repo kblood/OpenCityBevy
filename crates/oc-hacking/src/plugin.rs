@@ -865,12 +865,13 @@ pub fn act_name(act: Act) -> &'static str {
     }
 }
 
-/// Writes the hacks that went in as messages, the frame after they were carried out.
-fn announce(mut hacks: ResMut<Hacks>, mut hacked: MessageWriter<Hacked>) {
+/// Writes the hacks that went in as messages, in the frame they were carried out: `landed` in the glue reads them after this.
+pub fn announce(mut hacks: ResMut<Hacks>, mut hacked: MessageWriter<Hacked>) {
     for h in std::mem::take(&mut hacks.landed) {
         hacked.write(h);
     }
 }
+
 
 fn apply(hacks: &mut Hacks, target: &Target, act: Act, wallet: &mut Wallet) {
     match act {

@@ -4043,7 +4043,10 @@ fn act(
                     "above" => x > y,
                     _ => false,
                 };
-                println!("play: gauge {a} {x:.1} {relation} {b} {y:.1}: {}", if ok { "as expected" } else { "NOT as expected" });
+                let line = format!("play: gauge {a} {x:.1} {relation} {b} {y:.1}: {}", if ok { "as expected" } else { "NOT as expected" });
+                println!("{line}");
+                record(&line);
+
                 done = Some(ok);
             }
         }
