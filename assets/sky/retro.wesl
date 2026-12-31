@@ -113,6 +113,25 @@ fn lamps_at(at: vec2<f32>) -> f32 {
     return clamp((look.lamps.x - 0.75 * noise(at * 0.021)) / 0.25, 0.0, 1.0);
 }
 
+// The street lamps of the blocks a hacker has put out are dark: a soft disc of six metres at the edge, fully dark in its middle.
+// Windows, shop signs and neon use `lamps_at` and stay lit.
+fn blocks_dark(at: vec2<f32>) -> f32 {
+    if (blocks[0].w + blocks[1].w + blocks[2].w + blocks[3].w <= 0.0) { return 1.0; }
+    var lit = 1.0;
+    for (var i = 0u; i < 4u; i++) {
+        let b = blocks[i];
+        if (b.w > 0.0) {
+            lit *= 1.0 - b.w * (1.0 - smoothstep(b.z - 6.0, b.z, distance(at, b.xy)));
+        }
+    }
+    return lit;
+}
+
+// The street lamps that are on at a place: `lamps_at` less the blocks that are out.
+fn street_lamps_at(at: vec2<f32>) -> f32 {
+    return lamps_at(at) * blocks_dark(at);
+}
+
 // How much cloud there is (x), and how deep it is (y).
 fn clouds(p: vec2<f32>) -> vec2<f32> {
     let way = look.drift.xy;
@@ -233,6 +252,10 @@ const SEATED: u32 = 16u;
 // Red: how high the highest roof over each place is, 0 to 51 metres: `citymesh::bake_roofs`. Only snow and leaves ask for it.
 // Green: how much of the sky one sees from the ground there: `citymesh::with_air`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var roofs: texture_2d<f32>;
+
+// The blocks a hacker has put out: centre (x, z), the reach of the block, and how far it is out (0 to 1, fading in). The newest four.
+// Nothing is out when every amount is 0.
+@group(constants::MATERIAL_BIND_GROUP) @binding(11) var<uniform> blocks: array<vec4<f32>, 4>;
 const ROOF_TOP: f32 = 51.0;
 
 // Where in the pictures of the ground a place is.
@@ -1233,8 +1256,9 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     } else if (in.code == DARK_GLASS) {
         shine = 0.45;
     } else if (in.code == LAMP) {
-        base = mix(vec3<f32>(0.85, 0.84, 0.78), vec3<f32>(1.0, 0.86, 0.55), lamps);
-        glow = max(lamps, 0.35);
+        let street = street_lamps_at(in.world.xz);
+        base = mix(vec3<f32>(0.85, 0.84, 0.78), vec3<f32>(1.0, 0.86, 0.55), street);
+        glow = max(street, 0.35);
     } else if (in.code >= SIGNAL && in.code < CONE) {
         // Signal lamps: 16 + phase * 6 + axis * 3 + lamp, on one forty-second cycle.
         let s = in.code - SIGNAL;
@@ -1352,7 +1376,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
         // Bright right under the lamp and soon less: a pool, not a carpet.
         let low = clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
         let pool = ground.y * (0.45 + 0.95 * ground.y) * low;
-        light += (LAMP_LIGHT * pool * 1.15 + neon_light(in.world.xz) * low * 1.05) * lamps * lit;
+        light += LAMP_LIGHT * pool * 1.15 * street_lamps_at(in.world.xz) * lit + neon_light(in.world.xz) * low * 1.05 * lamps * lit;
     }
     light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * lit;
     if (indoors) { light = room_light(room, in.world, n); }

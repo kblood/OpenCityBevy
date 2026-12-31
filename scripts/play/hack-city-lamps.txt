@@ -1,0 +1,57 @@
+# The city, hacked from the phone on a real pavement: the street lamps of the block go out and come back on after about three minutes.
+# The pavement is at 159.8, 262 on the east side of the downtown street (x 152.24), 8 m south of the crossing at 152.24, 252.68.
+# The lamp at 158.59, 268.43 is 6.5 m from the player. Expect: the lamp's bulb and the light on the ground under it go dark in the
+# picture, and lit again after about three minutes. No FAILED line in the log.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city-lamps.txt --draw --size 960x540 --out test-results/hack-city-lamps
+# Look at: the bulb of the lamp over the tree, the ground under it, lit and dark.
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 23
+cash 3000
+dirty 200
+place 159.8 262 0
+face 158.59 1.5 268.43
+wait 2
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: the city
+wait 1
+choose buy field handset
+wait 1
+shot 01-bought
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.5
+measure before 0 0 240 100
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose street lamps, this block
+until menu 3
+choose lights out
+solve
+wait 2
+wait 1
+state
+shot 02-lamps-out
+measure during-early 0 0 240 100
+wait 60
+shot 03-dark
+measure during 0 0 240 100
+gauge during below before
+wait 130
+state
+shot 04-lamps-back
+measure after 0 0 240 100
+gauge after above during

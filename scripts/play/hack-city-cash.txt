@@ -1,0 +1,61 @@
+# The city, hacked from the phone: the crossing is all red for twenty seconds (a fresh play has no cooldown on it yet), then the bank's
+# cash machine gives dirty money: from 200 to 500 in the log. No FAILED line in the log.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city-cash.txt --draw --size 960x540 --out test-results/hack-city-cash
+# Look at: the crossing's lights all red, the cross traffic stopping and moving on, and the cash machine.
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 12
+cash 3000
+dirty 200
+place 159.8 262 0
+face 152.24 1.5 252.68
+wait 2
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: the city
+wait 1
+choose buy field handset
+wait 1
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose traffic lights
+until menu 3
+choose all red
+solve
+wait 2
+state
+shot 01-all-red
+wait 12
+state
+shot 02-all-red-held
+wait 20
+state
+place 87.02 140.37 0
+tap backspace
+wait 0.5
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose cash machine
+until menu 3
+choose take the cash
+solve
+wait 2
+state
+shot 03-cash-taken

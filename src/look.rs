@@ -198,6 +198,8 @@ pub struct Live {
     /// The shadows of the nearest people, animals and cars, as [`crate::shade`] writes them; the first vectors of each are the bits of
     /// numbers. A strength of 0 ends the list.
     pub shades: [UVec4; SHADES * SHADE_ROWS],
+    /// The blocks whose street lamps a hacker has put out: centre (x, z), reach, and how far out (0 to 1). Nothing is out at 0.
+    pub blocks: [Vec4; 4],
 }
 impl Default for Live {
     fn default() -> Live {
@@ -209,6 +211,7 @@ impl Default for Live {
             seated: [Vec4::ZERO; SEATED],
             rooms: [Vec4::ZERO; 3 * ROOMS],
             shades: [UVec4::ZERO; SHADES * SHADE_ROWS],
+            blocks: [Vec4::ZERO; 4],
         }
     }
 }

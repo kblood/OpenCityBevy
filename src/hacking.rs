@@ -3,17 +3,20 @@
 //! connections and their rules are in `oc-hacking`. This module carries out what a hack does to the world: a car's lock, alarm,
 //! engine, boot and horn, a stop on the road, a crossing held, and a block of lamps out.
 
+use crate::join::laundry_road::{flat, walk_to};
 use crate::join::rooms::Rooms;
 use bevy::prelude::*;
 use oc_bodywork::{BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
-use crate::join::laundry_road::{flat, walk_to};
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role, Seated, Town, Unstarted, Vehicle, Walk};
-use oc_figures::wants::Glance;
+use oc_contract::{
+    Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role,
+    Seated, Town, Unstarted, Vehicle, Walk,
+};
 use oc_economy::backroom::BACKS;
+use oc_figures::wants::Glance;
 use oc_hacking::{
     cameras::Camera as HackCamera,
-    plugin::{act_name, Hacks, Installation, Installed, Open, Summon},
+    plugin::{Hacks, Installation, Installed, Open, Summon, act_name},
     session::Told,
     target::{Act, Axis as HackAxis, Kind, Target},
     world::What,
@@ -150,7 +153,8 @@ pub struct Glances {
 
 /// The people on foot who are within `reach` of `centre`, nearest first. The people are `(who, where)` on the ground.
 pub fn passers(on_foot: &[(Entity, Vec2)], centre: Vec2, reach: f32) -> Vec<Entity> {
-    let mut near: Vec<(f32, Entity)> = on_foot.iter().filter_map(|(e, at)| Some((at.distance(centre), *e)).filter(|(d, _)| *d <= reach)).collect();
+    let mut near: Vec<(f32, Entity)> =
+        on_foot.iter().filter_map(|(e, at)| Some((at.distance(centre), *e)).filter(|(d, _)| *d <= reach)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter().map(|(_, e)| e).collect()
 }
@@ -168,13 +172,36 @@ fn let_go(commands: &mut Commands, glances: &mut Glances, now: f64) {
     });
 }
 
-/// The lamps that are out for a block that was hacked: the lamp that was hacked, and the target it was hacked as.
+/// The blocks that are out for a hack: the target it was hacked as, the place it was hacked at, and when (the clock's seconds).
 #[derive(Resource, Clone, Debug, Default)]
-pub struct Blackout(pub Vec<(u32, Vec2)>);
+pub struct Blackout(pub Vec<(u32, Vec2, f64)>);
+
+/// How long a block takes to go out in the picture, from the moment of the hack.
+pub const FADE: f64 = 0.5;
 
 /// Whether a lamp at `at` is out for a block that is hacked.
 pub fn dark(blackout: &Blackout, at: Vec2) -> bool {
-    blackout.0.iter().any(|(_, centre)| centre.distance(at) <= BLOCK)
+    blackout.0.iter().any(|(_, centre, _)| centre.distance(at) <= BLOCK)
+}
+
+/// The blocks for the look: the newest four, each as centre (x, z), its reach, and how far out it is at `now` (0 to 1, fading in).
+pub fn blocks(blackout: &Blackout, now: f64) -> [Vec4; 4] {
+    let mut out = [Vec4::ZERO; 4];
+    let newest = blackout.0.len().saturating_sub(out.len());
+    for (slot, (_, centre, since)) in blackout.0[newest..].iter().enumerate() {
+        let amount = ((now - since) / FADE).clamp(0.0, 1.0) as f32;
+        out[slot] = Vec4::new(centre.x, centre.y, BLOCK, amount);
+    }
+    out
+}
+
+/// The look is told which blocks are out: only when they change.
+fn blocks_out(blackout: Res<Blackout>, clock: Res<Clock>, live: Option<ResMut<crate::look::Live>>) {
+    let Some(mut live) = live else { return };
+    let next = blocks(&blackout, clock.seconds);
+    if live.blocks != next {
+        live.blocks = next;
+    }
 }
 
 /// The Hacking app on the phone, and the world's things that a hack changes.
@@ -191,24 +218,25 @@ impl Plugin for HackingGlue {
             .init_resource::<Honking>()
             .init_resource::<Stopping>()
             .add_systems(
-            Update,
-            (
-                row,
-                forward.before(nearby),
-                install.run_if(resource_exists::<Rooms>).before(nearby),
-                nearby.run_if(resource_exists::<Rooms>).before(oc_hacking::plugin::serve),
-                landed.after(oc_hacking::plugin::serve),
-                effects.after(landed),
-                lamps_out.after(effects),
-                look_up.after(effects),
-                honk.after(effects),
-                driver_out.after(effects),
-                horn.after(effects),
-                screen,
-            ),
-        )
-        .init_resource::<Glances>()
-        .add_systems(Update, summon.in_set(Phase::React).run_if(resource_exists::<Hacks>));
+                Update,
+                (
+                    row,
+                    forward.before(nearby),
+                    install.run_if(resource_exists::<Rooms>).before(nearby),
+                    nearby.run_if(resource_exists::<Rooms>).before(oc_hacking::plugin::serve),
+                    landed.after(oc_hacking::plugin::serve),
+                    effects.after(landed),
+                    lamps_out.after(effects),
+                    blocks_out.after(effects),
+                    look_up.after(effects),
+                    honk.after(effects),
+                    driver_out.after(effects),
+                    horn.after(effects),
+                    screen,
+                ),
+            )
+            .init_resource::<Glances>()
+            .add_systems(Update, summon.in_set(Phase::React).run_if(resource_exists::<Hacks>));
     }
 }
 
@@ -378,6 +406,7 @@ fn pretty(model: &str) -> String {
 fn effects(
     mut done: MessageReader<HackDone>,
     near: Res<Near>,
+    clock: Res<Clock>,
     mut blackout: ResMut<Blackout>,
     mut commands: Commands,
     mut guards: Query<&mut Guarded>,
@@ -434,7 +463,7 @@ fn effects(
             (Kind::Signal, Act::AllRed) => {
                 holds.write(SignalHold { at, hold: Hold::AllRed, seconds: HOLD });
             }
-            (Kind::Lamps, Act::LightsOut) => blackout.0.push((d.target, at)),
+            (Kind::Lamps, Act::LightsOut) => blackout.0.push((d.target, at, clock.seconds)),
             _ => {}
         }
     }
@@ -451,7 +480,7 @@ fn look_up(
     let now = clock.seconds;
     let_go(&mut commands, &mut glances, now);
     if blackout.0.len() > glances.seen
-        && let Some(&(_, centre)) = blackout.0.last()
+        && let Some(&(_, centre, _)) = blackout.0.last()
     {
         let on_foot: Vec<(Entity, Vec2)> = people
             .iter()
@@ -660,10 +689,10 @@ fn driver_out(
 fn lamps_out(hacks: Res<Hacks>, mut blackout: ResMut<Blackout>) {
     let live = |id: u32| hacks.world.live.iter().any(|l| l.target == id && l.what == What::DarkBlock);
     // Only a block that has come back on changes the lamps: nothing is marked changed otherwise.
-    if blackout.0.iter().all(|(id, _)| live(*id)) {
+    if blackout.0.iter().all(|(id, _, _)| live(*id)) {
         return;
     }
-    blackout.0.retain(|(id, _)| live(*id));
+    blackout.0.retain(|(id, _, _)| live(*id));
 }
 
 /// The places: the camera, back door, alarm box and lights of each back room of `BACKS`.
@@ -746,9 +775,27 @@ mod tests {
     fn a_lamp_is_out_only_near_the_block_that_was_hacked() {
         let mut blackout = Blackout::default();
         assert!(!dark(&blackout, Vec2::ZERO), "nothing is out when nothing was hacked");
-        blackout.0.push((LAMPS, Vec2::new(100.0, 100.0)));
+        blackout.0.push((LAMPS, Vec2::new(100.0, 100.0), 0.0));
         assert!(dark(&blackout, Vec2::new(120.0, 100.0)));
         assert!(!dark(&blackout, Vec2::new(200.0, 100.0)));
+    }
+
+    /// The look's four slots: none out, one out, or five hacked with only the newest four kept, fading in from each hack.
+    #[test]
+    fn the_blocks_for_the_look_are_the_newest_four_and_fade_in() {
+        let mut blackout = Blackout::default();
+        assert_eq!(blocks(&blackout, 10.0), [Vec4::ZERO; 4], "none out: nothing for the look");
+        blackout.0.push((LAMPS, Vec2::new(100.0, 50.0), 10.0));
+        assert_eq!(blocks(&blackout, 10.0)[0].w, 0.0, "at the hack it has not yet gone out");
+        assert_eq!(blocks(&blackout, 10.0 + FADE / 2.0)[0].w, 0.5, "half way after half the fade");
+        assert_eq!(blocks(&blackout, 11.0)[0], Vec4::new(100.0, 50.0, BLOCK, 1.0), "out, with its reach and centre");
+        for k in 0..5u32 {
+            blackout.0.push((LAMPS + k, Vec2::new(200.0 + k as f32, 0.0), 0.0));
+        }
+        let five = blocks(&blackout, 5.0);
+        let xs: Vec<f32> = five.iter().map(|b| b.x).collect();
+        assert_eq!(xs, vec![201.0, 202.0, 203.0, 204.0], "the newest four, in order");
+        assert!(five.iter().all(|b| b.w == 1.0), "all of them are out");
     }
 
     #[test]
