@@ -21,19 +21,24 @@ tap t
 until menu 3
 choose hacking
 until menu 3
+choose Shop
+wait 1
 choose buy field handset
 reads 5 Bought, $450
 shot 04-handset-bought
-choose Quay Credit Bank camera: Put on loop
+tap escape
+wait 0.5
+choose Quay Credit Bank camera
+until menu 3
+choose Put on loop
 solve
 reads 10 Done.
 shot 05-on-loop
 # A clean hack is seen by nobody: no star comes after it.
 wait 5
 nostars
-# The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
+# A finished hack puts the phone away by itself: no Escape here, or the game's pause menu opens and the world stops.
 wait 3
-tap escape
 wait 1
 walk 58.5 138.5 90
 tap e

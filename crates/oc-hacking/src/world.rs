@@ -2,7 +2,7 @@
 //! are out, crossings on green, cars that run or are unlocked. Also the cooldown of each target. Only what is live is kept, and the
 //! list is short, so a frame that hacks nothing costs nothing.
 
-use crate::target::{Axis, Target};
+use crate::target::{Act, Axis, Kind, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -15,8 +15,10 @@ pub enum What {
     AlarmOff,
     /// The alarm of a place is on, to draw somebody.
     Diverting,
-    /// The lights of a place, or a block's lamps, are out.
+    /// The lights of a place are out.
     Dark,
+    /// The street lamps of a block are out.
+    DarkBlock,
     /// A crossing is green for this axis.
     Green(Axis),
     /// A crossing is all red.
@@ -39,7 +41,8 @@ impl What {
             What::AlarmOff => 90.0,
             What::Diverting => 45.0,
             What::Dark => 60.0,
-            What::Green(_) | What::AllRed => 12.0,
+            What::DarkBlock => 180.0,
+            What::Green(_) | What::AllRed => 20.0,
             What::Running => 120.0,
             What::Lured => 20.0,
             What::BootOpen => 40.0,
@@ -57,13 +60,18 @@ pub struct Live {
     pub until: f32,
 }
 
+/// The key of a target's cooldown. A car's acts each have their own, so one can be undone while the car stays open to the next.
+pub fn cooling_key(target: &Target, act: Act) -> String {
+    if target.kind.is_car() { format!("{}/{act:?}", target.id) } else { target.id.to_string() }
+}
+
 /// The world of hacks: the time it has run, the changes in force, and when each target is secure again or ready.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct World {
     pub now: f32,
     pub live: Vec<Live>,
     /// Target id to the time it is ready again: secured again after a hack, or refilled for a cash machine.
-    pub ready_at: BTreeMap<u32, f32>,
+    pub ready_at: BTreeMap<String, f32>,
 }
 
 impl World {
@@ -81,13 +89,13 @@ impl World {
     }
 
     /// Whether the target is ready to be hacked: not in its cooldown.
-    pub fn ready(&self, target: &Target) -> bool {
-        self.ready_at.get(&target.id).is_none_or(|&t| self.now >= t)
+    pub fn ready(&self, target: &Target, act: Act) -> bool {
+        self.ready_at.get(&cooling_key(target, act)).is_none_or(|&t| self.now >= t)
     }
 
     /// Starts the cooldown of a target that was hacked. A cash machine waits longer than a door.
-    pub fn cool(&mut self, target: &Target) {
-        self.ready_at.insert(target.id, self.now + target.cooldown());
+    pub fn cool(&mut self, target: &Target, act: Act) {
+        self.ready_at.insert(cooling_key(target, act), self.now + target.cooldown());
     }
 
     /// Whether a change is in force for this target.
@@ -102,12 +110,13 @@ impl World {
 }
 
 /// The change an act makes while it lasts; `None` for those that happen at once (paying out) or are not in the world (watching).
-pub fn effect(act: crate::target::Act) -> Option<What> {
-    use crate::target::Act;
+/// Lights out on a street lamp darkens its block, not the rooms of a place.
+pub fn effect(target: &Target, act: Act) -> Option<What> {
     Some(match act {
         Act::Unlock => What::Unlocked,
         Act::AlarmOff => What::AlarmOff,
         Act::Divert => What::Diverting,
+        Act::LightsOut if matches!(target.kind, Kind::Lamps) => What::DarkBlock,
         Act::LightsOut => What::Dark,
         Act::GreenFor(axis) => What::Green(axis),
         Act::AllRed => What::AllRed,
@@ -119,9 +128,21 @@ pub fn effect(act: crate::target::Act) -> Option<What> {
     })
 }
 
+/// What a finished hack does to the world: starts its change, if it has one, and cools its target down.
+pub fn land(world: &mut World, target: &Target, act: Act) {
+    let change = effect(target, act);
+    if let Some(what) = change {
+        world.begin(target, what);
+    }
+    if change.is_some() || matches!(act, Act::Payout | Act::Lock) {
+        world.cool(target, act);
+    }
+}
+
 impl World {
     /// Ends a change early, as when a door is locked again.
-    pub fn shut(&mut self, target: u32, what: What) {
+    pub fn shut(
+&mut self, target: u32, what: What) {
         self.live.retain(|l| !(l.target == target && l.what == what));
     }
 }

@@ -169,6 +169,23 @@ pub fn late(world: &World) -> usize {
     world.archetypes().iter().filter(|a| a.id().index() >= FILLED && a.contains(resource)).count()
 }
 
+/// The names of the components of each resource that came only after the filling up, one resource per item.
+pub fn late_names(world: &World) -> Vec<String> {
+    let Some(resource) = world.components().component_id::<IsResource>() else { return Vec::new() };
+    world
+        .archetypes()
+        .iter()
+        .filter(|a| a.id().index() >= FILLED && a.contains(resource))
+        .map(|a| {
+            a.components()
+                .iter()
+                .map(|&id| world.components().get_info(id).map_or(format!("{id:?}"), |i| format!("{:?}", i.name())))
+                .collect::<Vec<_>>()
+                .join(" + ")
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
