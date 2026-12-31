@@ -118,24 +118,35 @@ a camera was looped: saves stay minimal). A plant is saved as "planted at place 
 
 ## Status (what is built, and what is not)
 
-Built and tested:
+Built and tested (behind `OPENCITY_EARLY=1` in a release build, or any debug build):
 - Rules in `oc-hacking` (targets, levels, gear and prices, arrow puzzle, trace, outcomes, cooldown, world timers, camera loop
-  logic, car stop logic, city payout): 44 unit tests, no Bevy.
+  logic, car stop logic, city payout): 51 unit tests with `--all-features`, no Bevy.
 - The `Hacking` phone app (feature `game`): gear purchase, the connection with the arrow puzzle, the camera watch mode (turn, next
-  in reach, loop, wipe, stop), the saved gear kit (key `hacking`), and the install points for back-room cameras, doors, alarms
-  and lights (`src/hacking.rs`, from `oc-economy::backroom::BACKS`).
+  in reach, loop, wipe, stop), the saved gear kit (key `hacking`). Cooldowns keep running while the phone is away. After a
+  connection the list is drawn again; a cooldown that runs out while the list is open redraws it.
+- Camera picture: a render-to-texture view (`crates/oc-hacking/src/view.rs`), full size at 1080 lines or more and half size below,
+  at the right edge so it does not cover the menu. Lens near plane 0.6 m, so the camera's own mount and status lamp are not drawn.
+  Checked in pictures at 960x540 and 1920x1080 (`test-results/hack-cameras` and `hack-cameras-960`).
+- Back-room cameras, alarm boxes and lights are installed by name (`src/hacking.rs`, `oc-economy::backroom::BACKS`).
+- Traced hacks send a `Summon` to police (`summon` in `src/hacking.rs`, writes `Alarm`).
+- The three jobs of Ivor Quayle (`assets/missions/hacking/`): a hack goal waits for its act and latches it until the goal is done.
+  They are read only while the hacking is on, so no giver offers a job that cannot be finished. 6 mission tests pass.
+- Play scripts `scripts/play/hack-*.txt`: each starts with `early`, which fails at once with its reason when `OPENCITY_EARLY` is not
+  set. With `OPENCITY_EARLY=1` on the release build: cameras, building, jobs 1, 2 and 3 all 0 failed steps.
 
-Not wired yet (rules and messages exist, nothing in the game reads them yet):
-- Camera picture: no render-to-texture view yet, so the picture cost is not measured.
-- Buildings: the door, alarm and lights effects are not applied to `oc-interiors` or `oc-economy`. The `Summon` message (a
-  traced hack asking for a guard or a siren) has no reader yet.
+Frame time (release, `fast 15` at the bank counter, `hack-fps-on` and `hack-fps-off`): with the picture 9.57 ms average (p95
+13.4 ms); without it 8.70 ms (p95 10.8 ms). About 0.9 ms a frame for the picture.
+
+Not verified or not done:
+- Door and lights effects on `oc-interiors` and `oc-economy`: not checked in this round.
 - Cars: rules only; no link to `oc-theft` or `oc-vehicles`.
 - City: traffic override and street lamps are not connected to `oc-traffic` or `oc-sky`. Cash machine payout is not connected to
   `oc-cash`.
-- Story (step 6 in the order of work): no hack goal exists in `oc-missions`, so no JSON missions were written.
-- Play scripts `scripts/play/hack-*.txt`: not written, not run. No release build was made for this lane.
-
-Cost: while no session and no watch is open, the plugin's systems return early. Nothing else is updated.
+- Controller names: the menu shows keyboard keys only; gamepad button names are not shown, since `oc-hacking` does not depend on
+  `oc-hud` bindings.
+- Decoy at the same alarm box: job 2 to job 3 needs a 240 s cooldown at the bank alarm box (level 3). The play waits 245 s. Cooldowns
+  are not shortened.
+- Test of "early off" at the phone: the three jobs are tested as not read; no test yet checks that the Hacking app itself is absent.
 
 ## My choices (change them)
 
