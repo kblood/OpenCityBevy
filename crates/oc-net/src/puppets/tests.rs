@@ -154,6 +154,7 @@ fn car() -> ShownVehicle {
         horn: false,
         blinker: 0,
         off_road: None,
+        marks: None,
     }
 }
 fn person_mirror(app: &mut App, n: u32, at: Vec3, person: ShownPerson) -> Entity {
@@ -745,4 +746,18 @@ fn a_friend_is_dressed_as_they_dressed_themselves() {
     change::<ShownPerson>(&mut app, mirror, |p| p.wears = Some(Box::new(looks)));
     run(&mut app, 0.1);
     assert_eq!(get::<Wears>(&app, who).0, looks);
+}
+
+#[test]
+fn a_puppet_car_is_told_of_the_dents_and_of_new_ones() {
+    let mut app = app();
+    let c = car_mirror(&mut app, 2, Vec3::new(9.0, 0.0, 2.0));
+    let marks = crate::protocol::Marks { glass: [true, false, false, false], held: 1, ..default() };
+    change::<ShownVehicle>(&mut app, c, |s| s.marks = Some(Box::new(marks.clone())));
+    run(&mut app, 0.1);
+    let what = puppet(&app, 2);
+    assert_eq!(get::<crate::mirrors::Marked>(&app, what).0, marks);
+    change::<ShownVehicle>(&mut app, c, |s| s.marks.as_mut().unwrap().held = 0);
+    run(&mut app, 0.1);
+    assert_eq!(get::<crate::mirrors::Marked>(&app, what).0.held, 0);
 }

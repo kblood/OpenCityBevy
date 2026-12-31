@@ -3,6 +3,10 @@
 use bevy::prelude::*;
 use oc_contract::{Act, Cue, Fx, Harm, Keeper, OffRoad, Pastime, Role};
 use oc_figures::looks::{Diver, Looks};
+use oc_vehicles::{
+    damage::{Breaks, Stage},
+    dent::Dent,
+};
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL: u32 = 2;
@@ -65,6 +69,31 @@ pub struct ShownVehicle {
     pub horn: bool,
     pub blinker: i8,
     pub off_road: Option<OffRoad>,
+    /// Dents, glass, lamps, tyres and what stands open. Only a car with something that can break has them.
+    pub marks: Option<Box<Marks>>,
+}
+
+/// What can be seen of a car's damage, and of its doors, bonnet and boot. Numbers are in steps, so that a car which only burns
+/// or leaks is not sent again every frame.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Marks {
+    /// Health and engine in five hundredths of a whole: the car's `shape` follows from them.
+    pub health: u16,
+    pub engine: u16,
+    pub stage: Stage,
+    /// Wear of front, rear, left, right and top, in fiftieths.
+    pub sides: [u8; 5],
+    pub dents: Vec<Dent>,
+    pub glass: [bool; 4],
+    pub lamps: [bool; 4],
+    pub breaks: Breaks,
+    /// Damage and lost air of each tyre, in eighths.
+    pub tyres: [[u8; 2]; 4],
+    /// One bit for each panel: its lock is broken, it has torn off, a hand holds it open, it has not caught.
+    pub loose: u8,
+    pub torn: u8,
+    pub held: u8,
+    pub ajar: u8,
 }
 
 /// On a mirror, on its keeper's machine only: which players are near enough to need it, one bit each. The wire hides it from the others.

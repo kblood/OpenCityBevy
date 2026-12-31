@@ -6414,6 +6414,7 @@ dependencies = [
  "lightyear",
  "oc-contract",
  "oc-figures",
+ "oc-vehicles",
  "serde",
  "serde_json",
 ]

@@ -10,7 +10,7 @@ mod tests;
 pub use hands::Baggage;
 
 use crate::{
-    protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
+    protocol::{Kept, Marks, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
     seam::{self, Friends, Numbered, Side},
 };
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
@@ -74,6 +74,11 @@ impl Known {
 /// does not); without it the own player's is read from [`Held`] and everybody else has bare hands.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Holds(pub &'static str);
+
+/// What can be seen of a car's damage and doors, for [`ShownVehicle::marks`]. Written on the game's own cars by who knows them
+/// (this crate does not), and on a puppet as its keeper says.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct Marked(pub Marks);
 
 /// The mirror of one game entity.
 struct Mine {
@@ -199,7 +204,16 @@ fn write_place(mine: &mut Mine, was: &mut Mut<Place>, body: &Body, now: f64, eve
 type Cars<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static Vehicle, &'static Body, Option<&'static Owner>, Option<&'static OffRoad>, Option<&'static Motion>, Has<Spared>),
+    (
+        Entity,
+        &'static Vehicle,
+        &'static Body,
+        Option<&'static Owner>,
+        Option<&'static OffRoad>,
+        Option<&'static Motion>,
+        Has<Spared>,
+        Option<&'static Marked>,
+    ),
     Without<Cast>,
 >;
 type People<'w, 's> = Query<
@@ -262,7 +276,7 @@ fn mirror(
     going.0.clear();
 
     // Vehicles first: the people in them go by what is decided here.
-    for (entity, v, body, owner, off_road, motion, spared) in &cars {
+    for (entity, v, body, owner, off_road, motion, spared, marked) in &cars {
         if net(owner) {
             continue;
         }
@@ -294,6 +308,7 @@ fn mirror(
             horn: v.horn,
             blinker: v.blinker,
             off_road: off_road.copied(),
+            marks: marked.map(|m| Box::new(m.0.clone())),
         };
         let every = interval(others, body.at, seen);
         if let Some(mine) = mirrored.all.get_mut(&entity)
@@ -313,6 +328,7 @@ fn mirror(
                 || was.horn != v.horn
                 || was.blinker != v.blinker
                 || was.off_road != off_road.copied()
+                || was.marks.as_deref() != marked.map(|m| &m.0)
             {
                 *was = shown();
             }

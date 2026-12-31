@@ -116,6 +116,7 @@ fn car() -> ShownVehicle {
         horn: false,
         blinker: 0,
         off_road: None,
+        marks: None,
     }
 }
 
