@@ -1534,3 +1534,30 @@ fn the_bag_is_taken_early_only_by_whoever_has_read_that_line() {
         assert_eq!(g.cash() > cash, shown, "{own}");
     }
 }
+
+#[test]
+fn a_parked_car_is_not_taken_from_under_a_friend() {
+    let me = Vec2::new(130.0, 122.0);
+    let mut g = Game::new("kerbs-friend", me);
+    g.res_mut::<ParkCars>().0 = true;
+    g.run(6.0);
+    let list = |g: &mut Game| {
+        let q = |q: Query<Entity, With<parked::Parked>>| q.iter().collect::<std::collections::BTreeSet<_>>();
+        g.app.world_mut().run_system_once(q).unwrap()
+    };
+    let before = list(&mut g);
+    // The friend is nearer to every place, and there is no camera: nothing here is looked at.
+    let here = Vec3::new(me.x, 0.0, me.y);
+    g.app.insert_resource(Turf { me: here + Vec3::X * 1000.0, others: vec![(here, 0.0)] });
+    g.run(30.0);
+    assert!(before.is_subset(&list(&mut g)), "cars went with a friend beside them");
+    // I leave, and the friend stays: so do the cars.
+    g.walk_to(me + Vec2::new(300.0, 0.0));
+    g.run(10.0);
+    assert!(before.is_subset(&list(&mut g)), "cars went as I left, with a friend beside them");
+    // Nobody stays: the street is cleared.
+    g.walk_to(me + Vec2::new(2000.0, 0.0));
+    g.app.insert_resource(Turf { me: here + Vec3::X * 2000.0, others: vec![(here - Vec3::X * 2000.0, 0.0)] });
+    g.run(5.0);
+    assert!(before.is_disjoint(&list(&mut g)));
+}

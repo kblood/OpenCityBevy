@@ -200,6 +200,7 @@ mod range;
 mod stock;
 mod story;
 mod wheel;
+mod wire;
 
 use crate::{
     core::Between,
@@ -3494,6 +3495,17 @@ fn act(
             send.party.write(oc_hud::party::PartyOrder::Say(text));
             done = Some(true);
         }
+        // `friend wire 30`: what went over the wire while it waited, and the ping.
+        "friend" if word(1) == "wire" => {
+            let over = number(2, 10.0);
+            if first {
+                commands.queue(|world: &mut bevy::prelude::World| wire::mark(world));
+            }
+            done = (t > over).then(|| {
+                commands.queue(move |world: &mut bevy::prelude::World| wire::report(world, over));
+                true
+            });
+        }
         "friend" => {
             // Their figure where it is here; far off there is none, and only the place is known.
             let figure =
@@ -4101,8 +4113,19 @@ fn listen(
         MessageReader<Restored>,
     ),
     seated: Query<&Seated, With<Player>>,
+    wallet: Res<Wallet>,
+    mut money: Local<Option<(i64, i64)>>,
 ) {
     let now = clock.seconds;
+    // Every change of the pocket or the account, as the game holds them, with the `pay` lines of the same frame: a change
+    // with no `pay` line before it was made by something that gives no reason.
+    let held = (wallet.cash, wallet.account);
+    if let Some(was) = *money
+        && was != held
+    {
+        play.say(now, format!("MONEY pocket {} -> {}, account {} -> {}", was.0, held.0, was.1, held.1));
+    }
+    *money = Some(held);
     let Ok(me) = player.single() else { return };
     let role = |e: Entity| match people.get(e) {
         Ok((_, Some(_), _)) => "Soldier".to_string(),

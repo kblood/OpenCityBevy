@@ -378,6 +378,51 @@ fn without_an_answer_the_wish_is_dropped_after_two_seconds() {
 }
 
 #[test]
+fn a_press_while_the_car_is_between_two_keepers_is_not_lost() {
+    let mut all = games(2, 2.0);
+    let (id, cars) = car(&mut all, 0, 1);
+    let (me, c) = (all[1].me(), cars[1]);
+    // The old keeper's mirror has gone, and the word that hands the car over is still on the way.
+    all[1].mirror(id).despawn();
+    all[1].tell(GetIn { who: me, car: c, seat: 0, force: true });
+    frames(&mut all, 2);
+    all[1].take::<GetIn>();
+    all[1].app.world_mut().entity_mut(c).insert(Owner("core"));
+    frame(&mut all);
+    let got: Vec<GetIn> = all[1].take();
+    assert!(got.len() == 1 && got[0].car == c && got[0].seat == 0, "the press is lost: {}", got.len());
+}
+
+#[test]
+fn a_passengers_press_while_the_car_is_between_two_keepers_is_asked_later_or_answered() {
+    let mut all = games(2, 2.0);
+    let (id, cars) = car(&mut all, 0, 1);
+    let (me, c) = (all[1].me(), cars[1]);
+    all[1].mirror(id).despawn();
+    all[1].tell(GetIn { who: me, car: c, seat: 1, force: false });
+    frames(&mut all, 2);
+    assert_eq!(count(&all[1], |w| matches!(w, Word::GetIn { .. })), 0);
+    // The new keeper's mirror is here.
+    all[1].app.world_mut().spawn((id, Kept(0), Place::default()));
+    frames(&mut all, 2);
+    assert_eq!(count(&all[1], |w| matches!(w, Word::GetIn { car, seat: 1, .. } if *car == id)), 1, "the press is lost");
+    assert!(all[1].take::<Notice>().is_empty());
+}
+
+#[test]
+fn a_press_that_waits_for_a_keeper_in_vain_is_answered() {
+    for seat in [0, 1] {
+        let mut all = games(2, 2.0);
+        let (id, cars) = car(&mut all, 0, 1);
+        let (me, c) = (all[1].me(), cars[1]);
+        all[1].mirror(id).despawn();
+        all[1].tell(GetIn { who: me, car: c, seat, force: false });
+        frames(&mut all, 50);
+        assert_eq!(all[1].take::<Notice>().len(), 1, "seat {seat}");
+    }
+}
+
+#[test]
 fn a_friend_at_the_wheel_stays_there() {
     let mut all = games(2, 2.0);
     let (_, cars) = car(&mut all, 0, 1);
@@ -531,6 +576,26 @@ fn everybody_has_a_purse_of_their_own_that_the_host_keeps() {
     again[0].app.insert_resource(parts);
     frames(&mut again, 10);
     assert_eq!(wallet(&mut again[1]).cash, 300);
+}
+
+#[test]
+fn a_guests_dirty_money_is_kept_apart_and_saved() {
+    let mut all = games(2, 5.0);
+    wallet(&mut all[0]).dirty = 70;
+    frames(&mut all, 10);
+    assert_eq!(wallet(&mut all[1]).dirty, 0);
+    wallet(&mut all[1]).dirty += 900;
+    frames(&mut all, 40);
+    wallet(&mut all[1]).dirty -= 300;
+    frames(&mut all, 40);
+    let kept = saved(&all[0], "F1");
+    assert_eq!((kept.dirty, kept.cash, wallet(&mut all[0]).dirty), (600, NEW_PURSE, 70));
+    assert_eq!(wallet(&mut all[1]).dirty, 600);
+    let parts = all[0].app.world().resource::<SaveParts>().clone();
+    let mut again = games(2, 5.0);
+    again[0].app.insert_resource(parts);
+    frames(&mut again, 10);
+    assert_eq!(wallet(&mut again[1]).dirty, 600);
 }
 
 #[test]

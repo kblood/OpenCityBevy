@@ -62,6 +62,7 @@ const WRECK: &str = "IT IS A WRECK";
 const LIES: &str = "IT DOES NOT STAND ON ITS WHEELS";
 const TOO_FAST: &str = "TOO FAST TO GET IN";
 const NO_ROOM_IN: &str = "NO ROOM TO GET IN";
+const TOO_FAR: &str = "TOO FAR FROM THE DOOR";
 /// The key again within this time, and one climbs out over an end of the car.
 const INSISTS: f32 = 4.0;
 
@@ -666,6 +667,11 @@ pub(crate) fn answer_get_in(
         let beside =
             sides(model, g.seat, own).map(far).into_iter().fold(f32::MAX, f32::min) <= reach || player && gap(car, model, p) < TOUCHES;
         if speed > TAP || !beside || (body.at.y - car.position.y).abs() > 1.6 {
+            // The key is offered within reach only, so this is one who has moved on while another machine handed the car over.
+            if player {
+                let why = if speed > TAP { TOO_FAST } else { TOO_FAR };
+                notice.write(Notice { text: why.into(), big: false, answer: true });
+            }
             continue;
         }
         // The driver's seat can be reached from the pavement side too, over the other seat.

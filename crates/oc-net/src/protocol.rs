@@ -177,6 +177,10 @@ pub enum Word {
         rows: Vec<(u8, String)>,
         seconds_left: Option<f32>,
     },
+    /// To the host: dirty money put into the sender's purse, or taken out of it when negative.
+    Dirty {
+        amount: i64,
+    },
 }
 
 /// What is played. Races, robbers, deathmatch, most money and hot car come later, each as a new one here.
@@ -215,6 +219,8 @@ pub struct SharedState {
     pub count: Option<(u32, u32)>,
     /// Marks on the map: key, place, icon by its name, shown at the rim when far.
     pub blips: Vec<(String, Vec3, String, bool)>,
+    /// And the dirty money in it.
+    pub dirty: i64,
 }
 
 /// Who plays, for the list on the screen and the marks on the map.
