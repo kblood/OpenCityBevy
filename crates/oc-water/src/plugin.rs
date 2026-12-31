@@ -65,6 +65,7 @@ impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Yard::read(&self.assets.join("boats")))
             .init_resource::<Sea>()
+            .init_resource::<SeaSwell>()
             .init_resource::<Bay>()
             .init_resource::<names::Editor>()
             .init_resource::<Writing>()
@@ -282,8 +283,17 @@ impl Rings {
 
 // ---- the sea, the berths and the traffic --------------------------------------------------------------------------------
 
-fn set_sea(clock: Res<Clock>, weather: Res<Weather>, mut sea: ResMut<Sea>) {
-    *sea = Sea::new(clock.seconds, weather.wind, weather.rain);
+/// The season's swell factor on the sea (see `oc_sky::season::swell`). 1 is the usual sea.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct SeaSwell(pub f32);
+impl Default for SeaSwell {
+    fn default() -> SeaSwell {
+        SeaSwell(1.0)
+    }
+}
+
+fn set_sea(clock: Res<Clock>, weather: Res<Weather>, swell: Res<SeaSwell>, mut sea: ResMut<Sea>) {
+    *sea = Sea::new(clock.seconds, weather.wind, weather.rain, swell.0);
 }
 
 impl Craft {
@@ -1130,7 +1140,7 @@ struct Run {
 
 #[allow(clippy::too_many_arguments)]
 fn move_boats(
-    (clock, weather, yard, now): (Res<Clock>, Res<Weather>, Res<Yard>, Res<Sea>),
+    (clock, weather, yard, now, swell): (Res<Clock>, Res<Weather>, Res<Yard>, Res<Sea>, Res<SeaSwell>),
     mut bay: ResMut<Bay>,
     mut boats: Query<(Entity, &mut Craft, &mut Vehicle, &mut Pedals, &mut Body), Without<Person>>,
     mut people: Folk,
@@ -1182,7 +1192,7 @@ fn move_boats(
 
     while bay.owed > TICK - 1e-6 {
         bay.owed -= TICK;
-        let sea = Sea::new(clock.seconds - bay.owed as f64, weather.wind, weather.rain);
+        let sea = Sea::new(clock.seconds - bay.owed as f64, weather.wind, weather.rain, swell.0);
         for r in runs.iter_mut().filter(|r| r.awake) {
             let m = &yard.0[r.kind].model;
             for _ in 0..2 {

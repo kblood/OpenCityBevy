@@ -186,6 +186,35 @@ pub struct Skies {
     pub strikes: Vec<Strike>,
     seconds: f64,
     rest: f32,
+    /// The season whose odds the turns pick from, when the seasons are on; `None` is each kind's own `next`.
+    odds: Option<crate::season::Season>,
+}
+
+/// The odds of what comes next in each season, from docs/SEASONS.md. Each table adds up to 1.
+pub fn season_odds(season: crate::season::Season) -> &'static [(Kind, f32)] {
+    use crate::season::Season::*;
+    match season {
+        Spring => &[(Kind::Rain, 0.35), (Kind::Clear, 0.30), (Kind::Cloudy, 0.25), (Kind::Storm, 0.05), (Kind::Fog, 0.05)],
+        Summer => &[(Kind::Clear, 0.55), (Kind::Cloudy, 0.15), (Kind::Storm, 0.15), (Kind::Rain, 0.10), (Kind::Fog, 0.05)],
+        Autumn => &[(Kind::Overcast, 0.30), (Kind::Storm, 0.25), (Kind::Rain, 0.20), (Kind::Cloudy, 0.15), (Kind::Clear, 0.10)],
+        Winter => &[(Kind::Overcast, 0.30), (Kind::Clear, 0.20), (Kind::Snow, 0.20), (Kind::Fog, 0.15), (Kind::Rain, 0.15)],
+    }
+}
+
+/// The kind a turn picks from `roll` (0 to 1) in a season. Snow is left out unless `snows`, and the rest share its odds in proportion.
+pub fn season_pick(season: crate::season::Season, snows: bool, roll: f32) -> Kind {
+    let table = season_odds(season).iter().filter(|(kind, _)| snows || *kind != Kind::Snow);
+    let total: f32 = table.clone().map(|(_, w)| w).sum();
+    let mut pick = roll * total;
+    let mut last = Kind::Clear;
+    for (kind, weight) in table {
+        pick -= weight;
+        last = *kind;
+        if pick < 0.0 {
+            return *kind;
+        }
+    }
+    last
 }
 
 impl Skies {
@@ -217,7 +246,13 @@ impl Skies {
             strikes: Vec::new(),
             seconds: 0.0,
             rest: 0.0,
+            odds: None,
         }
+    }
+
+    /// Sets the season whose odds the turns pick from (`None` for the kinds' own, as before the seasons).
+    pub fn set_odds(&mut self, odds: Option<crate::season::Season>) {
+        self.odds = odds;
     }
 
     pub fn resume(seed: u64, saved: Saved) -> Skies {
@@ -323,16 +358,20 @@ impl Skies {
         if self.turned > self.turning && !self.held {
             self.stays -= TICK;
             if self.stays <= 0.0 {
-                let next = self.kind.rule().next;
-                let mut pick = self.plan.unit() * next.iter().map(|n| n.1).sum::<f32>();
-                let kind = next
-                    .iter()
-                    .find(|n| {
-                        pick -= n.1;
-                        pick < 0.0
-                    })
-                    .unwrap_or(&next[0])
-                    .0;
+                let kind = match self.odds {
+                    Some(season) => season_pick(season, self.season != Season::Mild, self.plan.unit()),
+                    None => {
+                        let next = self.kind.rule().next;
+                        let mut pick = self.plan.unit() * next.iter().map(|n| n.1).sum::<f32>();
+                        next.iter()
+                            .find(|n| {
+                                pick -= n.1;
+                                pick < 0.0
+                            })
+                            .unwrap_or(&next[0])
+                            .0
+                    }
+                };
                 let seconds = self.plan.between(40.0, 80.0);
                 let kind = self.frozen(kind);
                 self.turn(kind, seconds);

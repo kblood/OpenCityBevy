@@ -29,6 +29,9 @@ struct Look {
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls; below 0 it is snow
     fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
+    leaves: vec4<f32>,       // the season's tint for tree crowns (rgb, multiplier), w: how much; 0 is none
+    grass: vec4<f32>,        // the same for the grass out of doors
+    bare: vec4<f32>,         // x: how many crown texels fall away (winter), 0 is none
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
@@ -709,10 +712,12 @@ fn lit_through(green: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u3
 
 // Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
 // comes back every eight metres. In High the grass close by stands up. `grain` is the texel.
-fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32) -> vec3<f32> {
+fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32, tint: vec3<f32>) -> vec3<f32> {
     let mid = noise(at * 0.17 + 7.0) * 0.65 + noise(at * 0.61) * 0.35;
     let dry = smoothstep(0.35, 0.75, noise(at * 0.021) * 0.55 + mid * 0.45);
     var c = grass * mix(vec3<f32>(0.90, 0.99, 0.86), vec3<f32>(1.07, 1.01, 0.89), dry);
+    // The season's tint goes on the grass alone: before the worn earth and the flowers, which keep their own colour.
+    c *= tint;
     c *= 1.0 + (mid - 0.5) * 0.30 + (noise(at * 2.1) - 0.5) * 0.28 * (1.0 - smoothstep(35.0, 110.0, distance));
     let worn = smoothstep(0.66, 0.84, noise(at * 0.23 + 31.0) * 0.62 + noise(at * 1.3) * 0.38) * (0.75 - 0.5 * smoothstep(30.0, 120.0, distance));
     c = mix(c, vec3<f32>(0.52, 0.47, 0.35) * (0.75 + 0.5 * grain), worn);
@@ -734,8 +739,10 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
         c *= mix(1.0, bright, near);
     }
     // Flowers, more of them in some places. Farther away each is wider, or it would come and go.
+    // The share of flowers that bloom: the season sets it (bloom 1 is every flower, as before), in the Look's free slot as one less.
+    let bloom = 1.0 - look.bare.y;
     let cell = floor(at * 2.6);
-    if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
+    if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && hash(cell + 21.0) < bloom && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
         c = select(vec3<f32>(0.93, 0.80, 0.28), vec3<f32>(0.95, 0.93, 0.85), hash(cell + 9.0) > 0.5);
     }
     return c;
@@ -1093,6 +1100,11 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     var shine = select(0.0, 3.0, in.code == METAL);
 
+    if (in.code == CROWN && in.layer == LEAF && look.bare.x > 0.0) {
+        // Bare in winter: holes in the crown, by the world and by the dither in Low, so a bare crown is not a solid ball and one sees through it.
+        let hole = select(threshold, noise(in.world.xz * 2.3 + in.world.y * 3.1), rich > 0.5);
+        if (hole < look.bare.x * 0.5) { discard; }
+    }
     if (in.code == CROWN && rich > 0.5) {
         // Tufts of two sizes stand out of the leaves. Where a crown turns away from the eye only some of them are there, which frays its
         // outline; far away both end, or it would glitter.
@@ -1261,12 +1273,25 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
                 base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
             }
         } else if (in.layer == GRASS) {
-            base = meadow(base, texel.g, in.world.xz, eye, distance);
+            base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)));
         } else if (in.layer == EARTH && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
             base = waste(base, texel.g, in.world.xz, distance);
         }
     }
     base = mix(base, woods.rgb, woods.a);
+
+    // ---- the season: crowns turn and the grass dries, out of doors only. Palms are not crowns, and with no season this is a no-op.
+    if (!indoors && woods.a < 1.0) {
+        if (in.code == CROWN && in.layer == LEAF && look.leaves.w > 0.0) {
+            let mottle = 0.88 + 0.24 * noise(in.world.xz * 0.4 + in.world.y * 0.6);
+            base *= mix(vec3<f32>(1.0), look.leaves.rgb * mottle, look.leaves.w * (1.0 - snowed));
+        }
+        // Where the meadow is drawn, its tint is already in: the rich ground above. The rest of the grass (Low) gets it here.
+        let meadowed = rich > 0.5 && snowed < 0.97 && n.y > 0.7;
+        if (in.layer == GRASS && look.grass.w > 0.0 && !meadowed) {
+            base *= mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed));
+        }
+    }
 
     // ---- what is wet mirrors `reflects` of what stands over it
     let flat_ground = in.world.y < 2.4 && n.y > 0.7;

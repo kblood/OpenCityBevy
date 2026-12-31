@@ -4,6 +4,8 @@
 //! goes by frames, so that the same happens in it. One command a line; `#` starts a remark.
 //!
 //! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name [key+key]` (keys still held), `state`, `log text`
+//! - `solve`: plays the puzzle of a connection of the Hacking app, pressing the arrow that is up, until the connection is over
+
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
@@ -746,9 +748,32 @@ fn turn(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
+/// Where the steps are written as well as printed: a release build has no console, so `play.log` in the picture folder is what is read.
+static LOG: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Starts `play.log` in this folder, emptied.
+pub fn log_to(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
+    let path = dir.join("play.log");
+    let _ = std::fs::write(&path, "");
+    *LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
+}
+
+/// Appends one line to `play.log`, when it is started.
+fn record(line: &str) {
+    use std::io::Write;
+    if let Some(path) = LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref()
+        && let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 impl Play {
     fn say(&self, clock: f64, text: impl AsRef<str>) {
-        println!("{clock:7.1}  {}", text.as_ref());
+        let line = format!("{clock:7.1}  {}", text.as_ref());
+        println!("{line}");
+        record(&line);
     }
 
     /// Every other frame.
@@ -1725,6 +1750,7 @@ struct Look<'w, 's> {
     held: Res<'w, Held>,
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
+    hacks: Option<Res<'w, oc_hacking::plugin::Hacks>>,
     prompt: Res<'w, Prompt>,
     blips: Res<'w, Blips>,
     lights: Res<'w, Signals>,
@@ -2097,6 +2123,25 @@ fn act(
                 }
             }
             done = (play.t >= 0.4 * times).then_some(true);
+        }
+        "solve" => {
+            // A connection of the Hacking app: the arrow that is up is pressed, one a fraction of a second, until it is over.
+            let session = look.hacks.as_ref().and_then(|h| h.session.as_ref());
+            if let Some(oc_hacking::session::Phase::Puzzle(puzzle)) = session.map(|s| &s.phase)
+                && let Some(arrow) = puzzle.next()
+                && t % 0.35 < 0.12
+            {
+                use oc_hacking::puzzle::Arrow;
+                hands.keys.push(match arrow {
+                    Arrow::Up => KeyCode::ArrowUp,
+                    Arrow::Down => KeyCode::ArrowDown,
+                    Arrow::Left => KeyCode::ArrowLeft,
+                    Arrow::Right => KeyCode::ArrowRight,
+                });
+            }
+            let over = session
+                .is_none_or(|s| !matches!(s.phase, oc_hacking::session::Phase::Puzzle(_) | oc_hacking::session::Phase::Connecting { .. }));
+            done = (t >= 2.0 && over).then_some(true);
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
@@ -3792,12 +3837,29 @@ fn act(
             done = Some(true);
         }
         "give" => {
-            send.give.write(GiveWeapon { who: me_id, weapon: word(1).into(), rounds: number(2, 0.0) as u32 });
-            done = Some(true);
+            // A weapon, part or kit that the game knows; money is `cash`, not `give cash`. A name that is none of them fails the step.
+            let weapon = word(1);
+            let known = matches!(weapon, "medkit" | "armour" | "vest" | "plates" | "ammo")
+                || oc_combat::parts::part(weapon).is_some()
+                || oc_combat::weapons::find(weapon).is_some();
+            if known {
+                send.give.write(GiveWeapon { who: me_id, weapon: weapon.into(), rounds: number(2, 0.0) as u32 });
+            }
+            done = Some(known);
         }
         "cash" => {
             send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
             done = Some(true);
+        }
+        // A script for the hacking says so first: without it the game has no hacking, and the steps would fail for no clear reason.
+        "early" => {
+            let on = crate::systems::early();
+            if !on {
+                play.say(now, "NEEDS OPENCITY_EARLY=1: the hacking is off without it");
+                // Nothing after it can pass, so the rest of the script is not played.
+                play.steps.clear();
+            }
+            done = Some(on);
         }
         "dirty" => {
             // Dirty money as a crime pays it: into the purse, where no shop takes it.
@@ -3828,6 +3890,11 @@ fn act(
             if done == Some(false) {
                 play.status(&w, cash);
             }
+        }
+        // The player has no star now. Logged as `STARS now n`, next to the changes of the stars that the log already tells.
+        "nostars" => {
+            play.say(now, format!("STARS now {}", look.wanted.stars));
+            done = Some(look.wanted.stars == 0);
         }
         "stars" => {
             // `SetStars` only ever adds some.
@@ -4083,6 +4150,7 @@ fn finish(play: &mut Play, send: &mut Send) {
         play.started.elapsed().as_secs_f32()
     );
     let good = play.failed.is_empty() && errors.is_empty() && faults.is_empty();
+    record(&format!("play: {} steps failed {:?}, {} errors, {} faults", play.failed.len(), play.failed, errors.len(), faults.len()));
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
 }
 

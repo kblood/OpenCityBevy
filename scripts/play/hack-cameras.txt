@@ -1,0 +1,41 @@
+# The Hacking app at the bank: buy the field handset, watch the Quay Credit Bank camera, turn it, put it on loop, wipe the tape.
+# A picture of the camera's place shows in the bottom right corner of the window while it is watched.
+#   the release build: OPENCITY_MUTE=1 OpenCityBevy.exe --play scripts/play/hack-cameras.txt --draw --size 960x540 --out test-results/hack-cameras
+# Every `reads` is an expectation: the step fails when the word does not come. Look at the picture of a failed step before guessing.
+early
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+cash 1000
+place 89.97 149 0
+wait 3
+tap t
+until menu 3
+choose hacking
+until menu 3
+choose buy field handset
+reads 5 Bought, $450
+shot 01-handset-bought
+choose Quay Credit Bank camera: Watch
+solve
+reads 10 Done.
+wait 1
+shot 02-watching
+tap left 2
+wait 1
+shot 03-turned
+# On the watch page Up puts the camera on loop and Down wipes its tape (the footer says "Up loop").
+tap up
+solve
+reads 10 Done.
+shot 04-on-loop
+tap down
+solve
+reads 10 Done.
+shot 05-wiped
+tap escape
+wait 1
+shot 06-stopped
+state

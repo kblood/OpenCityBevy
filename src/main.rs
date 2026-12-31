@@ -139,6 +139,7 @@ fn main() -> ExitCode {
     }
     if let Some(script) = script {
         let (dir, limit) = (out("test-results/play"), number("--limit", 600.0));
+        play::log_to(&dir);
         app.add_plugins(play::PlayPlugin { script, dir, limit, haste: number("--haste", 1.0), hurry: flag("--hurry") });
     } else if bare {
         let seconds = number("--seconds", 60.0);
