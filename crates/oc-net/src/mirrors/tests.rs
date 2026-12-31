@@ -439,8 +439,10 @@ fn what_is_left_behind_goes_to_the_one_who_still_looks() {
     let id = net.id(0, parked);
     let theirs = net.puppet(1, id);
     let me = net.0[0].me;
-    put(net.app(0), me, x(-120.0));
-    net.run(5);
+    for step in [-60.0, -120.0] {
+        put(net.app(0), me, x(step));
+        net.run(5);
+    }
     assert_eq!(of::<Owner>(net.app(0), parked).0, "core", "140 m is still ours");
     put(net.app(0), me, x(-140.0));
     net.run(5);
@@ -603,4 +605,64 @@ fn a_cars_dents_go_over_when_they_change_and_only_then() {
     net.app(0).world_mut().entity_mut(car).insert(Marked(marks.clone()));
     net.tick();
     assert_eq!(part::<ShownVehicle>(net.app(0), car).marks.as_deref(), Some(&marks));
+}
+
+/// A walker, a car with a driver of the city and a car nobody else is near, all the host's, with a guest beside the first two.
+fn a_street() -> (Net, [Entity; 4]) {
+    let mut net = Net::new(&[x(0.0), x(30.0)]);
+    let walker = person(net.app(0), x(20.0));
+    let driven = car(net.app(0), x(25.0));
+    let driver = person(net.app(0), x(25.0));
+    sit(net.app(0), driver, driven, 0);
+    net.app(0).world_mut().entity_mut(driven).insert(Motion::Guided);
+    let unseen = car(net.app(0), x(-600.0));
+    net.run(3);
+    (net, [walker, driven, driver, unseen])
+}
+
+/// What the game was told of the things `n` has from another.
+fn released(app: &App) -> Vec<(Entity, &'static str)> {
+    let messages = app.world().resource::<Messages<Release>>();
+    messages.get_cursor().read(messages).map(|r| (r.entity, r.to)).collect()
+}
+
+#[test]
+fn whoever_is_moved_far_leaves_the_street_to_whoever_still_sees_it() {
+    let (mut net, [walker, driven, driver, unseen]) = a_street();
+    let ids = [walker, driven, driver].map(|e| net.id(0, e));
+    let theirs = ids.map(|id| net.puppet(1, id));
+    // The puppets part, which this pair of games has none of, sits the driver at the wheel.
+    sit(net.app(1), theirs[2], theirs[1], 0);
+    let me = net.0[0].me;
+    put(net.app(0), me, x(2000.0));
+    let mut told = Vec::new();
+    for _ in 0..4 {
+        net.tick();
+        told.extend(released(&net.0[1].app));
+    }
+    for e in [walker, driven, driver] {
+        assert_eq!(of::<Owner>(net.app(0), e).0, NET);
+        assert_eq!(mirror_of(net.app(0), e), None);
+    }
+    for (e, id) in theirs.into_iter().zip(ids) {
+        assert_eq!(of::<Owner>(net.app(1), e).0, "core");
+        // Nobody else is left near it, so the guest makes no mirror of it yet; the number stays.
+        assert_eq!((net.id(1, e), mirror_of(net.app(1), e)), (id, None));
+    }
+    assert!(told.contains(&(theirs[0], "people")) && told.contains(&(theirs[1], "traffic")), "{told:?}");
+    assert!(told.contains(&(theirs[2], "traffic")), "the driver goes with the car, or traffic lets go of it: {told:?}");
+    assert_eq!(of::<Owner>(net.app(0), unseen).0, "core", "what nobody sees is left to the game");
+    assert_eq!(of::<Owner>(net.app(0), me).0, "core");
+}
+
+#[test]
+fn whoever_leaves_hands_over_the_people_and_the_traffic_too() {
+    let (mut net, [walker, driven, ..]) = a_street();
+    let ids = [walker, driven].map(|e| net.id(0, e));
+    let theirs = ids.map(|id| net.puppet(1, id));
+    net.app(0).world_mut().write_message(Leave);
+    net.run(4);
+    for e in theirs {
+        assert_eq!(of::<Owner>(net.app(1), e).0, "core");
+    }
 }

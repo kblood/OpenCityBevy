@@ -1746,6 +1746,7 @@ struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
     loader: Option<Res<'w, Loader>>,
     doors: Option<Res<'w, crate::join::doors::Doors>>,
+    built: Option<Res<'w, oc_build::plugin::Yard>>,
     sitting: Option<Res<'w, crate::join::sitting::Sitting>>,
     partner: Option<Res<'w, crate::join::partner::Partner>>,
     shaders: Option<Res<'w, crate::warm::Shaders>>,
@@ -1763,6 +1764,7 @@ struct Look<'w, 's> {
     lights: Res<'w, Signals>,
     wanted: Res<'w, Wanted>,
     wallet: Res<'w, Wallet>,
+    crew: Query<'w, 's, (&'static oc_build::plugin::Hand, &'static Transform, Option<&'static ViewVisibility>)>,
     people: Query<
         'w,
         's,
@@ -1846,6 +1848,37 @@ struct Send<'w> {
     new_game: MessageWriter<'w, NewGame>,
     party: MessageWriter<'w, oc_hud::party::PartyOrder>,
     plug: pad::Plug<'w>,
+}
+
+/// Where `plot NAME` puts the player: the named place of the plot that is being built, on the floor of its storey, facing the farthest
+/// wall of the room. The names of the places are printed, so that a script that asks for a name the plot does not have says so.
+fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<(Vec3, f32), String> {
+    let plot = oc_build::plots::PLOTS.iter().find(|p| yard.save.owned(p)).ok_or_else(|| "plot: nobody owns a plot".to_string())?;
+    let shape = oc_build::shape::shape(plot, &yard.save.build(plot));
+    let names: Vec<&str> = shape.places.iter().map(|p| p.name.as_str()).collect();
+    println!("play: plot {} places: {}", plot.name, names.join(", "));
+    let place = shape.place(name).ok_or_else(|| format!("plot: no place '{name}' on {}", plot.name))?;
+    let at = plot.at(place.u, place.v);
+    let floor = place.storey as f32 * oc_build::shape::STOREY;
+    // Looks along the way that is free for the longest run before a wall, and only where a wall is hit within 10 m.
+    let eye = Vec3::new(at.x, floor + 1.2, at.y);
+    let yaw = (0..4)
+        .map(|k| k as f32 * std::f32::consts::FRAC_PI_2)
+        .filter_map(|yaw| {
+            let dir = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+            let free = town.solids.sweep(eye, dir, 10.0, 0.0);
+            (free < 9.9).then_some((free, yaw))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(0.0, |(_, yaw)| yaw);
+    // A place called `stairs` is set to face along the plot's own +v, which is the way the stairs climb.
+    let yaw = if name.starts_with("stairs") {
+        let d = plot.at(place.u, place.v + 1.0) - plot.at(place.u, place.v);
+        d.x.atan2(d.y)
+    } else {
+        yaw
+    };
+    Ok((Vec3::new(at.x, floor + 0.5, at.y), yaw))
 }
 
 fn act(
@@ -2053,6 +2086,8 @@ fn act(
     // `Some(false)` is a step that did not work.
     let mut done: Option<bool> = None;
     let mut place = None;
+    // A `plot` step looks this way once the world is let go.
+    let mut aim: Option<f32> = None;
     let to = Vec2::new(number(1, 0.0), number(2, 0.0));
     let tipped = play.tipped;
     let named = |c: &Wagon, name: &str| if name == "tipped" { tipped == Some(c.id) } else { c.is(name) };
@@ -2307,6 +2342,49 @@ fn act(
             let at = Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0));
             send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
             done = Some(true);
+        }
+        "plot" => {
+            // `plot NAME` puts the player in the named place of the plot being built, and looks at the farthest wall of its room.
+            let name = line.strip_prefix("plot ").unwrap_or_default().trim();
+            match (look.built.as_deref(), town) {
+                (Some(yard), town) => match plot_place(yard, town, name) {
+                    Ok((at, yaw)) => {
+                        send.teleport.write(Teleport { who: me_id, at, yaw });
+                        aim = Some(yaw);
+                        play.say(now, format!("(at {name})"));
+                        done = Some(true);
+                    }
+                    Err(e) => {
+                        println!("play: {e}");
+                        done = Some(false);
+                    }
+                },
+                _ => done = Some(false),
+            }
+        }
+        "crew" => {
+            // `crew N`: at least N of the building crew are in the picture now. Prints each worker: where, how it stands, and whether it is in view.
+            let need: usize = word(1).parse().unwrap_or(2);
+            let (mut total, mut shown) = (0, 0);
+            for (hand, at, view) in look.crew.iter() {
+                total += 1;
+                let inside = view.is_some_and(|v| v.get());
+                shown += usize::from(inside);
+                println!(
+                    "play: crew {} plot {} stance {:?} at {:.2} {:.2} {:.2} in picture {} day {} hour {:.2}",
+                    hand.index,
+                    hand.plot,
+                    hand.stance,
+                    at.translation.x,
+                    at.translation.y,
+                    at.translation.z,
+                    inside,
+                    look.clock.day,
+                    look.clock.hour
+                );
+            }
+            println!("play: crew {total} on the plot, {shown} in the picture (need {need})");
+            done = Some(shown >= need);
         }
         "walk" | "run" | "sneak" => {
             if word(0) == "sneak" {
@@ -3136,6 +3214,7 @@ fn act(
         }
         "until" => {
             let (what, n) = word(1).split_once(':').unwrap_or((word(1), "0"));
+            let raw = n;
             let n: u8 = n.parse().unwrap_or(0);
             let so = match what {
                 "dead" => w.me.dead,
@@ -3168,6 +3247,14 @@ fn act(
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "covered" => !look.covered.is_empty(),
+                // A word in something the game has said since the play began, whenever it was said (for a stage of the work).
+                "said" => play.heard.iter().any(|h| h.1.contains(raw)),
+                // The building crew on the Cellar Street plot: at least `n` of them, or none (after the work has gone home).
+                "crew" | "nocrew" => {
+                    let plot = oc_build::plots::PLOTS.iter().position(|p| p.id == "cellar-street");
+                    let here = look.crew.iter().filter(|(h, _, _)| Some(h.plot) == plot).count();
+                    if what == "crew" { here >= usize::from(n) } else { here == 0 }
+                }
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.
@@ -4040,6 +4127,13 @@ fn act(
                 Some(image) => {
                     // A frame first, so the picture shows this very moment.
                     if first {
+                        println!(
+                            "play: shot {} eye {:?} facing {:.2} walker {:?}",
+                            word(1),
+                            game.eye.place,
+                            game.eye.facing(),
+                            game.walker.position
+                        );
                         play.pending.fetch_add(1, Ordering::SeqCst);
                         let (path, pending) = (play.dir.join(format!("{}.png", word(1))), play.pending.clone());
                         commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
@@ -4116,6 +4210,10 @@ fn act(
         hands.keys.push(KeyCode::KeyE);
     }
     drop(w);
+    if let Some(yaw) = aim {
+        game.eye.yaw = yaw;
+        game.eye.pitch = 0.0;
+    }
     if let (Some((to, yaw)), Some(seat)) = (play.jump.take(), seated) {
         play.say(now, format!("(set down at {to:.0})"));
         send.teleport.write(Teleport { who: seat.car, at: Vec3::new(to.x, 0.2, to.y), yaw });

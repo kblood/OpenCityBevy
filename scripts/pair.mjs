@@ -13,8 +13,8 @@ const args = process.argv.slice(2);
 const option = (name, or) => { const i = args.indexOf(name); return i < 0 ? or : args.splice(i, 2)[1]; };
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy')));
 const out = resolve(option('--out', join(root, 'test-results/pair')));
-// The host opens its game to the network, as a player's does, and shows its address. Without it the pair stays on this computer, and the
-// script `coop`, which reads the address, fails there. Only for an exe that the firewall knows.
+// The host opens its game to the network, as a player's does, and shows the machine's own addresses instead of 127.0.0.1. Only for an
+// exe that the firewall knows.
 const lan = args.includes('--lan') ? [args.splice(args.indexOf('--lan'), 1)[0]] : [];
 const limit = Number(option('--limit', '600'));
 const port = String(48000 + process.pid % 1000);
