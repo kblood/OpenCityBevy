@@ -3366,7 +3366,8 @@ fn act(
             });
             done = if inside { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
             if done == Some(false) {
-                println!("officers inside [{x0}, {z0}] to [{x1}, {z1}] never came");
+                let near: Vec<Vec3> = w.people.iter().filter(|p| p.role == Role::Officer && !p.dead).map(|p| p.at).collect();
+                println!("officers inside [{x0}, {z0}] to [{x1}, {z1}] never came; officers at {near:?}");
             }
         }
         "officers" => {
@@ -3775,7 +3776,8 @@ fn act(
                 _ => done = (t > number(2, 3.0)).then_some(false),
             }
             if done == Some(false) {
-                println!("watch {}: nobody of that kind in time", word(1));
+                let seen: Vec<(Vec3, bool)> = w.people.iter().filter(fits).map(|m| (m.at, m.dead)).collect();
+                println!("watch {}: nobody of that kind in time; candidates {seen:?}", word(1));
             }
         }
         "bribe" => {

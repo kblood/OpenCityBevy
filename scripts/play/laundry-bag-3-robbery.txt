@@ -111,3 +111,5 @@ wait 0.5
 shot 11-bag-picked-up
 wait 1
 expect dirty up 1 30
+# the first star after the robbery, with the witness who films it: the log gives the seconds from the robbery
+expect stars up 1 60

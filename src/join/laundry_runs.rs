@@ -119,6 +119,9 @@ struct Courier {
     best_at: f64,
     /// When the play log last said where the courier is.
     said: f64,
+    /// The part the distance `best` was measured for, and the route leg last seen: a new part or a new leg is progress.
+    progress_part: Part,
+    moved_leg: usize,
     /// When the courier was seen lying down. The bag stays in their arms until they have fallen, then it drops at their hand.
     fell: Option<f64>,
 }
@@ -287,6 +290,8 @@ fn start(
                     best: f32::MAX,
                     best_at: clock.seconds,
                     said: clock.seconds,
+                    progress_part: Part::ToCar,
+                    moved_leg: 1,
                     fell: None,
                 });
             }
@@ -404,6 +409,14 @@ fn courier(
         };
         if let (Some(at), Some(goal)) = here {
             let d = at.distance(goal);
+            // A new part measures from scratch; a car that passes a point of its route has made progress too, though it may be
+            // farther from the front than before (the road goes round).
+            if c.progress_part != c.part {
+                (c.progress_part, c.best, c.best_at) = (c.part, f32::MAX, now);
+            }
+            if c.leg != c.moved_leg {
+                (c.moved_leg, c.best_at) = (c.leg, now);
+            }
             if d < c.best - 1.0 {
                 (c.best, c.best_at) = (d, now);
             }

@@ -163,6 +163,10 @@ fn bribe_here(
             if b.outcome == crate::Outcome::Refused {
                 asked.record(officer.to_bits(), clock.day);
             }
+            // A paid officer takes the money and the star with it: nobody is looking for the player for this.
+            if b.outcome == crate::Outcome::Paid {
+                wanted.stars = 0;
+            }
             wallet.take(b.clean);
             wallet.dirty = l.dirty;
             settle(&b.events, l, &mut wallet, &mut wanted, &mut notice);
