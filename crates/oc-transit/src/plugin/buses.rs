@@ -19,6 +19,8 @@ const AT_SHELTER: f32 = 5.5;
 /// Out of service for so long after a theft or a wreck.
 const REPLACED: f64 = 120.0;
 const FARE_BOX_REFILL: f64 = 240.0;
+/// So near a friend who plays along, nothing is taken away, stuck or not.
+const WATCHED: f32 = 90.0;
 
 /// Drives the far buses, gives the near ones a body and takes it away again, and notices when one is not ours any more.
 pub(super) fn dispatch(
@@ -199,7 +201,9 @@ pub(super) fn dispatch(
         let unseen = !in_picture(view.eye, view.forward, at, 400.0) || far > GOES + 130.0;
         let blocked = real.stuck > 25.0 && far > 25.0;
         let replaced = coach.off && far > 60.0;
-        if !aboard && unseen && age > 4.0 && (far > GOES || blocked || replaced) {
+        // A friend who plays along may be looking at it, however far this player is.
+        let friend = |reach: f32| Turf::friend_within(turf.as_deref(), at, reach);
+        if !aboard && unseen && age > 4.0 && (far > GOES && !friend(GOES) || (blocked || replaced) && !friend(WATCHED)) {
             for who in [real.car, real.driver].into_iter().chain(real.riders.iter().map(|r| r.who)) {
                 commands.entity(who).try_despawn();
             }

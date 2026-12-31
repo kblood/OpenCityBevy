@@ -130,6 +130,9 @@ pub struct Damage {
     pub version: u32,
     /// Plates that the workshop fitted: what is left of the damage of a shot, a crash or a blast. 1 without.
     pub plating: f32,
+    /// Soot on a car whose fire is not this machine's to run, such as a friend's: 0 to 1.
+    #[serde(default)]
+    pub burnt: f32,
 }
 
 impl Default for Damage {
@@ -150,6 +153,7 @@ impl Default for Damage {
             tyres: Tyres::default(),
             version: 0,
             plating: 1.0,
+            burnt: 0.0,
         }
     }
 }
@@ -576,11 +580,12 @@ impl Damage {
 
     /// Paint turns this much towards soot, 0 to 1.
     pub fn soot(&self) -> f32 {
-        match self.stage {
+        let own = match self.stage {
             Stage::Wreck => 1.0,
             Stage::Fire => 0.3 * (self.fire / self.fuse).min(1.0),
             _ => 0.0,
-        }
+        };
+        own.max(self.burnt)
     }
 }
 

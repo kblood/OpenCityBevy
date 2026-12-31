@@ -1807,8 +1807,10 @@ fn a_friend_keeps_whom_they_see_and_the_count_stays_down() {
     // The friend stays; this player goes 500 m along.
     population.friends = vec![friend];
     s.player.at = was + Vec2::X * 500.0;
+    // Watched: close by whatever stands between, or farther off with nothing between.
     let seen = |s: &Sim, m: &Mind| {
-        m.at.distance(was) < 110.0 && s.solids.is_clear(friend + Vec3::Y * 1.6, Vec3::new(m.at.x, m.y + 1.4, m.at.y), |_| false)
+        let head = Vec3::new(m.at.x, m.y + 1.4, m.at.y);
+        m.at.distance(was) < 90.0 || (m.at.distance(was) < 110.0 && s.solids.is_clear(friend + Vec3::Y * 1.6, head, |_| false))
     };
     let watched: Vec<Id> = s.crowd.minds.iter().filter(|m| seen(&s, m)).map(|m| m.id).collect();
     assert!(watched.len() > 10, "{}", watched.len());
@@ -1836,7 +1838,7 @@ fn nobody_goes_near_a_friend_even_behind_a_wall() {
     s.solids = World::from_boxes(vec![Obb::new(Vec3::new(80.0, 3.0, 8.5), Vec3::new(1.0, 6.0, 20.0), 0.0, 0.0, Solid::Solid)]);
     let mut population = Population::new(5);
     population.friends = vec![friend];
-    for (id, x) in [(1, 99.0), (2, 150.0)] {
+    for (id, x) in [(1, 155.0), (2, 172.0)] {
         let mut stuck = Mind::new(id, 7, false, Vec2::new(x, 8.5), 0.0, 0, 0.0);
         stuck.stuck = 8;
         s.crowd.add(stuck);
@@ -1847,7 +1849,43 @@ fn nobody_goes_near_a_friend_even_behind_a_wall() {
     let player = Player { at, ..s.player };
     let scene = Scene { now: 1.0, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player, lamps: &[] };
     population.step(&mut s.crowd, &scene, &s.streets, &eye);
-    assert!(s.crowd.has(1), "29 m from the friend: stays");
-    assert!(!s.crowd.has(2), "80 m from the friend, behind the wall: goes");
+    assert!(s.crowd.has(1), "85 m from the friend, behind the wall: stays");
+    assert!(!s.crowd.has(2), "102 m from the friend, behind the wall: goes");
     assert_eq!(population.told.len(), 1, "{:?}", population.told);
+}
+
+/// Two players 150 m apart, each with a street full round them: neither side piles up past the cap.
+#[test]
+fn two_players_150_m_apart_stay_under_the_cap() {
+    let mut s = Sim::new();
+    let was = Vec2::new(70.0, 8.5);
+    s.player = Player { at: was, on_foot: true, ..s.player };
+    let friend = Vec3::new(was.x, 0.0, was.y);
+    let mut population = Population::new(5);
+    let step = |s: &mut Sim, population: &mut Population, dt: f64| {
+        s.now += dt;
+        let at = s.player.at;
+        let eye = Eye { at: Vec3::new(at.x - 4.0, 2.0, at.y), forward: Vec3::X };
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+        }
+    };
+    (0..60).for_each(|_| step(&mut s, &mut population, 1.0 / 30.0));
+    let living = |s: &Sim| s.crowd.minds.iter().filter(|m| !m.criminal && !m.dead()).count();
+    let full = living(&s);
+    population.friends = vec![friend];
+    s.player.at = was + Vec2::X * 150.0;
+    let mut most = 0;
+    for _ in 0..600 {
+        step(&mut s, &mut population, 0.5);
+        most = most.max(living(&s));
+    }
+    let cap = full + full / 10 + 1;
+    let beside = s.crowd.minds.iter().filter(|m| !m.criminal && m.at.distance(was) < 90.0).count();
+    note(format!("{full} alone, at most {most} with two, {beside} beside the friend"));
+    // The friend's street is kept on top of this player's own, but it does not grow without end.
+    assert!(most <= cap + cap / 4, "{most} for a cap of {cap}");
+    assert!(living(&s) <= cap + beside, "{} with {beside} beside the friend, cap {cap}", living(&s));
 }

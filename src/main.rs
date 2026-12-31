@@ -3,7 +3,8 @@
 //! route with no window at all. `--headless --seconds <n> [--seed <n>] [--bot] [--fps <n>] [--threads <n>] [--limit <seconds>]
 //! [--at <x>,<z>] [--out <file>]` plays without drawing and prints a JSON summary. `--play <script> [--draw] [--hurry] [--out <dir>]` plays a
 //! written script. `--bot` lets the wandering bot play, also in a window. `--host [port]` opens the game for friends, `--join
-//! <address>` joins one, and `--name <name>` is what they see.
+//! <address>` joins one, and `--name <name>` is what they see. A game opened by a script (`--play`) is reached from this machine
+//! only; `--lan` opens it to the network, for a play between two machines.
 
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -112,7 +113,9 @@ fn main() -> ExitCode {
     }
     farewell::listen();
     let host = flag("--host").then(|| value("--host").and_then(|s| s.parse().ok()).unwrap_or(net::PORT));
-    app.insert_resource(net::NetAsk { host, join: value("--join").cloned(), name: value("--name").cloned() });
+    // A script's game stays on this machine, so that Windows asks nobody at it about the network.
+    let local = script.is_some() && !flag("--lan");
+    app.insert_resource(net::NetAsk { host, join: value("--join").cloned(), name: value("--name").cloned(), local });
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
         timetable::claim(&mut app, "stage");

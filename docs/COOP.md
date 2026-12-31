@@ -43,6 +43,12 @@ without `SeenBy`. When it is no longer seen or no longer there, the copy is desp
 
 `ShownVehicle` carries `Marks`: health and engine, dents, glass, lamps, tyres, and which doors, bonnet and boot are broken, torn off, held open or not caught. The game writes them on its own cars (`src/net/marks.rs`) and puts the keeper's on the puppets. A puppet's car never burns to a blast or becomes a wreck here, so a friend's burnt-out car has its dents and broken glass but not its soot.
 
+## Tests stay on this machine
+
+Windows asks the person at the PC about every new program, by name and folder, that listens to the network. So a game started with
+`--play` opens to this machine only, `oc-net/tests/udp.rs` and `coop-probe` use 127.0.0.1, and a guest whose host is on 127.0.0.1
+binds there too. A play between two machines asks for the network with `--lan`. A player's own game listens to the network.
+
 ## Who writes what
 
 | Part | Files | Does |
@@ -63,4 +69,8 @@ without `SeenBy`. When it is no longer seen or no longer there, the copy is desp
   there; the only mode yet is `Free`.
 - Films are shown to the host only; a guest sees a line about it.
 - Rooms, boats, aircraft and horses come after streets, cars and weapons.
+- Known limit, and the first thing to do next: when a friend is moved a long way at once (back to life at the hospital, a taxi
+  ride), the people and vehicles their game was keeping near you vanish, even while you are looking at them. The plan: whoever still
+  sees them takes them over.
+- When seasons are switched on, the host's season must be sent to the guests, and with it the swell that boats feel.
 - Over the internet the host opens one UDP port in the router, or all use a network like Tailscale. No server of ours.
