@@ -1764,17 +1764,24 @@ fn no_resident_appears_or_vanishes_in_sight() {
             s.crowd.add(mind);
         }
         let now: std::collections::HashMap<u64, Vec2> = s.crowd.minds.iter().map(|m| (m.id, m.at)).collect();
+        // The first 1.5 s are the initial fill, which places strangers without the sight rule (see `Population::step`): the watch
+        // begins when it is over. Tracking runs from the first frame, so that nobody is taken for new then.
+        let watch = s.now >= 1.5;
         for (id, at) in &prev {
             if !now.contains_key(id) {
-                gone += 1;
-                let y = s.solids.ground(*at, 1.0, 0.0);
-                assert!(eye.misses(&s.solids, *at, y), "resident {id} vanished in sight at {at:?}");
+                if watch {
+                    gone += 1;
+                    let y = s.solids.ground(*at, 1.0, 0.0);
+                    assert!(eye.misses(&s.solids, *at, y), "resident {id} vanished in sight at {at:?}");
+                }
             }
         }
         for id in now.keys().filter(|id| !prev.contains_key(id)) {
-            appeared += 1;
-            let (at, y) = *born.get(id).expect("a resident appeared that nobody was born");
-            assert!(eye.misses(&s.solids, at, y), "resident {id} appeared in sight at {at:?}");
+            if watch {
+                appeared += 1;
+                let (at, y) = *born.get(id).expect("a resident appeared that nobody was born");
+                assert!(eye.misses(&s.solids, at, y), "resident {id} appeared in sight at {at:?}");
+            }
         }
         prev = now;
     }
