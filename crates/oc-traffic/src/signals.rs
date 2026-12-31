@@ -562,7 +562,7 @@ mod hold_tests {
         run(&mut lights, 20.0);
         let c = lights.controllers[lights.of[j]].as_ref().expect("a controller");
         assert!(c.hold.is_none(), "the hold has run out");
-        assert!(lamps(&lights, j).contains(&Lamp::Green),"the lights come back to green once the hold ends");
+        assert!(lamps(&lights, j).contains(&Lamp::Green), "the lights come back to green once the hold ends");
     }
 
     #[test]

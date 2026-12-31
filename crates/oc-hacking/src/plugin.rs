@@ -131,9 +131,14 @@ pub enum Page {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     /// A thing of the first page.
-    Thing { id: u32 },
+    Thing {
+        id: u32,
+    },
     /// One act of the thing whose page is open.
-    Act { id: u32, act: Act },
+    Act {
+        id: u32,
+        act: Act,
+    },
     Buy(Item),
     /// Opens the shop's page.
     Shop,
@@ -335,7 +340,9 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
                 Some(inst) => {
                     let dist = here.distance(Vec2::from(inst.target.at));
                     match hacks.kit.reaches(&inst.target, dist) {
-                        Ok(()) => MenuRow { text: format!("{} · {:.0} m", fit(&name, LABEL_MAX), dist), right: String::new(), greyed: false },
+                        Ok(()) => {
+                            MenuRow { text: format!("{} · {:.0} m", fit(&name, LABEL_MAX), dist), right: String::new(), greyed: false }
+                        }
                         Err(Refusal::TooFar) => greyed_name(&name, "out of reach"),
                         Err(why) => greyed_name(&name, &why_text(why)),
                     }
@@ -373,7 +380,11 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
     let (title, default_note) = match hacks.page {
         Page::Things => (
             "Hacking".to_string(),
-            if hacks.listed.is_empty() { "Nothing in reach from here. Stand nearer, or plant a box at a place.".to_string() } else { String::new() },
+            if hacks.listed.is_empty() {
+                "Nothing in reach from here. Stand nearer, or plant a box at a place.".to_string()
+            } else {
+                String::new()
+            },
         ),
         Page::Thing(id) => (name_of(hacks, installed, id), String::new()),
         Page::Shop => ("Shop".to_string(), String::new()),
