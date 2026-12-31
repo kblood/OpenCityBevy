@@ -43,12 +43,9 @@ impl Officer {
         }
     }
 
-    /// The odds as the offer shows them: the true chance that the officer says no, out of a hundred, before paying. Nothing more is promised.
-    pub fn odds(self, stars: u32) -> String {
-        match self {
-            Officer::Chief => "never says no".into(),
-            _ => format!("says no {} in 100", self.refuse_pct(stars)),
-        }
+    /// The odds as the offer shows them (see [`odds`]).
+    pub fn odds(self, stars: u32) -> &'static str {
+        odds(self.refuse_pct(stars))
     }
 
     /// The chance in 100 that the officer says no. It grows with the stars for the first two.
@@ -59,6 +56,22 @@ impl Officer {
             Officer::Chief => 0,
         }
     }
+}
+
+/// The offer's words for a chance in a hundred that the officer says no. They say what is true for the number, and nothing about earlier
+/// meetings. The offer on the spot and in handcuffs both use it.
+pub fn odds(refuse_pct: u32) -> &'static str {
+    match refuse_pct {
+        0..=19 => "He looks willing",
+        20..=50 => "Might take it",
+        _ => "Looks honest",
+    }
+}
+
+/// The money for a price, dirty first: `(dirty, clean)`, where `clean` comes from the pocket or the account.
+pub fn split(price: i64, dirty: i64) -> (i64, i64) {
+    let dirty = price.min(dirty.max(0));
+    (dirty, price - dirty)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -307,7 +320,7 @@ impl Laundry {
         let (dirty, clean) = if outcome == Outcome::Refused {
             (0, 0)
         } else {
-            let dirty = price.min(self.dirty);
+            let dirty = split(price, self.dirty).0;
             self.dirty -= dirty;
             self.books.spent += dirty;
             (dirty, price - dirty)

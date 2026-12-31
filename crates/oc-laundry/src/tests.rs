@@ -858,3 +858,29 @@ fn a_courier_who_never_arrives_returns_the_bag_to_its_place_and_nothing_is_washe
     assert!(l.bags.is_empty());
     invariant(&l);
 }
+
+#[test]
+fn the_offer_words_and_the_purse_are_one_rule() {
+    use crate::police::{odds, split};
+    assert_eq!(Officer::Patrol.odds(0), "He looks willing", "10 in 100 is under 20");
+    assert_eq!(Officer::Patrol.odds(2), "Might take it", "20 in 100");
+    assert_eq!(odds(51), "Looks honest", "above half");
+    assert_eq!(split(200, 5000), (200, 0), "dirty money pays it all");
+    assert_eq!(split(200, 120), (120, 80), "dirty first, the rest clean");
+    assert_eq!(split(200, -5), (0, 200), "no negative purse");
+}
+
+#[test]
+fn a_play_fixes_the_next_draw_both_ways() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    l.dirty = 300;
+    l.next_refusal = Some(true);
+    let b = l.bribe(Officer::Patrol, "volt", 1, 0, 0).unwrap();
+    assert_eq!(b.outcome, Outcome::Refused);
+    assert_eq!(l.dirty, 300, "a refusal takes nothing");
+    assert_eq!(l.next_refusal, None, "the fixed draw is used once");
+    l.next_refusal = Some(false);
+    let b = l.bribe(Officer::Patrol, "volt", 2, 0, 0).unwrap();
+    assert_eq!((b.outcome, b.dirty, l.dirty), (Outcome::Paid, 200, 100));
+}

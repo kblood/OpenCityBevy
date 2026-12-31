@@ -9,8 +9,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, PlaySound, Player, Pressed,
-    Prompt, Restored, Role, SaveParts, Saving, Town, Wallet, Wanted,
+    Action, Asked, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, PlaySound, Player,
+    Pressed, Prompt, Restored, Role, SaveParts, Saving, Town, Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
@@ -95,6 +95,7 @@ impl Plugin for LaundryPlugin {
             .add_message::<Heat>()
             .add_message::<BagAction>()
             .init_resource::<Laundering>()
+            .init_resource::<Asked>()
             .init_resource::<Clockwork>()
             .init_resource::<Presence>()
             .init_resource::<Outbound>()
@@ -118,6 +119,8 @@ fn bribe_here(
     mut wanted: ResMut<Wanted>,
     mut prompt: ResMut<Prompt>,
     mut pressed: ResMut<Pressed>,
+    mut asked: ResMut<Asked>,
+    clock: Res<Clock>,
     mut notice: MessageWriter<Notice>,
     mut told: Local<bool>,
 ) {
@@ -136,6 +139,10 @@ fn bribe_here(
         *told = false;
         return;
     };
+    // An officer who has said no today is not asked again, on the spot or in handcuffs.
+    if asked.today(officer.to_bits(), clock.day) {
+        return;
+    }
     let price = crate::police::Officer::Patrol.price();
     let odds = crate::police::Officer::Patrol.odds(u32::from(wanted.stars));
     let line = format!("E  PAY THE OFFICER ${price}  ({odds})");
@@ -153,6 +160,9 @@ fn bribe_here(
     l.dirty = wallet.dirty;
     match l.bribe(crate::police::Officer::Patrol, &front, officer.to_bits() as u32, u32::from(wanted.stars), wallet.funds()) {
         Ok(b) => {
+            if b.outcome == crate::Outcome::Refused {
+                asked.record(officer.to_bits(), clock.day);
+            }
             wallet.take(b.clean);
             wallet.dirty = l.dirty;
             settle(&b.events, l, &mut wallet, &mut wanted, &mut notice);

@@ -8,6 +8,9 @@ use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
+pub mod bribe;
+pub use bribe::Asked;
+
 /// The order inside a frame, in the `Update` schedule. Core configures it as a chain; it stops all but `Input` and `Show`
 /// while the game is paused.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
