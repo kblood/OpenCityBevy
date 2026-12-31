@@ -7,8 +7,8 @@
 
 use crate::join::laundry_bag;
 use crate::join::laundry_road::{
-    ENTER, STOP, Walked, Way, ahead, beside_car, car_box, door_of, drive_pedals, flat, free_point, heading, line, unseen, walk_on_foot,
-    walk_to,
+    ENTER, STOP, Walked, Way, ahead, beside_car, car_box, door_of, drive_pedals, flat, free_point, heading, in_car, line, unseen,
+    walk_on_foot, walk_to,
 };
 use bevy::prelude::*;
 use oc_city::collide::Obb;
@@ -37,6 +37,8 @@ const GET_IN: f32 = 2.5;
 const STAND_REACH: f32 = 60.0;
 /// How long a courier may take to get out of his own car before the way on foot is planned anyway.
 const LEAVE_WAIT: f64 = 5.0;
+/// A courier who has no way back to the car is taken away when nobody sees him, or at the latest after this long.
+const STRANDED: f64 = 20.0;
 const DOOR: f32 = 1.5;
 /// A courier who has not been made by now is forgotten, and one who has not got there. The bag goes back to its place, undelivered.
 const GIVE_UP: f64 = 240.0;
@@ -122,6 +124,8 @@ struct Courier {
     foot: Option<Way>,
     /// When the courier began to get out of his own car: the way on foot is planned once he is out of its box, or after `LEAVE_WAIT`.
     left_since: Option<f64>,
+    /// When the courier had no way back to the car for good (see `STRANDED`).
+    stranded: Option<f64>,
     /// The least distance to the place they are going now, and when it was last got under. A trip goes on while it gets closer.
     best: f32,
     best_at: f64,
@@ -156,6 +160,13 @@ enum Duty {
     Searching,
     Out,
     ToCar,
+    /// Given up for good: removed once nobody sees him, and the car does not wait for him.
+    Gone,
+}
+
+/// Whether every officer of a car is in it, or has been given up.
+fn all_in(duty: &[Duty; 2], crew_at: &[(Vec2, bool); 2]) -> bool {
+    crew_at.iter().zip(duty).all(|(c, d)| c.1 || *d == Duty::Gone)
 }
 
 /// An officer of a laundry raid (for the play's `watch raid`; nothing else reads it).
@@ -320,6 +331,7 @@ fn start(
                     parked_at: 0.0,
                     foot: Some(Way::new(door, way.path.iter().map(|p| Vec2::from_array(*p)).collect(), clock.seconds, 1)),
                     left_since: None,
+                    stranded: None,
                     best: f32::MAX,
                     best_at: clock.seconds,
                     said: clock.seconds,
@@ -547,7 +559,7 @@ fn courier(
                 }
                 // Out of his own car first: the way is planned from outside its box, or after `LEAVE_WAIT` anyway.
                 let since = *c.left_since.get_or_insert(now);
-                if car_box(vehicle.at, vehicle.yaw, vehicle.half).touches(flat(body.at), 0.0) && now - since < LEAVE_WAIT {
+                if in_car(&car_box(vehicle.at, vehicle.yaw, vehicle.half), flat(body.at)) && now - since < LEAVE_WAIT {
                     *walk = Walk::default();
                     continue;
                 }
@@ -582,9 +594,14 @@ fn courier(
                             }
                         }
                         Walked::Stuck => {
-                            // No way back on foot: straight across, as before.
-                            info!("courier: no way on foot back to the car from {:?}; walking straight", flat(body.at));
-                            walk_to(flat(body.at), spot, &mut walk);
+                            // No way back for good: he is taken away once nobody sees him, or at the latest after `STRANDED` s, with the car.
+                            let since = *c.stranded.get_or_insert(now);
+                            if unseen(eye, flat(body.at)) || now - since > STRANDED {
+                                info!("courier: no way back to the car from {:?}; taken away", flat(body.at));
+                                commands.entity(car).try_despawn();
+                                commands.entity(person).try_despawn();
+                                gone.push(k);
+                            }
                         }
                         Walked::Walking => {}
                     }
@@ -709,7 +726,8 @@ fn raid(
                     *made_count += 1;
                     let car = commands.spawn_empty().id();
                     let crew = [commands.spawn_empty().id(), commands.spawn_empty().id()];
-                    let side = Vec2::new(-p.yaw.cos(), p.yaw.sin()) * 1.2;
+                    // Out of the car's box by more than the walker's radius, so an officer does not start inside a car.
+                    let side = Vec2::new(-p.yaw.cos(), p.yaw.sin()) * 1.6;
                     for (k, &who) in crew.iter().enumerate() {
                         commands.entity(who).try_insert(RaidOfficer);
                         *made_count += 1;
@@ -778,7 +796,7 @@ fn raid(
                     *pedals = Pedals { handbrake: true, ..default() };
                     vehicle.siren = false;
                     vehicle.lights = false;
-                    if (matches!(stage, Stage::Leave) && crew_at.iter().all(|c| c.1)) || p.stuck {
+                    if (matches!(stage, Stage::Leave) && all_in(&p.duty, &crew_at)) || p.stuck {
                         p.part = CarPart::Leaving;
                         p.line.reverse();
                         p.leg = 1;
@@ -788,7 +806,7 @@ fn raid(
                     vehicle.siren = true;
                     vehicle.lights = true;
                     // The car waits until the crew is in it.
-                    if crew_at.iter().all(|c| c.1) {
+                    if all_in(&p.duty, &crew_at) {
                         *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
                         if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
                             if unseen(eye, car_at) {
@@ -811,6 +829,12 @@ fn raid(
             let mut asked = false;
             for (k, &who) in crew.iter().enumerate() {
                 let (at, seated) = crew_at[k];
+                if p.duty[k] == Duty::Gone {
+                    if unseen(eye, at) {
+                        commands.entity(who).try_despawn();
+                    }
+                    continue;
+                }
                 let Ok((_, mut walk, _)) = walkers.get_mut(who) else { continue };
                 // The side of the police car that faces the door: where an officer gets in from.
                 let enter = beside_car(&town.solids, &stood, car_at, car_yaw, vehicle_body.half.x, raid.door);
@@ -884,22 +908,30 @@ fn raid(
                                             get_in.write(GetIn { who, car, seat, force: false });
                                         }
                                     }
-                                    Walked::Stuck => p.stuck = true,
+                                    Walked::Stuck => {
+                                        info!("raid {}: an officer has no way to the car for good; he is taken away out of sight", raid.front);
+                                        p.stuck = true;
+                                        p.duty[k] = Duty::Gone;
+                                    }
                                     Walked::Walking => {}
                                 },
+                                Duty::Gone => {}
                             }
                         }
                     }
                     CarPart::Leaving => {
                         // The crew that is not in yet goes back to the car on foot, and gets in.
-                        if !seated
-                            && let Walked::Arrived = walk_on_foot(
+                        if !seated {
+                            match walk_on_foot(
                                 &mut p.ways[k], &pavement.0, &town.solids, &stood, &mut runs.may_plan, at, enter, ENTER, now, &mut walk,
-                            )
-                            && ask
-                        {
-                            asked = true;
-                            get_in.write(GetIn { who, car, seat, force: false });
+                            ) {
+                                Walked::Arrived if ask => {
+                                    asked = true;
+                                    get_in.write(GetIn { who, car, seat, force: false });
+                                }
+                                Walked::Stuck => p.duty[k] = Duty::Gone,
+                                _ => {}
+                            }
                         }
                     }
                 }

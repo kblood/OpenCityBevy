@@ -27,6 +27,8 @@ const REACHED: f32 = 0.8;
 /// A standing car is kept this far off the walker's way, on top of the walker's radius: a walker turns up to [`REACHED`] short of a point,
 /// so the car must be at least the radius off the line he really walks.
 const CAR_MARGIN: f32 = REACHED + 0.2;
+/// Beside a standing car a walker turns this close to a point, not [`REACHED`]: the way there is kept off the car by less margin.
+const CORNER_NEAR: f32 = 0.3;
 /// Without getting nearer for this long, a walker is stuck: a new way is planned.
 const STUCK: f64 = 5.0;
 /// Tries at a way on foot before the courier goes back to the car.
@@ -243,6 +245,11 @@ pub fn car_box(at: Vec3, yaw: f32, half: Vec3) -> Obb {
 /// A door that opens (`gives`) is passed through, so a shut door is no wall.
 pub fn blocked(solids: &World, cars: &[Obb], p: Vec2) -> bool {
     solids.slide_past(p, WALKER, LOW, HIGH, |b| b.gives).0.distance(p) > 0.01 || cars.iter().any(|c| c.touches(p, WALKER))
+}
+
+/// Whether a point is inside a car's box, or touching it (within a centimetre). `touches` with no radius is never true, so this is the test.
+pub fn in_car(car: &Obb, p: Vec2) -> bool {
+    car.touches(p, 0.01)
 }
 
 /// Whether a point is within a standing car's margin: a walker may stand there, but a way keeps off it when it can.
@@ -577,10 +584,11 @@ impl Foot {
         !self.path.is_empty()
     }
 
-    /// Walks on from `at` along the way, and says how it goes. `reach` is how near the goal counts as arrived. Needs a path.
-    pub fn walk(&mut self, at: Vec2, now: f64, reach: f32, walk: &mut Walk) -> Walked {
+    /// Walks on from `at` along the way, and says how it goes. `reach` is how near the goal counts as arrived, and `turn` how near a point
+    /// the walker turns to the next. Needs a path.
+    pub fn walk(&mut self, at: Vec2, now: f64, reach: f32, turn: f32, walk: &mut Walk) -> Walked {
         let last = self.path.len() - 1;
-        if self.leg < last && self.path[self.leg].distance(at) < REACHED {
+        if self.leg < last && self.path[self.leg].distance(at) < turn {
             self.leg += 1;
             self.best = f32::INFINITY;
             self.since = now;
@@ -676,7 +684,13 @@ pub fn walk_on_foot(
             return Walked::Walking;
         }
     }
-    match w.foot.walk(at, now, reach, walk) {
+    // A walker whose real body is in a standing car's box has walked into it (a corner cut too close): said, so a play shows it.
+    if cars.iter().any(|c| c.touches(at, WALKER)) {
+        info!("walk: walker at {at:?} is inside a standing car's box");
+    }
+    // Beside a standing car the walker turns near the point, so that he does not cut the car's corner.
+    let turn = if w.foot.has_path() && near_car(cars, w.foot.path[w.foot.leg]) { CORNER_NEAR } else { REACHED };
+    match w.foot.walk(at, now, reach, turn, walk) {
         Walked::Stuck if w.foot.tries >= TRIES => {
             info!("walk: stuck at {at:?} for good (tries {})", w.foot.tries);
             Walked::Stuck
@@ -795,7 +809,7 @@ mod tests {
         let mut foot = Foot::new(path, now, 1);
         let mut outcome = Walked::Walking;
         for _ in 0..3000 {
-            outcome = foot.walk(at, now, 1.5, &mut walk);
+            outcome = foot.walk(at, now, 1.5, REACHED, &mut walk);
             if outcome != Walked::Walking {
                 break;
             }
@@ -825,6 +839,14 @@ mod tests {
     }
 
     #[test]
+    fn a_point_inside_a_car_is_in_it_and_one_outside_is_not() {
+        let car = car_box(Vec3::ZERO, 0.0, Vec3::new(1.0, 0.7, 2.5));
+        assert!(in_car(&car, Vec2::ZERO), "the middle of the car");
+        assert!(in_car(&car, Vec2::new(0.9, 2.0)), "inside, near a corner");
+        assert!(!in_car(&car, Vec2::new(1.5, 0.0)), "half a metre outside the side");
+    }
+
+    #[test]
     fn a_shut_door_is_no_wall_and_a_way_goes_through_it() {
         let wall = || Obb::new(Vec3::new(5.0, 1.0, 0.0), Vec3::new(0.2, 2.0, 6.0), 0.0, 0.0, Kind::Solid);
         let mut door = wall();
@@ -846,6 +868,17 @@ mod tests {
         assert!(!blocked(&solids, &cars, west), "the spot is free");
         let east = beside_car(&solids, &cars, Vec2::new(5.0, 0.0), 0.0, 1.0, Vec2::new(10.0, 0.0));
         assert!((east.x - 5.0 - 2.48).abs() < 0.01, "the east side for a walker there: {east:?}");
+    }
+
+    #[test]
+    fn a_walker_gets_in_from_the_far_side_when_the_near_one_is_walled_off() {
+        // The door faces west, where a wall stands across the side; the east side is free.
+        let wall = Obb::new(Vec3::new(2.5, 1.0, 0.0), Vec3::new(0.6, 2.0, 6.0), 0.0, 0.0, Kind::Solid);
+        let solids = World::from_boxes(vec![wall]);
+        let cars = [car_box(Vec3::new(5.0, 0.0, 0.0), 0.0, Vec3::new(1.0, 0.7, 2.5))];
+        let spot = beside_car(&solids, &cars, Vec2::new(5.0, 0.0), 0.0, 1.0, Vec2::ZERO);
+        assert!((spot.x - 7.48).abs() < 0.01, "the walled side is not taken, the east one is: {spot:?}");
+        assert!(!blocked(&solids, &cars, spot), "the spot is free");
     }
 
     #[test]

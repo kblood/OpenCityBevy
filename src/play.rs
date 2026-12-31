@@ -3638,7 +3638,7 @@ fn act(
             }
             done = does.done;
         }
-        "watch" => {
+        "watch" if matches!(word(1), "cars" | "people") => {
             let (reach, model) = (number(2, 30.0), word(3));
             let near = |at: Vec3| at.distance(w.me.at) < reach;
             let many = if word(1) == "cars" {
