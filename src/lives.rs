@@ -92,7 +92,7 @@ pub(crate) fn watched_doors(
 }
 
 /// Once the people are in the game, the residents come with them. Runs once.
-pub(crate) fn attach(
+fn attach(
     mut done: Local<bool>,
     folder: Res<Folder>,
     people: Option<ResMut<People>>,

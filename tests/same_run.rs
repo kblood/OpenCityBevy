@@ -125,10 +125,11 @@ fn live(order: &str) {
 /// What a process says instead of a frame when the filling up came too late.
 const TOO_MANY: &str = "too many archetypes before the game";
 
-/// So many resources come only after the start: the city, what is read from it, and some of Bevy's own. Each of them moves the order
+/// So many resources come only after the start: the city, what is read from it, the lives' residents (`Shared`, inserted once the city is
+/// read), and some of Bevy's own. Each of them moves the order
 /// of whoever comes after it, so a new one changes every run once. Put it in when the app is built, and this number stays. If it
 /// cannot be there so early, change the number on purpose, with nothing else that moves traffic.
-const LATE: usize = 22;
+const LATE: usize = 23;
 
 /// Something that nobody asks for.
 #[derive(Resource)]
