@@ -130,7 +130,11 @@ pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
     let t = (hour / 24.0).clamp(0.0, 1.0);
     let t = t * t * (3.0 - 2.0 * t);
     let mix = |a: [f32; 4], b: [f32; 4]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
-    Dress { leaves: mix(before.leaves, after.leaves), grass: mix(before.grass, after.grass), bare: before.bare + (after.bare - before.bare) * t }
+    Dress {
+        leaves: mix(before.leaves, after.leaves),
+        grass: mix(before.grass, after.grass),
+        bare: before.bare + (after.bare - before.bare) * t,
+    }
 }
 
 /// The hour as the sun sees it: sunrise is 6 and sunset 18, however long the day is. The day is stretched or squeezed in
@@ -139,11 +143,7 @@ pub fn sun_hour(hour: f32, (rise, set): (f32, f32)) -> f32 {
     let day_len = set - rise;
     let night_len = 24.0 - day_len;
     let since = (hour - rise).rem_euclid(24.0);
-    if since < day_len {
-        6.0 + since * 12.0 / day_len
-    } else {
-        18.0 + (since - day_len) * 12.0 / night_len
-    }
+    if since < day_len { 6.0 + since * 12.0 / day_len } else { 18.0 + (since - day_len) * 12.0 / night_len }
 }
 
 #[cfg(test)]

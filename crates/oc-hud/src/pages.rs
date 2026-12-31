@@ -7,7 +7,8 @@ use crate::{
     city_map::{CityMap, Flat, NORTH},
     party::{self, Field, GIFTS, Party, PartyOrder, PartyState},
     settings::{
-        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SEASONS, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES,
+        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SEASONS, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS,
+        WOBBLES,
     },
     view::{
         EDGED, Icon, Mark, Search, draw_arrow, draw_friend, draw_friend_name, draw_icon, draw_route, draw_search, draw_wide, sixteenth,

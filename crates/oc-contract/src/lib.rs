@@ -1093,6 +1093,33 @@ pub struct Died {
     pub by: Option<Entity>,
     pub how: Harm,
 }
+/// A hack went in on a target of the city, by the Hacking app. `act` is the act's name, one of [`HACK_ACTS`]. **Written by the
+/// hacking app**; the missions read it for their `hack` goals.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hacked {
+    pub target: u32,
+    pub act: &'static str,
+}
+
+/// The names of the acts of the Hacking app, as the missions write them in `hack` goals.
+pub const HACK_ACTS: [&str; 15] = [
+    "watch",
+    "loop",
+    "wipe",
+    "unlock",
+    "lock",
+    "alarm off",
+    "divert",
+    "lights out",
+    "green",
+    "all red",
+    "payout",
+    "start",
+    "lure",
+    "open boot",
+    "stop",
+];
+
 /// Something people nearby notice.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Alarm {

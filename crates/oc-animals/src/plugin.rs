@@ -128,6 +128,9 @@ fn settle(lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
     }
 }
 
+/// As near as this to another player, nobody is taken away for being far from this one.
+const WATCHED: f32 = 70.0;
+
 pub(crate) type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
 
 #[derive(SystemParam)]
@@ -329,8 +332,18 @@ pub(crate) fn think(
                 }
             }
             News::DropWalker(id) => {
-                if let Some(w) = zoo.walkers.iter().find(|w| w.id == id) {
-                    remove(&mut commands, &near.people, w.entity);
+                if let Some(w) = zoo.walkers.iter_mut().find(|w| w.id == id) {
+                    // A friend may be looking at them: the living are the crowd's from now on, to take away when nobody does.
+                    // The dead the crowd does not take, so they stay here until the friend has gone (below).
+                    match near.people.get(w.entity) {
+                        Ok(p) if watched(turf.as_deref(), p) => {
+                            if !p.5 {
+                                w.freed = true;
+                                out.release.write(Release { entity: w.entity, to: CROWD });
+                            }
+                        }
+                        _ => remove(&mut commands, &near.people, w.entity),
+                    }
                 }
             }
         }
@@ -348,6 +361,9 @@ pub(crate) fn think(
                 *to = Walk { way: o.way, speed: o.speed, face: o.face, jump: false };
             }
         } else if !w.freed {
+            if near.people.get(w.entity).is_ok_and(|p| watched(turf.as_deref(), p)) {
+                return true;
+            }
             remove(&mut commands, &near.people, w.entity);
         }
         walk.is_some()
@@ -363,6 +379,11 @@ pub(crate) fn think(
 }
 
 /// Takes one of ours away; whoever belongs to somebody else by now is left alone.
+/// Ours, and another player stands near enough to see them go.
+fn watched(turf: Option<&Turf>, p: (Entity, &Body, &Act, &Owner, bool, bool, bool)) -> bool {
+    p.3.0 == US && Turf::friend_within(turf, flat(p.1.at), WATCHED)
+}
+
 fn remove(commands: &mut Commands, people: &Query<PersonRow, With<Person>>, entity: Entity) {
     let theirs = people.get(entity).is_ok_and(|p| p.3.0 != US);
     if !theirs && let Ok(mut e) = commands.get_entity(entity) {
@@ -591,6 +612,35 @@ mod tests {
         press(&mut app);
         assert_eq!(app.world().resource::<Prompt>().text, "E  GIVE UP");
         assert!(app.world().resource::<Menu>().owner.is_empty());
+    }
+
+    #[test]
+    fn somebody_a_friend_is_looking_at_is_left_to_the_crowd() {
+        let mut app = game();
+        (0..40).for_each(|_| app.update());
+        let all: Vec<Entity> = app.world().resource::<Zoo>().walkers.iter().map(|w| w.entity).collect();
+        assert!(!all.is_empty());
+        let at = app.world().get::<Body>(all[0]).unwrap().at;
+        app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at, 0.0)] });
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(500.0, 2.0, 0.0);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Owner>(all[0]).map(|o| o.0), Some(CROWD));
+    }
+
+    #[test]
+    fn the_dead_stay_while_a_friend_is_there() {
+        let mut app = game();
+        (0..40).for_each(|_| app.update());
+        let one = app.world().resource::<Zoo>().walkers[0].entity;
+        let at = app.world().get::<Body>(one).unwrap().at;
+        app.world_mut().entity_mut(one).insert(Dead { since: 0.0, by: None });
+        app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at, 0.0)] });
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(500.0, 2.0, 0.0);
+        (0..60).for_each(|_| app.update());
+        assert_eq!(app.world().get::<Owner>(one).map(|o| o.0), Some(US));
+        app.insert_resource(Turf { me: Vec3::ZERO, others: vec![(at + Vec3::X * 400.0, 0.0)] });
+        (0..2).for_each(|_| app.update());
+        assert!(app.world().get_entity(one).is_err());
     }
 
     #[test]

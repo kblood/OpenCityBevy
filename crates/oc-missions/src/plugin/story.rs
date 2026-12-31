@@ -552,6 +552,7 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
             () => Pace::Walk,
         },
         alarm: story.den.alarm() || story.run.mission.depot && desk.heard.depot,
+        hacked: desk.heard.hacked.clone(),
         thing: story.den.thing(&story.run, st),
         ..default()
     };

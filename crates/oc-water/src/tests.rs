@@ -1200,4 +1200,3 @@ fn the_season_swell_scales_the_sea_but_the_top_stays_a_cap() {
     let gale = Vec2::new(30.0, 0.0);
     assert_eq!(Sea::new(0.0, gale, 1.0, 1.4).waves, Sea::new(0.0, gale, 1.0, 1.0).waves, "the top is a hard cap");
 }
-

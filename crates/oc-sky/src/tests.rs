@@ -1256,7 +1256,10 @@ fn the_block_has_everything_in_its_place() {
 /// The seasons' odds: over an even grid of rolls each kind comes up as often as its weight says, to within half a point.
 #[test]
 fn the_season_odds_come_up_as_the_table_says() {
-    use crate::{season::Season as Calendar, weather::{Kind, season_odds, season_pick}};
+    use crate::{
+        season::Season as Calendar,
+        weather::{Kind, season_odds, season_pick},
+    };
     let n = 100_000;
     for season in [Calendar::Spring, Calendar::Summer, Calendar::Autumn, Calendar::Winter] {
         let table = season_odds(season);
@@ -1282,7 +1285,10 @@ fn the_season_odds_come_up_as_the_table_says() {
 /// The plan itself with the seasons on and the snow setting off: a winter's plan never snows, and it does change its weather.
 #[test]
 fn a_winter_without_the_snow_setting_never_snows() {
-    use crate::{season::Season as Calendar, weather::{Kind, Skies}};
+    use crate::{
+        season::Season as Calendar,
+        weather::{Kind, Skies},
+    };
     for seed in 1..=4u64 {
         let mut skies = Skies::new(seed);
         skies.set_odds(Some(Calendar::Winter));
@@ -1296,4 +1302,3 @@ fn a_winter_without_the_snow_setting_never_snows() {
         assert!(seen.len() > 1, "seed {seed} never changed: {seen:?}");
     }
 }
-
