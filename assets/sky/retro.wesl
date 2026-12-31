@@ -298,6 +298,7 @@ const EYE: u32 = 69u;
 const SEARCH: u32 = 70u;
 const METAL: u32 = 71u;
 const CLOTH: u32 = 72u;
+const STRING_BULB: u32 = 73u;
 
 // What the outside of a vehicle is made of. `shine` holds it in front of the point, and behind the point how much of the made-up skyline
 // is in it in Low; 0 is any other pane. The first four stand in the alpha of its skin as 208 and eight times the number, see `made_of` in
@@ -1260,6 +1261,11 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
         glow = on;
     } else if (in.code == GLOW) {
         glow = 1.0;
+    } else if (in.code == STRING_BULB) {
+        // Lit while the block's lamps burn. Where a hacker has put them out the bulb is dull, the colour the dull bulbs have by day.
+        let live = blocks_dark(in.world.xz);
+        glow = live;
+        base *= mix(0.55, 1.0, live);
     } else if (in.code == DARK_GLASS) {
         shine = 0.45;
     } else if (in.code == LAMP) {

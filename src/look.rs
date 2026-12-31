@@ -75,6 +75,9 @@ pub const SEARCH: u8 = 70;
 pub const METAL: u8 = 71;
 /// Like PLAIN, but thin: the sun behind it shines through.
 pub const CLOTH: u8 = 72;
+/// A bulb of a Christmas string: lit like GLOW, but only while the street lamps of its block burn. Where a hacker has put them out it is
+/// dull, as the bulbs are by day. Codes 17 to 63 are SIGNAL.
+pub const STRING_BULB: u8 = 73;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
