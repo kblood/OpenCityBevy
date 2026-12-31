@@ -672,7 +672,7 @@ fn crew(
             make_person.write(MakePerson {
                 entity: person,
                 owner: OWNER,
-                role: Role::Firefighter,
+                role: Role::Builder,
                 seed: 4_100 + (i as u32) * 8 + k as u32,
                 at: to,
                 yaw: yaw_of(Vec2::new(at.x - to.x, at.z - to.z)),
