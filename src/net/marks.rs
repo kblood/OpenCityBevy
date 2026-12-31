@@ -128,6 +128,15 @@ fn put_on(mut cars: Query<Puppet>, mut open: MessageWriter<OpenPanel>) {
         if of(&damage) != want {
             take(&mut damage, &want);
         }
+        // The fire and the wreck it cannot have, so it has their soot instead. The flames come with the keeper's effects.
+        let burnt = match m.stage {
+            Stage::Wreck => 1.0,
+            Stage::Fire => 0.3,
+            _ => 0.0,
+        };
+        if damage.burnt != burnt {
+            damage.burnt = burnt;
+        }
         let Some(mut panels) = panels else {
             let any = m.loose | m.torn | m.held | m.ajar;
             open.write_batch((0..SLOTS).filter(|s| any & (1 << s) != 0).map(|slot| OpenPanel { car, slot, seconds: 0.0 }));

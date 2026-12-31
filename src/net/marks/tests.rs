@@ -77,3 +77,17 @@ fn a_door_held_here_before_the_car_went_to_another_shuts_when_that_one_says_so()
     assert_eq!(open.all[5].held, 0.0);
     assert!(open.all[0].held > 0.8, "somebody getting out here keeps the door");
 }
+
+#[test]
+fn a_friends_wreck_is_sooty_here_and_a_mended_one_is_not() {
+    let mut app = app();
+    let mut wreck = Damage::default();
+    wreck.wreck(facts::of("mote_hatch"));
+    let puppet = app.world_mut().spawn((Damage::default(), Owner(NET), Marked(of(&wreck)))).id();
+    app.update();
+    let there = app.world().get::<Damage>(puppet).unwrap();
+    assert!(there.soot() == 1.0 && !there.dead() && !there.on_fire());
+    app.world_mut().get_mut::<Marked>(puppet).unwrap().0 = of(&Damage::default());
+    app.update();
+    assert_eq!(app.world().get::<Damage>(puppet).unwrap().soot(), 0.0);
+}
