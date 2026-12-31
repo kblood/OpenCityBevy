@@ -13,8 +13,7 @@
     "dorrit": { "name": "Dorrit Vane", "seed": 7101, "at": [1956.0, 15.0], "yaw": -1.5708, "does": "waits" }
   },
   "cars": {
-    "bench": { "name": "Agatha's van", "model": "carter_van", "paint": "#7a9c6e", "at": [2390.0, 14.0], "yaw": 1.5708, "lent": true },
-    "harbour": { "name": "Agatha's van, by the harbour", "model": "carter_van", "paint": "#7a9c6e", "at": [1950.0, 10.0], "yaw": -1.5708, "lent": true }
+    "bench": { "name": "Agatha's van", "model": "carter_van", "paint": "#7a9c6e", "at": [2390.0, 14.0], "yaw": 1.5708, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["agatha"], "radius": 7.0, "text": "Talk to Agatha on the pavement.",
@@ -39,16 +38,16 @@
         { "text": "Tear it up in front of them.", "tag": "torn", "note": "The form goes into the bin on the quay. Mr Dunstable is given a new hiding place: the bin.",
           "news": { "low-tide": "A council form was torn up on the Larkhaven quay. The tortoise it concerned was last seen in a bin, and seemed pleased." } }
       ] },
-    { "goal": "enter", "car": "harbour", "when": "signed", "text": "Get into the van on the quay." },
-    { "goal": "go", "to": [2377.5, 13.0], "radius": 16.0, "car": "harbour", "when": "signed", "text": "Take the signed form back to Agatha." },
+    { "goal": "enter", "car": "bench", "when": "signed", "text": "Get back into Agatha's van." },
+    { "goal": "go", "to": [2377.5, 13.0], "radius": 16.0, "car": "bench", "when": "signed", "text": "Take the signed form back to Agatha." },
     { "goal": "talk", "when": "signed", "with": ["agatha"], "radius": 12.0, "text": "Take the signed form back to Agatha.",
       "lines": [
         "Agatha Crewe: A signature in green. He'll be thrilled. He doesn't know what a signature is.",
         "Remy: Is there anything you need?",
         "Agatha Crewe: A sign. Tortoise Crossing. The council says yes, if the tortoise is small."
       ] },
-    { "goal": "enter", "car": "harbour", "when": "torn", "text": "Get into the van on the quay." },
-    { "goal": "go", "to": [2377.5, 13.0], "radius": 16.0, "car": "harbour", "when": "torn", "text": "Take the news back to Agatha." },
+    { "goal": "enter", "car": "bench", "when": "torn", "text": "Get back into Agatha's van." },
+    { "goal": "go", "to": [2377.5, 13.0], "radius": 16.0, "car": "bench", "when": "torn", "text": "Take the news back to Agatha." },
     { "goal": "talk", "when": "torn", "with": ["agatha"], "radius": 12.0, "text": "Take the news back to Agatha.",
       "lines": [
         "Agatha Crewe: Torn! Oh, good. I'd have done it myself, but I can't tear anything, I'm too polite.",

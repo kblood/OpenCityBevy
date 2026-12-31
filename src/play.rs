@@ -3238,6 +3238,43 @@ fn act(
             }
             done = Some(seated.is_some());
         }
+        // What the next two and `marked` speak of is the nearest car. `dent left 14`: something runs into that side at
+        // so many metres a second. `lid 5 30`: that door, the bonnet (4) or the boot (5) is held open for so long.
+        "dent" | "lid" | "marked" => {
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(car) = near.map(|c| c.id) {
+                let (does, side, amount) = (word(0).to_owned(), word(1).to_owned(), number(2, 14.0));
+                let slot = number(1, 0.0) as usize;
+                commands.queue(move |world: &mut bevy::prelude::World| match does.as_str() {
+                    "lid" => _ = world.write_message(oc_bodywork::wants::OpenPanel { car, slot, seconds: amount }),
+                    "dent" => {
+                        let Some(model) = world.get::<Vehicle>(car).map(|v| v.model.clone()) else { return };
+                        let f = oc_vehicles::facts::of(&model);
+                        let way = match side.as_str() {
+                            "left" => Vec3::NEG_X,
+                            "right" => Vec3::X,
+                            "rear" => Vec3::Z,
+                            _ => Vec3::NEG_Z,
+                        };
+                        let at = Vec3::new(0.0, 0.7, f.middle()) - way * f.half() * Vec3::new(1.0, 0.0, 1.0);
+                        if let Some(mut damage) = world.get_mut::<oc_vehicles::damage::Damage>(car) {
+                            damage.crash(f, at, way, amount);
+                        }
+                    }
+                    _ => {
+                        let damage = world.get::<oc_vehicles::damage::Damage>(car);
+                        let panels = world.get::<oc_bodywork::wants::Panels>(car);
+                        let open = panels.map(|p| p.all.map(|s| u8::from(s.angle > 0.3)));
+                        let torn = damage.map(|d| (d.dents.len(), d.glass.map(u8::from), d.breaks.loose, d.breaks.torn));
+                        info!(
+                            "play: marked {model:?}: dents, glass, loose, torn {torn:?}, open {open:?}",
+                            model = world.get::<Vehicle>(car).map(|v| &v.model)
+                        );
+                    }
+                });
+            }
+            done = Some(near.is_some());
+        }
         "dress" => {
             // A top of one colour, over whatever the wardrobe gave: it stays until the wardrobe is next used.
             let colour = u32::from_str_radix(word(1), 16).ok();

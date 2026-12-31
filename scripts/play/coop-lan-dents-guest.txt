@@ -1,0 +1,39 @@
+# The guest's half, see coop-lan-dents-host.txt.
+title off
+guard
+tap backspace
+friend seen 240
+friend beside 2
+wait 1
+say b0
+
+told a-dented 90
+beside left vireo_coupe
+wait 2
+marked
+shot g1-theirs
+say b-saw
+
+# ---- the guest takes the wheel, so that the car is theirs from here on, and gets out again
+wait 1
+lid 0 0
+lid 5 0
+wait 1
+stars 0
+tap f
+wait 5
+stars 0
+out
+wait 2
+dent right 14
+lid 4 8
+beside right vireo_coupe
+wait 2
+marked
+shot g2-mine
+say b-dented
+told a-saw 60
+wait 8
+marked
+say b-shut
+told a-done 40

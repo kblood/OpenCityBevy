@@ -2,6 +2,7 @@
 //! for every `Guided` car).
 
 use super::{Follow, Mirror, NET};
+use crate::mirrors::Marked;
 use bevy::prelude::*;
 use oc_contract::*;
 use std::collections::HashMap;
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 /// So long a car that somebody here went for, and did not take, is left to them before it follows its keeper again.
 const LET_BE: f32 = 8.0;
 
-type Shown = (Entity, &'static Follow, &'static mut Vehicle, &'static mut Owner, Has<OffRoad>);
+type Shown = (Entity, &'static Follow, &'static mut Vehicle, &'static mut Owner, Has<OffRoad>, Option<&'static Marked>);
 
 pub(super) fn dress(
     mut commands: Commands,
@@ -20,7 +21,7 @@ pub(super) fn dress(
     mut taken: Local<HashMap<Entity, f32>>,
 ) {
     taken.retain(|e, _| cars.contains(*e));
-    for (entity, follow, mut car, mut owner, off_road) in &mut cars {
+    for (entity, follow, mut car, mut owner, off_road, marked) in &mut cars {
         // Core takes the owner away from a car somebody here goes for. It is theirs while they are at it.
         if owner.0 != NET {
             let since = taken.entry(entity).or_default();
@@ -44,6 +45,11 @@ pub(super) fn dress(
             )*};
         }
         keep!(model, paint, keeper, shape, on_fire, lights, siren, horn, blinker);
+        if let Some(marks) = shown.marks.as_deref()
+            && marked.is_none_or(|m| m.0 != *marks)
+        {
+            commands.entity(entity).try_insert(Marked(marks.clone()));
+        }
         match shown.off_road {
             Some(kind) => _ = commands.entity(entity).try_insert(kind),
             None if off_road => _ = commands.entity(entity).try_remove::<OffRoad>(),

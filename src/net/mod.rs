@@ -2,6 +2,7 @@
 //! guest must not touch. The plan is in `docs/COOP.md`. Alone none of it does anything.
 
 mod baggage;
+mod marks;
 mod twins;
 
 use crate::game::Game;
@@ -52,7 +53,7 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         seam::add(app);
-        app.add_plugins((MirrorsPlugin, PuppetsPlugin, DeedsPlugin, baggage::BaggagePlugin));
+        app.add_plugins((MirrorsPlugin, PuppetsPlugin, DeedsPlugin, baggage::BaggagePlugin, marks::MarksPlugin));
         app.add_message::<Teleport>();
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(oc_net::wire::WirePlugin).add_systems(Update, slow.run_if(not(seam::alone)));

@@ -144,6 +144,7 @@ fn keep(
                     horn: false,
                     blinker: 0,
                     off_road: None,
+                    marks: None,
                 });
             } else {
                 entity.insert(ShownPerson {
