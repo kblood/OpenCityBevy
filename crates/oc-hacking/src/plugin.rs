@@ -104,6 +104,8 @@ pub struct Hacks {
     pub page: Page,
     /// The things the first page lists, nearest first, with their names. Fixed while that page is open.
     pub listed: Vec<(u32, String)>,
+    /// Whether each act of each installed target was ready when the menu was last drawn: the list is drawn again when one changes.
+    pub ready_shown: Vec<bool>,
     /// Counts the connections, for their seeds.
     pub seeds: u64,
     /// The places whose footage was wiped since the last picture taken there: nothing of it is told to anybody.
@@ -331,6 +333,7 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
         Page::Shop => ("Shop".to_string(), String::new()),
     };
     let note = if note.is_empty() { default_note } else { note };
+    hacks.ready_shown = ready_now(hacks, installed);
     *menu = Menu {
         owner: KEY.into(),
         title,
@@ -339,6 +342,11 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
         note,
         beside: false,
     };
+}
+
+/// Whether each act of each installed target is ready now, in the order of `installed`.
+fn ready_now(hacks: &Hacks, installed: &Installed) -> Vec<bool> {
+    installed.0.iter().flat_map(|i| i.target.kind.acts().iter().map(|&act| hacks.world.ready(&i.target, act))).collect()
 }
 
 /// Whether the player stands where the camera's picture shows them: near, or in front of it.
@@ -382,6 +390,8 @@ pub fn serve(
     let at = body.at;
     let dt = time.dt;
 
+    // The cooldowns run on while the phone is away, so the clock goes on before the early return.
+    hacks.world.tick(dt);
     // Nothing hacked and nothing open: this is all the work of a frame.
     if !opened && !hacks.open && hacks.session.is_none() && hacks.watching.is_none() && hacks.world.live.is_empty() {
         return;
@@ -390,7 +400,6 @@ pub fn serve(
         open_app(&mut hacks, &installed, at, &mut menu, &mut pressed);
         return;
     }
-    hacks.world.tick(dt);
     if !able {
         // Falling down or being taken ends the watch and any connection, which is carried out as it stands.
         hacks.watching = None;
@@ -433,6 +442,10 @@ pub fn serve(
     if !hacks.open || menu.owner != KEY {
         hacks.open = false;
         return;
+    }
+    // A cooldown that ran out, or began, while the list is open: the list is drawn again without a key.
+    if ready_now(&hacks, &installed) != hacks.ready_shown {
+        draw(&mut hacks, &installed, at, &mut menu, String::new());
     }
     menu_keys(&mut hacks, &installed, at, &mut menu, &mut pressed, &mut wallet, &mut notice);
 }
@@ -931,5 +944,84 @@ mod menu_tests {
         hacks.chosen = 0;
         let mut menu = Menu::default();
         draw(hacks, inst, Vec3::ZERO, &mut menu, String::new());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::target::Kind;
+
+    /// The systems of this plugin alone, with the messages and resources that `serve` reads and writes, and one player who walks.
+    fn app(target: Target) -> App {
+        let mut app = App::new();
+        app.init_resource::<Hacks>()
+            .insert_resource(Installed(vec![Installation { target, label: "bank alarm".into(), camera: None }]))
+            .insert_resource(Clock { dt: 0.1, ..default() })
+            .init_resource::<Menu>()
+            .init_resource::<Pressed>()
+            .init_resource::<Wallet>()
+            .add_message::<Open>()
+            .add_message::<Summon>()
+            .add_message::<Crime>()
+            .add_message::<Alarm>()
+            .add_message::<Notice>()
+            .add_systems(Update, serve);
+        app.world_mut().spawn((Player, Body::default(), oc_contract::Act::Move));
+        app
+    }
+
+    fn alarm() -> Target {
+        Target::new(7, Kind::Alarm, 1, Some(1), [0.0, 0.0])
+    }
+
+    /// A finished connection puts the phone away with nobody pressing anything, so that its effect can be seen.
+    #[test]
+    fn a_finished_connection_puts_the_phone_away() {
+        let mut app = app(alarm());
+        {
+            let mut hacks = app.world_mut().resource_mut::<Hacks>();
+            hacks.open = true;
+            hacks.session = Session::new(alarm(), Act::AlarmOff, 1);
+        }
+        app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
+        app.world_mut().resource_mut::<Pressed>().just = vec![Action::Back];
+        app.update();
+        app.world_mut().resource_mut::<Pressed>().just.clear();
+        app.update();
+        let hacks = app.world().resource::<Hacks>();
+        assert!(hacks.session.is_none());
+        assert!(!hacks.open, "the app is closed");
+        assert!(app.world().resource::<Menu>().owner.is_empty(), "the phone is put away");
+    }
+
+    /// The cooldown counts while the phone is away: once it is over, the target is ready, with the app closed.
+    #[test]
+    fn a_cooldown_runs_on_while_the_phone_is_away() {
+        let mut app = app(alarm());
+        app.world_mut().resource_mut::<Hacks>().world.ready_at.insert(crate::world::cooling_key(&alarm(), Act::AlarmOff), 5.0);
+        for _ in 0..60 {
+            app.update();
+        }
+        assert!(app.world().resource::<Hacks>().world.ready(&alarm(), Act::AlarmOff));
+    }
+
+    /// A cooldown that runs out while the list is open is drawn without a key: the list's shown states change to ready.
+    #[test]
+    fn the_list_is_drawn_again_when_a_cooldown_runs_out_while_it_is_open() {
+        let mut app = app(alarm());
+        {
+            let mut hacks = app.world_mut().resource_mut::<Hacks>();
+            hacks.open = true;
+            hacks.world.ready_at.insert(crate::world::cooling_key(&alarm(), Act::AlarmOff), 2.0);
+        }
+        app.world_mut().resource_mut::<Menu>().owner = KEY.into();
+        app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
+        app.update();
+        assert!(app.world().resource::<Hacks>().ready_shown.contains(&false));
+        for _ in 0..30 {
+            app.update();
+        }
+        assert!(!app.world().resource::<Hacks>().ready_shown.contains(&false));
     }
 }

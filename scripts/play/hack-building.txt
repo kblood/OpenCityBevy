@@ -2,6 +2,7 @@
 # then the alarm set off on purpose: the police come to the box.
 # Every `reads` is an expectation: the step fails when the word does not come. Look at the picture of a failed step before guessing.
 #   the release build: OPENCITY_MUTE=1 OpenCityBevy.exe --play scripts/play/hack-building.txt --draw --size 960x540 --out test-results/hack-building
+early
 title off
 tap backspace 3
 guard
@@ -29,6 +30,11 @@ choose Alarm off
 solve
 reads 10 Done.
 shot 02-alarm-off
+# A clean hack is seen by nobody: no star comes after it, not even a few seconds on.
+wait 5
+nostars
+# The box cools for 240 s after a hack (a level 3 alarm): the player waits at it, and the row is ready again after that.
+wait 245
 tap backspace
 wait 0.3
 tap t

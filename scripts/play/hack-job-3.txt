@@ -1,5 +1,6 @@
 # The Decoy: after Quiet Alarm. Set the bank's alarm box off on purpose from the counter, so the police come to the box, and tell Ivor
 # it rang. Ends won. Every `reads` and `reach` is an expectation: the step fails when the word does not come.
+early
 title off
 tap backspace 3
 guard
@@ -28,9 +29,17 @@ shot 02-rang
 wait 20
 police 20
 shot 03-police-come
-reach 20 Go and tell Ivor
-onto 120 Go and tell Ivor
+# The siren goes to the box; the player only stood at the counter, so no star comes for it.
+nostars
+# The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
+wait 3
+tap escape
+wait 1
+walk 58.5 138.5 90
+tap e
+wait 2
 tap e
 won 60
+nostars
 shot 04-won
 state

@@ -61,7 +61,7 @@ pub struct Live {
 }
 
 /// The key of a target's cooldown. A car's acts each have their own, so one can be undone while the car stays open to the next.
-fn cooling_key(target: &Target, act: Act) -> String {
+pub fn cooling_key(target: &Target, act: Act) -> String {
     if target.kind.is_car() { format!("{}/{act:?}", target.id) } else { target.id.to_string() }
 }
 

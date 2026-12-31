@@ -149,7 +149,14 @@ impl Session {
     /// What is to be carried out, once the connection is over.
     pub fn report(&self) -> Option<Report> {
         let outcome = self.outcome()?;
-        let breach = if outcome == Outcome::In { breach(self.act) } else { Breach::None };
+        let breach = match (outcome, self.target.kind) {
+            // Nobody sees what a phone does: a clean hack at a place is no crime of its own. Going in through a door, or taking
+            // things, makes the crime that it is.
+            (Outcome::In, Kind::Camera | Kind::Door | Kind::Alarm | Kind::Lights | Kind::Cash) => Breach::None,
+            (Outcome::Out, _) => Breach::None,
+            // A traced hack is still the crime, and the police come for it.
+            _ => breach(self.act),
+        };
         Some(Report { target: self.target, act: self.act, outcome, breach, told: told(&self.target, self.act, outcome, breach) })
     }
 }
@@ -195,7 +202,7 @@ pub fn told(target: &Target, act: Act, outcome: Outcome, breach: Breach) -> Vec<
         (Outcome::Traced, Kind::CarStop) => add(Told::Patrol),
         (Outcome::Traced, Kind::Signal | Kind::Lamps) => {}
     }
-    if outcome == Outcome::In && breach != Breach::None && matches!(target.kind, Kind::Door | Kind::Alarm) {
+    if outcome != Outcome::Out && breach != Breach::None && matches!(target.kind, Kind::Door | Kind::Alarm) {
         add(Told::Police);
     }
     if outcome == Outcome::In && act == Act::Lure {

@@ -22,6 +22,8 @@ const DOWN: f32 = 0.2;
 const MARGIN: f32 = 24.0;
 /// The sprite is drawn above the head-up display.
 const Z: f32 = 6.0;
+/// Metres from the lens within which nothing is drawn: the camera's own mount and its status lamp, which hang at the lens.
+pub const NEAR: f32 = 0.6;
 
 /// The camera that renders the picture. It is not active between two pictures.
 #[derive(Component)]
@@ -50,11 +52,13 @@ impl Default for Screen {
     }
 }
 
-/// The sprite's size and its centre, on an output of `screen` pixels: a whole number of times the picture, in the bottom right corner.
+/// The sprite's size and its centre, on an output of `screen` pixels, in the bottom right corner. The picture is the full size on a
+/// screen of 1080 lines or more, and half of it below that: a power of two, so the pixels stay whole. The menu sits in the middle
+/// half of the screen, so the picture's strip on the right is a quarter of the width, and the picture fits in it.
 /// The same convention as the stage's own pictures: the centre of the output is the origin.
 pub fn layout(screen: UVec2) -> (Vec2, Vec3) {
     let size = screen.as_vec2();
-    let scale = (size.y / 3.0 / SIZE.y as f32).round().max(1.0);
+    let scale = if screen.y >= 1080 { 1.0 } else { 0.5 };
     let shown = SIZE.as_vec2() * scale;
     let at = Vec3::new(size.x / 2.0 - shown.x / 2.0 - MARGIN, -size.y / 2.0 + shown.y / 2.0 + MARGIN, Z);
     (shown, at)
@@ -95,7 +99,7 @@ pub fn watch_view(
             Camera3d::default(),
             bevy::camera::Camera { order: -2, is_active: false, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
             RenderTarget::Image(image.clone().into()),
-            Projection::Perspective(PerspectiveProjection { fov: 62f32.to_radians(), near: 0.08, far: 4000.0, ..default() }),
+            Projection::Perspective(PerspectiveProjection { fov: 62f32.to_radians(), near: NEAR, far: 4000.0, ..default() }),
             Msaa::Off,
             Tonemapping::None,
             DebandDither::Disabled,
@@ -156,13 +160,29 @@ mod tests {
         }
     }
 
-    /// The picture is a whole number of times its own size, so that its pixels are not blurred.
+    /// The picture is the full size or half of it, so that its pixels are not blurred.
     #[test]
-    fn the_picture_is_a_whole_number_times_its_size() {
+    fn the_picture_is_full_size_or_half_so_its_pixels_stay_whole() {
         for screen in [UVec2::new(960, 540), UVec2::new(1920, 1080), UVec2::new(2560, 1440)] {
             let (shown, _) = layout(screen);
-            assert_eq!(shown.x % SIZE.x as f32, 0.0, "{screen}");
-            assert_eq!(shown.y % SIZE.y as f32, 0.0, "{screen}");
+            assert!(shown == SIZE.as_vec2() || shown == SIZE.as_vec2() / 2.0, "{screen}: {shown}");
         }
+    }
+
+    /// The menu sits in the middle half of the screen: the picture does not cover it, at 960x540 and at 1920x1080.
+    #[test]
+    fn the_picture_does_not_cover_the_menu() {
+        for screen in [UVec2::new(960, 540), UVec2::new(1920, 1080)] {
+            let (shown, at) = layout(screen);
+            let left = screen.x as f32 / 2.0 + at.x - shown.x / 2.0;
+            assert!(left >= screen.x as f32 * 0.75, "{screen}: the picture starts at {left}, inside the menu");
+        }
+    }
+
+    /// Nothing within the near plane is drawn, which leaves out the camera's own mount and lamp at the lens.
+    #[test]
+    fn the_lens_leaves_out_its_own_mount_and_lamp() {
+        let lamp = Vec3::new(0.0, -0.09, -0.08).length();
+        assert!(NEAR > lamp, "the lamp is {lamp} m from the lens and must be inside the near plane");
     }
 }

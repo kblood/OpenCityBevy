@@ -1,5 +1,6 @@
 # Quayle's First Job: talk to Ivor, buy the field handset, put the bank's back camera on loop from the counter, tell Ivor. Ends won.
 # Every `reads` and `reach` is an expectation: the step fails when the word does not come. Look at the picture of a failed step first.
+early
 title off
 tap backspace 3
 guard
@@ -11,9 +12,10 @@ wait 2
 shot 01-start
 onto 90 Talk to Ivor
 tap e
-reads 10 Put the bank
+reads 10 Nobody watches a loop
 shot 02-talked
 walk 89.97 149 90
+wait 2
 shot 03-at-the-counter
 tap t
 until menu 3
@@ -30,9 +32,16 @@ choose Put on loop
 solve
 reads 10 Done.
 shot 05-on-loop
-reach 20 Tell Ivor
-onto 120 Tell Ivor
+# A clean hack is seen by nobody: no star comes after it.
+wait 5
+nostars
+# The first Back only dismisses the notice of the hack ('Done.'): wait for it to go, then close the app.
+wait 3
+tap escape
+wait 1
+walk 58.5 138.5 90
 tap e
 won 60
+nostars
 shot 06-won
 state

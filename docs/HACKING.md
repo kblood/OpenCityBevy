@@ -100,8 +100,9 @@ a camera was looped: saves stay minimal). A plant is saved as "planted at place 
 ## Messages between crates
 
 - `oc-hacking` (rules) writes nothing; the plugin (feature `game`) reads `Pressed` and `AppOpened`.
-- Writes: `oc_contract::Alarm` (Siren, at the place), `oc_contract::Crime` (only for a crime that was really done: alarm off, door
-  opened), `oc_economy::wants::Witnessed` (a keeper's call), `oc_theft::wants::Traced` (a car's tracker).
+- Writes: `oc_contract::Alarm` (Siren, at the place: a traced hack on a door or alarm, or a diverted alarm), `oc_contract::Crime`
+  (only for a crime that is really done: a car's act, or a traced hack at a place; a clean hack at a place writes none, since nobody
+  sees what a phone does), `oc_economy::wants::Witnessed` (a keeper's call), `oc_theft::wants::Traced` (a car's tracker).
 - A loop is read by `oc-police` through the `Looped` resource: a camera on loop writes no `Pictured`.
 - Traffic: `oc-hacking` writes a `Override` request, which `oc-traffic` reads each frame (no change is made by `oc-hacking` itself).
 - Co-op (later): the state lives in messages and resources that can be sent: `Session`, `Looped`, `Planted`, `Owned`.
@@ -118,39 +119,35 @@ a camera was looped: saves stay minimal). A plant is saved as "planted at place 
 
 ## Status (what is built, and what is not)
 
-Built and tested:
-- Rules in `oc-hacking` (targets, levels, gear and prices, arrow puzzle, trace, outcomes, cooldown per target and per act for cars,
-  world timers, camera loop logic, car stop logic, city payout): no Bevy. Tests in the crate: `cargo test -p oc-hacking`.
+Built and tested (behind `OPENCITY_EARLY=1` in a release build, or any debug build):
+- Rules in `oc-hacking` (targets, levels, gear and prices, arrow puzzle, trace, outcomes, cooldown, world timers, camera loop
+  logic, car stop logic, city payout): 51 unit tests with `--all-features`, no Bevy.
 - The `Hacking` phone app (feature `game`): gear purchase, the connection with the arrow puzzle, the camera watch mode (turn, next
-  in reach, loop, wipe, stop), the saved gear kit (key `hacking`), and the install points for back-room cameras, doors, alarms
-  and lights (`src/hacking.rs`, from `oc-economy::backroom::BACKS`). The menu starts at its first row each time it is opened.
-- Cars (`src/hacking.rs`): a parked car of somebody else, found as it is: unlock, alarm off, start the engine (only a car that is
-  `Unstarted`, as `oc-theft` leaves it), horn and lights, open the boot. A car on the road: stop it. Its cooldown is per act.
-- City: a signal crossing held green along one street or all red (`oc-traffic` hold, 20 s); a block of street lamps out for three
-  minutes (`Blackout`, read by `lamplight`); the bank's cash machine (dirty money).
-- People who react, each shown step by step (no jumps):
-  - Lamps out: passers-by within 14 m of the lamp look up for four seconds, then walk on.
-  - Horn: passers-by within 25 m turn to the car. The nearest passer-by of the crowd within 60 m walks out after two seconds,
-    stands beside the car for four seconds, and walks back to where they were.
-  - Stopped car: the car stands 25 s. The driver gets out, walks to the bonnet, looks at the engine for six seconds, and gets back
-    in; then the car drives on.
-  - All red: the cross traffic stands for the hold (20 s); `state` prints the cars within 40 m and how many are still.
+  in reach, loop, wipe, stop), the saved gear kit (key `hacking`). Cooldowns keep running while the phone is away. After a
+  connection the list is drawn again; a cooldown that runs out while the list is open redraws it.
+- Camera picture: a render-to-texture view (`crates/oc-hacking/src/view.rs`), full size at 1080 lines or more and half size below,
+  at the right edge so it does not cover the menu. Lens near plane 0.6 m, so the camera's own mount and status lamp are not drawn.
+  Checked in pictures at 960x540 and 1920x1080 (`test-results/hack-cameras` and `hack-cameras-960`).
+- Back-room cameras, alarm boxes and lights are installed by name (`src/hacking.rs`, `oc-economy::backroom::BACKS`).
+- Traced hacks send a `Summon` to police (`summon` in `src/hacking.rs`, writes `Alarm`).
+- The three jobs of Ivor Quayle (`assets/missions/hacking/`): a hack goal waits for its act and latches it until the goal is done.
+  They are read only while the hacking is on, so no giver offers a job that cannot be finished. 6 mission tests pass.
+- Play scripts `scripts/play/hack-*.txt`: each starts with `early`, which fails at once with its reason when `OPENCITY_EARLY` is not
+  set. With `OPENCITY_EARLY=1` on the release build: cameras, building, jobs 1, 2 and 3 all 0 failed steps.
 
-Not built, or not as the brief asks:
-- The stopped car pulls to the kerb: it stops in its lane. Pulling to the kerb needs a change in `oc-traffic` (the pilot's lane
-  offset), which is not made.
-- The horn sample plays to its end: the owner cannot stop it, because `oc-sound` has no stop message for a lasting sound.
-- The owner summoned by a hack walks out on the horn only. A traced hack's `Summon` still reaches only the siren for police and
-  force (no keeper is sent to walk to the place).
-- The patrol within 150 m that drives past a hack: not built.
-- Camera picture: no render-to-texture view yet, so the picture cost is not measured.
-- Buildings: the door, alarm and lights effects are not applied to `oc-interiors` or `oc-economy`.
-- Story (step 6 in the order of work): no hack goal exists in `oc-missions`, so no JSON missions were written.
+Frame time (release, `fast 15` at the bank counter, `hack-fps-on` and `hack-fps-off`): with the picture 9.57 ms average (p95
+13.4 ms); without it 8.70 ms (p95 10.8 ms). About 0.9 ms a frame for the picture.
 
-Play scripts (`scripts/play/hack-car.txt`, `scripts/play/hack-city.txt`): the results are in the lane's report, with the pictures.
-
-Cost: while no session and no watch is open, the plugin's systems return early. The people's reactions run only while something is
-on (a glance, a walker, a driver); nothing else is updated.
+Not verified or not done:
+- Door and lights effects on `oc-interiors` and `oc-economy`: not checked in this round.
+- Cars: rules only; no link to `oc-theft` or `oc-vehicles`.
+- City: traffic override and street lamps are not connected to `oc-traffic` or `oc-sky`. Cash machine payout is not connected to
+  `oc-cash`.
+- Controller names: the menu shows keyboard keys only; gamepad button names are not shown, since `oc-hacking` does not depend on
+  `oc-hud` bindings.
+- Decoy at the same alarm box: job 2 to job 3 needs a 240 s cooldown at the bank alarm box (level 3). The play waits 245 s. Cooldowns
+  are not shortened.
+- Test of "early off" at the phone: the three jobs are tested as not read; no test yet checks that the Hacking app itself is absent.
 
 ## My choices (change them)
 
