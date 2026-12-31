@@ -178,9 +178,16 @@ struct Raid {
 pub struct Runs {
     couriers: Vec<Courier>,
     raids: Vec<Raid>,
-    /// Whether this frame's one search for a way on foot has been spent. `start` clears it; a walker who needs a search waits for the next
-    /// frame when it is spent.
-    planned: bool,
+    /// Whether this frame's one search for a way on foot is still free. `new_frame` frees it; a walker who needs a search takes it, and
+    /// waits for the next frame when it is taken.
+    may_plan: bool,
+}
+
+impl Runs {
+    /// The start of a frame: one search for a way on foot may be made in it.
+    pub fn new_frame(&mut self) {
+        self.may_plan = true;
+    }
 }
 
 // ---- starting them -----------------------------------------------------------------------------------------------------
@@ -228,7 +235,7 @@ fn start(
     clock: Res<Clock>,
     mut bags: MessageWriter<BagAction>,
 ) {
-    runs.planned = false;
+    runs.new_frame();
     let me = me.single().ok().map(|b| flat(b.at));
     for event in outbound.0.drain(..) {
         match event {
@@ -495,14 +502,21 @@ fn courier(
                 let last = c.line.len() - 1;
                 if c.leg == last && car_at.distance(c.line[last]) < STOP && speed.abs() < 1.0 {
                     c.part = Part::ToDoor;
+                    // The way on foot is planned from where he really stands, once he is out of the car.
+                    c.foot = None;
                     *pedals = Pedals { handbrake: true, ..default() };
                     get_out.write(GetOut { who: person, dive: false });
                 }
             }
             Part::ToDoor => {
                 *pedals = Pedals { handbrake: true, ..default() };
-                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &mut runs.planned, flat(body.at), c.door, DOOR, now, &mut walk) {
+                // Still in the car or getting out: no walk yet.
+                if seated {
+                    continue;
+                }
+                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &mut runs.may_plan, flat(body.at), c.door, DOOR, now, &mut walk) {
                     Walked::Arrived => {
+                        info!("courier: arrived on foot at the door {:?}", c.door);
                         commands.entity(person).try_despawn();
                         c.part = Part::Parked;
                         c.parked_at = now;
@@ -749,7 +763,7 @@ fn raid(
                                         &mut p.ways[k],
                                         &pavement.0,
                                         &town.solids,
-                                        &mut runs.planned,
+                                        &mut runs.may_plan,
                                         at,
                                         raid.door,
                                         DOOR,
@@ -813,6 +827,17 @@ fn wish_due(stage: Stage, dirty: i64, near: bool, asked: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_frame_may_plan_one_way_on_foot() {
+        // The flag starts spent (no frame has begun), and a frame frees it: a walker who is stuck can plan again in that frame.
+        let mut runs = Runs::default();
+        runs.new_frame();
+        assert!(runs.may_plan, "a new frame may plan a way on foot");
+        runs.may_plan = false;
+        runs.new_frame();
+        assert!(runs.may_plan, "and so does the next one, after one is spent");
+    }
 
     #[test]
     fn a_wish_comes_once_the_officers_are_in_and_there_is_dirty_money_on_the_player() {

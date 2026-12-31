@@ -563,25 +563,35 @@ pub fn walk_on_foot(
         }
         *may_plan = false;
         let Some(path) = grid_way(streets, solids, &mut Ground::default(), at, goal) else {
+            info!("walk: no grid way on foot from {at:?} to {goal:?}");
             *walk = Walk::default();
             return Walked::Stuck;
         };
+        info!("walk: planned from {at:?} to {goal:?}: {} points", path.len());
         *way = Some(Way::new(goal, path, now, 1));
     }
     let w = way.as_mut().expect("a way is planned above");
     match w.foot.walk(at, now, reach, walk) {
         Walked::Stuck if w.foot.tries < TRIES && *may_plan => {
             *may_plan = false;
+            info!("walk: stuck at {at:?} for {STUCK} s, try {} of {TRIES}: planning again", w.foot.tries + 1);
             match grid_way(streets, solids, &mut Ground::default(), at, goal) {
                 Some(path) => {
                     let tries = w.foot.tries + 1;
+                    info!("walk: planned again from {at:?}: {} points", path.len());
                     w.foot = Foot::new(path, now, tries);
                     Walked::Walking
                 }
-                None => Walked::Stuck,
+                None => {
+                    info!("walk: no grid way on foot from {at:?} to {goal:?} when stuck; given up");
+                    Walked::Stuck
+                }
             }
         }
-        Walked::Stuck => Walked::Stuck,
+        Walked::Stuck => {
+            info!("walk: stuck at {at:?} for good (tries {}, planning spent {})", w.foot.tries, !*may_plan);
+            Walked::Stuck
+        }
         other => other,
     }
 }
@@ -649,6 +659,29 @@ mod tests {
         assert!(!unseen(Some((eye, forward)), Vec2::new(0.0, 50.0)), "in front");
         assert!(!unseen(Some((eye, forward)), Vec2::new(1.0, 1.0)), "close enough to be seen");
         assert!(unseen(None, Vec2::ZERO), "without a view nothing is in sight");
+    }
+
+    #[test]
+    fn a_walker_whose_way_is_blocked_gets_a_new_way() {
+        // A walker who never moves: every way is stuck. Each frame may plan once, as the game's frame does.
+        let solids = World::from_boxes(vec![]);
+        let streets = Streets::default();
+        let (goal, at) = (Vec2::new(10.0, 0.0), Vec2::ZERO);
+        let (mut way, mut walk) = (None, Walk::default());
+        let mut outcomes = vec![];
+        for frame in 0..200 {
+            let now = frame as f64 * 0.1;
+            let mut may_plan = true;
+            let got = walk_on_foot(&mut way, &streets, &solids, &mut may_plan, at, goal, 1.5, now, &mut walk);
+            outcomes.push(got);
+            if got == Walked::Stuck {
+                break;
+            }
+        }
+        let tries = way.as_ref().map(|w| w.foot.tries);
+        assert_eq!(tries, Some(TRIES), "a blocked way is planned again until the tries are spent");
+        assert_eq!(outcomes.last(), Some(&Walked::Stuck), "and then the walk is stuck for good");
+        assert!(outcomes.iter().filter(|o| **o == Walked::Walking).count() > 1, "the walker walks on between the tries");
     }
 }
 
