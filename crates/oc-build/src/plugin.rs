@@ -1355,6 +1355,45 @@ mod tests {
     }
 
     #[test]
+    fn the_van_goes_home_past_a_crossing_car_and_one_standing_behind_it() {
+        let mut app = world();
+        start_job(&mut app);
+        run_clock(&mut app, 8.0, 0.1, 100);
+        let van = van_of(&mut app).expect("the van is made");
+        let (spawn, park, _) = way_in(&PLOTS[cellar()], 0.0);
+        let dir = (park - spawn).normalize();
+        let side = Vec3::new(-dir.z, 0.0, dir.x);
+        // The work day ends: the van turns for home, and once it drives, a car comes across its way ahead of it, and another stands
+        // further on, behind that crossing car.
+        let mut moving = false;
+        for _ in 0..2000 {
+            run_clock(&mut app, 18.5, 0.1, 1);
+            if app.world().get::<Body>(van).is_some_and(|b| b.velocity.length() > 0.0) {
+                moving = true;
+                break;
+            }
+        }
+        assert!(moving, "the van drives home once the work is over");
+        let here = at_of(&app, van);
+        car(&mut app, here - dir * 12.0 + side * 20.0, -side * 10.0, Motion::Guided);
+        car(&mut app, here - dir * 25.0, Vec3::ZERO, Motion::Guided);
+        let mut longest = 0.0f32;
+        let mut gone_at = None;
+        for step in 0..1500 {
+            run_clock(&mut app, 18.5, 0.1, 1);
+            if let Some(v) = app.world().get::<Van>(van) {
+                longest = longest.max(v.waited);
+            }
+            if van_of(&mut app).is_none() {
+                gone_at = Some(step);
+                break;
+            }
+        }
+        assert!(longest > 0.0, "the van waits for the car crossing on its way home");
+        assert!(gone_at.is_some(), "the van gets home and is gone, past the car standing behind");
+    }
+
+    #[test]
     fn a_steady_stream_of_cars_still_gets_the_crew_to_work_that_morning() {
         let mut app = world();
         start_job(&mut app);
