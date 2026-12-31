@@ -1,0 +1,22 @@
+# The Christmas strings on the street of seasons-street, at night in the last winter days, and the frame times there. Run once with the
+# lights and once without, at the same spot, day and hour:
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Winter node scripts/smoke.mjs --play scripts/play/christmas-street.txt --out <dir>/lights
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Summer node scripts/smoke.mjs --play scripts/play/christmas-street.txt --out <dir>/no-lights
+# The lock is Winter (or Summer for the comparison); `day 26` puts the game in the last winter days, which is where the lights come.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+place 250 256 270
+quality 2
+day 26
+hour 22
+wait 3
+shot 01-night
+frames 10 night-high
+quality 0
+wait 1
+shot 02-night-low
+frames 10 night-low
+state

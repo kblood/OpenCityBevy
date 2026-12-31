@@ -156,7 +156,7 @@
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `speaks seconds text` (a spoken line for the HUD, nobody says it aloud),
 //!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was), `alight near` (the nearest
-//!   car within 30 m), `alight look` (turns to that car), `census label` (a line in the log: how many people live and how many cars there are),
+//!   car within 30 m), `alight look` (turns to that car), `census label` (a line in the log: how many people live and how many cars there are), `strings near [lit]` (fails unless the Christmas string nearest the eye is hung, and lit too with `lit`),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
@@ -1753,6 +1753,7 @@ struct Look<'w, 's> {
     clock: Res<'w, Clock>,
     view: Res<'w, View>,
     walkers: Option<Res<'w, oc_citylife::plugin::WalkerCount>>,
+    christmas: Option<Res<'w, crate::systems::ChristmasCount>>,
     held: Res<'w, Held>,
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
@@ -3348,6 +3349,13 @@ fn act(
             done = Some(if word(1) == "look" { nearest.is_some() } else { car.is_some() });
         }
         // `census label`: how many live here and how many cars there are, the friends' among them, for the log.
+        "strings" => {
+            // `strings near` fails unless the string nearest the eye is hung; `strings near lit` also needs it lit (at night).
+            let c = look.christmas.as_deref().copied().unwrap_or_default();
+            let lit = word(2) == "lit";
+            println!("play: strings near: {:.1} m away, hung {}, lit {}", c.near_distance, c.near_hung, c.near_lit);
+            done = Some(c.near_chunk.is_some() && c.near_hung && (!lit || c.near_lit));
+        }
         "census" => {
             let living = w.people.iter().filter(|p| !p.dead).count();
             let close = w.people.iter().filter(|p| !p.dead && p.at.distance(w.me.at) < 150.0).count();
@@ -3365,10 +3373,34 @@ fn act(
             }
             done = Some(true);
         }
-        // `walker metres limit`: waits until a beach walker stands ahead of the eye within those metres; fails at the limit.
+        // `walker metres limit`: once a beach walker stands within those metres of the eye, the player is put six metres beside them,
+        // facing them, so that their clothes can be seen; fails at the limit if none came.
         "walker" => {
-            let near = look.walkers.as_deref().is_some_and(|c| c.nearest <= number(1, 25.0));
-            done = if near { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
+            let c = look.walkers.as_deref().copied().unwrap_or_default();
+            match c.closest {
+                Some(at) if c.closest_d <= number(1, 80.0) => {
+                    let eye = look.view.eye;
+                    let away = Vec3::new(at.x - eye.x, 0.0, at.z - eye.z).normalize_or_zero();
+                    let spot = at + Vec3::new(-away.z, 0.0, away.x) * 6.0;
+                    let yaw = (at.x - spot.x).atan2(at.z - spot.z);
+                    send.teleport.write(Teleport { who: me_id, at: Vec3::new(spot.x, at.y, spot.z), yaw });
+                    done = Some(true);
+                }
+                _ => done = (t > number(2, 150.0)).then_some(false),
+            }
+        }
+        // `season name`: the season setting changes as the player's own setting does (Automatic, Spring, Summer, Autumn or Winter), so a
+        // change while the player looks can be played without the menu.
+        "season" => {
+            let index = oc_hud::settings::SEASONS.iter().position(|s| s.eq_ignore_ascii_case(word(1))).unwrap_or(0);
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().season = index);
+            done = Some(true);
+        }
+        // `day 26` sets the game day (counted from 0), so that a picture can stand in the last winter days: the lights are on then.
+        "day" => {
+            let day = number(1, 0.0) as u32;
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_contract::Clock>().day = day);
+            done = Some(true);
         }
         "size" => {
             let size = number(1, 2.0) as usize;

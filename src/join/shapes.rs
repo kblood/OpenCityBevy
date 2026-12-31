@@ -15,8 +15,9 @@ use crate::{
 use bevy::{
     camera::{
         primitives::Aabb,
-        visibility::{NoAutoAabb, NoFrustumCulling},
+        visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange},
     },
+    light::NotShadowCaster,
     mesh::MeshTag,
     prelude::*,
 };
@@ -34,11 +35,36 @@ pub fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aa
     (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
 }
 
+/// The Christmas strings of a chunk: the wire and the dulled bulbs, hung on the last winter days (see `systems::christmas_lights`).
+/// `strings` holds a box for each string of the chunk, so that the chunk is only taken down or put up where the camera cannot see any of them.
+#[derive(Component)]
+pub struct Christmas {
+    pub strings: Vec<Aabb>,
+}
+
+/// The lit bulbs of a chunk's strings, on the chunk entity they belong to: shown from sunset to sunrise, and only while that chunk is hung.
+#[derive(Component)]
+pub struct ChristmasLit(pub Entity);
+
+/// The tiles of the shopping streets: the streets whose lanes lie in the `downtown` district of the city's graph. Their strings go up.
+fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<String> {
+    let text = std::fs::read_to_string(folder.join("graph.json")).unwrap_or_default();
+    let graph: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    graph["lanes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|lane| lane["district"] == "downtown")
+        .filter_map(|lane| lane["tile"].as_str().map(str::to_string))
+        .collect()
+}
+
 /// Lamps, bins, benches, hydrants and thin trees: each is an entity, so that a car can take it away.
 fn street(
     mut commands: Commands,
     town: Res<Town>,
     stage: Res<Stage>,
+    seasons: Res<oc_hud::settings::SeasonsOn>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut known: Local<HashMap<(String, i32, i32), Drawn>>,
     mut done: Local<bool>,
@@ -51,6 +77,10 @@ fn street(
         let patch = Patch { centre: place, detail, gone: false };
         commands.spawn((drawn, at, tag, patch, Thing(Hidden::key(place)), Visibility::Hidden));
     };
+    // The Christmas strings: on the shopping streets and in the squares, and not at all with `OPENCITY_CHRISTMAS=0` (for the comparison).
+    let strings_on = seasons.0 && !oc_platform::env::var("OPENCITY_CHRISTMAS").is_ok_and(|v| v == "0");
+    let downtown = if strings_on { downtown_tiles(&town.folder) } else { Default::default() };
+    let (mut strung, mut lit, mut bulbs) = (Vec::new(), Vec::new(), 0);
     for tile in &town.city.tiles {
         for l in &tile.lamps {
             let (foot, bulb) = (Vec2::new(l.x, l.z), Vec3::from(l.bulb));
@@ -60,6 +90,22 @@ fn street(
             let drawn = known.entry(key).or_insert_with(|| dress(&stage, &mut meshes, citymesh::lamp(out.length(), bulb.y))).clone();
             let at = Transform::from_xyz(l.x, 0.0, l.z).with_rotation(Quat::from_rotation_y(out.x.atan2(out.y)));
             put(drawn, at, foot, false);
+        }
+        if strings_on {
+            let shopping = downtown.contains(&tile.key);
+            let on_square = |l: &crate::export::Lamp| citymesh::SQUARES.iter().any(|sq| sq.distance(Vec2::new(l.x, l.z)) == 0.0);
+            let lamps: Vec<(Vec3, Vec2)> = tile
+                .lamps
+                .iter()
+                .filter(|l| shopping || on_square(l))
+                .map(|l| (Vec3::from(l.bulb), Vec2::new(l.bulb[0] - l.x, l.bulb[2] - l.z)))
+                .collect();
+            for made in citymesh::strings(&lamps) {
+                bulbs += made.bulbs;
+                let strings = made.strings;
+                strung.push((dress(&stage, &mut meshes, made.hung), Christmas { strings }));
+                lit.push(dress(&stage, &mut meshes, made.lit));
+            }
         }
         for p in &tile.props {
             let key = (p.kind.clone(), 0, 0);
@@ -73,6 +119,15 @@ fn street(
         for t in tile.trees.iter().filter(|t| citymesh::is_thin(t)) {
             put(dress(&stage, &mut meshes, citymesh::thin_tree(t)), Transform::IDENTITY, Vec2::new(t.x, t.z), false);
         }
+    }
+    if strings_on {
+        info!("christmas strings: {} chunks, {} bulbs, {} meshes added", strung.len(), bulbs, 2 * strung.len());
+    }
+    // Strings do not cast shadows, and are not drawn past what can be made out from the street.
+    let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 150.0) };
+    for ((drawn, christmas), lit) in strung.into_iter().zip(lit) {
+        let chunk = commands.spawn((drawn, Transform::IDENTITY, christmas, Visibility::Hidden, NotShadowCaster, range.clone())).id();
+        commands.spawn((lit, Transform::IDENTITY, ChristmasLit(chunk), Visibility::Hidden, NotShadowCaster, range.clone()));
     }
 }
 
