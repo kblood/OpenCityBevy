@@ -200,3 +200,9 @@ wait 1
 hold w 7
 wait 1
 shot 15-the-stairs-climbed
+plot right room 1
+wait 1
+shot 16-the-right-room-upstairs
+plot back room 1
+wait 1
+shot 17-the-back-room-upstairs
