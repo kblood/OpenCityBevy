@@ -346,14 +346,27 @@ const BEACH_KEY: u64 = 0x6265_6163;
 /// and day, and takes its game and lifeguard all or none; every other place keeps all of its spots at any share.
 pub fn slots(venue: &Venue, day: u32, shore: Shore) -> Vec<usize> {
     let beach = venue.id == "beach";
-    venue.spots.iter().enumerate().filter(|(s, spot)| !beach || used_on_beach(*s, spot, day, shore)).map(|(s, _)| s).collect()
+    let walking = if beach { walkers_used(venue, day, shore) } else { Vec::new() };
+    venue.spots.iter().enumerate().filter(|(s, spot)| !beach || used_on_beach(*s, spot, day, shore, &walking)).map(|(s, _)| s).collect()
 }
 
-fn used_on_beach(s: usize, spot: &Spot, day: u32, shore: Shore) -> bool {
+/// The beach's walking spots that the season keeps: the share of them, rounded up so that a cold season still has somebody, and of
+/// those the ones with the lowest stable choice for the day. The share sets how many walk; the day sets which spots.
+fn walkers_used(venue: &Venue, day: u32, shore: Shore) -> Vec<usize> {
+    let mut walking: Vec<usize> =
+        venue.spots.iter().enumerate().filter(|(_, s)| matches!(s.does, Does::Jog { .. } | Does::Talk)).map(|(s, _)| s).collect();
+    let keep = ((shore.walkers * walking.len() as f32).ceil() as usize).min(walking.len());
+    let choice = |s: usize| hours::share(&[day as u64, BEACH_KEY, s as u64]);
+    walking.sort_by(|a, b| choice(*a).total_cmp(&choice(*b)));
+    walking.truncate(keep);
+    walking
+}
+
+fn used_on_beach(s: usize, spot: &Spot, day: u32, shore: Shore, walking: &[usize]) -> bool {
     let pick = || hours::share(&[day as u64, BEACH_KEY, s as u64]);
     match spot.does {
         Does::Lie | Does::Low { .. } => shore.towels >= TOWELS_FROM && pick() < shore.towels,
-        Does::Jog { .. } | Does::Talk => pick() < shore.walkers,
+        Does::Jog { .. } | Does::Talk => walking.contains(&s),
         Does::Swim | Does::Wade { .. } => shore.towels >= WATER_FROM && pick() < shore.towels,
         Does::Volley(_) | Does::Guard => shore.towels >= GAME_FROM,
         _ => true,

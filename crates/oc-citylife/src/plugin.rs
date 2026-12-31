@@ -52,7 +52,8 @@ impl Plugin for CitylifePlugin {
         app.init_resource::<Courts>().init_resource::<Joined>();
         app.init_resource::<Places>().init_resource::<ride::Wheel>();
         app.add_message::<News>().add_message::<Return>().add_message::<Witnessed>().add_message::<CallStopped>().add_message::<Shell>();
-        let think = (open, restart, tend, courts, listen, fill, guests::minds).chain();
+        app.init_resource::<WalkerCount>();
+        let think = (open, restart, tend, courts, listen, fill, guests::minds, count_walkers).chain();
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
         // All others offer what a key does while they think: only then is it known whether the key is free.
         app.add_systems(Update, (ride::board, ride::turn, chat).chain().in_set(Phase::Move).run_if(resource_exists::<Town>));
@@ -104,8 +105,9 @@ struct Live {
     music: Option<Entity>,
 }
 impl Live {
-    fn ready(&self, up: &[bool]) -> bool {
-        self.open && self.set.is_none_or(|s| up[s.0])
+    /// Open, and its set is up; a set the season has folded away (the beach's parasols in a cold season) does not keep the place shut.
+    fn ready(&self, up: &[bool], folded: bool) -> bool {
+        self.open && (folded || self.set.is_none_or(|s| up[s.0]))
     }
     fn spot(&self, i: usize, angle: f32, foot: f32) -> Vec3 {
         let spot = &self.venue.spots[i];
@@ -306,7 +308,9 @@ fn tend(
                 }
             }
         }
-        let ready = l.ready(&signs.built.up);
+        // The parasols are folded away in a cold season, and the walkers still come to the beach then.
+        let folded = v.set == Some("parasols") && shore.towels < places::TOWELS_FROM;
+        let ready = l.ready(&signs.built.up, folded);
         l.grant = 0;
         if near && ready {
             asks.push((i, l.far, l.slots.len()));
@@ -355,6 +359,43 @@ fn tend(
     }
     signs.lamps.set_if_neq(Lamps(lamps));
     signs.stalls.set_if_neq(Stalls(stalls));
+}
+
+/// The beach's walkers, for the play and the log: how many are alive, how many are within 40 m of the eye, and how far the nearest one is
+/// that lies ahead of the eye (infinite when none does).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct WalkerCount {
+    pub alive: usize,
+    pub near: usize,
+    pub nearest: f32,
+}
+impl Default for WalkerCount {
+    fn default() -> WalkerCount {
+        WalkerCount { alive: 0, near: 0, nearest: f32::INFINITY }
+    }
+}
+
+fn count_walkers(places: Res<Places>, view: Res<View>, guests: Query<(&Guest, &Body)>, mut count: ResMut<WalkerCount>) {
+    let mut now = WalkerCount::default();
+    if let Some(beach) = places.live.iter().position(|l| l.venue.id == "beach") {
+        let venue = &places.live[beach].venue;
+        let forward = view.forward.normalize_or_zero();
+        for (g, body) in &guests {
+            if g.venue != beach || !matches!(venue.spots[g.spot].does, places::Does::Jog { .. } | places::Does::Talk) {
+                continue;
+            }
+            now.alive += 1;
+            let to = body.at - view.eye;
+            let d = to.length();
+            if d < 40.0 {
+                now.near += 1;
+            }
+            if d > 0.0 && to.dot(forward) > 0.5 * d {
+                now.nearest = now.nearest.min(d);
+            }
+        }
+    }
+    count.set_if_neq(now);
 }
 
 /// The tennis courts about, and who plays there.

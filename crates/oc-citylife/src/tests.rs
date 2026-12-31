@@ -647,6 +647,11 @@ fn the_walkers_stay_on_a_cold_beach() {
     assert_eq!(mean(SUMMER), total as f32, "all of them in summer");
     assert!(autumn > 0.0 && autumn < total as f32, "some walkers in autumn: {autumn} of {total}");
     assert!(winter > 0.0 && winter < autumn, "fewer in winter than in autumn: {winter} and {autumn}");
+    // Not only on average: somebody walks on every day of a cold season.
+    for day in 0..28 {
+        assert!(count(&beach_used(day, AUTUMN), walker) > 0, "no walker in autumn on day {day}");
+        assert!(count(&beach_used(day, WINTER), walker) > 0, "no walker in winter on day {day}");
+    }
 }
 
 /// The same day gives the same choice of spots, and the choice changes from one day to another.
