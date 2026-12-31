@@ -161,8 +161,10 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
 }
 
 fn heir_of(world: &World, entity: Entity) -> &'static str {
-    let driver = world.get::<Vehicle>(entity).and_then(|v| v.seats[0].filter(|&d| world.get::<Player>(d).is_none()).map(|_| v.keeper));
-    heir(world.get::<Person>(entity).map(|p| p.role), world.get::<Seated>(entity).is_some(), driver)
+    let seated = world.get::<Seated>(entity);
+    let car = world.get::<Vehicle>(seated.map_or(entity, |s| s.car));
+    let driven = car.and_then(|v| v.seats[0].filter(|&d| world.get::<Player>(d).is_none()).map(|_| v.keeper));
+    heir(world.get::<Person>(entity).map(|p| p.role), seated.map(|s| s.seat), driven)
 }
 
 /// Answers [`Word::Want`] and [`Word::Yours`], gives away what was left behind, and on [`Leave`] all that others still see.

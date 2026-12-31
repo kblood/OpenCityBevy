@@ -650,6 +650,7 @@ fn whoever_is_moved_far_leaves_the_street_to_whoever_still_sees_it() {
         assert_eq!((net.id(1, e), mirror_of(net.app(1), e)), (id, None));
     }
     assert!(told.contains(&(theirs[0], "people")) && told.contains(&(theirs[1], "traffic")), "{told:?}");
+    assert!(told.contains(&(theirs[2], "traffic")), "the driver goes with the car, or traffic lets go of it: {told:?}");
     assert_eq!(of::<Owner>(net.app(0), unseen).0, "core", "what nobody sees is left to the game");
     assert_eq!(of::<Owner>(net.app(0), me).0, "core");
 }

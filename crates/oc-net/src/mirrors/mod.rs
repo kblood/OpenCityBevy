@@ -15,8 +15,8 @@ use crate::{
 };
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
 use oc_contract::{
-    Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, OnLead, Owner, Pastime, Person, Phase, Player, Release, Seated, Spared,
-    Role, Vehicle,
+    Act, Body, Cast, Dead, Fixture, Held, Keeper, Motion, OffRoad, OnLead, Owner, Pastime, Person, Phase, Player, Release, Role, Seated,
+    Spared, Vehicle,
 };
 use oc_figures::{looks::Diver, wants::Wears};
 
@@ -34,11 +34,15 @@ const LEFT: f32 = 150.0;
 const TAKES: f32 = 130.0;
 
 /// Who of the game looks after a person or a car that has just become this machine's: the crowd takes the passers-by on foot,
-/// traffic a car with somebody at the wheel, and core the rest.
-pub(crate) fn heir(person: Option<Role>, seated: bool, driven: Option<Keeper>) -> &'static str {
-    match (person, driven) {
-        (Some(Role::Civilian | Role::Criminal), _) if !seated => "people",
-        (None, Some(Keeper::Nobody | Keeper::Civilian)) => "traffic",
+/// traffic a car of the city's and whoever is at its wheel, and core the rest. `seat` is the one a person sits in, and `driven`
+/// the keeper of the car with somebody at the wheel: this one, or the one they sit in. The driver has to be traffic's too: it
+/// lets go of a car whose driver is given to somebody else, with the throttle still down.
+pub(crate) fn heir(person: Option<Role>, seat: Option<u8>, driven: Option<Keeper>) -> &'static str {
+    let citys = matches!(driven, Some(Keeper::Nobody | Keeper::Civilian));
+    match (person, seat) {
+        (Some(Role::Civilian | Role::Criminal), None) => "people",
+        (Some(Role::Civilian | Role::Criminal), Some(0)) if citys => "traffic",
+        (None, _) if citys => "traffic",
         _ => "core",
     }
 }

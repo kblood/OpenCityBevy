@@ -195,7 +195,7 @@ fn retire(
     mut puppets: Query<(Entity, &Puppet, &mut Follow, Option<&Owner>, Option<&Vehicle>, Option<&Person>)>,
     players: Query<(), With<Player>>,
     (friends, view, bodies): (Res<Friends>, Option<Res<View>>, Query<&Body>),
-    (mine, seats): (Query<&Body, With<Player>>, Query<(), With<Seated>>),
+    (mine, seats, cars): (Query<&Body, With<Player>>, Query<&Seated>, Query<&Vehicle>),
     mut release: MessageWriter<Release>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -231,14 +231,15 @@ fn retire(
                 !playing || others.into_iter().all(|f| f.at.distance(at) >= d)
             };
             if (left || !playing) && !friend && here.is_some_and(|h| h.0 < reach && nearest(h)) {
-                let seated = person.is_some() && seats.contains(entity);
-                let driven = vehicle.filter(|v| v.seats[0].is_some()).map(|v| v.keeper);
+                let seated = seats.get(entity).ok().filter(|_| person.is_some());
+                let car = seated.map_or(vehicle, |s| cars.get(s.car).ok());
+                let driven = car.filter(|v| v.seats[0].is_some()).map(|v| v.keeper);
                 commands.entity(entity).try_remove::<(Puppet, Follow, FriendName)>();
                 commands.entity(entity).try_insert(Owner("core"));
-                if !seated {
+                if seated.is_none() {
                     commands.entity(entity).try_insert(Motion::Free);
                 }
-                release.write(Release { entity, to: heir(person.map(|p| p.role), seated, driven) });
+                release.write(Release { entity, to: heir(person.map(|p| p.role), seated.map(|s| s.seat), driven) });
                 if !playing {
                     commands.entity(entity).try_remove::<Numbered>();
                     known.forget(entity);
