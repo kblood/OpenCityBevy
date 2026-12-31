@@ -836,10 +836,7 @@ fn residents_come_out(app: &mut App, me: Entity) {
     run(app, 1.0);
     let doors = opencity_bevy::lives::doors(app);
     let corner = Vec2::new(-166.2, 33.1);
-    let (out, _) = *doors
-        .iter()
-        .min_by(|a, b| a.0.distance(corner).total_cmp(&b.0.distance(corner)))
-        .expect("the city has no known doors");
+    let (out, _) = *doors.iter().min_by(|a, b| a.0.distance(corner).total_cmp(&b.0.distance(corner))).expect("the city has no known doors");
     let stand = out + Vec2::new(9.0, 0.0);
     app.world_mut().write_message(Teleport { who: me, at: Vec3::new(stand.x, 0.2, stand.y), yaw: 0.0 });
     run(app, 1.0);
@@ -852,15 +849,8 @@ fn residents_come_out(app: &mut App, me: Entity) {
     for frame in 0..(180 * 30) {
         step(app);
         let centre = here(app);
-        let news: Vec<(u64, Vec2)> = app
-            .world()
-            .resource::<People>()
-            .crowd
-            .minds
-            .iter()
-            .filter(|m| !known.contains(&m.id))
-            .map(|m| (m.id, m.at))
-            .collect();
+        let news: Vec<(u64, Vec2)> =
+            app.world().resource::<People>().crowd.minds.iter().filter(|m| !known.contains(&m.id)).map(|m| (m.id, m.at)).collect();
         for (id, p) in news {
             known.insert(id);
             // Its door, if it was born just inside one: how far off that door's line, and how far along it.
