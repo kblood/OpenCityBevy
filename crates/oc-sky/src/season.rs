@@ -102,18 +102,20 @@ pub struct Dress {
     pub grass: [f32; 4],
     /// How many crown texels fall away, 0 to 1: bare trees in winter, so one sees through them.
     pub bare: f32,
+    /// The share of the meadow's flowers that are out, 0 to 1: every flower is 1 (summer, and off), none is 0 (winter).
+    pub bloom: f32,
 }
 
 /// Nothing changes: the picture of a season that is off, and of summer, which is the green the city was made in.
-pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0 };
+pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0, bloom: 1.0 };
 
 /// The dress of a season. Spring is light new green, autumn yellow and orange, winter thin brown crowns and dry tan grass.
 pub fn dress_of(season: Season) -> Dress {
     match season {
-        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0 },
+        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0, bloom: 1.0 },
         Season::Summer => PLAIN,
-        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0 },
-        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.19, 0.95, 1.70, 1.0], bare: 0.8 },
+        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0, bloom: 0.2 },
+        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.19, 0.95, 1.45, 1.0], bare: 0.8, bloom: 0.0 },
     }
 }
 
@@ -133,6 +135,7 @@ pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
     Dress {
         leaves: mix(before.leaves, after.leaves),
         grass: mix(before.grass, after.grass),
+        bloom: before.bloom + (after.bloom - before.bloom) * t,
         bare: before.bare + (after.bare - before.bare) * t,
     }
 }
@@ -309,6 +312,17 @@ mod tests {
         // Pale straw, not orange: blue is up with red, and red stays near green (today's 1.9 / 1.05 / 0.6 fails both).
         assert!(winter.grass[2] > winter.grass[0], "winter grass keeps blue, not orange: {:?}", winter.grass);
         assert!(winter.grass[0] / winter.grass[1] < 1.3, "winter grass: red near green, {:?}", winter.grass);
+    }
+
+    /// Every flower in spring and summer, few in autumn, none in winter; the off picture is every flower.
+    #[test]
+    fn the_flowers_come_out_by_season() {
+        assert_eq!(PLAIN.bloom, 1.0, "off: every flower, as before");
+        assert_eq!(dress_of(Season::Spring).bloom, 1.0);
+        assert_eq!(dress_of(Season::Summer).bloom, 1.0);
+        let autumn = dress_of(Season::Autumn).bloom;
+        assert!(autumn > 0.0 && autumn < 0.5, "few in autumn: {autumn}");
+        assert_eq!(dress_of(Season::Winter).bloom, 0.0, "none in winter");
     }
 
     /// Autumn grass is a tired gold-green, not neon yellow: blue is at least level with green (today's 0.55 fails).

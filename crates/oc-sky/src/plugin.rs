@@ -818,7 +818,8 @@ fn show_light(
         room: room.0,
         leaves: Vec4::from_array(dress.leaves),
         grass: Vec4::from_array(dress.grass),
-        bare: Vec4::new(dress.bare, 0.0, 0.0, 0.0),
+        // x: how many crown texels fall away; y: how many meadow flowers stay shut (0 is every flower, as before the seasons).
+        bare: Vec4::new(dress.bare, 1.0 - dress.bloom, 0.0, 0.0),
     };
 }
 

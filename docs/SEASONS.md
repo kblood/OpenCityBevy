@@ -15,7 +15,7 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
   `Mild` / `Rare` / `Winter`, the snow setting mapped onto the weather plan. A save with `snow` 0 has no snow.
 - **Hunting.** `oc-hunting/src/kinds.rs` `GAME`: deer, boar, rabbit and others with `limit` (bag per day). `Hunt` in
   `oc-hunting/src/plugin.rs` holds the season state. Animals belong to others (`oc-animals`, `oc-beasts`, `oc-birds`), told via `Season`.
-- **Sea.** `oc-water` holds the swell; the numbers are read in step 2, not yet measured here.
+- **Sea.** `oc-water` holds the swell; the numbers are read in step 2, not yet measured here. No oc-missions test reads the sea, so the swell is not checked in a mission test. The autumn swell has not been tried in a boat mission beyond the play run of `boat-anchor.txt` with `OPENCITY_SEASON=Autumn` (it passed, no failed steps).
 - **Beaches and crowds.** `oc-leisure` (places), `oc-people`, `oc-economy`; the crowd size is set by Settings `STREETS`
   (`Automatic`, `Full`, `Fewer`). Where beach crowds are counted, read for step 4: `oc-people/src/population.rs` `wanted()` gives
   the walkers wanted at a place as `FULL (110) x Streets::busy(at) x out_walking(hour, rain)`. `busy` (`streets.rs`) is by district:

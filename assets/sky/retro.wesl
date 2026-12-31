@@ -712,10 +712,12 @@ fn lit_through(green: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u3
 
 // Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
 // comes back every eight metres. In High the grass close by stands up. `grain` is the texel.
-fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32) -> vec3<f32> {
+fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32, tint: vec3<f32>) -> vec3<f32> {
     let mid = noise(at * 0.17 + 7.0) * 0.65 + noise(at * 0.61) * 0.35;
     let dry = smoothstep(0.35, 0.75, noise(at * 0.021) * 0.55 + mid * 0.45);
     var c = grass * mix(vec3<f32>(0.90, 0.99, 0.86), vec3<f32>(1.07, 1.01, 0.89), dry);
+    // The season's tint goes on the grass alone: before the worn earth and the flowers, which keep their own colour.
+    c *= tint;
     c *= 1.0 + (mid - 0.5) * 0.30 + (noise(at * 2.1) - 0.5) * 0.28 * (1.0 - smoothstep(35.0, 110.0, distance));
     let worn = smoothstep(0.66, 0.84, noise(at * 0.23 + 31.0) * 0.62 + noise(at * 1.3) * 0.38) * (0.75 - 0.5 * smoothstep(30.0, 120.0, distance));
     c = mix(c, vec3<f32>(0.52, 0.47, 0.35) * (0.75 + 0.5 * grain), worn);
@@ -737,8 +739,8 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
         c *= mix(1.0, bright, near);
     }
     // Flowers, more of them in some places. Farther away each is wider, or it would come and go.
-    // In the seasons the meadow blooms less: none in winter, few in autumn, the rest of the year as before (bloom 1 is every flower).
-    let bloom = clamp(1.0 - 1.25 * look.bare.x - 0.6 * look.leaves.w, 0.0, 1.0);
+    // The share of flowers that bloom: the season sets it (bloom 1 is every flower, as before), in the Look's free slot as one less.
+    let bloom = 1.0 - look.bare.y;
     let cell = floor(at * 2.6);
     if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && hash(cell + 21.0) < bloom && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
         c = select(vec3<f32>(0.93, 0.80, 0.28), vec3<f32>(0.95, 0.93, 0.85), hash(cell + 9.0) > 0.5);
@@ -1271,7 +1273,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
                 base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
             }
         } else if (in.layer == GRASS) {
-            base = meadow(base, texel.g, in.world.xz, eye, distance);
+            base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)));
         } else if (in.layer == EARTH && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
             base = waste(base, texel.g, in.world.xz, distance);
         }
@@ -1284,7 +1286,9 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
             let mottle = 0.88 + 0.24 * noise(in.world.xz * 0.4 + in.world.y * 0.6);
             base *= mix(vec3<f32>(1.0), look.leaves.rgb * mottle, look.leaves.w * (1.0 - snowed));
         }
-        if (in.layer == GRASS && look.grass.w > 0.0) {
+        // Where the meadow is drawn, its tint is already in: the rich ground above. The rest of the grass (Low) gets it here.
+        let meadowed = rich > 0.5 && snowed < 0.97 && n.y > 0.7;
+        if (in.layer == GRASS && look.grass.w > 0.0 && !meadowed) {
             base *= mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed));
         }
     }
