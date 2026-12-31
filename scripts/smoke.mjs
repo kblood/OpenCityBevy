@@ -92,12 +92,14 @@ for (const again of ['', '-2', '-3']) {
 }
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
+// Two games against each other: scripts/pair.mjs plays them.
+const pair = /^coop(-.*)?-(host|guest)$/;
 if (!script) {
   // Nothing goes missing without a word: a name nobody knows, a script nobody plays, and a line of the list without its script.
   const all = [...listed, ...speed].map(s => s.name).concat('route');
   const unknown = [...skip, ...only].filter(l => !all.some(name => among([l], name)) && !measures.some(m => m.name === l));
   const played = [...listed, ...speed, ...measures];
-  const files = readdirSync(join(root, 'scripts/play')).map(file => basename(file, '.txt')).filter(name => name !== 'list' && !byHand.includes(name));
+  const files = readdirSync(join(root, 'scripts/play')).map(file => basename(file, '.txt')).filter(name => name !== 'list' && !byHand.includes(name) && !pair.test(name));
   const wrong = [
     ...unknown.map(l => `no script is called ${l} (OPENCITY_SMOKE_ONLY or _SKIP)`),
     ...files.filter(name => !played.some(s => s.file === `play/${name}.txt`)).map(name => `scripts/play/${name}.txt is not in scripts/play/list.txt, so nobody plays it`),

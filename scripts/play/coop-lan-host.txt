@@ -1,0 +1,52 @@
+# Two machines, no picture: the host's half; coop-lan-guest.txt runs on the other one. See the log for the numbers.
+title off
+guard
+tap backspace
+weather clear
+hour 13
+place 88.97 93 0
+wait 1
+friend seen 240
+told b0 60
+friend within 10 30
+
+# ---- the guest walks
+say a-walk
+told b-walk 30
+friend smooth 8
+told b-stood 30
+
+# ---- the host walks
+say a-go
+hold w 3
+turn 180
+hold w 3
+turn 0
+hold w 3
+wait 2
+say a-stood
+
+# ---- both stand: the quiet traffic on the wire
+friend wire 20
+told b-quiet 40
+
+# ---- the host drives, the guest watches
+steal parked
+wait 1
+say a-drive
+hold w 2.5
+hold space 3
+say a-halt
+told b-saw 40
+out
+wait 1
+
+# ---- the guest drives
+say a-watch
+told b-drive 60
+friend car 10
+friend smooth 8
+told b-halt 40
+say a-saw
+told b-done 40
+wait 3

@@ -1,6 +1,8 @@
 //! Who they are: tables only. One file for each of them.
 
+mod agatha;
 mod amadou;
+mod ambrose;
 mod barnaby;
 mod dolores;
 mod emeric;
@@ -19,7 +21,7 @@ use std::{
     f32::consts::{FRAC_PI_2, PI},
 };
 
-pub static PEOPLE: [&Person; 12] = [
+pub static PEOPLE: [&Person; 14] = [
     &juno::JUNO,
     &barnaby::BARNABY,
     &pell::PELL,
@@ -32,10 +34,12 @@ pub static PEOPLE: [&Person; 12] = [
     &dolores::DOLORES,
     &emeric::EMERIC,
     &hattie::HATTIE,
+    &ambrose::AMBROSE,
+    &agatha::AGATHA,
 ];
 
 /// What the city looks like because of them, in the same order.
-pub static SCENES: [&[Scene]; 12] = [
+pub static SCENES: [&[Scene]; 14] = [
     juno::SCENES,
     barnaby::SCENES,
     pell::SCENES,
@@ -48,6 +52,8 @@ pub static SCENES: [&[Scene]; 12] = [
     dolores::SCENES,
     emeric::SCENES,
     hattie::SCENES,
+    ambrose::SCENES,
+    agatha::SCENES,
 ];
 
 pub struct Person {

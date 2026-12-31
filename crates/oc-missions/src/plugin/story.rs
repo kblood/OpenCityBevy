@@ -81,6 +81,24 @@ impl Story {
     }
 }
 
+/// Whether a choice may open: on foot, or in a car or aircraft that stands still (under half a metre a second).
+pub fn choice_open(riding: bool, speed: f32) -> bool {
+    !riding || speed < 0.5
+}
+
+#[cfg(test)]
+mod choice_rule {
+    use super::choice_open;
+
+    #[test]
+    fn a_choice_waits_for_the_car_to_stand_still() {
+        assert!(choice_open(false, 3.0), "on foot it opens");
+        assert!(choice_open(true, 0.0), "in a car at rest it opens");
+        assert!(!choice_open(true, 8.0), "in a car at speed it waits");
+        assert!(!choice_open(true, 0.5), "a car at half a metre a second still waits");
+    }
+}
+
 pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let Some(mut story) = desk.story.take() else {
         rings(desk, st, hero);
@@ -118,7 +136,12 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let mut sight = look(&story, desk, st, hero);
     sight.hand = gives_a_hand(&story.run, &sight, st);
     sight.skip = scene::skips(&story.run, st, hero, std::mem::take(&mut desk.skipped));
-    sight.chosen = scene::choice(&story.run, story.run.mission.pay(desk.done.get(&story.run.mission.id).copied().unwrap_or(0)), st);
+    // A menu is only opened on foot, or in a car that stands still: a key for driving would move its row.
+    sight.chosen = if choice_open(sight.riding, sight.speed) {
+        scene::choice(&story.run, story.run.mission.pay(desk.done.get(&story.run.mission.id).copied().unwrap_or(0)), st)
+    } else {
+        None
+    };
     let events = story.run.step(&sight);
     for event in events {
         happen(&mut story, desk, st, hero, event);
