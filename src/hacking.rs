@@ -980,8 +980,11 @@ mod tests {
     #[test]
     fn a_block_of_lamps_is_out_while_it_is_hacked_and_comes_on_when_the_hack_runs_out() {
         let mut app = glue();
-        app.world_mut().resource_mut::<Hacks>().world.begin(&Target::new(LAMPS, Kind::Lamps, 1, None, [0.0, 0.0]), What::DarkBlock);
+        // The change a finished hack starts, through the same function the plugin calls.
+        let lamps = Target::new(LAMPS, Kind::Lamps, 1, None, [0.0, 0.0]);
+        oc_hacking::world::land(&mut app.world_mut().resource_mut::<Hacks>().world, &lamps, Act::LightsOut);
         hack(&mut app, LAMPS, Kind::Lamps, Act::LightsOut);
+
         assert!(dark(app.world().resource::<Blackout>(), Vec2::new(10.0, 0.0)), "the lamps near it are out");
         assert!(!dark(app.world().resource::<Blackout>(), Vec2::new(500.0, 0.0)), "the lamps far off stay on");
         // The world's timer runs out: the block comes back on.

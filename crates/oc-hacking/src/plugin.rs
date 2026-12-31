@@ -817,12 +817,8 @@ fn carry_out(
         if report.act == Act::Watch {
             hacks.watching = hacks.cameras.iter().position(|c| c.id == target.id).map(|i| (i, WATCH));
         }
-        if let Some(what) = world::effect(report.act) {
-            hacks.world.begin(&target, what);
-        }
-        if world::effect(report.act).is_some() || matches!(report.act, Act::Payout | Act::Lock) {
-            hacks.world.cool(&target, report.act);
-        }
+        world::land(&mut hacks.world, &target, report.act);
+
     }
     match report.breach {
         Breach::None => {}

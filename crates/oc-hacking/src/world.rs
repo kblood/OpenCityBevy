@@ -2,7 +2,7 @@
 //! are out, crossings on green, cars that run or are unlocked. Also the cooldown of each target. Only what is live is kept, and the
 //! list is short, so a frame that hacks nothing costs nothing.
 
-use crate::target::{Act, Axis, Target};
+use crate::target::{Act, Axis, Kind, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -110,12 +110,13 @@ impl World {
 }
 
 /// The change an act makes while it lasts; `None` for those that happen at once (paying out) or are not in the world (watching).
-pub fn effect(act: crate::target::Act) -> Option<What> {
-    use crate::target::Act;
+/// Lights out on a street lamp darkens its block, not the rooms of a place.
+pub fn effect(target: &Target, act: Act) -> Option<What> {
     Some(match act {
         Act::Unlock => What::Unlocked,
         Act::AlarmOff => What::AlarmOff,
         Act::Divert => What::Diverting,
+        Act::LightsOut if matches!(target.kind, Kind::Lamps) => What::DarkBlock,
         Act::LightsOut => What::Dark,
         Act::GreenFor(axis) => What::Green(axis),
         Act::AllRed => What::AllRed,
@@ -127,8 +128,20 @@ pub fn effect(act: crate::target::Act) -> Option<What> {
     })
 }
 
+/// What a finished hack does to the world: starts its change, if it has one, and cools its target down.
+pub fn land(world: &mut World, target: &Target, act: Act) {
+    let change = effect(target, act);
+    if let Some(what) = change {
+        world.begin(target, what);
+    }
+    if change.is_some() || matches!(act, Act::Payout | Act::Lock) {
+        world.cool(target, act);
+    }
+}
+
 impl World {
     /// Ends a change early, as when a door is locked again.
+
     pub fn shut(&mut self, target: u32, what: What) {
         self.live.retain(|l| !(l.target == target && l.what == what));
     }

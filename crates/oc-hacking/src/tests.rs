@@ -14,7 +14,7 @@ fn tg(id: u32, kind: Kind, level: u8, place: Option<u32>) -> Target {
 }
 
 /// Plays a run to the end, pressing the right arrows, and returns the outcome.
-fn solve(s: &mut Session) -> Option<Outcome> {
+pub(crate) fn solve(s: &mut Session) -> Option<Outcome> {
     let mut out = None;
     for _ in 0..100 {
         if let Some(o) = s.tick(0.1) {
@@ -438,13 +438,41 @@ fn a_hacked_target_is_ready_again_after_its_cooldown() {
 
 #[test]
 fn an_act_maps_to_its_change_and_the_instant_ones_to_none() {
-    assert_eq!(world::effect(Act::AlarmOff), Some(What::AlarmOff));
-    assert_eq!(world::effect(Act::Divert), Some(What::Diverting));
-    assert_eq!(world::effect(Act::Stop), Some(What::Braking));
-    assert_eq!(world::effect(Act::Payout), None);
-    assert_eq!(world::effect(Act::Watch), None);
-    assert_eq!(world::effect(Act::Loop), None);
+    let door = tg(1, Kind::Door, 1, Some(1));
+    assert_eq!(world::effect(&door, Act::AlarmOff), Some(What::AlarmOff));
+    assert_eq!(world::effect(&door, Act::Divert), Some(What::Diverting));
+    assert_eq!(world::effect(&door, Act::Stop), Some(What::Braking));
+    assert_eq!(world::effect(&door, Act::Payout), None);
+    assert_eq!(world::effect(&door, Act::Watch), None);
+    assert_eq!(world::effect(&door, Act::Loop), None);
 }
+
+/// Lights out on a street lamp darkens its block for three minutes; the lights of a place stay a minute. Found by playing: the
+/// lamps never went out, because a finished hack always began the room lights.
+#[test]
+fn a_finished_hack_on_street_lamps_darkens_the_block_for_three_minutes() {
+    let lamps = tg(7, Kind::Lamps, 1, None);
+    let mut s = Session::new(lamps, Act::LightsOut, 5).unwrap();
+    assert_eq!(solve(&mut s), Some(Outcome::In));
+    let report = s.report().unwrap();
+    let mut world = World::default();
+    world::land(&mut world, &report.target, report.act);
+    assert!(world.on(7, What::DarkBlock), "the block is dark straight after the hack");
+    assert!(!world.on(7, What::Dark), "a street is not a room");
+    world.tick(60.0);
+    assert!(world.on(7, What::DarkBlock), "still dark some seconds later");
+    world.tick(What::DarkBlock.span());
+    assert!(!world.on(7, What::DarkBlock), "on again once the three minutes are up");
+}
+
+#[test]
+fn lights_out_on_a_place_is_the_room_lights_and_nothing_else() {
+    let lights = tg(3, Kind::Lights, 1, Some(1));
+    assert_eq!(world::effect(&lights, Act::LightsOut), Some(What::Dark));
+    let lamps = tg(4, Kind::Lamps, 1, None);
+    assert_eq!(world::effect(&lamps, Act::LightsOut), Some(What::DarkBlock));
+}
+
 
 #[test]
 fn an_idle_world_has_nothing_to_do() {

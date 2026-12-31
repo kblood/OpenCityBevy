@@ -1258,7 +1258,9 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     } else if (in.code == LAMP) {
         let street = street_lamps_at(in.world.xz);
         base = mix(vec3<f32>(0.85, 0.84, 0.78), vec3<f32>(1.0, 0.86, 0.55), street);
-        glow = max(street, 0.35);
+        // A hacked block's bulbs go out for good: the glow floor goes with them. By day and with nothing hacked the floor is unchanged.
+        glow = max(street, 0.35 * blocks_dark(in.world.xz));
+
     } else if (in.code >= SIGNAL && in.code < CONE) {
         // Signal lamps: 16 + phase * 6 + axis * 3 + lamp, on one forty-second cycle.
         let s = in.code - SIGNAL;

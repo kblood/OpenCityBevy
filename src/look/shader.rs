@@ -92,6 +92,15 @@ mod tests {
         assert!(source.contains("return lamps_at(at) * blocks_dark(at);"), "the street lamps are the windows' lamps less the blocks out");
     }
 
+    /// The bulb's glow keeps a floor by night, but a hacked block's bulbs go out for good, floor and all.
+    #[test]
+    fn a_hacked_bulb_has_no_glow_floor() {
+        let source = include_str!("../../assets/sky/retro.wesl");
+        assert!(source.contains("glow = max(street, 0.35 * blocks_dark(in.world.xz));"), "the floor goes with the blackout");
+        assert!(!source.contains("glow = max(street, 0.35);"), "no floor without the blackout");
+    }
+
+
     #[test]
     fn the_browser_gets_one_uniform_with_all_that_is_in_five() {
         let source = include_str!("../../assets/sky/retro.wesl");
