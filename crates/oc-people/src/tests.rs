@@ -1505,6 +1505,7 @@ fn cars_are_stolen_seldom() {
 }
 
 /// An open boot is part of the car behind it, an open door on its own side, and the other sides stay where they were.
+#[cfg(feature = "game")]
 #[test]
 fn open_doors_make_a_car_larger_on_their_side() {
     let car = Car { id: 1, at: Vec2::new(10.0, 20.0), way: Vec2::Y, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) };
