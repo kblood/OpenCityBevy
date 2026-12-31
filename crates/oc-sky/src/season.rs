@@ -59,7 +59,7 @@ pub fn window(on: bool, day: u32, hour: f32, lock: usize) -> (f32, f32) {
     if !on {
         return daylight(None);
     }
-    if lock != 0 || day % SEASON_DAYS != 0 {
+    if lock != 0 || !day.is_multiple_of(SEASON_DAYS) {
         return daylight(Some(season_now(day, lock)));
     }
     let before = daylight(Some(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS)));
@@ -84,7 +84,7 @@ pub fn swell(on: bool, day: u32, hour: f32, lock: usize) -> f32 {
     if !on {
         return 1.0;
     }
-    if lock != 0 || day % SEASON_DAYS != 0 {
+    if lock != 0 || !day.is_multiple_of(SEASON_DAYS) {
         return swell_factor(season_now(day, lock));
     }
     let before = swell_factor(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS));
@@ -112,8 +112,8 @@ pub fn dress_of(season: Season) -> Dress {
     match season {
         Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0 },
         Season::Summer => PLAIN,
-        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.45, 1.12, 0.55, 1.0], bare: 0.0 },
-        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.9, 1.05, 0.6, 0.9], bare: 0.8 },
+        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0 },
+        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.19, 0.95, 1.70, 1.0], bare: 0.8 },
     }
 }
 
@@ -122,7 +122,7 @@ pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
     if !on {
         return PLAIN;
     }
-    if lock != 0 || day % SEASON_DAYS != 0 {
+    if lock != 0 || !day.is_multiple_of(SEASON_DAYS) {
         return dress_of(season_now(day, lock));
     }
     let before = dress_of(season_of_day((day + YEAR_DAYS - 1) % YEAR_DAYS));
@@ -306,6 +306,16 @@ mod tests {
         assert!(winter.leaves[3] > 0.0, "some tint");
         assert!(winter.leaves[0] / winter.leaves[1] < 1.8, "grey-brown, not salmon: red over green by less than 1.8");
         assert!(winter.bare > 0.0, "some of the crown falls away");
-        assert!(winter.grass[0] > winter.grass[2] * 2.0, "winter grass goes dry tan, not green");
+        // Pale straw, not orange: blue is up with red, and red stays near green (today's 1.9 / 1.05 / 0.6 fails both).
+        assert!(winter.grass[2] > winter.grass[0], "winter grass keeps blue, not orange: {:?}", winter.grass);
+        assert!(winter.grass[0] / winter.grass[1] < 1.3, "winter grass: red near green, {:?}", winter.grass);
+    }
+
+    /// Autumn grass is a tired gold-green, not neon yellow: blue is at least level with green (today's 0.55 fails).
+    #[test]
+    fn autumn_grass_is_tired_not_neon() {
+        let autumn = dress_of(Season::Autumn);
+        assert!(autumn.grass[2] >= autumn.grass[1] * 0.9, "autumn grass keeps blue: {:?}", autumn.grass);
+        assert!(autumn.grass[0] / autumn.grass[1] < 1.25, "autumn grass: red near green: {:?}", autumn.grass);
     }
 }

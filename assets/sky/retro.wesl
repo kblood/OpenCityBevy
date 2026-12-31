@@ -737,8 +737,10 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
         c *= mix(1.0, bright, near);
     }
     // Flowers, more of them in some places. Farther away each is wider, or it would come and go.
+    // In the seasons the meadow blooms less: none in winter, few in autumn, the rest of the year as before (bloom 1 is every flower).
+    let bloom = clamp(1.0 - 1.25 * look.bare.x - 0.6 * look.leaves.w, 0.0, 1.0);
     let cell = floor(at * 2.6);
-    if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
+    if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && hash(cell + 21.0) < bloom && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
         c = select(vec3<f32>(0.93, 0.80, 0.28), vec3<f32>(0.95, 0.93, 0.85), hash(cell + 9.0) > 0.5);
     }
     return c;

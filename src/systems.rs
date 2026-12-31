@@ -39,10 +39,10 @@ fn picture_start(mut done: Local<bool>, mut settings: ResMut<oc_hud::settings::S
         return;
     }
     *done = true;
-    if let Ok(name) = oc_platform::env::var("OPENCITY_SEASON") {
-        if let Some(index) = oc_sky::season::LOCKS.iter().position(|lock| lock.eq_ignore_ascii_case(&name)) {
-            settings.season = index;
-        }
+    if let Ok(name) = oc_platform::env::var("OPENCITY_SEASON")
+        && let Some(index) = oc_sky::season::LOCKS.iter().position(|lock| lock.eq_ignore_ascii_case(&name))
+    {
+        settings.season = index;
     }
 }
 

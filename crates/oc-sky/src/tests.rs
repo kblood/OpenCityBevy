@@ -1092,6 +1092,15 @@ fn a_breath_is_one_sprite_and_never_before_the_eye() {
 }
 
 #[test]
+fn the_meadow_blooms_less_in_the_seasons_and_as_before_at_summer() {
+    // Bloom is 1 in summer (no bare crowns, no leaf tint), so every flower is drawn as before; winter has none.
+    let meadow = RETRO.split_once("fn meadow(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(meadow.contains("let bloom = clamp(1.0 - 1.25 * look.bare.x - 0.6 * look.leaves.w, 0.0, 1.0);"), "{meadow}");
+    assert!(meadow.contains("hash(cell + 21.0) < bloom"), "{meadow}");
+    assert!(meadow.contains("hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0)"), "the flowers as they were: {meadow}");
+}
+
+#[test]
 fn thick_snow_costs_no_noise_that_nobody_sees() {
     // The wear of paving under it, the meadow, the bare land and the puddles, and its own patches: on asphalt only, once all has fallen.
     // The quality is the same for the whole picture, so it is asked first: Low is through with one question.
