@@ -30,11 +30,11 @@ until menu 3
 shot 01-the-app
 choose Shop
 wait 1
-choose Shop
-wait 1
 choose buy software: cars
 wait 1
 choose buy field handset
+wait 1
+choose buy ruggedised rig
 wait 1
 shot 02-bought-cars
 tap escape
@@ -71,7 +71,7 @@ tap t
 until menu 5
 choose hacking
 until menu 3
-choose mote hatch
+choose mote hatch, engine off
 until menu 3
 choose start the engine
 solve

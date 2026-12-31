@@ -11,7 +11,7 @@ use crate::{
     gear::{Device, Kit, PLANT_PRICE, Refusal, Short, Tool},
     puzzle::Arrow,
     session::{Breach, Outcome, Session, Told},
-    target::{Act, Axis, Target},
+    target::{Act, Axis, Kind, Target},
     view,
     world::{self, What, World},
 };
@@ -186,20 +186,38 @@ fn item_label(item: Item) -> (&'static str, i64) {
 /// How many things the first page lists, nearest first.
 const NEAREST: usize = 10;
 
-/// The things near enough to be listed, nearest first, at most [`NEAREST`], with their names: in reach or greyed.
+/// How many fixtures (lamps, lights, cash machines, cameras, doors, alarms) the first page keeps, whatever the cars around them: a street
+/// lamp or a crossing must not drop off the list because ten cars are nearer.
+const FIXTURES: usize = 4;
+
+/// Whether the kind is a car, which the first page lists by its nearest [`NEAREST`].
+fn is_car(kind: Kind) -> bool {
+    matches!(kind, Kind::ParkedCar | Kind::CarEngine | Kind::CarLure | Kind::CarBoot | Kind::CarStop)
+}
+
+/// The things near enough to be listed, nearest first, with their names: at most [`NEAREST`] cars and [`FIXTURES`] fixtures, in reach or
+/// greyed.
 fn near_ids(installed: &Installed, at: Vec3) -> Vec<(u32, String)> {
     let here = Vec2::new(at.x, at.z);
-    let mut near: Vec<(f32, u32)> = installed
-        .0
-        .iter()
-        .map(|i| (here.distance(Vec2::from(i.target.at)), i.target.id))
-        .filter(|(d, _)| *d <= LOCKED_NEAR)
-        .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    near.into_iter()
-        .take(NEAREST)
-        .filter_map(|(_, id)| thing(installed, id).map(|i| (id, i.label.clone())))
-        .collect()
+    let mut cars: Vec<(f32, u32)> = Vec::new();
+    let mut fixtures: Vec<(f32, u32)> = Vec::new();
+    for i in &installed.0 {
+        let d = here.distance(Vec2::from(i.target.at));
+        if d > LOCKED_NEAR {
+            continue;
+        }
+        if is_car(i.target.kind) {
+            cars.push((d, i.target.id));
+        } else {
+            fixtures.push((d, i.target.id));
+        }
+    }
+    let by_distance = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0);
+    cars.sort_by(by_distance);
+    fixtures.sort_by(by_distance);
+    let mut near: Vec<(f32, u32)> = cars.into_iter().take(NEAREST).chain(fixtures.into_iter().take(FIXTURES)).collect();
+    near.sort_by(by_distance);
+    near.into_iter().filter_map(|(_, id)| thing(installed, id).map(|i| (id, i.label.clone()))).collect()
 }
 
 fn thing(installed: &Installed, id: u32) -> Option<&Installation> {
@@ -862,8 +880,6 @@ fn saves(
 #[cfg(test)]
 mod menu_tests {
     use super::*;
-    use crate::target::Kind;
-
     fn thing_at(id: u32, kind: Kind, x: f32) -> Installation {
         Installation { target: Target::new(id, kind, 1, None, [x, 0.0]), label: format!("Thing {id}"), camera: None }
     }
@@ -873,12 +889,23 @@ mod menu_tests {
     }
 
     #[test]
-    fn the_first_page_lists_the_nearest_ten_only() {
+    fn the_first_page_lists_the_nearest_ten_cars_and_four_fixtures() {
         let inst = installed(25);
         let ids: Vec<u32> = near_ids(&inst, Vec3::ZERO).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids.len(), NEAREST);
+        assert_eq!(ids.len(), FIXTURES, "these are fixtures: only four of them");
         assert_eq!(ids[0], 1, "nearest first");
         assert!(ids.windows(2).all(|w| w[0] < w[1]), "ordered by distance");
+        let cars = Installed((1..=25).map(|i| thing_at(i, Kind::ParkedCar, i as f32)).collect());
+        assert_eq!(near_ids(&cars, Vec3::ZERO).len(), NEAREST);
+    }
+
+    #[test]
+    fn a_lamp_behind_ten_cars_is_still_listed() {
+        let mut things: Vec<Installation> = (1..=12).map(|i| thing_at(i, Kind::ParkedCar, i as f32)).collect();
+        things.push(thing_at(99, Kind::Lamps, 20.0));
+        let ids: Vec<u32> = near_ids(&Installed(things), Vec3::ZERO).into_iter().map(|(id, _)| id).collect();
+        assert!(ids.contains(&99), "the street lamp is listed: {ids:?}");
+        assert_eq!(ids.len(), NEAREST + 1);
     }
 
     #[test]
