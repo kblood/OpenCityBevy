@@ -851,7 +851,8 @@ impl Play {
         }
         self.resident = Some(number);
         let lives = &r.lives;
-        let here = where_is(lives, &lives.resident(number), day, hour);
+        // The same hour as the search used: each resident's own shift.
+        let here = where_is(lives, &lives.resident(number), day, oc_lives::near::hour_for(&r.shifts, number, hour));
         let at = here.at();
         if let Where::Inside { place, .. } = here {
             let door = lives.place(place).door;
@@ -916,7 +917,8 @@ impl Play {
         }
         self.resident = Some(number);
         let lives = &r.lives;
-        let here = where_is(lives, &lives.resident(number), day, hour);
+        // The same hour as the search used: each resident's own shift.
+        let here = where_is(lives, &lives.resident(number), day, oc_lives::near::hour_for(&r.shifts, number, hour));
         let at = here.at();
         if let Where::Inside { place, .. } = here {
             self.say(

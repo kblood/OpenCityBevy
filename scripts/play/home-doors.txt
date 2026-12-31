@@ -71,6 +71,11 @@ shot pw-knock-prompt
 tap e
 wait 3
 shot pw-knock-answer
+# A quiet first knock is common: knock again after the six seconds the door waits.
+wait 4
+tap e
+wait 3
+shot pw-knock-answer-2
 
 # Frame time at one busy corner, doors as the run was started (`OPENCITY_NO_STREET_DOORS=1` for the off run). Run with q.py --alone.
 street -166.2 33.1 6
