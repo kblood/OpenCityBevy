@@ -1715,6 +1715,36 @@ mod tests {
         assert_eq!(crew_count(&mut app), (0, 0), "they walk back out of sight and are gone by six");
     }
 
+    /// The crew of a full working day, sent home by `crew()` itself. The clock moves in small steps, as it does in play: a jump of more
+    /// than `JUMP_HOURS` counts as hours worked at once, and would finish the build under the crew. Every frame of the walk out has
+    /// no detour, because the work resets each hand's record of progress when it arrives.
+    #[test]
+    fn a_hand_sent_home_after_a_full_day_walks_out_with_no_detour() {
+        let Some(town) = town_in_the_test() else { return };
+        let mut app = world();
+        app.insert_resource(town);
+        start_job_on(&mut app, works_road());
+        run_clock(&mut app, 8.0, 0.1, 400);
+        // Eight to twelve o'clock, a tenth of a second a frame: 400 game seconds, so the crew are at their spots.
+        for i in 0..4000 {
+            run_clock(&mut app, 8.0 + 4.0 * i as f32 / 4000.0, 0.1, 1);
+        }
+        let working = walkers(&mut app).iter().filter(|h| h.stance == Stance::Working).count();
+        assert!(working > 0, "they are at work before closing");
+        // Twelve to closing, in the same small steps, then every frame of the walk out.
+        // Twelve to closing takes 1200 frames; after that the clock stays at closing, and the walk out goes on.
+        for i in 0..2400 {
+            run_clock(&mut app, 12.0 + 6.5 * (i as f32 / 1200.0).min(1.0), 0.1, 1);
+            let hands = walkers(&mut app);
+            let detours: Vec<u8> = hands.iter().map(|h| h.detour).collect();
+            assert!(detours.iter().all(|d| *d == 0), "sent home, nobody goes round: {detours:?}");
+            if hands.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(crew_count(&mut app), (0, 0), "they walk out and are gone");
+    }
+
     #[test]
     fn the_crew_still_come_when_the_player_stands_at_the_plot_all_morning() {
         let Some(town) = town_in_the_test() else { return };

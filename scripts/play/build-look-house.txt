@@ -52,7 +52,8 @@ hour 6.9
 wait 2
 hour 7.05
 wait 2
-until said:fitting 1500
+until said:rooms 1500
+hour 18.5
 until nocrew 900
 # A missing stage or a crew left on the plot fails here: the house is not finished.
 plot dining 1
