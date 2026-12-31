@@ -82,10 +82,16 @@ scripts `scripts/play/laundry-*.txt`. Nothing in oc-economy or oc-cash was edite
   same duffel as the courier's.
 - **Bribes:** a patrol officer within 3 m, with one or two stars and no gun held on anybody, offers `E  PAY THE OFFICER $200`
   (`bribe_here` in `oc-laundry` `plugin.rs`). It calls `Laundry::bribe`, so the officer may refuse.
-- **ArrestWish:** after a raid's officers are in and the player has dirty money, `laundry_runs` sends `ArrestWish` once to every officer
-  of the raid. `oc-police` `arrest_wish` makes each wished officer a `Cop` (no car, so the officer acts on foot as `Duty::Lost`) and
-  makes an unwanted player wanted for one star only. Officers act only through `Cop` (`officers.rs` `act`, `grab`, `cuff`), which the
-  raid's officers did not have before. Whether they arrest on sight is for the play shots (`laundry-bag-5-raid.txt`).
+- **ArrestWish:** after a raid's officers are in and the player has dirty money, `laundry_runs` sends `ArrestWish` once to the crew of
+  the first car made (the other car's crew goes in and searches; it gets no wish). `oc-police` `arrest_wish` makes each wished officer a
+  `Cop` and makes an unwanted player wanted for one star only. Officers act through `Cop` (`officers.rs` `act`, `grab`, `cuff`).
+- **One owner at a time:** a wished officer is `Duty::Arresting` in the raid, and the raid writes neither his walk, `GetIn` nor `GetOut`
+  while he is. The car waits for him and does not give up. The arrest is over when the player has gone from the door, or once the
+  wish has landed (1 s) and the player is no longer wanted: `laundry_runs` sends `ArrestEnd`, `oc-police` `arrest_end` removes his `Cop`,
+  and he is `Duty::ToCar` again. A wished officer who dies is no one the car waits for.
+- **Getting in:** an officer on foot goes to the side of the car within `GET_IN` (2.5 m) and asks to get in; the car's doors take him the
+  last bit. No way to the car is tried again from where he stands for `CAR_PATIENCE` (60 s) before he is given up.
+- **Stops:** a car already standing by the front (a town car too) takes its stop; the next free stop is chosen (`spot_fits`).
 
 ## Play script
 
@@ -101,7 +107,8 @@ scripts `scripts/play/laundry-*.txt`. Nothing in oc-economy or oc-cash was edite
   - `laundry-bag-2-courier.txt` (170 s): at 10:00 the courier walks to the front with the bag.
   - `laundry-bag-3-robbery.txt` (170 s): the courier is knocked down at the front, the bag falls, E picks it up.
   - `laundry-bag-4-bribe.txt` (120 s): one star with dirty money; an officer comes, the bribe prompt, E pays.
-  - `laundry-bag-5-raid.txt` (150 s): heat 100 at 11:00; the raid's officers come for the laundry.
+  - `laundry-bag-5-raid-quiet.txt` (300 s): heat 100 at 11:00, no dirty money, no guard; the raid searches and leaves; 0 stars at the end.
+  - `laundry-bag-5-raid-caught.txt` (300 s): dirty money on the player at the door, who gives up (E); the dirty money is gone at the end.
 - Results are in the lane's report, not claimed here until the pictures were looked at.
 
 ## What the other crates must send or join

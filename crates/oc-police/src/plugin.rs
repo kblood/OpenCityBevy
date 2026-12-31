@@ -47,10 +47,6 @@ const PAINT: u32 = 0x1C2642;
 /// The road class of an alley. The pavement runs straight across its mouth, so nobody waits there.
 const ALLEY: u8 = 4;
 
-/// The system that sets every officer's walk each frame. Anything that writes an officer's walk must run after it.
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct OfficersAct;
-
 /// Add it once core has registered the contract's messages. Its order among the other systems' plugins does not matter.
 pub struct PolicePlugin;
 
@@ -66,7 +62,7 @@ impl Plugin for PolicePlugin {
             units::dispatch,
             units::plan,
             storeys::plan,
-            officers::act.in_set(OfficersAct),
+            officers::act,
             officers::crouch,
             officers::cuff,
             course::step,
@@ -102,7 +98,8 @@ impl Plugin for PolicePlugin {
             .add_message::<Pay>()
             .add_message::<Hint>()
             .add_message::<oc_contract::ArrestWish>()
-            .add_systems(Update, arrest_wish.in_set(Phase::Think))
+            .add_message::<oc_contract::ArrestEnd>()
+            .add_systems(Update, (arrest_wish, arrest_end).in_set(Phase::Think))
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
@@ -895,6 +892,13 @@ fn arrest_wish(
     }
 }
 
+/// Laundry's wished officer is a police officer only while the arrest lasts: once told so, he is a person again.
+fn arrest_end(mut commands: Commands, mut ends: MessageReader<oc_contract::ArrestEnd>) {
+    for end in ends.read() {
+        commands.entity(end.officer).try_remove::<Cop>();
+    }
+}
+
 /// The stars an arrest wish gives: one, to a player who has none.
 pub fn wished_stars(asked: bool, stars: u8) -> Option<u8> {
     (asked && stars == 0).then_some(1)
@@ -915,6 +919,21 @@ mod wish_tests {
         app.update();
         assert!(app.world().get::<Cop>(officer).is_some(), "the officer who is asked is a cop");
         assert!(app.world().get::<Cop>(player).is_none());
+    }
+
+    #[test]
+    fn an_arrest_end_takes_the_cop_away_and_leaves_the_person() {
+        let mut app = App::new();
+        app.init_resource::<Police>().init_resource::<oc_contract::Wanted>();
+        app.add_message::<oc_contract::ArrestWish>().add_message::<oc_contract::ArrestEnd>().add_message::<wants::SetStars>();
+        app.add_systems(Update, (arrest_wish, arrest_end));
+        let (officer, player) = (app.world_mut().spawn_empty().id(), app.world_mut().spawn_empty().id());
+        app.world_mut().resource_mut::<Messages<oc_contract::ArrestWish>>().write(oc_contract::ArrestWish { officer, who: player });
+        app.update();
+        assert!(app.world().get::<Cop>(officer).is_some(), "wished: a cop");
+        app.world_mut().resource_mut::<Messages<oc_contract::ArrestEnd>>().write(oc_contract::ArrestEnd { officer });
+        app.update();
+        assert!(app.world().get::<Cop>(officer).is_none(), "ended: no longer a cop, the raid steers him again");
     }
 
     #[test]

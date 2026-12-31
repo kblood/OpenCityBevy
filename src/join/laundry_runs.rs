@@ -11,11 +11,10 @@ use crate::join::laundry_road::{
     walk_on_foot, walk_to,
 };
 use bevy::prelude::*;
-use std::collections::HashMap;
 use oc_city::collide::Obb;
 use oc_contract::{
-    Act, Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
-    Person, Phase, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
+    Act, Alarm, AlarmKind, ArrestEnd, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson,
+    Motion, Pedals, Person, Phase, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet, Wanted,
 };
 use oc_economy::shops::SHOPS;
 use oc_figures::figure::{Carries, Duffel};
@@ -54,6 +53,10 @@ const RAID_GIVE_UP: f64 = 600.0;
 const PARKED_FOR: f64 = 20.0;
 /// How often a request to get in or out is repeated.
 const ASK: f64 = 0.6;
+/// How long an officer who has no way back to his car is tried again, from wherever he is, before he is given up.
+const CAR_PATIENCE: f64 = 60.0;
+/// How long after the wish the player's stars are watched: the wish has landed by then.
+const WISH_LANDS: f64 = 1.0;
 /// How long a police car waits on its way for its crew to get in before it gives up, out of sight.
 const BOARD_WAIT: f64 = 8.0;
 /// How far an officer may be from his car when it parks at its stop.
@@ -90,66 +93,8 @@ impl Plugin for LaundryRuns {
             .and_then(resource_exists::<Traffic>)
             .and_then(resource_exists::<Pavement>);
         app.init_resource::<Runs>();
-        app.add_systems(
-            Update,
-            // `OfficersAct` sets every officer's walk each frame; the raid's walks go after it, or they are lost.
-            (start, courier, watch_pre, raid, watch_post, report_at_doors)
-                .chain()
-                .after(oc_police::plugin::OfficersAct)
-                .in_set(Phase::Think)
-                .run_if(ready),
-        );
+        app.add_systems(Update, (start, courier, raid, report_at_doors).chain().in_set(Phase::Think).run_if(ready));
     }
-}
-
-/// Diagnostics for the raid's officers: where each is and what his walk is, once a second, and every change of his walk that the raid
-/// did not make itself. `watch_post` keeps the walk the raid left; `watch_pre` (next frame, before the raid) says if anybody wrote it since.
-#[derive(Default)]
-pub struct WatchState {
-    left: HashMap<Entity, Walk>,
-    last_log: HashMap<Entity, f64>,
-}
-
-fn same_walk(a: &Walk, b: &Walk) -> bool {
-    a.way == b.way && a.speed == b.speed && a.face == b.face && a.jump == b.jump
-}
-
-fn watch_step(
-    label: &str,
-    state: &mut WatchState,
-    now: f64,
-    people: &Query<(Entity, &Body, &Walk, &Person, Option<&Act>, Has<Seated>, Option<&Lies>)>,
-    check: bool,
-) {
-    let door = Vec2::new(88.97, 110.0);
-    for (e, body, walk, person, act, seated, lies) in people.iter() {
-        if person.role != Role::Officer || flat(body.at).distance(door) > 45.0 {
-            continue;
-        }
-        if check && let Some(was) = state.left.get(&e).filter(|w| !same_walk(w, walk)) {
-            info!("watch {label}: {e} walk changed by somebody else: left {was:?}, now {walk:?}");
-        }
-        if state.last_log.get(&e).is_none_or(|t| now - t >= 1.0) {
-            state.last_log.insert(e, now);
-            info!(
-                "watch {label}: {e} at {:?} vel {:?} act {act:?} seated {seated} lies {} walk way {:?} speed {:.2}",
-                flat(body.at),
-                flat(body.velocity),
-                lies.is_some(),
-                walk.way,
-                walk.speed
-            );
-        }
-        state.left.insert(e, *walk);
-    }
-}
-
-fn watch_pre(mut state: Local<WatchState>, clock: Res<Clock>, people: Query<(Entity, &Body, &Walk, &Person, Option<&Act>, Has<Seated>, Option<&Lies>)>) {
-    watch_step("before-raid", &mut state, clock.seconds, &people, true);
-}
-
-fn watch_post(mut state: Local<WatchState>, clock: Res<Clock>, people: Query<(Entity, &Body, &Walk, &Person, Option<&Act>, Has<Seated>, Option<&Lies>)>) {
-    watch_step("after-raid", &mut state, clock.seconds, &people, false);
 }
 
 /// Whether the player is near enough to act a thing out at `at`.
@@ -237,6 +182,8 @@ enum Duty {
     ToCar,
     /// Given up for good: removed once nobody sees him, and the car does not wait for him.
     Gone,
+    /// Wished to arrest the player: he is the police's (his `Cop`) until the arrest is over, and the raid does not steer him.
+    Arresting,
 }
 
 /// Each officer of the raid walks to a spot of his own inside the shop: the counter, then steps toward the door, so the four do not
@@ -334,6 +281,8 @@ struct Patrol {
     boarding: Option<f64>,
     /// The crew did not get in: the car waits out of sight, and is gone once nobody sees it.
     given_up: bool,
+    /// When each officer first found no way back to the car (see `CAR_PATIENCE`).
+    stuck_since: [Option<f64>; 2],
     /// The siren has gone out: it goes out only once the crew is in.
     siren_sounded: bool,
 }
@@ -347,8 +296,10 @@ struct Raid {
     stage: Stage,
     cars: Vec<Patrol>,
     since: f64,
-    /// The officers have been asked to arrest the player (once).
+    /// The officers have been asked to arrest the player (once), and the crew asked.
     wished: bool,
+    wished_crew: Option<[Entity; 2]>,
+    wished_at: f64,
     /// An officer of the raid is at the door: the rules may let the officers go in.
     at_door: bool,
 }
@@ -532,6 +483,7 @@ fn start(
                 // The cars' places are chosen when they are made, out of sight (see `raid_spot`).
                 let cars: Vec<Patrol> = (0..RAID_CARS)
                     .map(|_| Patrol {
+                        stuck_since: [None; 2],
                         gone_at: [None; 2],
                         said: 0.0,
                         boarding: None,
@@ -558,6 +510,8 @@ fn start(
                     cars,
                     since: clock.seconds,
                     wished: false,
+                    wished_crew: None,
+                    wished_at: 0.0,
                     at_door: false,
                 });
             }
@@ -907,8 +861,8 @@ fn raid(
     mut made: MessageWriter<MakeCar>,
     mut alarm: MessageWriter<Alarm>,
     mut made_count: Local<u32>,
-    (wallet, player): (Res<Wallet>, Query<Entity, With<Player>>),
-    mut wishes: MessageWriter<ArrestWish>,
+    (wallet, player, wanted, dead): (Res<Wallet>, Query<Entity, With<Player>>, Res<Wanted>, Query<(), With<Dead>>),
+    (mut wishes, mut ends): (MessageWriter<ArrestWish>, MessageWriter<ArrestEnd>),
 ) {
     let now = clock.seconds;
     let me = me.single().ok().map(|b| flat(b.at));
@@ -929,15 +883,35 @@ fn raid(
         let stage = raid.stage;
         // Every officer of the raid who is made by now is asked to arrest the player; the wish is made once.
         // The crew of the first car is the one sent after the player; the other car's crew goes in and searches.
-        let crew: Vec<Entity> = raid.cars.iter().find_map(|p| p.made).map(|(_, crew)| crew.to_vec()).unwrap_or_default();
-        if !crew.is_empty()
+        if let Some((_, crew)) = raid.cars.iter().find_map(|p| p.made)
             && wish_due(stage, wallet.dirty, near(me, raid.door), raid.wished)
             && let Ok(who) = player.single()
         {
-            for officer in crew {
+            // The wished crew is the police's until the arrest is over (see `Duty::Arresting`).
+            for (k, officer) in crew.into_iter().enumerate() {
+                if let Some(p) = raid.cars.iter_mut().find(|p| p.made.is_some_and(|(_, c)| c == crew))
+                    && p.duty[k] != Duty::Gone
+                {
+                    p.duty[k] = Duty::Arresting;
+                }
                 wishes.write(ArrestWish { officer, who });
             }
             raid.wished = true;
+            raid.wished_crew = Some(crew);
+            raid.wished_at = now;
+        }
+        if let Some(crew) = raid.wished_crew
+            && let Some(p) = raid.cars.iter_mut().find(|p| p.made.is_some_and(|(_, c)| c == crew))
+            && p.duty.contains(&Duty::Arresting)
+            && release_due(wanted.stars, now - raid.wished_at, near(me, raid.door))
+        {
+            for (k, officer) in crew.into_iter().enumerate() {
+                if p.duty[k] == Duty::Arresting {
+                    p.duty[k] = Duty::ToCar;
+                    ends.write(ArrestEnd { officer });
+                }
+            }
+            info!("raid {}: the arrest is over; the wished officers go back to their car", raid.front);
         }
         // The cars standing near the door: a walk to the door or the counter goes round them. A moving car is not in the way.
         let stood: Vec<Obb> = cars
@@ -950,13 +924,19 @@ fn raid(
                 continue;
             }
             // The other cars' stops (once they have one): this car keeps its distance from them (see `spot_fits`).
-            let taken: Vec<Vec2> = raid
+            let mut taken: Vec<Vec2> = raid
                 .cars
                 .iter()
                 .enumerate()
                 .filter(|(j, q)| *j != pi && !q.done && !q.line.is_empty())
                 .filter_map(|(_, q)| q.line.last().copied())
                 .collect();
+            // A car already standing by the front (a police car of the town, too) takes its place: the stop is the next free one.
+            taken.extend(
+                cars.iter()
+                    .filter(|(b, _, _)| b.velocity.length() < 0.5 && flat(b.at).distance(raid.door) < STAND_REACH)
+                    .map(|(b, _, _)| flat(b.at)),
+            );
             let p = &mut raid.cars[pi];
             let Some((car, crew)) = p.made else {
                 // A place is chosen when there is none, or the one there is comes into sight; a new try is made each second.
@@ -1035,7 +1015,8 @@ fn raid(
             let mut all_made = true;
             for (k, &who) in crew.iter().enumerate() {
                 match walkers.get(who) {
-                    Ok((body, _, seated, _)) => crew_at[k] = (flat(body.at), seated),
+                    // A dead officer is no one the car waits for.
+                    Ok((body, _, seated, _)) => crew_at[k] = (flat(body.at), seated || dead.get(who).is_ok()),
                     // A given-up officer who is gone from the city: the car goes without him, which is an error (see the leaving).
                     Err(_) if p.duty[k] == Duty::Gone => crew_at[k] = (Vec2::ZERO, true),
                     Err(_) => all_made = false,
@@ -1096,13 +1077,18 @@ fn raid(
                     } else {
                         vehicle.siren = false;
                         vehicle.lights = false;
-                        let since = *p.boarding.get_or_insert(now);
-                        if now - since >= BOARD_WAIT {
-                            info!(
-                                "raid {}: car {pi} gives up: its crew is not in after {BOARD_WAIT} s, officers at {:?} and {:?}",
-                                raid.front, crew_at[0].0, crew_at[1].0
-                            );
-                            p.given_up = true;
+                        // A wished officer is the police's until the arrest is over: the car waits for him, and does not give up.
+                        if p.duty.contains(&Duty::Arresting) {
+                            p.boarding = None;
+                        } else {
+                            let since = *p.boarding.get_or_insert(now);
+                            if now - since >= BOARD_WAIT {
+                                info!(
+                                    "raid {}: car {pi} gives up: its crew is not in after {BOARD_WAIT} s, officers at {:?} and {:?}",
+                                    raid.front, crew_at[0].0, crew_at[1].0
+                                );
+                                p.given_up = true;
+                            }
                         }
                     }
                     *pedals = coming_pedals(boarded, || drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed));
@@ -1157,6 +1143,10 @@ fn raid(
             let mut asked = false;
             for (k, &who) in crew.iter().enumerate() {
                 let (at, seated) = crew_at[k];
+                // Wished: the police's. Dead: nothing more to do.
+                if p.duty[k] == Duty::Arresting || dead.get(who).is_ok() {
+                    continue;
+                }
                 if p.duty[k] == Duty::Gone {
                     // Given up: walks off away from the door, on and on, and is removed only once nobody sees him.
                     let goal = *p.gone_at[k].get_or_insert_with(|| off_the_way(raid.door, at));
@@ -1290,28 +1280,36 @@ fn raid(
                                     &mut runs.may_plan,
                                     at,
                                     enter,
-                                    ENTER,
+                                    GET_IN,
                                     now,
                                     &mut walk,
                                 ) {
                                     Walked::Arrived => {
+                                        p.stuck_since[k] = None;
                                         if ask {
                                             asked = true;
                                             get_in.write(GetIn { who, car, seat, force: false });
                                         }
                                     }
                                     Walked::Stuck => {
-                                        info!(
-                                            "raid {}: an officer has no way to the car for good; he is taken away out of sight",
-                                            raid.front
-                                        );
-                                        p.stuck = true;
-                                        error!("raid {}: car {pi} officer {k} has no way back to the car and is given up", raid.front);
-                                        p.duty[k] = Duty::Gone;
+                                        // No way from where he stands (other cars may stand in it): another try, from wherever he
+                                        // is, for a while. Given up only after `CAR_PATIENCE` seconds.
+                                        let since = *p.stuck_since[k].get_or_insert(now);
+                                        if now - since < CAR_PATIENCE {
+                                            p.ways[k] = None;
+                                        } else {
+                                            info!(
+                                                "raid {}: an officer has no way to the car for good; he is taken away out of sight",
+                                                raid.front
+                                            );
+                                            p.stuck = true;
+                                            error!("raid {}: car {pi} officer {k} has no way back to the car and is given up", raid.front);
+                                            p.duty[k] = Duty::Gone;
+                                        }
                                     }
                                     Walked::Walking => {}
                                 },
-                                Duty::Gone => {}
+                                Duty::Gone | Duty::Arresting => {}
                             }
                         }
                     }
@@ -1369,6 +1367,11 @@ fn report_at_doors(runs: Res<Runs>, mut at_doors: ResMut<AtDoors>) {
     at_doors.0 = runs.raids.iter().filter(|r| r.at_door).map(|r| r.front.clone()).collect();
 }
 
+/// The arrest is over when the player has gone from the door, or once the wish has landed and the player is no longer wanted.
+fn release_due(stars: u8, since_wish: f64, near: bool) -> bool {
+    !near || (stars == 0 && since_wish > WISH_LANDS)
+}
+
 /// The officers are inside, the player is at the front with dirty money on them, and nobody has asked yet.
 fn wish_due(stage: Stage, dirty: i64, near: bool, asked: bool) -> bool {
     !asked && near && dirty > 0 && !matches!(stage, Stage::Arrive)
@@ -1379,6 +1382,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stop_taken_by_a_parked_car_is_not_free_and_the_next_one_is() {
+        let (graph, gap) = (Graph::default(), police_car_length() + GAP);
+        let parked = [Vec2::new(88.0, 131.0)];
+        assert!(!spot_fits(&graph, Vec2::new(88.49, 128.12), &parked, gap), "the stop beside a parked car is taken");
+        assert!(spot_fits(&graph, Vec2::new(88.49, 120.0), &parked, gap), "the next stop, further off, is free");
+    }
+
+    #[test]
     fn every_frame_may_plan_one_way_on_foot() {
         // The flag starts spent (no frame has begun), and a frame frees it: a walker who is stuck can plan again in that frame.
         let mut runs = Runs::default();
@@ -1387,6 +1398,15 @@ mod tests {
         runs.may_plan = false;
         runs.new_frame();
         assert!(runs.may_plan, "and so does the next one, after one is spent");
+    }
+
+    #[test]
+    fn a_wished_officer_is_released_once_the_player_is_not_wanted_or_gone() {
+        assert!(!release_due(1, 0.0, true), "the wish is still on: the police keep him");
+        assert!(!release_due(1, 5.0, true), "still wanted: the police keep him");
+        assert!(release_due(0, 2.0, true), "no longer wanted, after the wish landed");
+        assert!(!release_due(0, 0.5, true), "not yet: the wish has not landed");
+        assert!(release_due(1, 0.0, false), "the player has gone from the door");
     }
 
     #[test]

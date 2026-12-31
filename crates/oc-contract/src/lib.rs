@@ -1613,6 +1613,13 @@ pub struct ArrestWish {
     pub who: Entity,
 }
 
+/// Laundry writes it when an officer it wished to arrest is to stop: oc-police takes his `Cop` away, so he is a person again and
+/// walks where the raid sends him. **Laundry writes it**; **oc-police answers**.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrestEnd {
+    pub officer: Entity,
+}
+
 #[cfg(test)]
 mod cleared_tests {
     use super::*;

@@ -92,10 +92,10 @@ turn 0 0.1
 mark
 hour 10
 wait 30
-# then the camera moves to the side of the way in, on the pavement (110,112), halfway between the courier's car at the kerb
-# (113.75,128.1) and the barber's door (88.97,98.3), turned to the door: he gets out and walks in across the picture.
-walk 110 112 60
-turn -123 0.1
+# then the camera moves to the street spot west of the stops (70,128), outdoors, and turns east down the road to the courier's car at the
+# kerb (113.75,128.1); he gets out and walks in across the picture.
+walk 70 128 200
+turn 90 0.1
 shot 04-courier-at-10-oclock
 shot 05-courier-taken
 # a picture every half second while he parks, gets out and walks in
