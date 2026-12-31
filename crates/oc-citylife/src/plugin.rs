@@ -52,7 +52,8 @@ impl Plugin for CitylifePlugin {
         app.init_resource::<Courts>().init_resource::<Joined>();
         app.init_resource::<Places>().init_resource::<ride::Wheel>();
         app.add_message::<News>().add_message::<Return>().add_message::<Witnessed>().add_message::<CallStopped>().add_message::<Shell>();
-        let think = (open, restart, tend, courts, listen, fill, guests::minds).chain();
+        app.init_resource::<WalkerCount>();
+        let think = (open, restart, tend, courts, listen, fill, guests::minds, count_walkers).chain();
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
         // All others offer what a key does while they think: only then is it known whether the key is free.
         app.add_systems(Update, (ride::board, ride::turn, chat).chain().in_set(Phase::Move).run_if(resource_exists::<Town>));
@@ -85,8 +86,10 @@ struct Live {
     near: bool,
     /// From the player to its edge.
     far: f32,
-    /// So many of its spots are filled.
+    /// So many of its spots are filled, of those the season lets be used (`slots`, in order).
     grant: usize,
+    /// The spots the season lets be used, in order: see `places::slots`.
+    slots: Vec<usize>,
     /// Until then people may simply be there, and whether the player came so suddenly that even those in sight may.
     fresh: f64,
     sudden: bool,
@@ -102,8 +105,9 @@ struct Live {
     music: Option<Entity>,
 }
 impl Live {
-    fn ready(&self, up: &[bool]) -> bool {
-        self.open && self.set.is_none_or(|s| up[s.0])
+    /// Open, and its set is up; a set the season has folded away (the beach's parasols in a cold season) does not keep the place shut.
+    fn ready(&self, up: &[bool], folded: bool) -> bool {
+        self.open && (folded || self.set.is_none_or(|s| up[s.0]))
     }
     fn spot(&self, i: usize, angle: f32, foot: f32) -> Vec3 {
         let spot = &self.venue.spots[i];
@@ -116,6 +120,10 @@ impl Live {
         Vec3::new(self.venue.gate.x, self.gate, self.venue.gate.y)
     }
 }
+
+/// The beach's season, written each frame by the root (see `places::Shore`). Absent is the usual beach.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct BeachSeason(pub places::Shore);
 
 #[derive(Resource, Default)]
 pub(crate) struct Places {
@@ -157,6 +165,7 @@ fn open(town: Res<Town>, mut places: ResMut<Places>, mut built: ResMut<Built>) {
         marks: std::iter::once(&venue.id).chain(venue.stalls).map(|id| format!("{OWNER}/{id}")).collect(),
         set: venue.set.and_then(|key| sets.iter().position(|s| s.key == key)).map(|i| (i, sets[i].middle(), sets[i].reach())),
         waits: 0.0,
+        slots: (0..venue.spots.len()).collect(),
         venue,
         marked: false,
         due: false,
@@ -209,6 +218,7 @@ struct Signs<'w> {
 fn tend(
     mut commands: Commands,
     (town, clock, weather, view, plenty): (Res<Town>, Res<Clock>, Res<Weather>, Res<View>, Option<Res<Plenty>>),
+    beach: Option<Res<BeachSeason>>,
     mut places: ResMut<Places>,
     mut signs: Signs,
     me: Me,
@@ -250,8 +260,10 @@ fn tend(
     let mut asks = Vec::with_capacity(4);
     let (mut lamps, mut stalls) = (Vec::new(), Vec::new());
     let dark = hours::dark(clock.hour);
+    let shore = beach.as_deref().map_or_else(places::Shore::default, |b| b.0);
     for (i, l) in places.live.iter_mut().enumerate() {
         let v = &l.venue;
+        l.slots = places::slots(v, clock.day, shore);
         let due = v.when.open(clock.day, clock.hour);
         let dry = v.roof || !places.wet;
         let begins = due && !l.due && !first;
@@ -277,7 +289,9 @@ fn tend(
         }
         // What only stands here for a while comes and goes unseen, and not before the last guest has left.
         if let Some((set, middle, reach)) = l.set {
-            let want = due && (dry || signs.built.up[set]);
+            // The parasols and their towels are folded away when the season has no towels.
+            let towels = v.set != Some("parasols") || shore.towels >= places::TOWELS_FROM;
+            let want = due && (dry || signs.built.up[set]) && towels;
             if want == signs.built.up[set] {
                 l.waits = now;
             } else {
@@ -294,10 +308,12 @@ fn tend(
                 }
             }
         }
-        let ready = l.ready(&signs.built.up);
+        // The parasols are folded away in a cold season, and the walkers still come to the beach then.
+        let folded = v.set == Some("parasols") && shore.towels < places::TOWELS_FROM;
+        let ready = l.ready(&signs.built.up, folded);
         l.grant = 0;
         if near && ready {
-            asks.push((i, l.far, v.spots.len()));
+            asks.push((i, l.far, l.slots.len()));
         }
 
         let sounds = ready && l.far < 140.0;
@@ -343,6 +359,43 @@ fn tend(
     }
     signs.lamps.set_if_neq(Lamps(lamps));
     signs.stalls.set_if_neq(Stalls(stalls));
+}
+
+/// The beach's walkers, for the play and the log: how many are alive, how many are within 40 m of the eye, and how far the nearest one is
+/// that lies ahead of the eye (infinite when none does).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct WalkerCount {
+    pub alive: usize,
+    pub near: usize,
+    pub nearest: f32,
+}
+impl Default for WalkerCount {
+    fn default() -> WalkerCount {
+        WalkerCount { alive: 0, near: 0, nearest: f32::INFINITY }
+    }
+}
+
+fn count_walkers(places: Res<Places>, view: Res<View>, guests: Query<(&Guest, &Body)>, mut count: ResMut<WalkerCount>) {
+    let mut now = WalkerCount::default();
+    if let Some(beach) = places.live.iter().position(|l| l.venue.id == "beach") {
+        let venue = &places.live[beach].venue;
+        let forward = view.forward.normalize_or_zero();
+        for (g, body) in &guests {
+            if g.venue != beach || !matches!(venue.spots[g.spot].does, places::Does::Jog { .. } | places::Does::Talk) {
+                continue;
+            }
+            now.alive += 1;
+            let to = body.at - view.eye;
+            let d = to.length();
+            if d < 40.0 {
+                now.near += 1;
+            }
+            if d > 0.0 && to.dot(forward) > 0.5 * d {
+                now.nearest = now.nearest.min(d);
+            }
+        }
+    }
+    count.set_if_neq(now);
 }
 
 /// The tennis courts about, and who plays there.
@@ -472,6 +525,7 @@ type Free = (Without<Guest>, Without<Seated>, Without<Dead>, Without<Player>);
 fn fill(
     mut commands: Commands,
     (town, clock, view, wheel): (Res<Town>, Res<Clock>, Res<View>, Res<ride::Wheel>),
+    beach: Option<Res<BeachSeason>>,
     mut places: ResMut<Places>,
     me: Me,
     guests: Query<&Guest>,
@@ -490,6 +544,7 @@ fn fill(
     // One and the same passer-by is not asked twice.
     let mut asked = false;
     let (foot, most) = (places.foot, places.most.0);
+    let shore = beach.as_deref().map_or_else(places::Shore::default, |b| b.0);
     let mut made = 0;
     for i in 0..places.live.len() {
         let l = &mut places.live[i];
@@ -498,7 +553,8 @@ fn fill(
         }
         let fresh = now < l.fresh;
         let mut came = false;
-        for s in 0..l.grant.min(l.venue.spots.len()) {
+        for k in 0..l.grant.min(l.slots.len()) {
+            let s = l.slots[k];
             if total >= most || made >= 3 || came && !fresh {
                 break;
             }
@@ -535,7 +591,7 @@ fn fill(
                 continue;
             };
             let mut e = commands.spawn(Guest::new(i, s, seed, state, now, false));
-            match spot.wear {
+            match places::dressed(&l.venue, &spot, shore) {
                 Wear::Own => {}
                 // Whoever starts out as a runner keeps the light clothes.
                 Wear::Light => {

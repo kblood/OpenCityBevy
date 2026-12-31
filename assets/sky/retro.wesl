@@ -209,6 +209,25 @@ fn fog_at(distance: f32) -> f32 {
 }
 // ---- ... to here
 
+// The street lamps of the blocks a hacker has put out are dark: a soft disc of six metres at the edge, fully dark in its middle.
+// Windows, shop signs and neon use `lamps_at` and stay lit.
+fn blocks_dark(at: vec2<f32>) -> f32 {
+    if (blocks[0].w + blocks[1].w + blocks[2].w + blocks[3].w <= 0.0) { return 1.0; }
+    var lit = 1.0;
+    for (var i = 0u; i < 4u; i++) {
+        let b = blocks[i];
+        if (b.w > 0.0) {
+            lit *= 1.0 - b.w * (1.0 - smoothstep(b.z - 6.0, b.z, distance(at, b.xy)));
+        }
+    }
+    return lit;
+}
+
+// The street lamps that are on at a place: `lamps_at` less the blocks that are out.
+fn street_lamps_at(at: vec2<f32>) -> f32 {
+    return lamps_at(at) * blocks_dark(at);
+}
+
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var skins: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var baked: texture_2d<f32>;
@@ -233,6 +252,10 @@ const SEATED: u32 = 16u;
 // Red: how high the highest roof over each place is, 0 to 51 metres: `citymesh::bake_roofs`. Only snow and leaves ask for it.
 // Green: how much of the sky one sees from the ground there: `citymesh::with_air`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var roofs: texture_2d<f32>;
+
+// The blocks a hacker has put out: centre (x, z), the reach of the block, and how far it is out (0 to 1, fading in). The newest four.
+// Nothing is out when every amount is 0.
+@group(constants::MATERIAL_BIND_GROUP) @binding(11) var<uniform> blocks: array<vec4<f32>, 4>;
 const ROOF_TOP: f32 = 51.0;
 
 // Where in the pictures of the ground a place is.
@@ -712,12 +735,19 @@ fn lit_through(green: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u3
 
 // Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
 // comes back every eight metres. In High the grass close by stands up. `grain` is the texel.
-fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32, tint: vec3<f32>) -> vec3<f32> {
+// The season's grass: a tint over the colour, and where desat is above 0 part of it turned to grey first, so that green grass and
+// red earth both come out the same straw. With desat 0 it is the tint, as it was before.
+fn season_grass(c: vec3<f32>, tint: vec3<f32>, desat: f32) -> vec3<f32> {
+    let lum = dot(c, vec3<f32>(0.3, 0.59, 0.11));
+    return mix(c * tint, vec3<f32>(lum) * tint, desat);
+}
+
+fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32, tint: vec3<f32>, desat: f32) -> vec3<f32> {
     let mid = noise(at * 0.17 + 7.0) * 0.65 + noise(at * 0.61) * 0.35;
     let dry = smoothstep(0.35, 0.75, noise(at * 0.021) * 0.55 + mid * 0.45);
     var c = grass * mix(vec3<f32>(0.90, 0.99, 0.86), vec3<f32>(1.07, 1.01, 0.89), dry);
     // The season's tint goes on the grass alone: before the worn earth and the flowers, which keep their own colour.
-    c *= tint;
+    c = season_grass(c, tint, desat);
     c *= 1.0 + (mid - 0.5) * 0.30 + (noise(at * 2.1) - 0.5) * 0.28 * (1.0 - smoothstep(35.0, 110.0, distance));
     let worn = smoothstep(0.66, 0.84, noise(at * 0.23 + 31.0) * 0.62 + noise(at * 1.3) * 0.38) * (0.75 - 0.5 * smoothstep(30.0, 120.0, distance));
     c = mix(c, vec3<f32>(0.52, 0.47, 0.35) * (0.75 + 0.5 * grain), worn);
@@ -1233,8 +1263,11 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     } else if (in.code == DARK_GLASS) {
         shine = 0.45;
     } else if (in.code == LAMP) {
-        base = mix(vec3<f32>(0.85, 0.84, 0.78), vec3<f32>(1.0, 0.86, 0.55), lamps);
-        glow = max(lamps, 0.35);
+        let street = street_lamps_at(in.world.xz);
+        base = mix(vec3<f32>(0.85, 0.84, 0.78), vec3<f32>(1.0, 0.86, 0.55), street);
+        // A hacked block's bulbs go out for good: the glow floor goes with them. By day and with nothing hacked the floor is unchanged.
+        glow = max(street, 0.35 * blocks_dark(in.world.xz));
+
     } else if (in.code >= SIGNAL && in.code < CONE) {
         // Signal lamps: 16 + phase * 6 + axis * 3 + lamp, on one forty-second cycle.
         let s = in.code - SIGNAL;
@@ -1273,7 +1306,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
                 base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
             }
         } else if (in.layer == GRASS) {
-            base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)));
+            base = meadow(base, texel.g, in.world.xz, eye, distance, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)), look.bare.z * (1.0 - snowed));
         } else if (in.layer == EARTH && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
             base = waste(base, texel.g, in.world.xz, distance);
         }
@@ -1289,7 +1322,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
         // Where the meadow is drawn, its tint is already in: the rich ground above. The rest of the grass (Low) gets it here.
         let meadowed = rich > 0.5 && snowed < 0.97 && n.y > 0.7;
         if (in.layer == GRASS && look.grass.w > 0.0 && !meadowed) {
-            base *= mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed));
+            base = season_grass(base, mix(vec3<f32>(1.0), look.grass.rgb, look.grass.w * (1.0 - snowed)), look.bare.z * (1.0 - snowed));
         }
     }
 
@@ -1352,7 +1385,7 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
         // Bright right under the lamp and soon less: a pool, not a carpet.
         let low = clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
         let pool = ground.y * (0.45 + 0.95 * ground.y) * low;
-        light += (LAMP_LIGHT * pool * 1.15 + neon_light(in.world.xz) * low * 1.05) * lamps * lit;
+        light += LAMP_LIGHT * pool * 1.15 * street_lamps_at(in.world.xz) * lit + neon_light(in.world.xz) * low * 1.05 * lamps * lit;
     }
     light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * lit;
     if (indoors) { light = room_light(room, in.world, n); }

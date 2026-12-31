@@ -132,16 +132,21 @@ impl Target {
         self.kind.acts().contains(&act)
     }
 
-    /// Seconds before a hacked target is secure again. Harder targets take longer to set up again. A cash machine refills in 20 minutes.
+    /// Seconds before a hacked target is secure again. Harder targets take longer to set up again. A cash machine refills in a day.
     pub fn cooldown(&self) -> f32 {
         match self.kind {
-            Kind::Cash => 1200.0,
+            Kind::Cash => crate::city::DAY,
             _ => [120.0, 180.0, 240.0, 300.0][self.level as usize - 1],
         }
     }
 }
 
 impl Kind {
+    /// Whether the kind is a car's: each act on a car has its own cooldown, so a car can be unlocked and then switched off.
+    pub fn is_car(self) -> bool {
+        matches!(self, Kind::ParkedCar | Kind::CarEngine | Kind::CarLure | Kind::CarBoot | Kind::CarStop)
+    }
+
     /// What the kind is called in a title on the phone.
     pub fn title(self) -> &'static str {
         match self {

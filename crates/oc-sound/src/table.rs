@@ -147,6 +147,7 @@ pub const SOUNDS: &[Sound] = &[
     lasting("horn_high", file("horns/horn_high.ogg"), Vehicles, 2, 0.75, 5.0, 90.0),
     lasting("horn_dual", file("horns/horn_dual.ogg"), Vehicles, 2, 0.75, 5.0, 90.0),
     lasting("horn_deep", file("horns/horn_deep.ogg"), Vehicles, 2, 0.75, 5.0, 100.0),
+    once("horn_short", file("horns/horn_high.ogg"), Vehicles, 2, 0.75, 0.0, 5.0, 90.0),
     once("honk", Made(synth::honk), Vehicles, 2, 0.7, 0.03, 5.0, 90.0),
     lasting("siren", Made(synth::siren), Vehicles, 3, 0.8, 6.0, 160.0).carries(30.0, 480.0),
     lasting("car_alarm", Made(synth::car_alarm), Vehicles, 2, 0.6, 5.0, 80.0),

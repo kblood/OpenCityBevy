@@ -22,14 +22,15 @@ struct Joined {
     bulbs: [Vec4; BULBS + SEATED],
     rooms: [Vec4; 3 * ROOMS],
     shades: [UVec4; SHADES * SHADE_ROWS],
+    blocks: [Vec4; 4],
     /// x: 1 for what is blended.
     soft: Vec4,
 }
 impl Joined {
     fn both(live: &Live) -> [Joined; 2] {
-        let Live { look, dark, rooms, shades, .. } = *live;
+        let Live { look, dark, rooms, shades, blocks, .. } = *live;
         let bulbs = live.points();
-        [0.0, 1.0].map(|soft| Joined { look, dark, bulbs, rooms, shades, soft: Vec4::splat(soft) })
+        [0.0, 1.0].map(|soft| Joined { look, dark, bulbs, rooms, shades, blocks, soft: Vec4::splat(soft) })
     }
 }
 
