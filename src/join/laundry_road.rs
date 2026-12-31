@@ -2,9 +2,12 @@
 //! that road, and how a person walks to a mark. The courier runs and the raid use these; nothing here knows about money.
 
 use bevy::prelude::*;
-use oc_city::{collide::World, graph::read_anchors};
+use oc_city::{
+    collide::{Kind, Obb, World},
+    graph::read_anchors,
+};
 use oc_contract::{Pedals, Walk};
-use oc_people::streets::{Streets, in_solid};
+use oc_people::streets::{RADIUS as WALKER, Streets, in_solid};
 use oc_traffic::graph::Graph;
 use std::{
     cmp::Reverse,
@@ -19,8 +22,11 @@ const STEP: f32 = 4.0;
 const REACH: f32 = 60.0;
 /// Walking pace, m/s.
 pub const WALK: f32 = 1.6;
-/// A walker has reached a point of the way within this.
+/// A walker has reached a point of the way within this, and turns to the next one: so he may cut a corner by this much.
 const REACHED: f32 = 0.8;
+/// A standing car is kept this far off the walker's way, on top of the walker's radius: a walker turns up to [`REACHED`] short of a point,
+/// so the car must be at least the radius off the line he really walks.
+const CAR_MARGIN: f32 = REACHED + 0.2;
 /// Without getting nearer for this long, a walker is stuck: a new way is planned.
 const STUCK: f64 = 5.0;
 /// Tries at a way on foot before the courier goes back to the car.
@@ -221,10 +227,21 @@ pub fn length(path: &[Vec2]) -> f32 {
     path.windows(2).map(|w| w[0].distance(w[1])).sum()
 }
 
-/// Whether the straight way from `a` to `b` is free of solid things on the ground, for a walker with the real radius.
-pub fn clear(solids: &World, a: Vec2, b: Vec2) -> bool {
+/// A standing car as a box on the ground's road: its middle at road height (`at`), its bottom on the ground, its size `half` (half width,
+/// half height, half length) turned by `yaw`.
+pub fn car_box(at: Vec3, yaw: f32, half: Vec3) -> Obb {
+    Obb::new(at + Vec3::Y * half.y, half * 2.0, yaw, 0.0, Kind::Solid)
+}
+
+/// Whether a walker with the real radius cannot stand at `p`: a solid thing on the ground, or a standing car (its box grown by the radius).
+pub fn blocked(solids: &World, cars: &[Obb], p: Vec2) -> bool {
+    in_solid(solids, p, 0.0) || cars.iter().any(|c| c.touches(p, WALKER + CAR_MARGIN))
+}
+
+/// Whether the straight way from `a` to `b` is free of solid things on the ground and of the standing cars, for a walker with the real radius.
+pub fn clear(solids: &World, cars: &[Obb], a: Vec2, b: Vec2) -> bool {
     let steps = (a.distance(b) / 0.25).ceil().max(1.0) as i32;
-    (0..=steps).all(|i| !in_solid(solids, a.lerp(b, i as f32 / steps as f32), 0.0))
+    (0..=steps).all(|i| !blocked(solids, cars, a.lerp(b, i as f32 / steps as f32)))
 }
 
 /// The points on the ground where a car may stop for a front: where a line out from the door meets a carriageway, one for each of
@@ -242,13 +259,13 @@ pub fn kerb_candidates(streets: &Streets, door: Vec2) -> Vec<Vec2> {
 }
 
 /// Pulls a way straight where the ground allows: from each point, the farthest point within [`PULL`] steps that is clear of it.
-fn straighten(solids: &World, points: Vec<Vec2>) -> Vec<Vec2> {
+fn straighten(solids: &World, cars: &[Obb], points: Vec<Vec2>) -> Vec<Vec2> {
     let last = points.len() - 1;
     let mut out = vec![points[0]];
     let mut i = 0;
     while i < last {
         let far = (i + PULL).min(last);
-        let j = (i + 1..=far).rev().find(|&j| clear(solids, points[i], points[j])).unwrap_or(i + 1);
+        let j = (i + 1..=far).rev().find(|&j| clear(solids, cars, points[i], points[j])).unwrap_or(i + 1);
         out.push(points[j]);
         i = j;
     }
@@ -265,7 +282,7 @@ fn centre(c: (i32, i32)) -> Vec2 {
 }
 
 /// The square itself when it is free, else the nearest free square within [`SQUEEZE`] squares (rings out from it). None when there is none.
-fn nearest_free(solids: &World, ground: &mut Ground, c: (i32, i32)) -> Option<(i32, i32)> {
+fn nearest_free(solids: &World, cars: &[Obb], ground: &mut Ground, c: (i32, i32)) -> Option<(i32, i32)> {
     for r in 0..=SQUEEZE {
         for dz in -r..=r {
             for dx in -r..=r {
@@ -273,7 +290,7 @@ fn nearest_free(solids: &World, ground: &mut Ground, c: (i32, i32)) -> Option<(i
                     continue;
                 }
                 let n = (c.0 + dx, c.1 + dz);
-                if ground.free(solids, n) {
+                if ground.free(solids, cars, n) {
                     return Some(n);
                 }
             }
@@ -290,23 +307,23 @@ pub struct Ground {
 }
 
 impl Ground {
-    fn free(&mut self, solids: &World, c: (i32, i32)) -> bool {
-        *self.free.entry(c).or_insert_with(|| !in_solid(solids, centre(c), 0.0))
+    fn free(&mut self, solids: &World, cars: &[Obb], c: (i32, i32)) -> bool {
+        *self.free.entry(c).or_insert_with(|| !blocked(solids, cars, centre(c)))
     }
 }
 
 /// A way on foot over the ground from `from` to `to`, with the real walker's radius: straight if the line is clear, else over the grid of
 /// [`CELL`] squares with [`MARGIN`] of room round both points, with a cost on carriageways, and straightened afterwards. None when the
 /// ground between them is closed off.
-pub fn grid_way(streets: &Streets, solids: &World, ground: &mut Ground, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
-    if clear(solids, from, to) {
+pub fn grid_way(streets: &Streets, solids: &World, cars: &[Obb], ground: &mut Ground, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
+    if clear(solids, cars, from, to) {
         return Some(vec![from, to]);
     }
     let (lo, hi) = (cell_of(from.min(to) - Vec2::splat(MARGIN)), cell_of(from.max(to) + Vec2::splat(MARGIN)));
     let inside = |c: (i32, i32)| c.0 >= lo.0 && c.0 <= hi.0 && c.1 >= lo.1 && c.1 <= hi.1;
     // A walker who stands in a squeeze (beside a car, a kerb or a wall) starts from the nearest free square, a few squares off.
-    let start = nearest_free(solids, ground, cell_of(from))?;
-    let goal = |c: (i32, i32)| centre(c).distance(to) < NEAR_DOOR && clear(solids, centre(c), to);
+    let start = nearest_free(solids, cars, ground, cell_of(from))?;
+    let goal = |c: (i32, i32)| centre(c).distance(to) < NEAR_DOOR && clear(solids, cars, centre(c), to);
     let guess = |c: (i32, i32)| (centre(c).distance(to) - NEAR_DOOR).max(0.0);
     let mut best: HashMap<(i32, i32), f32> = HashMap::from([(start, 0.0)]);
     let mut came: HashMap<(i32, i32), (i32, i32)> = HashMap::new();
@@ -320,12 +337,12 @@ pub fn grid_way(streets: &Streets, solids: &World, ground: &mut Ground, from: Ve
         let g = best[&c];
         for (dx, dz) in NEIGHBOURS {
             let n = (c.0 + dx, c.1 + dz);
-            if !inside(n) || !ground.free(solids, n) {
+            if !inside(n) || !ground.free(solids, cars, n) {
                 continue;
             }
             let diagonal = dx != 0 && dz != 0;
             // No cutting a corner: both squares beside a diagonal step are free too.
-            if diagonal && !(ground.free(solids, (c.0 + dx, c.1)) && ground.free(solids, (c.0, c.1 + dz))) {
+            if diagonal && !(ground.free(solids, cars, (c.0 + dx, c.1)) && ground.free(solids, cars, (c.0, c.1 + dz))) {
                 continue;
             }
             let step = CELL * if diagonal { std::f32::consts::SQRT_2 } else { 1.0 };
@@ -346,7 +363,7 @@ pub fn grid_way(streets: &Streets, solids: &World, ground: &mut Ground, from: Ve
     points.extend(cells.iter().rev().map(|&c| centre(c)));
     points.push(to);
     points.dedup_by(|a, b| a.distance(*b) < 0.01);
-    (points.len() >= 2).then(|| straighten(solids, points))
+    (points.len() >= 2).then(|| straighten(solids, cars, points))
 }
 
 /// The lanes a car can drive from the nearest lane to each of these points, as a mark per lane.
@@ -455,7 +472,7 @@ fn best_stop(streets: &Streets, solids: &World, graph: &Graph, reached: &[bool],
     let stops = if kerbs.is_empty() { lane_points(graph, reached, door, FALLBACK_REACH) } else { kerbs };
     stops
         .into_iter()
-        .filter_map(|stop| grid_way(streets, solids, &mut ground, stop, door).map(|path| (length(&path), stop, path)))
+        .filter_map(|stop| grid_way(streets, solids, &[], &mut ground, stop, door).map(|path| (length(&path), stop, path)))
         .filter(|(len, _, _)| *len <= limit)
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, stop, path)| Front { stop, heading: lane_heading(graph, stop), path, spawn: None })
@@ -549,6 +566,7 @@ pub fn walk_on_foot(
     way: &mut Option<Way>,
     streets: &Streets,
     solids: &World,
+    cars: &[Obb],
     may_plan: &mut bool,
     at: Vec2,
     goal: Vec2,
@@ -562,7 +580,7 @@ pub fn walk_on_foot(
             return Walked::Walking;
         }
         *may_plan = false;
-        let Some(path) = grid_way(streets, solids, &mut Ground::default(), at, goal) else {
+        let Some(path) = grid_way(streets, solids, cars, &mut Ground::default(), at, goal) else {
             info!("walk: no grid way on foot from {at:?} to {goal:?}");
             *walk = Walk::default();
             return Walked::Stuck;
@@ -575,7 +593,7 @@ pub fn walk_on_foot(
         Walked::Stuck if w.foot.tries < TRIES && *may_plan => {
             *may_plan = false;
             info!("walk: stuck at {at:?} for {STUCK} s, try {} of {TRIES}: planning again", w.foot.tries + 1);
-            match grid_way(streets, solids, &mut Ground::default(), at, goal) {
+            match grid_way(streets, solids, cars, &mut Ground::default(), at, goal) {
                 Some(path) => {
                     let tries = w.foot.tries + 1;
                     info!("walk: planned again from {at:?}: {} points", path.len());
@@ -672,7 +690,7 @@ mod tests {
         for frame in 0..200 {
             let now = frame as f64 * 0.1;
             let mut may_plan = true;
-            let got = walk_on_foot(&mut way, &streets, &solids, &mut may_plan, at, goal, 1.5, now, &mut walk);
+            let got = walk_on_foot(&mut way, &streets, &solids, &[], &mut may_plan, at, goal, 1.5, now, &mut walk);
             outcomes.push(got);
             if got == Walked::Stuck {
                 break;
@@ -683,6 +701,34 @@ mod tests {
         assert_eq!(outcomes.last(), Some(&Walked::Stuck), "and then the walk is stuck for good");
         assert!(outcomes.iter().filter(|o| **o == Walked::Walking).count() > 1, "the walker walks on between the tries");
     }
+    #[test]
+    fn a_walker_goes_round_a_standing_car_and_arrives() {
+        // A car across the line from the walker to the door (its length is across the line), and no other solid thing.
+        let solids = World::from_boxes(vec![]);
+        let streets = Streets::default();
+        let car = car_box(Vec3::new(5.0, 0.0, 0.0), 0.0, Vec3::new(1.0, 0.7, 2.5));
+        let cars = [car];
+        let (from, to) = (Vec2::ZERO, Vec2::new(10.0, 0.0));
+        assert!(!clear(&solids, &cars, from, to), "the straight line runs into the car");
+        let path = grid_way(&streets, &solids, &cars, &mut Ground::default(), from, to).expect("a way round the car");
+        assert!(path.iter().any(|p| p.y.abs() > 2.5), "the way goes round the car: {path:?}");
+        assert!(path.windows(2).all(|w| clear(&solids, &cars, w[0], w[1])), "no step of the way runs into the car: {path:?}");
+        // Walked with the game's own movement: the walker moves along `walk.way` at `walk.speed`, and never stands in the car.
+        let (mut at, mut walk, mut now) = (from, Walk::default(), 0.0f64);
+        let mut foot = Foot::new(path, now, 1);
+        let mut outcome = Walked::Walking;
+        for _ in 0..3000 {
+            outcome = foot.walk(at, now, 1.5, &mut walk);
+            if outcome != Walked::Walking {
+                break;
+            }
+            at += walk.way * walk.speed * 0.1;
+            now += 0.1;
+            assert!(!blocked(&solids, &cars, at), "the walker stood in the car at {at:?}");
+        }
+        assert_eq!(outcome, Walked::Arrived, "the walker arrives at the door, at {at:?}");
+    }
+
 }
 
 #[cfg(test)]
@@ -789,7 +835,7 @@ mod city_tests {
                     if table.len() != f.path.len() || table.iter().zip(&f.path).any(|(a, b)| a.distance(*b) > 0.05) {
                         problems.push(format!("{id}: the way moved"));
                     }
-                    if f.path.windows(2).any(|w| !clear(&c.solids, w[0], w[1])) {
+                    if f.path.windows(2).any(|w| !clear(&c.solids, &[], w[0], w[1])) {
                         problems.push(format!("{id}: a step of the way is blocked"));
                     }
                     longest = longest.max(length(&f.path));

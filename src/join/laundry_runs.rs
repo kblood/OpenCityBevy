@@ -7,9 +7,10 @@
 
 use crate::join::laundry_bag;
 use crate::join::laundry_road::{
-    STOP, Walked, Way, ahead, door_of, drive_pedals, flat, heading, line, unseen, walk_on_foot, walk_to,
+    STOP, Walked, Way, ahead, car_box, door_of, drive_pedals, flat, heading, line, unseen, walk_on_foot, walk_to,
 };
 use bevy::prelude::*;
+use oc_city::collide::Obb;
 use oc_contract::{
     Alarm, AlarmKind, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson, Motion, Pedals,
     Person, Phase, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet,
@@ -31,6 +32,8 @@ use oc_traffic::{graph::Graph, plugin::Traffic};
 const NEAR: f32 = 250.0;
 /// Within this of the car, a person gets in; within this of the door, goes in.
 const GET_IN: f32 = 2.5;
+/// Cars standing within this of a walker are in the way of his way on foot.
+const STAND_REACH: f32 = 60.0;
 const DOOR: f32 = 1.5;
 /// A courier who has not been made by now is forgotten, and one who has not got there. The bag goes back to its place, undelivered.
 const GIVE_UP: f64 = 240.0;
@@ -470,6 +473,12 @@ fn courier(
         }
         // The people and the car are made by the core at the next frame.
         let Ok((body, mut walk, seated)) = walkers.get_mut(person) else { continue };
+        // On foot, the way avoids the cars standing near the walker: his own first, then the rest. A moving car is not in the way of a walk.
+        let stood: Vec<Obb> = if c.part == Part::ToDoor {
+            cars.iter().filter(|(b, _)| b.velocity.length() < 0.5 && flat(b.at).distance(flat(body.at)) < STAND_REACH).map(|(b, _)| car_box(b.at, b.yaw, b.half)).collect()
+        } else {
+            vec![]
+        };
         let Ok((vehicle, mut pedals)) = cars.get_mut(car) else { continue };
         let (car_at, car_yaw) = (flat(vehicle.at), vehicle.yaw);
         let speed = flat(vehicle.velocity).dot(ahead(car_yaw));
@@ -512,7 +521,7 @@ fn courier(
                 if seated {
                     continue;
                 }
-                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &mut runs.may_plan, flat(body.at), c.door, DOOR, now, &mut walk) {
+                match walk_on_foot(&mut c.foot, &pavement.0, &town.solids, &stood, &mut runs.may_plan, flat(body.at), c.door, DOOR, now, &mut walk) {
                     Walked::Arrived => {
                         info!("courier: arrived on foot at the door {:?}", c.door);
                         commands.entity(person).try_despawn();
@@ -781,6 +790,7 @@ fn raid(
                                         &mut p.ways[k],
                                         &pavement.0,
                                         &town.solids,
+                                        &[],
                                         &mut runs.may_plan,
                                         at,
                                         raid.door,
