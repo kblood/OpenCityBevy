@@ -52,8 +52,53 @@ hour 6.9
 wait 2
 hour 7.05
 wait 2
-until said:rooms 1500
-hour 18.5
+# The working day is 07:00 to 18:00, and the crew goes home at 18:00 whatever is left. The clock is stepped in 0.6 h jumps, so each
+# stage is on the plot for a frame and its notice comes; a step of half an hour or less would not count its work as a jump.
+hour 7.65
+wait 1
+hour 8.25
+wait 1
+hour 8.85
+wait 1
+hour 9.45
+wait 1
+hour 10.05
+wait 1
+hour 10.65
+wait 1
+hour 11.25
+wait 1
+hour 11.85
+wait 1
+hour 12.45
+wait 1
+hour 13.05
+wait 1
+hour 13.65
+wait 1
+hour 14.25
+wait 1
+hour 14.85
+wait 1
+hour 15.45
+wait 1
+hour 16.05
+wait 1
+hour 16.65
+wait 1
+hour 17.25
+wait 1
+hour 17.85
+wait 1
+# The day ends with minutes still to do: the van leaves at 18:00 and the job waits for the next morning.
+hour 18.2
+wait 2
+hour 7.0
+wait 1
+hour 7.6
+wait 1
+hour 8.2
+wait 1
 until nocrew 900
 # The van leaves in the frame the job ends; the build stands a frame later, so give it a moment before the checks.
 wait 2
