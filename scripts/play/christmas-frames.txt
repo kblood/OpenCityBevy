@@ -1,0 +1,17 @@
+# Frame times of the Christmas strings on Low, at night, at the shopping street (the same spot as christmas-shops). Run with the
+# strings (default) and without them (OPENCITY_CHRISTMAS=0), alternately, each run 20 s:
+#   OPENCITY_MUTE=1 OPENCITY_EARLY=1 OPENCITY_SEASON=Winter node scripts/smoke.mjs --play scripts/play/christmas-frames.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+day 26
+hour 23
+place 200 134 90
+turn 180 0
+wait 3
+quality 0
+wait 2
+frames 20 night-low
+state
