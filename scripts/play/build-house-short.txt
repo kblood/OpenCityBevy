@@ -1,0 +1,76 @@
+# The finished house on Cellar Street, for a look: about a minute. The plot is bought and its house stands at once, through the same
+# commit a worked job makes (plot-built), so no crew works and nothing waits for a working day. Pictures as in build-look-house.txt.
+#   node scripts/smoke.mjs --play scripts/play/build-house-short.txt --out test-results/build-house-short
+title off
+tap backspace
+guard
+weather clear
+hour 12.5
+wait 2
+place 50 228 0
+wait 2
+plot-built
+until built 30
+wait 2
+# ---- the finished house by day, from the front and from the side
+hour 12.5
+wait 2
+place 36 246 0
+turn 180 0.1
+wait 2
+shot 07-finished-front-by-day
+place 18.5 214 45
+wait 1
+wait 2
+shot 08-finished-side-by-day
+
+# ---- the same by night, with the lights on
+place 36 246 0
+wait 1
+turn 180 0.1
+hour 21.5
+wait 2
+shot 09-finished-front-by-night
+place 18.5 214 45
+wait 1
+wait 2
+shot 10-finished-side-by-night
+
+# ---- in at the front door, by day: the hall, then the rooms of the ground floor and of the floor above
+hour 12.5
+wait 2
+plot hall
+wait 1
+shot 11-the-hall
+plot left room 0
+wait 1
+hold a 1
+wait 1
+shot 12-the-left-room-ground
+plot right room 0
+wait 1
+hold a 1
+wait 1
+shot 13-the-right-room-ground
+plot back room 0
+wait 1
+shot 14-the-back-room-ground
+# Upstairs: walk to the foot of the first flight and climb it. The picture shows whether the player is on the first storey.
+plot stairs foot 0
+wait 1
+turn 180 0.3 -0.25
+wait 1
+shot 15a-the-stairs-from-the-foot
+hold w 7
+wait 1
+turn 0 0.3 0.25
+wait 1
+shot 15b-the-stairs-from-the-landing
+plot right room 1
+wait 1
+hold a 1
+wait 1
+shot 16-the-right-room-upstairs
+plot back room 1
+wait 1
+shot 17-the-back-room-upstairs

@@ -74,8 +74,9 @@ pub const GRASS_C: u32 = 0x5f9e45;
 pub const PATH_C: u32 = 0xc9bfa6;
 pub const DRIVE_C: u32 = 0x6b6e73;
 /// The lawn is a flat slab a few centimetres up; the path and the drive lie a little over it, so that they show.
-pub const LAWN_HIGH: f32 = 0.05;
-pub const TRACK_HIGH: f32 = 0.07;
+/// The paving of the plot tops out near 0.07 m; the lawn, path and drive lie clearly above it, at the same height, and never overlap.
+pub const LAWN_HIGH: f32 = 0.14;
+pub const TRACK_HIGH: f32 = 0.14;
 /// Half the width of the path to the front door; the door is 1.1 m wide.
 pub const PATH_HALF: f32 = 0.8;
 
@@ -147,8 +148,12 @@ pub fn garden(plot: &Plot, shell: crate::shells::Shell, garages: u8) -> Vec<Part
     let (_, d) = shell.size();
     let vb = vf + d;
     let blocked = blocked(plot, shell, garages);
-    let mut out = lawn(plot, &blocked);
     let bays = bays(plot, garages);
+    // The lawn keeps out of the house, the garages, the path and the drives, so that no two of the slabs overlap.
+    let mut keep = blocked.clone();
+    keep.push(([-PATH_HALF, -hd], [PATH_HALF, vf]));
+    keep.extend(bays.iter().map(|(u0, u1, v0)| ([*u0, -hd], [*u1, *v0])));
+    let mut out = lawn(plot, &keep);
     // The drive covers each bay's full width and ends at its door, so that it leads to the door and not past it.
     for (u0, u1, v0) in &bays {
         out.push(Part { role: Role::Slab, min: [*u0, -0.02, -hd], max: [*u1, TRACK_HIGH, *v0], colour: DRIVE_C });
@@ -345,6 +350,23 @@ mod garden_tests {
                             assert!(!cross(hedge, *track), "{} {shell:?} {garages}: a hedge crosses the drive or the path", plot.id);
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// Two slabs that share some ground at the same height would flicker: the lawn, path and drive never overlap.
+    #[test]
+    fn no_two_slabs_of_the_garden_overlap() {
+        let p = crate::plots::PLOTS.iter().find(|p| p.id == "cellar-street").unwrap();
+        for garages in 0..=2u8 {
+            let parts = super::garden(p, crate::shells::Shell::S, garages);
+            let slabs: Vec<&Part> = parts.iter().filter(|x| x.role == crate::shape::Role::Slab).collect();
+            for (i, a) in slabs.iter().enumerate() {
+                for b in &slabs[i + 1..] {
+                    let ox = a.max[0].min(b.max[0]) - a.min[0].max(b.min[0]);
+                    let oz = a.max[2].min(b.max[2]) - a.min[2].max(b.min[2]);
+                    assert!(!(ox > 0.01 && oz > 0.01), "slabs overlap with {garages} garages: {:?} {:?}", a.min, b.min);
                 }
             }
         }

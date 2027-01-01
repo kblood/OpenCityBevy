@@ -133,6 +133,21 @@ impl Save {
         }
     }
 
+    /// Play only: a job from the plot's build to `to`, worked to its end in one step, so the build stands the way a finished job leaves it.
+    pub fn finish_at_once(&mut self, plot: &Plot, to: Build) -> Result<(), JobError> {
+        self.start(plot, to)?;
+        let total = self.plan_of(plot).map_or(0, |p| p.minutes);
+        self.work(plot, total);
+        Ok(())
+    }
+
+    /// Work-minutes still to do on the plot's job, if one is under way.
+    pub fn remaining(&self, plot: &Plot) -> Option<u32> {
+        let job = self.plots.get(plot.id)?.job.as_ref()?;
+        let work = self.plan_of(plot)?;
+        Some(work.minutes.saturating_sub(job.minute))
+    }
+
     /// What one sees on the plot now, if work is under way.
     pub fn scene(&self, plot: &Plot) -> Option<Scene> {
         let minute = self.plots.get(plot.id)?.job.as_ref()?.minute;
@@ -242,5 +257,47 @@ mod tests {
         save.work(&p, down.minutes);
         assert_eq!(save.build(&p), Build::default());
         assert!(save.owned(&p));
+    }
+
+    #[test]
+    fn a_job_with_little_left_at_closing_stays_on_and_finishes_the_same_day() {
+        let p = plot("cellar-street");
+        let mut save = Save::default();
+        assert!(save.buy(&p));
+        save.start(&p, shed()).unwrap();
+        let total = save.plan_of(&p).unwrap().minutes;
+        save.work(&p, total - 52);
+        assert_eq!(save.remaining(&p), Some(52));
+        assert!(crate::plugin::on_site(18.0, save.remaining(&p)), "52 minutes left at six: the crew stays and finishes");
+        save.work(&p, 52);
+        assert_eq!(save.remaining(&p), None, "the job is done");
+        assert_eq!(save.build(&p), shed(), "the whole house stands, garden included");
+    }
+
+    #[test]
+    fn a_job_with_more_than_an_hour_left_at_closing_goes_home_and_comes_back_in_the_morning() {
+        let p = plot("cellar-street");
+        let mut save = Save::default();
+        assert!(save.buy(&p));
+        save.start(&p, shed()).unwrap();
+        let total = save.plan_of(&p).unwrap().minutes;
+        save.work(&p, total - 120);
+        assert_eq!(save.remaining(&p), Some(120));
+        assert!(!crate::plugin::on_site(18.0, save.remaining(&p)), "120 minutes left at six: the crew goes home");
+        assert!(crate::plugin::on_site(7.0, save.remaining(&p)), "and is back in the morning");
+        assert!(!crate::plugin::on_site(19.5, Some(10)), "nobody works after seven in the evening");
+    }
+
+    #[test]
+    fn a_job_worked_in_one_go_stands_as_the_whole_house_with_its_garden() {
+        let p = plot("cellar-street");
+        let mut save = Save::default();
+        assert!(save.buy(&p));
+        save.start(&p, shed()).unwrap();
+        let total = save.plan_of(&p).unwrap().minutes;
+        save.work(&p, total);
+        assert_eq!(save.build(&p), shed());
+        let shape = crate::shape::shape(&p, &save.build(&p));
+        assert!(shape.pieces.iter().any(|x| x.tag == crate::shape::Tag::Garden), "the garden is part of the house");
     }
 }

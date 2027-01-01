@@ -45,6 +45,15 @@ const DAY_END: f32 = 18.0;
 const JUMP_HOURS: f64 = 0.5;
 /// A working hour skipped by a jump counts as an hour's work, at the same pace as the clock running on.
 const MINUTES_PER_HOUR: f64 = 60.0;
+/// A job with this many work-minutes or fewer left at 18:00 keeps its crew on until it is done, and no later than `STAY_UNTIL`.
+const STAY_MINUTES: u32 = 60;
+const STAY_UNTIL: f32 = 19.0;
+
+/// Whether a plot's crew is on the plot at this hour: the working day, or a job with little left that is finished after closing.
+pub fn on_site(hour: f32, remaining: Option<u32>) -> bool {
+    let Some(left) = remaining else { return false };
+    (DAY_START..DAY_END).contains(&hour) || ((DAY_END..STAY_UNTIL).contains(&hour) && left <= STAY_MINUTES)
+}
 
 /// The hours of the working day that fall between two game times, both in hours since day 0.
 pub fn working_between(from: f64, to: f64) -> f64 {
@@ -346,7 +355,9 @@ fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
         }
     }
     yard.seen = Some(now);
-    if (DAY_START..DAY_END).contains(&clock.hour) && clock.dt > 0.0 {
+    let hour = clock.hour;
+    let staying = PLOTS.iter().any(|p| on_site(hour, yard.save.remaining(p)));
+    if staying && clock.dt > 0.0 {
         yard.carry += clock.dt * WORK_PER_SECOND;
     }
     let whole = yard.carry.floor();
@@ -355,8 +366,11 @@ fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
     }
     yard.carry -= whole;
     let minutes = whole as u32;
+    // Each plot's crew works only while it is on site; the rest of the minutes are not spent on a plot whose crew has gone home.
     for plot in PLOTS.iter() {
-        yard.save.work(plot, minutes);
+        if on_site(hour, yard.save.remaining(plot)) {
+            yard.save.work(plot, minutes);
+        }
     }
 }
 
@@ -736,13 +750,12 @@ fn crew(
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
     let log = now >= *log_at;
-    let working = (DAY_START..DAY_END).contains(&clock.hour);
     let town = town.as_deref();
     let view = view.as_deref();
     // How many people the plots want, and which plots have a van on them.
     let mut wanted: BTreeMap<usize, usize> = BTreeMap::new();
     for (i, plot) in PLOTS.iter().enumerate() {
-        if let Some(scene) = yard.save.scene(plot).filter(|_| working) {
+        if let Some(scene) = yard.save.scene(plot).filter(|_| on_site(clock.hour, yard.save.remaining(plot))) {
             wanted.insert(i, scene.workers.len());
         }
     }

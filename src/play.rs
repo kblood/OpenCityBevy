@@ -1756,7 +1756,7 @@ struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
     loader: Option<Res<'w, Loader>>,
     doors: Option<Res<'w, crate::join::doors::Doors>>,
-    built: Option<Res<'w, oc_build::plugin::Yard>>,
+    built: Option<ResMut<'w, oc_build::plugin::Yard>>,
     sitting: Option<Res<'w, crate::join::sitting::Sitting>>,
     partner: Option<Res<'w, crate::join::partner::Partner>>,
     shaders: Option<Res<'w, crate::warm::Shaders>>,
@@ -1859,6 +1859,12 @@ struct Send<'w> {
     new_game: MessageWriter<'w, NewGame>,
     party: MessageWriter<'w, oc_hud::party::PartyOrder>,
     plug: pad::Plug<'w>,
+}
+
+/// Whether the house on Cellar Street is committed: the plot has no job left and its build has a shell.
+fn cellar_built(yard: &oc_build::plugin::Yard) -> bool {
+    let Some(p) = oc_build::plots::PLOTS.iter().find(|p| p.id == "cellar-street") else { return false };
+    yard.save.remaining(p).is_none() && yard.save.build(p).shell.is_some()
 }
 
 /// Where `plot NAME` puts the player: the named place of the plot that is being built, on the floor of its storey, facing the farthest
@@ -2387,6 +2393,33 @@ fn act(
             let at = Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0));
             send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
             done = Some(true);
+        }
+        "plot-built" => {
+            // Play only: the finished house on the plot, through the same commit as a job that is worked to its end.
+            let house = oc_build::shells::Build {
+                shell: Some(oc_build::shells::Shell::S),
+                floors: 2,
+                garages: 1,
+                roof: Some(oc_build::shells::Roof::Pitched),
+                fitting: Some(oc_build::shells::Use::Home),
+                ..Default::default()
+            };
+            let plot = oc_build::plots::PLOTS.iter().find(|p| p.id == "cellar-street");
+            done = Some(match (look.built.as_deref_mut(), plot) {
+                (Some(yard), Some(p)) => {
+                    if !yard.save.owned(p) {
+                        yard.save.buy(p);
+                    }
+                    match yard.save.finish_at_once(p, house) {
+                        Ok(()) => true,
+                        Err(e) => {
+                            println!("play: plot-built refused: {e:?}");
+                            false
+                        }
+                    }
+                }
+                _ => false,
+            });
         }
         "plot" => {
             // `plot NAME` puts the player in the named place of the plot being built, and looks at the farthest wall of its room.
@@ -3398,6 +3431,8 @@ fn act(
                     let here = look.crew.iter().filter(|(h, _, _)| Some(h.plot) == plot).count();
                     if what == "crew" { here >= usize::from(n) } else { here == 0 }
                 }
+                // The house on the plot stands, and no job is left on it: the build is committed, not only the crew gone.
+                "built" => look.built.as_deref().is_some_and(cellar_built),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.
