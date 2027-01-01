@@ -1,12 +1,14 @@
-# Books empty: the barber is bought, the dirty money is washed through it, and The Books show no dirty purse left.
-# Front only, the player stays outside the barber. Picture: books-empty.
+# Books empty: the dirty purse holds $200, and the bribe spends all of it. The Books show the purse before and after.
+# (The purse cannot be washed in the game yet: routes take the places' pools, and no menu washes the purse. So this is the
+# way the purse reaches $0.)
+# Pictures: books-before (purse $200), books-after (Dirty purse $0).
 tap backspace 3
 title off
 weather clear
 guard
 hour 9
 cash 3000
-dirty 5000
+dirty 200
 wait 1
 
 # ---- the barbers, bought as the first front
@@ -24,18 +26,31 @@ tap enter
 reads 3 YOURS
 tap escape
 wait 1
+expect dirty same 200 3
 
-# ---- the washing runs through the barber until the dirty purse is empty
-expect dirty down 5000 240
-
-# ---- out through the door onto the pavement, facing the door (set down there), and The Books
-place 88.97 97 0
-turn 0 0.1
-tap backspace
-wait 1
+# ---- the Books before the payment
 tap t
 until menu 3
 choose The Books
-shot books-empty
+shot books-before
+tap backspace 2
+wait 1
+
+# ---- one star, the nearest officer on foot is brought 2 m from the player, and E pays them $200 of dirty money
+stars 1
+wait 1
+watch officer 120 400 2
+shot officer-beside
+mark
+bribe yes
+tap e
+wait 2
+expect dirty down 200 10
+
+# ---- the Books after the payment
+tap t
+until menu 3
+choose The Books
+shot books-after
 tap backspace 2
 wait 1

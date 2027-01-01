@@ -117,6 +117,9 @@ wait 8
 shot door-12
 # The way back: the officers come out with the bags and get in; the cars leave once all are in. One picture every second.
 hour 15
+# Carry-out is the hour 15 stage; the cars leave at the next hour's stage (Leave), one game hour later.
+wait 6
+hour 16
 wait 1
 shot leave-01
 wait 1

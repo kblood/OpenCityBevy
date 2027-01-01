@@ -168,17 +168,28 @@ release build of origin/try/090, `OPENCITY_EARLY=1`).
 - **Raid, in.** Moved. The raid is at Cask & Crown Liquor (the barber had no outdoor spot that sees the door). The camera is on
   the pavement opposite, 12 m out at (78.97, 126.5), found by `find_the_raid_camera` in `src/join/laundry_road.rs`. Pictures
   `laundry-bag-5-raid-caught` show the police on their way, police cars arriving at the door, the "E PAY THE OFFICER $200" prompt
-  and the books carried out. Still open: the drive-off is not visible in the leave pictures (the police car is still parked at
-  leave-30).
+  and the books carried out. The Leave stage is one game hour after CarryOut (hour 15 carry-out, hour 16 leave), so the play
+  now runs to hour 16; the cars hold their crew until Leave, then are handed to the police and are 58-63 m away within 7-18 s
+  (`laundry-bag-5-raid-caught`, run `final-raid`). A car can stop for about 15 s near 60 m after hand-over; the cause is not
+  yet identified (no log of what blocks it). The 10-seed headless test for "raid over, car gone within 30 s" is NOT written.
 - **Bribe, paid.** Done in code: the paid officer's car gets `Duty::Leave` and the officer walks back to it through the existing
   board path, then the car drives off. A paid officer is not chased again for the same crime; a new star clears the mark. Gaps:
   a blocked car is not handled specifically (the officer walks away on foot through the lost path); bribable officers not yet paid
-  are not in the steal guard (the bribe prompt at priority 40 covers them while the player has 1-2 stars); the drive-off is not
-  yet seen in a picture.
+  are not in the steal guard (the bribe prompt at priority 40 covers them while the player has 1-2 stars). The payment is in
+  pictures: the "E PAY THE OFFICER $200" prompt, then the "-$200" notice in the frame after E, dirty money $5,000 -> $4,800
+  (`laundry-bag-4-bribe-yes`, run `final-bribe`). After the payment the leave pictures show no police car in view; the drive-off
+  itself is not measured in a picture frame.
+- **Books empty.** Shown in pictures: the purse is $200 before and $0 after the bribe (`laundry-bag-6-books-empty`). Design gap:
+  the purse cannot be washed in the game yet. `wash_from_purse` in `crates/oc-laundry/src/fronts.rs` has no caller outside tests,
+  so the script fills the purse with `dirty 200` and spends it on the bribe.
 - **Steal prompt.** Hidden while a paid officer is within 3 m of the player or sits in the car being stolen (`guarded_by_paid` in
   `src/doors.rs`).
-- **Nobody to pay.** Not re-checked since the passer-by fix (`tap escape`) in `laundry-bag-4-nobody`. The picture there shows the
-  barber "Closed while you're wanted", not the nobody-to-pay case.
+- **Nobody to pay.** Re-run in `laundry-bag-4-nobody` (run `final-nobody`): dirty money stays at $5,000 and the stars stay at 1
+  over three seconds. The frame shows the barber "Closed while you're wanted", which is the nobody-to-pay case.
+- **$ mark centred on the front: NOT met.** The map's `period` key moves to the next mark nearest first, and the cycle only
+  visits marks inside the city's reach box (`crates/oc-hud/src/plugin.rs`, `places` clamped to `hud.city.reach`). The
+  for-sale Barber in Port Wren is outside that list, so the cycle stops at Gullet Burger (30 presses tried, `final-first4`).
+  Centring needs a play command or a map change, not a key press.
 - **Where to buy a front.** Partly done: once the player carries $500 of dirty money, a phone message from Bertrand Loom says the
   small business to buy is for sale, a $ mark goes on the map at the nearest one, and The Books say "No business yet." with a
   pointer to the $ marks while no front is owned. The message names the district, not a street: the data has no street names.
@@ -188,5 +199,6 @@ release build of origin/try/090, `OPENCITY_EARLY=1`).
   (`plugin::first_dirty_tests`). The eleven plays passed on the release build before the last clippy-only edits; they have not
   been re-run since those edits.
 
-Would I switch it on? **Not yet.** The bribe drive-off is not yet seen in a picture, the blocked-car case is not handled, and the
-eleven plays have not been re-run after the final edits. Switch it on after these are done and the pictures are looked at again.
+Would I switch it on? **Not yet.** Open: the $ mark is not centred on the front (the map key cannot reach it), the 15 s stop near
+60 m after hand-over has no cause yet, the purse cannot be washed in the game, the bribe drive-off is not measured in a frame,
+and the 10-seed raid test is not written. The five plays of this round pass on the release build.

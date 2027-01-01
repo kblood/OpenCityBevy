@@ -1,5 +1,6 @@
 # The first message: $600 of dirty money and no business yet. Bertrand Loom texts that the small business is for sale, and a $ mark goes on the map.
-# Pictures: first-map (the $ mark on the map), then first-message (the text in the phone's Messages).
+# Pictures: first-map-NN (the map after each period press; the top bar names the centred mark), then first-message (the text in the phone's Messages).
+# Open: period never reaches the for-sale Barber in Port Wren (the cycle is limited to the city reach, see docs/LAUNDRY.md), so the $ is not centred in these pictures.
 tap backspace 3
 title off
 weather clear
@@ -10,7 +11,44 @@ dirty 600
 wait 3
 tap m
 wait 1
-shot first-map
+shot first-map-open
+# period: the map goes to the next mark, nearest first
+tap period
+wait 1
+shot first-map-01
+tap period
+wait 1
+shot first-map-02
+tap period
+wait 1
+shot first-map-03
+tap period
+wait 1
+shot first-map-04
+tap period
+wait 1
+shot first-map-05
+tap period
+wait 1
+shot first-map-06
+tap period
+wait 1
+shot first-map-07
+tap period
+wait 1
+shot first-map-08
+tap period
+wait 1
+shot first-map-09
+tap period
+wait 1
+shot first-map-10
+tap period
+wait 1
+shot first-map-11
+tap period
+wait 1
+shot first-map-12
 tap m
 wait 1
 tap t
