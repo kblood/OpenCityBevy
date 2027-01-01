@@ -70,6 +70,11 @@ impl Track {
         gaps[n / 2].min(0.25)
     }
 
+    /// How fast it was when last heard of.
+    pub fn last_velocity(&self) -> Vec3 {
+        self.places.back().map_or(Vec3::ZERO, |p| p.velocity)
+    }
+
     /// Where it was at `when` of the keeper's clock.
     pub fn at(&self, when: f64) -> Option<Pose> {
         let (first, last) = (self.places.front()?, self.places.back()?);

@@ -507,6 +507,20 @@ fn a_guest_who_leaves_hands_over_the_empty_cars_that_are_seen() {
 }
 
 #[test]
+fn a_car_on_the_move_is_handed_over_with_its_speed() {
+    let (mut net, parked, id, theirs) = two_and_a_car();
+    let speed = Vec3::new(0.0, 0.0, 9.0);
+    net.app(0).world_mut().get_mut::<Body>(parked).unwrap().velocity = speed;
+    net.run(2);
+    // As the puppet of one whose keeper sends nothing more.
+    net.app(1).world_mut().get_mut::<Body>(theirs).unwrap().velocity = Vec3::ZERO;
+    net.say(1, 0, Word::Want { what: id });
+    net.run(4);
+    assert_eq!(of::<Owner>(net.app(1), theirs).0, "core");
+    assert_eq!(of::<Body>(net.app(1), theirs).velocity, speed);
+}
+
+#[test]
 fn yours_waits_for_a_puppet_that_is_still_to_come() {
     let mut app = game(1);
     let id = NetId { maker: 0, count: 5 };

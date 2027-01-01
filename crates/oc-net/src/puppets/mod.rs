@@ -185,6 +185,11 @@ fn follow(mirror: Entity, keeper: u8, place: Place) -> Follow {
     Follow { mirror, keeper, track, play: Play::default(), shift: Shift::default(), drawn: None, fresh: true, gone: None }
 }
 
+/// A car that was taken over keeps the speed its keeper last told of; the puppet has stood still since.
+fn drive_on(commands: &mut Commands, car: Entity, velocity: Vec3) {
+    commands.entity(car).entry::<Body>().and_modify(move |mut body| body.velocity = velocity);
+}
+
 /// The puppets whose mirrors stay gone go too. What this machine has taken over stays, and so does a car with the own player in it.
 fn retire(
     mut commands: Commands,
@@ -213,6 +218,9 @@ fn retire(
             if net {
                 let street = person.is_some_and(|p| matches!(p.role, Role::Civilian | Role::Criminal));
                 commands.entity(entity).try_insert(Motion::Free);
+                if vehicle.is_some() {
+                    drive_on(&mut commands, entity, follow.track.last_velocity());
+                }
                 release.write(Release { entity, to: if street { "people" } else { "core" } });
             }
             if !taken {
@@ -238,6 +246,9 @@ fn retire(
                 commands.entity(entity).try_insert(Owner("core"));
                 if seated.is_none() {
                     commands.entity(entity).try_insert(Motion::Free);
+                }
+                if person.is_none() {
+                    drive_on(&mut commands, entity, follow.track.last_velocity());
                 }
                 release.write(Release { entity, to: heir(person.map(|p| p.role), seated.map(|s| s.seat), driven) });
                 if !playing {

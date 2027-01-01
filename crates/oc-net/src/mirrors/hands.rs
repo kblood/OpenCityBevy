@@ -64,6 +64,17 @@ fn heal_to(world: &mut World, entity: Entity, value: Option<&Value>) {
     }
 }
 
+fn moving(world: &World, entity: Entity) -> Option<Value> {
+    let body = world.get::<Body>(entity).filter(|_| world.get::<Vehicle>(entity).is_some())?;
+    (body.velocity != Vec3::ZERO).then(|| body.velocity.to_array().to_vec().into())
+}
+fn move_on(world: &mut World, entity: Entity, value: Option<&Value>) {
+    let speed = value.and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok());
+    if let (Some(speed), Some(mut body)) = (speed, world.get_mut::<Body>(entity)) {
+        body.velocity = Vec3::from_array(speed);
+    }
+}
+
 impl Default for Baggage {
     /// What `oc_contract` knows of a car.
     fn default() -> Baggage {
@@ -73,6 +84,8 @@ impl Default for Baggage {
         all.add("spared", there::<Spared>, put::<Spared>);
         // The hurt stay hurt: a puppet is made in full health.
         all.add("health", hurt, heal_to);
+        // A car on the move drives on. Its puppet has stopped by the time the word is here, as nothing more is sent of it.
+        all.add("speed", moving, move_on);
         all
     }
 }
