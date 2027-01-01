@@ -107,3 +107,64 @@ seasons, looked at before the report.
 - Leaves and grass: a shader tint per frame, with a measured cost on Low.
 - Beaches: crowd size changes people counts, which costs the same as the existing crowd setting.
 - Snow and lights: the existing snow system and lamps; the lights add lamp count only in winter.
+
+## Status, 1 January (audit against the order of work and the rules)
+
+Pictures: `seasons-sheet` (four seasons, three places, 13:00, clear weather, all twelve looked at; the sheet is at
+`temp/seasons-sheet.png`). Settings picture: `seasons-settings` (Reading and comfort page, seasons on).
+
+Order of work:
+
+| Step | Done and seen | Done, not seen | Missing (size) |
+|---|---|---|---|
+| 1 `season()`, lock, daylight | function, lock, stretched sun; tests | daylight values (not in the pictures) | a switch-on or lock change jumps the sun, leaves and swell at once; blend only at day boundaries (small to medium) |
+| 2 weather and sea | | odds tests; sea swell in systems and water plugin | (snow-in-summer bug fixed, below) |
+| 3 leaves, grass | autumn orange, winter bare and greyer grass in the street; acacias in the park stay green | spring tint is subtle, spring and summer look alike | flowers in spring (not started, small) |
+| 4 beaches and clothes | spring and summer: umbrellas, towels, people; winter: nobody in swimwear | summer clothes | autumn beach came out empty in this run (share 0.25, so it is within the odds, but worth a second look) |
+| 5 Christmas | strings and trees, reported earlier | | garlands dropped |
+| 6 young animals, hunting season | | | missing (large): hunting still uses its own law (`crates/oc-hunting/src/hunt.rs`), not the calendar; no young-animal code |
+
+The nine rules:
+
+1. One function: done (`oc-sky/src/season.rs`).
+2. Co-op: missing, see the list below.
+3. Gradual: partly (see step 1).
+4. No new textures or meshes per tree: done.
+5. Low not slower: done. Street, Low, `q.py --alone`, A/B/A/B: on medians 6.47 and 5.94 ms, off 5.97 and 6.36 ms; mean of medians
+   6.21 against 6.17 ms, difference within the run spread (about 0.5 ms), limit 0.3 ms.
+6. Old saves open as before: done. `Settings` is `serde(default)`, so `season` is 0 (Automatic) and `snow` is kept. Test:
+   `an_old_save_on_day_40_falls_into_summer_without_a_weather_jump_or_snow_change` (`crates/oc-sky/src/tests.rs`).
+7. Snow stays a setting: done, and snow is now winter-only with the seasons on (below).
+8. English text: done.
+9. Commercially safe assets: no new third-party assets.
+
+What the day-40 test shows: an old save on day 40 with the seasons off and the weather running (snow set to Rare) opens in summer.
+The running weather is not changed when the seasons come on, the Snow setting keeps its value (Rare), and the summer odds apply
+from the next pick. The test runs four seeds.
+
+Bug found by that test and fixed: with the seasons on, rain could turn to snow in summer (the freezing step `frozen` ran for every
+season, on luck and on snow that still lay on the ground). Now, with the seasons on, the freezing runs only in winter
+(`crates/oc-sky/src/weather.rs`, `tick`). With the seasons off nothing changes.
+
+New game: it starts on day 0, which is spring day 1 (`src/join/saves.rs`, `season_of_day(0) = Spring`).
+
+Settings page: Season and Snow now sit together on Reading and comfort (`crates/oc-hud/src/pages.rs`). Their help lines show
+only when the row is highlighted; the picture has Text size highlighted, so the Snow and Season help lines are not in it.
+
+### Co-op: what a guest gets from the host (read only, `oc-net` not changed)
+
+Carried (`crates/oc-net/src/protocol.rs`, `SharedState`, sent once a second and at once on a change; the guest takes it in
+`crates/oc-net/src/deeds/shared.rs`, `follow`, lines 125 to 152):
+- the clock: `clock` (`protocol.rs:243`), `day` (`:244`), `hour` (`:245`). The day gives the calendar season on the guest, so the
+  season follows the host's clock;
+- the weather numbers: `weather` (`:247`), nine values: rain, fog, cloud, wet, wind x and z, snow, cover, cold.
+
+Missing:
+- the host's season lock (`Settings.season`, `crates/oc-hud/src/settings.rs:126`): a guest on Automatic follows the calendar, but a
+  host who locked a season gets different sun, leaves and swell on the guest's screen. Needs one more field in `SharedState`
+  (as `docs/COOP.md` line 80 says);
+- the weather's kind and its seed (`Skies::new(seed)`, `crates/oc-sky/src/weather.rs`): the guest copies the numbers only and picks its
+  own next weather from its own lock and Snow setting. Snow setting is per player (`settings.rs`, `snow`);
+- the host's Snow setting, for the same reason.
+
+Not tested between two machines: this is from the code only. The full co-op suite runs on Lenovo.

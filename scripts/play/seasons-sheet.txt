@@ -1,0 +1,20 @@
+# The same three views at 13:00 in clear weather for the season sheet: a street with trees, the big lawn, the beach. Run once per
+# season, with the season locked on the first frame: OPENCITY_SEASON=Spring|Summer|Autumn|Winter.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Spring OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/seasons-sheet.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 13
+place 250 256 270
+wait 4
+shot 01-street
+place -270 -835 0
+turn 90 0
+wait 4
+shot 02-park
+place 622 -262 90
+wait 4
+shot 03-beach

@@ -1322,3 +1322,45 @@ fn a_winter_without_the_snow_setting_never_snows() {
         assert!(seen.len() > 1, "seed {seed} never changed: {seen:?}");
     }
 }
+
+/// An old save on day 40 (the seasons were off, the weather ran, snow was Rare) opened with the seasons on: day 40 is summer at once,
+/// the weather running at that moment does not jump, and the snow setting keeps its value.
+#[test]
+fn an_old_save_on_day_40_falls_into_summer_without_a_weather_jump_or_snow_change() {
+    use crate::{
+        season::{self, Season as Calendar},
+        wants::Season,
+        weather::{Kind, Skies},
+    };
+    assert_eq!(season::season_of_day(40), Calendar::Summer);
+    assert_eq!(season::season_now(40, 0), Calendar::Summer, "automatic follows the calendar");
+    assert_eq!(season::window(true, 40, 13.0, 0), season::daylight(Some(Calendar::Summer)), "the sun of the season at once");
+    for seed in 1..=4u64 {
+        let mut skies = Skies::new(seed);
+        skies.set_season(Season::Rare);
+        // Some weather that is running, with the seasons still off.
+        let mut strikes = Vec::new();
+        for _ in 0..2_000 {
+            skies.advance(0.5, &mut strikes);
+        }
+        let (running, snow) = (skies.kind(), skies.snow_setting());
+        skies.set_odds(Some(season::season_now(40, 0)));
+        assert_eq!(skies.kind(), running, "seed {seed}: the weather does not jump when the seasons come on");
+        assert_eq!(skies.snow_setting(), snow, "seed {seed}: the snow setting keeps its value");
+        assert_eq!(snow, Season::Rare);
+        // The weather that was running finishes first (it is not cut short); only picks made after it ends follow the summer odds.
+        let mut steps = 0;
+        while skies.kind() == running && steps < 200_000 {
+            skies.advance(0.5, &mut strikes);
+            steps += 1;
+        }
+        assert!(steps < 200_000, "seed {seed}: the running weather never ended");
+        // From then on the summer odds apply: no snow in summer, whatever the setting.
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..20_000 {
+            skies.advance(0.5, &mut strikes);
+            seen.insert(skies.kind());
+        }
+        assert!(!seen.contains(&Kind::Snow), "seed {seed} snowed in summer: {seen:?}");
+    }
+}

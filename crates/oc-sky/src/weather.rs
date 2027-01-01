@@ -255,6 +255,11 @@ impl Skies {
         self.odds = odds;
     }
 
+    /// The snow setting the plan was given: Mild (off), Rare or Winter. The seasons do not change it.
+    pub fn snow_setting(&self) -> Season {
+        self.season
+    }
+
     pub fn resume(seed: u64, saved: Saved) -> Skies {
         let mut skies = Skies::new(seed);
         skies.kind = saved.kind;
@@ -373,7 +378,8 @@ impl Skies {
                     }
                 };
                 let seconds = self.plan.between(40.0, 80.0);
-                let kind = self.frozen(kind);
+                // With the seasons on, snow comes only in winter: no rain turns to snow in spring, summer or autumn.
+                let kind = if self.odds.is_some_and(|s| s != crate::season::Season::Winter) { kind } else { self.frozen(kind) };
                 self.turn(kind, seconds);
             }
         }
