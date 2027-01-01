@@ -1819,6 +1819,7 @@ struct Look<'w, 's> {
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
     desk: custody::Desk<'w, 's>,
+    phone: Option<ResMut<'w, oc_missions::plugin::Desk>>,
     showing: Res<'w, Showing>,
     /// The other players' figures, and every vehicle with whose it is.
     friends: Query<
@@ -4441,6 +4442,13 @@ fn act(
                 place = Some((flat(c.at + to), (-to.x).atan2(-to.z)));
             }
             done = Some(near.is_some());
+        }
+        "no" => {
+            // `no calls`: the phone does not ring for the rest of the play (a picture of a house is not a call).
+            if let Some(phone) = look.phone.as_deref_mut().filter(|_| word(1) == "calls") {
+                phone.quiet = true;
+            }
+            done = Some(true);
         }
         "guard" => {
             play.guard = word(1) != "off";

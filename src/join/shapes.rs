@@ -69,6 +69,9 @@ pub fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<Str
 }
 
 /// Lamps, bins, benches, hydrants and thin trees: each is an entity, so that a car can take it away.
+/// The colour of the city's lawns (`citymesh.rs`, `GRASS`), so that the lawn of a plot matches the verge and the park.
+const CITY_GRASS: u32 = 0x6f8a52;
+
 fn street(
     mut commands: Commands,
     town: Res<Town>,
@@ -214,8 +217,10 @@ fn build_paint(colour: u32, size: Vec3, at: Vec3) -> (Paint, Paint) {
         s::WOOD_C | s::DOOR_C | s::PANEL_C | s::POST_C => (plain(Layer::Boards), plain(Layer::Boards)),
         s::CEIL_C => (plain(Layer::Plates), plain(Layer::Plates)),
         s::MIXER_C => (plain(Layer::Plain), plain(Layer::Plain)),
-        // The garden is flat colour, not concrete: a lawn, a path and a drive are large slabs that would fall back to it.
-        oc_build::frame::GRASS_C | oc_build::frame::PATH_C | oc_build::frame::DRIVE_C => (plain(Layer::Plain), plain(Layer::Plain)),
+        // The lawn is the city's own grass, as the verge and the park are: the colour citymesh.rs paints its lawns with, on the grass layer.
+        oc_build::frame::GRASS_C => (Paint::new(CITY_GRASS, Layer::Grass), Paint::new(CITY_GRASS, Layer::Grass)),
+        // The garden is flat colour, not concrete: a path and a drive are large slabs that would fall back to it.
+        oc_build::frame::PATH_C | oc_build::frame::DRIVE_C => (plain(Layer::Plain), plain(Layer::Plain)),
         s::LAMP_C => {
             let p = plain(Layer::Plain).code(LAMP);
             (p, p)
