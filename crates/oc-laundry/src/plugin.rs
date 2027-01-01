@@ -110,7 +110,22 @@ impl Plugin for LaundryPlugin {
         app.add_systems(Update, (phone_row, the_books).chain().in_set(Phase::Think).run_if(town));
         app.add_systems(Update, saves.in_set(Phase::React).run_if(town));
         app.add_systems(Update, bribe_here.in_set(Phase::Think).run_if(town));
+        app.add_systems(Update, first_front_help.in_set(Phase::React).run_if(town));
     }
+}
+
+/// The first time the player runs a business, the phone says how the money is washed: nothing else in the game says it.
+/// `seen` is not saved, so a game loaded with a front already owned is not told again.
+fn first_front_help(holdings: Res<Holdings>, mut notice: MessageWriter<Notice>, mut seen: Local<Option<bool>>) {
+    let owned = !fronts_of(&holdings).is_empty();
+    if *seen == Some(false) && owned {
+        notice.write(Notice {
+            text: "Dirty money cannot be spent as it is. Wash it at a business you own: The Books on your phone.".into(),
+            big: false,
+            answer: false,
+        });
+    }
+    *seen = Some(owned);
 }
 
 /// A patrol officer close by, with reason to stop the player (one or two stars) and no gun held on anybody: E pays them on the spot,
@@ -464,7 +479,7 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
                 .filter(|p| !p.owned)
                 .map(|p| {
                     let note = if !l.is_cleared(&p.id) {
-                        "The group is still in there. Clear the hideout first.".to_string()
+                        "Someone is still in the hideout. Clear it first.".to_string()
                     } else if there != Some(p.id.as_str()) {
                         "Cleared. Go there to take it over.".to_string()
                     } else {

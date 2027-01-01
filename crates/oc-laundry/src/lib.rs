@@ -248,7 +248,7 @@ impl Refusal {
             Refusal::NoPlace(id) => format!("There is no place called {id}."),
             Refusal::NotOwned(name) => format!("{name} is not yours yet."),
             Refusal::AlreadyOwned => "You already run this place.".into(),
-            Refusal::NotCleared => "The group is still in there. Clear the hideout first.".into(),
+            Refusal::NotCleared => "Someone is still in the hideout. Clear it first.".into(),
             Refusal::NoKeyMoney { need, have } => {
                 format!("The key money is {}, all in dirty cash. You have {}.", dollars(*need), dollars(*have))
             }

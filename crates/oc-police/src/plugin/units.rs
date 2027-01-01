@@ -145,6 +145,19 @@ pub fn dispatch(
             }
             (unit.duty, unit.since, unit.out) = (Duty::Lost, now, true);
         }
+        // No stars: a leaving car goes back on patrol before it is looked at for removal, so that a patrol is never taken back as a leaver.
+        if unit.duty == Duty::Leave && stars == 0 && p.busted.is_none() {
+            unit.out = false;
+            if patrols < PATROLS {
+                unit.duty = Duty::Patrol;
+                if unit.handed_at.is_some() {
+                    info!(
+                        "{now:.1} police car {} goes back on patrol at {:.0},{:.0} (no stars, {patrols} patrols)",
+                        unit.number, at.x, at.y
+                    );
+                }
+            }
+        }
         // Out of the way as soon as nobody looks.
         let far = match unit.duty {
             Duty::Patrol => 260.0,
@@ -210,18 +223,6 @@ pub fn dispatch(
                     unit.number, from.x, from.y, at.x, at.y
                 );
                 unit.handed_at = None;
-            }
-        }
-        if unit.duty == Duty::Leave && stars == 0 && p.busted.is_none() {
-            unit.out = false;
-            if patrols < PATROLS {
-                unit.duty = Duty::Patrol;
-                if unit.handed_at.is_some() {
-                    info!(
-                        "{now:.1} police car {} goes back on patrol at {:.0},{:.0} (no stars, {patrols} patrols)",
-                        unit.number, at.x, at.y
-                    );
-                }
             }
         }
         match unit.duty {
