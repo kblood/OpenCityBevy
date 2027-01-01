@@ -920,23 +920,46 @@ fn take_over(
     clock: Res<Clock>,
     mut takes: MessageReader<oc_contract::TakeOver>,
     mut police: ResMut<Police>,
-    mut cars: Query<(&Body, &mut Vehicle)>,
+    mut cars: Query<(&Body, &mut Vehicle, Has<Unit>)>,
     dead: Query<(), With<Dead>>,
+    mut get_out: MessageWriter<GetOut>,
 ) {
+    // Commands are applied later, so a car taken over twice in one frame is remembered here as well as by its `Unit`.
+    let mut taken: Vec<Entity> = vec![];
     for take in takes.read() {
-        let Ok((body, mut vehicle)) = cars.get_mut(take.car) else {
+        let Ok((body, mut vehicle, has_unit)) = cars.get_mut(take.car) else {
             info!("police do not take over a car that is gone");
             continue;
         };
         let at = flat(body.at);
-        // A dead driver is no driver: the car is refused, and stays as it is (a walk round to the wheel is not built yet).
-        let driver = vehicle.seats[0].is_some_and(|d| dead.get(d).is_err());
-        if let Some(why) = refused(vehicle.shape, vehicle.on_fire, driver) {
+        if has_unit || taken.contains(&take.car) {
+            info!("police have the car at {:.0},{:.0} already", at.x, at.y);
+            continue;
+        }
+        let driver_dead = vehicle.seats[0].is_some_and(|d| dead.get(d).is_ok());
+        let living: Vec<Entity> = take.crew.iter().copied().filter(|w| dead.get(*w).is_err()).collect();
+        if driver_dead && living.is_empty() {
+            info!("police do not take over the car at {:.0},{:.0}: both officers are dead", at.x, at.y);
+            continue;
+        }
+        // A dead driver: the living officers get out and are ordinary officers on foot; the car is an ordinary car the police left, and goes once nobody sees it.
+        if let Some(why) = refused(vehicle.shape, vehicle.on_fire, driver_dead || vehicle.seats[0].is_some()) {
             info!("police do not take over the car at {:.0},{:.0}: {why}", at.x, at.y);
             continue;
         }
+        taken.push(take.car);
         vehicle.keeper = Keeper::Police;
         police.units += 1;
+        if driver_dead {
+            let dead_crew: Vec<Entity> = take.crew.iter().copied().filter(|w| dead.get(*w).is_ok()).collect();
+            let unit = unit_for(police.units, Duty::Lost, dead_crew, at, clock.seconds, true);
+            commands.entity(take.car).try_insert((Owner(POLICE), unit));
+            for &who in &living {
+                get_out.write(GetOut { who, dive: false });
+            }
+            info!("police take over the car {} at {:.0},{:.0}: the driver is dead, {} officer(s) get out", police.units, at.x, at.y, living.len());
+            continue;
+        }
         let mut unit = unit_for(police.units, Duty::Leave, take.crew.clone(), at, clock.seconds, false);
         unit.handed_at = Some(at);
         commands.entity(take.car).try_insert((Owner(POLICE), unit));
@@ -997,6 +1020,79 @@ mod wish_tests {
         app.world_mut().resource_mut::<Messages<oc_contract::ArrestEnd>>().write(oc_contract::ArrestEnd { officer });
         app.update();
         assert!(app.world().get::<Cop>(officer).is_none(), "ended: no longer a cop, the raid steers him again");
+    }
+
+    /// A hand-over App: the car with two officers in it, the rest of the police resources, and the messages.
+    fn takeover_app() -> App {
+        let mut app = App::new();
+        app.init_resource::<Police>().init_resource::<oc_contract::Clock>().init_resource::<oc_contract::VehiclesMade>();
+        app.add_message::<oc_contract::TakeOver>().add_message::<GetOut>();
+        app.add_systems(Update, take_over);
+        app
+    }
+
+    /// A sound car with its two officers in the seats; `dead` says which of them are dead.
+    fn car_with_crew(app: &mut App, dead: [bool; 2]) -> (Entity, [Entity; 2]) {
+        let crew = [0, 1].map(|k| {
+            let mut who = app.world_mut().spawn_empty();
+            if dead[k] {
+                who.insert(oc_contract::Dead { since: 0.0, by: None });
+            }
+            who.id()
+        });
+        let car = app.world_mut().spawn((oc_contract::Body::default(), oc_contract::Vehicle { shape: 1.0, seats: [Some(crew[0]), Some(crew[1]), None, None], ..default() })).id();
+        (car, crew)
+    }
+
+    #[test]
+    fn a_car_with_two_living_officers_is_taken_over_as_a_leaving_unit_with_them_as_cops() {
+        let mut app = takeover_app();
+        let (car, crew) = car_with_crew(&mut app, [false, false]);
+        app.world_mut().resource_mut::<Messages<oc_contract::TakeOver>>().write(oc_contract::TakeOver { car, crew: crew.to_vec() });
+        app.update();
+        let unit = app.world().get::<Unit>(car).expect("the car has a unit");
+        assert_eq!(unit.duty, Duty::Leave, "it leaves, as a police car does");
+        assert!(unit.handed_at.is_some(), "it is measured from where it was handed over");
+        assert_eq!(unit.crew, crew.to_vec());
+        for (seat, who) in crew.iter().enumerate() {
+            let cop = app.world().get::<Cop>(*who).expect("each officer is a cop of the car");
+            assert_eq!((cop.unit, cop.seat), (car, seat as u8));
+        }
+        assert_eq!(app.world().resource::<Police>().units, 1);
+    }
+
+    #[test]
+    fn a_car_with_a_dead_driver_is_taken_over_as_a_lost_car_and_the_living_officer_gets_out() {
+        let mut app = takeover_app();
+        let (car, crew) = car_with_crew(&mut app, [true, false]);
+        app.world_mut().resource_mut::<Messages<oc_contract::TakeOver>>().write(oc_contract::TakeOver { car, crew: crew.to_vec() });
+        app.update();
+        let unit = app.world().get::<Unit>(car).expect("the car has a unit");
+        assert_eq!(unit.duty, Duty::Lost, "a car with nobody living to drive it is a left car: it goes when nobody sees it");
+        assert_eq!(unit.crew, vec![crew[0]], "only the dead driver is its crew, so the living officer is not counted in it");
+        assert!(app.world().get::<Cop>(crew[1]).is_none(), "the living officer is not a cop of this car: an ordinary officer on foot");
+        assert!(app.world().get::<Cop>(crew[0]).is_none());
+    }
+
+    #[test]
+    fn a_car_with_both_officers_dead_is_refused_and_stays_as_it_is() {
+        let mut app = takeover_app();
+        let (car, crew) = car_with_crew(&mut app, [true, true]);
+        app.world_mut().resource_mut::<Messages<oc_contract::TakeOver>>().write(oc_contract::TakeOver { car, crew: crew.to_vec() });
+        app.update();
+        assert!(app.world().get::<Unit>(car).is_none(), "refused: no unit");
+        assert_eq!(app.world().resource::<Police>().units, 0);
+    }
+
+    #[test]
+    fn a_car_handed_over_twice_in_one_frame_counts_once() {
+        let mut app = takeover_app();
+        let (car, crew) = car_with_crew(&mut app, [false, false]);
+        for _ in 0..2 {
+            app.world_mut().resource_mut::<Messages<oc_contract::TakeOver>>().write(oc_contract::TakeOver { car, crew: crew.to_vec() });
+        }
+        app.update();
+        assert_eq!(app.world().resource::<Police>().units, 1, "one police car, not two");
     }
 
     #[test]
