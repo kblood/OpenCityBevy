@@ -108,11 +108,17 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
     for n in news {
         match n {
             News::Hit(p, n, times) => {
+                bevy::log::info!(
+                    "dart hit: board point {p:?} (metres from the middle) = {n} x{times}; left {} you, {} they",
+                    m.game.left_of(Side::Me),
+                    m.game.left_of(Side::Rival)
+                );
                 out.play("step_wood", spot(p, floor), 0.7, if n > 0 { 1.7 } else { 1.1 });
                 s.word.say(match (n, times) {
                     (0, _) => "Beside it.".to_owned(),
                     (25, 2) => "Bull! Fifty.".to_owned(),
-                    (n, 1) => format!("{n}."),
+                    (1, 1) => "1 point.".to_owned(),
+                    (n, 1) => format!("{n} points."),
                     (n, 2) => format!("Double {n}: {}.", 2 * n),
                     (n, _) => format!("Triple {n}: {}.", 3 * n),
                 });
@@ -120,10 +126,10 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
                     out.tell("arcade_good", 0.4, 1.0);
                 }
             }
-            News::Bust(side, left, got) => {
-                // Said in points: whoever threw had this many left, and this dart would have taken more than that.
-                let who = if side == Side::Me { "you had" } else { "they had" };
-                s.word.say(format!("{got} is more than the {left} {who} left: this turn does not count."));
+            News::Bust(side, got, left, back) => {
+                // Said in points: this dart was worth more than what was left, so the score goes back to where the turn began.
+                let who = if side == Side::Me { "your" } else { "their" };
+                s.word.say(format!("{got} is over {who} {left}: back to {back}, no points."));
                 out.tell("menu-denied", 0.5, 1.0);
             }
             News::Next(side, brought) => {
@@ -181,13 +187,30 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
         show.turn += sway - s.sway;
         s.sway = sway;
         show.turn.x += if now.keys.steady { now.keys.step.x * 0.3 * dt } else { 0.0 };
-        // The dart goes where the crosshair is: from the eye the camera sits at, along the look the camera has.
+        // The dart goes where the crosshair is: from the eye the picture was drawn from (the camera's own place), along the way it
+        // looks. The nominal eye, where the throw stood before the camera moved about, is logged beside it to show the difference.
         if stands && now.keys.main_now && m.game.ready() {
-            match aimed(eye(floor), now.view.forward, floor) {
+            let (drawn, way) = (now.view.eye, now.view.forward);
+            let nominal = eye(floor);
+            let (at, was) = (aimed(drawn, way, floor), aimed(nominal, way, floor));
+            let turning = s.face.is_some();
+            bevy::log::info!(
+                "dart throw: picture eye {drawn:?} look {way:?}; nominal eye {nominal:?}; aim {at:?} (nominal {was:?}, {:.1} mm apart); \
+                 still turning {turning}; left {} you, {} they; darts this turn {}",
+                match (at, was) {
+                    (Some(a), Some(b)) => (a - b).length() * 1000.0,
+                    _ => -1.0,
+                },
+                m.game.left_of(Side::Me),
+                m.game.left_of(Side::Rival),
+                m.game.stuck.len()
+            );
+            match at {
+                _ if turning => s.word.say("Wait, turning to the board."),
                 Some(at) => {
                     m.game.own(at, &mut l.chance);
                     m.threw[0] = 0.0;
-                    out.play("stroke", eye(floor), 0.35, 1.6);
+                    out.play("stroke", drawn, 0.35, 1.6);
                 }
                 None => s.word.say("Turn to face the board first."),
             }
@@ -205,28 +228,24 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
     show.title = format!("Darts · Left: you {left_me} · they {left_they}");
     let (n, times) = wants(left_me.max(1));
     let what = match (n, times) {
-        (n, 1) => format!("{n}"),
-        (n, _) => format!("triple {n}, in the inner thin ring"),
+        (n, 1) => format!("single {n}"),
+        (n, _) => format!("triple {n}"),
     };
-    // The turn so far: what each dart gave, the points that count, and the darts left in this turn.
+    // The turn so far: what each dart gave, the points it brings, and the darts left, in words a player reads at once.
     let shots: Vec<String> = m.game.stuck.iter().map(|(p, _)| worth(*p)).collect();
-    let darts_left = 3usize.saturating_sub(m.game.stuck.len());
-    let turn = if shots.is_empty() {
-        "This turn: no darts yet, 3 left.".to_owned()
-    } else {
-        format!("This turn: {} = {} points. {darts_left} dart(s) left.", shots.join(", "), m.game.brought)
-    };
-    // The rules, once at the start, in a line or two.
-    let rules = if left_me == FROM && left_they == FROM {
-        "201 down to nothing, three darts a turn. Finish on exactly nothing: go under it and the turn does not count.\n"
-    } else {
-        ""
-    };
+    let left_darts = 3usize.saturating_sub(m.game.stuck.len());
+    let darts = if left_darts == 1 { "1 dart left".to_owned() } else { format!("{left_darts} darts left") };
+    let turn = if shots.is_empty() { darts.clone() } else { format!("Turn: {} = {}. {darts}.", shots.join(", "), m.game.brought) };
+    // The rules, once, at the start: one line.
+    let opening = left_me == FROM && left_they == FROM && m.game.stuck.is_empty();
     show.text = match () {
         _ if s.word.left > 0.6 => s.word.text.clone(),
-        _ if mine => format!("{rules}Aim: {what}. {turn} {{fire}}: throw. {{aim}}: hold your breath."),
-        _ => format!("They throw. Left: you {left_me}, they {left_they}."),
+        _ if !mine => format!("They throw. Left: you {left_me}, they {left_they}."),
+        _ if opening => format!("{FROM} to nothing, 3 darts a turn, exact finish. Aim: {what}."),
+        _ => format!("Aim: {what}. {turn}"),
     };
+    // The hint is one line about 36 letters wide: throw and hold, and leave once it is not yours to throw.
+    show.hint = if mine && s.result.is_none() { "{fire}: throw  {aim}: hold".into() } else { "{interact}: leave".into() };
     show.cross = mine && s.result.is_none();
     // The whole board, and closer while one aims.
     let (from, fov) = match mine {

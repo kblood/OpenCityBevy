@@ -675,19 +675,20 @@ fn darts_go_by_turns_until_somebody_has_nothing_left() {
     let floor = t.get::<Leisure>().floors.pool;
     for n in 0..60_000 {
         assert!(n < 59_999, "it never ends: {both:?}");
-        let (turn, ready, left, darts) = {
-            let Some(Session { game: Game::Darts(m), result, .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+        let (turn, ready, left, darts, turned) = {
+            let Some(Session { game: Game::Darts(m), result, face, .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
             if result.is_some() {
                 break;
             }
-            (m.game.turn, m.game.ready(), m.game.left, m.game.stuck.len())
+            (m.game.turn, m.game.ready(), m.game.left, m.game.stuck.len(), face.is_none())
         };
         assert!(left[0] <= FROM && left[1] <= FROM && darts <= 3);
         let throws = if turn == Side::Me { t.me } else { rival };
         let at = flat(t.app.world().get::<Body>(throws).unwrap().at) - POOL;
         if at.distance(OCHE) < 0.2 && ready {
             stood += 1;
-            if turn == Side::Me && stood > 2 {
+            // Only once the camera has turned to the board: a throw before that is refused.
+            if turn == Side::Me && stood > 2 && turned {
                 let (n, times) = if left[0] > 60 { (20, 1) } else { wants(left[0]) };
                 let p = field(n, times);
                 let mut view = t.get_mut::<View>();

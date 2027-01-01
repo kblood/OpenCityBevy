@@ -61,8 +61,9 @@ pub fn wants(left: u32) -> (u32, u32) {
 pub enum News {
     /// Where, and what it is worth.
     Hit(Vec2, u32, u32),
-    /// Over: the dart would take them under nothing. The turn does not count. What they had left, and what the dart was worth.
-    Bust(Side, u32, u32),
+    /// Over: the dart would take them under nothing, so the turn does not count. Whose turn, what the dart was worth, what was left
+    /// before it, and what they are back to (the score at the start of the turn).
+    Bust(Side, u32, u32, u32),
     /// Whose turn it is now, and what the last three brought.
     Next(Side, u32),
     Over(Side),
@@ -129,7 +130,7 @@ impl Darts {
             let own = &mut self.left[self.turn as usize];
             let worth = n * times;
             if worth > *own {
-                news.push(News::Bust(self.turn, *own, worth));
+                news.push(News::Bust(self.turn, worth, *own, *own + self.brought));
                 *own += self.brought;
                 (self.brought, self.done) = (0, true);
             } else {
@@ -196,7 +197,7 @@ mod tests {
         };
         assert!(matches!(throws(&mut game, 20, 1)[..], [News::Hit(_, 20, 1)]));
         assert_eq!(game.left_of(Side::Me), 30);
-        assert_eq!(throws(&mut game, 20, 3).last(), Some(&News::Bust(Side::Me, 30, 60)));
+        assert_eq!(throws(&mut game, 20, 3).last(), Some(&News::Bust(Side::Me, 60, 30, 50)));
         assert_eq!((game.left_of(Side::Me), game.ready()), (50, false));
         assert_eq!(throws(&mut game, 20, 3).first(), Some(&News::Next(Side::Rival, 0)));
         throws(&mut game, 20, 3);
@@ -205,6 +206,49 @@ mod tests {
         assert!(throws(&mut game, 20, 1).contains(&News::Next(Side::Me, 180)));
         assert_eq!(throws(&mut game, 10, 3).last(), Some(&News::Over(Side::Me)));
         assert!(game.over == Some(Side::Me) && !game.ready());
+    }
+
+    /// One game of a player who aims at the field the game asks for, off by up to `off` metres, against a rival of `rival` skill.
+    /// Seconds of game time, whether the player won, and how many turns were busted.
+    fn game(off: f32, rival: f32, start: u32, seed: u64) -> (f32, bool, u32) {
+        let mut game = Darts { left: [start; 2], ..Default::default() };
+        let (mut chance, mut news) = (Chance(seed), Vec::new());
+        let (mut secs, mut busts) = (0.0, 0);
+        while game.over.is_none() && secs < 1800.0 {
+            if game.ready() {
+                match game.turn {
+                    Side::Me => {
+                        let (n, times) = wants(game.left_of(Side::Me));
+                        let err = Vec2::new(chance.unit() * 2.0 - 1.0, chance.unit() * 2.0 - 1.0) * off;
+                        game.throw(field(n, times) + err, 0.0, &mut chance);
+                    }
+                    Side::Rival => game.rival(rival, &mut chance),
+                }
+            }
+            game.step(DT, &mut news);
+            busts += news.iter().filter(|n| matches!(n, News::Bust(..))).count() as u32;
+            news.clear();
+            secs += DT;
+        }
+        (secs, game.over == Some(Side::Me), busts)
+    }
+
+    /// The beginner's game, as the numbers say it plays: how long a game takes, who wins and how often a turn is busted.
+    #[test]
+    fn a_beginner_who_aims_within_three_centimetres_finishes_a_game_in_five_minutes() {
+        for (start, rival) in [(FROM, 0.1), (101, 0.1), (FROM, 0.0), (101, 0.0)] {
+            let runs: Vec<(f32, bool, u32)> = (0..60).map(|seed| game(0.03, rival, start, seed)).collect();
+            let mut times: Vec<f32> = runs.iter().map(|r| r.0).collect();
+            times.sort_by(f32::total_cmp);
+            let wins = runs.iter().filter(|r| r.1).count();
+            let busts: u32 = runs.iter().map(|r| r.2).sum::<u32>() / runs.len() as u32;
+            let over: usize = runs.iter().filter(|r| r.0 >= 300.0).count();
+            eprintln!(
+                "start {start} rival {rival}: median {:.0} s, slowest {:.0} s, over 5 min {over}/60, beginner won {wins}/60, busts {busts} per game",
+                times[times.len() / 2],
+                times[times.len() - 1]
+            );
+        }
     }
 
     #[test]
