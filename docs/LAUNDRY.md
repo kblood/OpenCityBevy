@@ -165,22 +165,20 @@ raids, warrants, bribes, planning refusals, return and guard, burning, search, c
 Still open. Nothing here is a rules bug: these are picture, wording and discovery faults seen on the eleven plays (`scripts/play/list.txt`,
 release build of origin/try/090, `OPENCITY_EARLY=1`).
 
-- **Raid, in.** The later `leave-*` frames of `laundry-bag-5-raid-caught` show no raid car in view: the camera does not keep the car
-  in frame. The `door-*` frames show a passer-by's phone dialog across the shot, so the raid at the door is not seen. Fix the camera
-  in the two scripts, not the rules.
-- **Bribe, paid.** After paying, the screen shows "F STEAL THE PATROL SALOON" and no line says the officer took the money. Add a short
-  notice on payment, or make sure the payment notice is shown on this frame.
-- **Nobody to pay.** `laundry-bag-4-nobody/02-nobody-to-pay.png` shows the barber's menu, not the state the name says. Check the
-  script's wait before the shot.
-- **Where to buy a front.** Nothing in the game says which businesses can be bought. A newcomer can read "Plan a route" and "Take a
-  place over" in The Books but not find the first front. Needs a decision: a sign, a phone line, or a shop hint.
-- **Clearing a hideout.** The refusal says "Someone is still in the hideout. Clear it first." but not how. The clearing itself is
-  oc-hideouts' job; the words need the same check.
+- **Raid, in.** Still open. The raid camera stands on the street at (70, 128), so the door is small at the edge of the frame and
+  the officers going in are not clearly seen. The obvious spot, the pavement opposite the door at (88.97, 150), is inside the
+  neighbouring building, not on the pavement, so it cannot be used. A spot that is outdoors and faces the door is still to be found.
+- **Bribe, paid.** Partly done: the officer says "I never saw you.", the notice shows "-$<price>", and the stars go. Still open: the
+  officer does not yet walk back to the car and drive off, and "F STEAL THE PATROL SALOON" can show while the officer is still
+  beside the player.
+- **Nobody to pay.** Not re-checked since the passer-by fix (`tap escape`) in `laundry-bag-4-nobody`.
+- **Where to buy a front.** Partly done: once the player carries $500 of dirty money, a phone message from Bertrand Loom says the
+  small business to buy is for sale, a $ mark goes on the map at the nearest one, and The Books say "No business yet." with a
+  pointer to the $ marks while no front is owned. The message names the district, not a street: the data has no street names.
+- **Clearing a hideout.** Done: the refusal now says "Somebody still holds it. Drive them out first: it is marked on the map."
 - **Removals after a hand-over.** The 260 m, 110 m and stars rules are pinned by three App tests in oc-police
-  (`plugin::tests::a_patrol_car_*`, `a_leaving_car_*`). The ordering changed: a leaving car with no stars goes back on patrol before
-  it is looked at for removal. The eleven plays have not been run again since that change, and the first-front phone message has no
-  test yet.
+  (`plugin::tests::a_patrol_car_*`, `a_leaving_car_*`). The first-front message is pinned by three tests in oc-laundry
+  (`plugin::first_dirty_tests`). The eleven plays have not been run again since these changes.
 
-Would I switch it on? **Not yet.** The rules pass their tests and all eleven plays pass their checks, but the raid cannot be seen
-from the player's place, a payment gives no feedback, and a newcomer cannot find the first front. Those are what a player would meet
-first. Switch it on after the first three are fixed and the raid pictures are looked at again.
+Would I switch it on? **Not yet.** The raid is not yet seen from a place the player can stand, the bribe does not yet send the
+officer away, and the eleven plays have not been re-run. Switch it on after these are done and the raid pictures are looked at again.
