@@ -1190,6 +1190,13 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     out
 }
 
+/// A mural colour as its texel. The shader doubles a texel (`base = in.colour * texel.rgb * 2.0`), so a texel holds half the
+/// colour's brightness, the same as [`ink`] for the paintings; a texel of the full byte would shine twice as bright.
+fn mural_texel(c: [u8; 3]) -> [u8; 4] {
+    let [r, g, b] = c.map(|v| (v as f32 / 2.0 + 0.5) as u8);
+    [r, g, b, 255]
+}
+
 /// The texture layer of a gang's mural, or of a wall painted over (`None`): they sit just before the car skins.
 pub fn gang_layer(holder: Option<usize>) -> u8 {
     let k = holder.unwrap_or(GANGS - 1);
@@ -1226,7 +1233,7 @@ pub fn skins(cars: &[Vec<u8>]) -> Image {
         add(first, false);
     }
     for holder in [Some(0), Some(1), Some(2), None] {
-        let first = oc_hideouts::turf::mural_pixels(holder, N).iter().flat_map(|[r, g, b]| [*r, *g, *b, 255]).collect();
+        let first = oc_hideouts::turf::mural_pixels(holder, N).iter().flat_map(|c| mural_texel(*c)).collect();
         add(first, false);
     }
     for skin in cars {
@@ -1630,6 +1637,25 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), PICTURES);
+    }
+
+    /// A mural and a painting shine as bright as their paint: the shader multiplies a texel by 2, so the texel holds half of it.
+    /// Decoded the way the shader does (`2 * texel`), each channel comes back within a step of the colour.
+    #[test]
+    fn a_mural_and_a_painting_shine_as_bright_as_their_paint() {
+        let paint = [200u8, 120, 40];
+        let mural = mural_texel(paint);
+        for (k, want) in paint.iter().enumerate() {
+            let decoded = 2.0 * mural[k] as f32 / 255.0 * 255.0;
+            assert!((decoded - *want as f32).abs() <= 2.0, "mural channel {k}: {decoded} against {want}");
+        }
+        assert_eq!(mural[3], 255, "a mural is opaque");
+        let hex = 0xc87828;
+        let painting = ink(hex, 1.0);
+        for (k, want) in [200.0f32, 120.0, 40.0].iter().enumerate() {
+            let decoded = 2.0 * painting[k] * 255.0;
+            assert!((decoded - want).abs() <= 1.0, "painting channel {k}: {decoded} against {want}");
+        }
     }
 
     /// The paintings come after the drawn layers and before the car skins, and each is a layer of its own in the texture array.
