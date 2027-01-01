@@ -8,6 +8,9 @@ use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
+pub mod bribe;
+pub use bribe::Asked;
+
 /// The order inside a frame, in the `Update` schedule. Core configures it as a chain; it stops all but `Input` and `Show`
 /// while the game is paused.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -238,6 +241,9 @@ pub struct Wanted {
     pub last_known: Option<Vec3>,
     /// 0 to 1 while they lose track; the stars go at 1.
     pub cooling: f32,
+    /// When an officer was paid off (a bribe taken). What was done before then is squared for a while: nobody raises a star for it
+    /// (see the police's `Level::square`). A crime after it counts at once.
+    pub squared_at: Option<f64>,
 }
 
 /// Written by the DualSense glue each frame: a DualSense is plugged in and takes the motors itself, so the other rumble stays quiet.
@@ -1698,6 +1704,8 @@ pub enum BagWhat {
     Ground,
     PickedUp,
     Lost,
+    /// The courier gave up before the front: the bag goes back to its place, undelivered, and nothing is washed.
+    Returned,
 }
 
 /// After a raid, the officers inside have found dirty money on the player: they are to arrest them. **Laundry writes it** (once per
@@ -1706,6 +1714,22 @@ pub enum BagWhat {
 pub struct ArrestWish {
     pub officer: Entity,
     pub who: Entity,
+}
+
+/// Laundry writes it when an officer it wished to arrest is to stop: oc-police takes his `Cop` away, so he is a person again and
+/// walks where the raid sends him. **Laundry writes it**; **oc-police answers**.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrestEnd {
+    pub officer: Entity,
+}
+
+/// Laundry hands a police car and its crew to the police once they are all seated: oc-police makes them police, and the car drives away
+/// as a police car leaving (`Duty::Leave`). Refused, with a log line, when the car is wrecked, on fire, or nobody is at its wheel.
+/// **Laundry writes it**; **oc-police answers**.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct TakeOver {
+    pub car: Entity,
+    pub crew: Vec<Entity>,
 }
 
 #[cfg(test)]

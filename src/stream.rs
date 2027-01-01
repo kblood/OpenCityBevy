@@ -152,7 +152,7 @@ impl Stream {
             self.tiles.resize_with(tile + 1, default);
         }
         let layer = &mut self.tiles[tile][chunk.detail as usize];
-        let e = commands.spawn((
+        let mut e = commands.spawn((
             Mesh3d(meshes.add(chunk.mesh)),
             MeshMaterial3d(stage.retro.clone()),
             chunk.bounds,
@@ -162,6 +162,9 @@ impl Stream {
             Patch { centre: chunk.centre, detail: chunk.detail, gone: false },
             Piece(chunk.triangles),
         ));
+        if let Some(winter) = chunk.winter {
+            e.insert(CrownPart(winter));
+        }
         layer.held.push(e.id());
         layer.centres.push(chunk.centre);
         layer.state = State::Held;
@@ -211,6 +214,10 @@ impl Stream {
 /// The triangles of a piece of the city.
 #[derive(Component)]
 pub struct Piece(usize);
+
+/// A crown of a tree: the leaves (`false`), or the bare crown of winter (`true`). See [`Chunk::winter`].
+#[derive(Component)]
+pub struct CrownPart(pub bool);
 
 /// Rebuilds the tiles that a plot's clearing, or the putting back of its filling, has changed. Meshes come and go as the camera moves, so the next [`stream`] builds them
 /// when they are seen; but a city that is all loaded at once has no such pass, so there they are built here, in this frame.

@@ -89,6 +89,12 @@ const LAIN: (f64, f64) = (30.0, 180.0);
 const BODIES: usize = 6;
 const NO_HELP: f32 = 110.0;
 
+/// Whether an officer with no car walks off on his own: not a dead one, not one busy with somebody, and not one the laundry raid owns
+/// (its wished officer has no car of his own, but is the raid's until the arrest is over).
+pub(crate) fn walks_off(dead: bool, carless: bool, works: bool, raid: bool, stars: u8, unseen_far: bool) -> bool {
+    !dead && carless && !works && !raid && (stars == 0 || unseen_far)
+}
+
 pub fn dispatch(
     mut commands: Commands,
     clock: Res<Clock>,
@@ -151,7 +157,12 @@ pub fn dispatch(
         let shuts = matches!(unit.duty, Duty::Lost | Duty::Leave) && unit.stand.seconds > junction::TOO_LONG;
         if unseen(at, if stuck || shuts { 60.0 } else { far }) && driver != Some(mark.who) {
             let why = if stuck { ", stuck" } else { "" };
-            info!("{now:.1} a police car is taken back at {at:.0}, {:.0} m from the player: {:?}{why}", at.distance(here), unit.duty);
+            info!(
+                "{now:.1} a police car {} is taken back at {at:.0}, {:.0} m from the player: {:?}{why}",
+                unit.number,
+                at.distance(here),
+                unit.duty
+            );
             // Whoever only drove away from them has not beaten them.
             if unit.duty == Duty::Respond && (stuck || working == unit.crew.len()) {
                 p.force.back();
@@ -182,10 +193,35 @@ pub fn dispatch(
             (unit.duty, unit.since, unit.search) = (Duty::Leave, now, None);
             unit.out = p.busted.is_some();
         }
+        if let Some(from) = unit.handed_at {
+            if !unit.handed_20 && now - unit.handed_since >= 20.0 {
+                unit.handed_20 = true;
+                info!(
+                    "{now:.1} police car {} has gone {:.0} m in its first 20 s, from {:.0},{:.0}",
+                    unit.number,
+                    at.distance(from),
+                    from.x,
+                    from.y
+                );
+            }
+            if at.distance(from) >= 60.0 {
+                info!(
+                    "{now:.1} police car {} has come 60 m from its hand-over at {:.0},{:.0}, now at {:.0},{:.0}",
+                    unit.number, from.x, from.y, at.x, at.y
+                );
+                unit.handed_at = None;
+            }
+        }
         if unit.duty == Duty::Leave && stars == 0 && p.busted.is_none() {
             unit.out = false;
             if patrols < PATROLS {
                 unit.duty = Duty::Patrol;
+                if unit.handed_at.is_some() {
+                    info!(
+                        "{now:.1} police car {} goes back on patrol at {:.0},{:.0} (no stars, {patrols} patrols)",
+                        unit.number, at.x, at.y
+                    );
+                }
             }
         }
         match unit.duty {
@@ -211,7 +247,7 @@ pub fn dispatch(
         let lies = cop.dead_since.is_some_and(|t| now - t > long);
         // Whoever has somebody in hand stays until that is over, also without a car.
         let works = p.engaged(who) || p.contact(who);
-        let left = !dead && carless && !works && (stars == 0 || unseen(at, FAR));
+        let left = walks_off(dead, carless, works, cop.raid, stars, unseen(at, FAR));
         if seated.is_none() && (lies || left) && unseen(at, 60.0) || gone.contains(&who) {
             spare = spare.saturating_sub(usize::from(dead));
             commands.entity(who).try_despawn();
@@ -1165,6 +1201,18 @@ mod tests {
         assert!(held.is_some_and(|s| (20..25).contains(&s)), "{held:?}");
         // Sent somewhere else it begins anew.
         assert!(!on.held(60.0, to + 80.0, 90.0));
+    }
+
+    #[test]
+    fn a_wished_officer_with_no_car_is_not_walked_off_by_the_clean_up_but_an_ordinary_one_is() {
+        // Laundry's wished officer: no car of his own, the player far away, nobody looking, no stars.
+        assert!(!walks_off(false, true, false, true, 0, true), "the raid owns him: he stays");
+        // An ordinary officer with no car, in the same place, goes as before.
+        assert!(walks_off(false, true, false, false, 0, true), "an ordinary carless officer goes");
+        // Dead, busy, or with a car: none of them is walked off here.
+        assert!(!walks_off(true, true, false, false, 0, true));
+        assert!(!walks_off(false, true, true, false, 0, true));
+        assert!(!walks_off(false, false, false, false, 0, true));
     }
 }
 

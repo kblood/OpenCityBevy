@@ -528,7 +528,7 @@ fn a_tired_officer_who_is_alone_takes_money_or_does_not() {
         let offer = format!("OFFER ${price}");
         let offers = |g: &mut Game| (0..40).any(|_| (g.run(0.051), g.offered().contains(&offer)).1);
         assert!(offers(&mut g));
-        let seed = (0..200).find(|s| deals::takes(Dice(*s).unit()) == takes).unwrap();
+        let seed = (0..200).find(|s| deals::takes(Dice(*s).unit(), 1) == takes).unwrap();
         g.police().dice = Dice(seed);
         g.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Reload];
         g.run(0.051);
@@ -551,7 +551,7 @@ fn nobody_pays_an_officer_without_having_read_the_price() {
         let price = deals::price(1);
         let offers = |g: &mut Game| (0..40).map(|_| (g.run(0.051), g.offered()).1).find(|text| text.contains("OFFER $"));
         let own = offers(&mut g).expect("tired at noon");
-        g.police().dice = Dice((0..200).find(|s| deals::takes(Dice(*s).unit())).unwrap());
+        g.police().dice = Dice((0..200).find(|s| deals::takes(Dice(*s).unit(), 1)).unwrap());
         let line = if shown { own } else { "E  TALK TO PELL".to_string() };
         let read = move |mut p: ResMut<Prompt>| p.was = Some([line.clone(), String::new()]);
         g.app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));

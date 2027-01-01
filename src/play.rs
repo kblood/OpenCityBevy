@@ -146,7 +146,7 @@
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - in a script that is one of two playing together: `say words`, `told word [s]` (waits until the other has said it) and `friend ..` (`play/coop.rs`)
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`,
-//!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `heat n` (so much heat on the hottest criminal place; the rules bring the rest), `hideout clear <id>` (the player has cleared that hideout; its place can be taken over), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
+//!   `cash n` (so much more), `dirty n` (so much dirty money, as a crime pays it), `heat n` (so much heat on the hottest criminal place; the rules bring the rest), `hideout clear <id>` (its group is taken out of sight, so the hideout is cleared; its place can be taken over), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
 //!   `air-visitor model air|ground|parked` (sets up an aircraft for a side picture), `air-visitor off` (clears it),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
@@ -518,6 +518,8 @@ struct Hands {
 #[derive(Resource)]
 pub(crate) struct Play {
     steps: VecDeque<String>,
+    /// What `mark` recorded: cash, account, dirty money and stars; `expect cash|account|dirty|stars up|down|same N` compares with it.
+    mark: Option<[i64; 4]>,
     t: f32,
     first: bool,
     /// How high the feet have to be beside an animal in the water.
@@ -1796,6 +1798,13 @@ struct Look<'w, 's> {
     /// Officers behind the open door of their car.
     covered: Query<'w, 's, &'static Body, (With<oc_police::wants::AtDoor>, Without<Dead>, Without<Seated>)>,
     hounds: Query<'w, 's, &'static Body, With<oc_police::wants::Dog>>,
+    /// Couriers of the laundry, with their bags; and the strangers who take bags off the ground (for `watch`).
+    carriers: Query<'w, 's, Entity, With<oc_figures::figure::Duffel>>,
+    thieves: Query<'w, 's, Entity, With<crate::join::laundry_bag::Snatcher>>,
+    /// The laundry's bags on the ground or in hand (for `watch victim`).
+    bags: Query<'w, 's, &'static Transform, With<crate::join::laundry_bag::LaundryBag>>,
+    /// The officers of a laundry raid.
+    raiders: Query<'w, 's, Entity, With<crate::join::laundry_runs::RaidOfficer>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
     kennel: Res<'w, oc_animals::kennel::Kennel>,
@@ -2349,6 +2358,37 @@ fn act(
                 play.look(&w, &mut hands, to);
             }
             done = (t > number(4, 1.0)).then_some(true);
+        }
+        "expect" if matches!(word(1), "cash" | "account" | "dirty" | "stars") => {
+            // `expect dirty down 200 [seconds]`: the dirty money is 200 less than at the last `mark`, within the seconds (60 by default).
+            // The same for cash, account and stars (up, down, same). Nothing marked, or not so by then: the step fails with the numbers.
+            let now = [look.wallet.cash, look.wallet.account, look.wallet.dirty, i64::from(w.wanted.stars)];
+            let index = ["cash", "account", "dirty", "stars"].iter().position(|k| *k == word(1)).unwrap_or(0);
+            let (rel, by) = (word(2), number(3, 0.0) as i64);
+            let was = play.mark.map_or(now[index], |m| m[index]);
+            let so = match rel {
+                "up" => now[index] >= was + by,
+                "down" => now[index] <= was - by,
+                _ => now[index] == was,
+            };
+            done = if so { Some(true) } else { (t > number(4, 60.0)).then_some(false) };
+            if done == Some(false) {
+                println!("expect {} {rel} {by}: was {was}, now {}", word(1), now[index]);
+            }
+        }
+        "expect" if word(1) == "courier" => {
+            // `expect courier gone [seconds]`: a courier with a bag was seen, and then none is left: the bag went in at the front.
+            if first {
+                play.part = 0.0;
+            }
+            let carrying = look.carriers.iter().count();
+            if carrying > 0 {
+                play.part = 1.0;
+            }
+            done = if play.part > 0.0 && carrying == 0 { Some(true) } else { (t > number(2, 120.0)).then_some(false) };
+            if done == Some(false) {
+                println!("expect courier gone: {carrying} still carrying a bag");
+            }
         }
         "expect" => {
             if first {
@@ -3352,6 +3392,8 @@ fn act(
                 }
                 "menu" => !w.menu.owner.is_empty(),
                 "nomenu" => w.menu.owner.is_empty(),
+                // The phone is shut: no menu of its own is open.
+                "nophone" => w.menu.owner != "phone",
                 "goal" => !w.goal.text.is_empty(),
                 "nogoal" => w.goal.text.is_empty(),
                 "setback" => play.setbacks > play.before,
@@ -3734,6 +3776,25 @@ fn act(
                 println!("the player is at {:?}", w.me.at);
             }
         }
+        "officers" if word(1) == "inside" => {
+            // `officers inside 90 barber`: one officer on foot stands within the room of that name, as the room table has it, within so
+            // many seconds. A radius would count an officer in the street outside.
+            let rect = oc_interiors::rooms().into_iter().find(|r| r.name == word(3)).map(|r| (r.low, r.high));
+            let inside = rect.is_some_and(|(lo, hi)| {
+                w.people.iter().any(|p| {
+                    p.role == Role::Officer
+                        && !p.dead
+                        && p.seated.is_none()
+                        && (lo.x..=hi.x).contains(&p.at.x)
+                        && (lo.y..=hi.y).contains(&p.at.z)
+                })
+            });
+            done = if inside { Some(true) } else { (t > number(2, 90.0)).then_some(false) };
+            if done == Some(false) {
+                let near: Vec<Vec3> = w.people.iter().filter(|p| p.role == Role::Officer && !p.dead).map(|p| p.at).collect();
+                println!("officers inside {:?} never came; officers at {near:?}", rect);
+            }
+        }
         "officers" => {
             // `officers here 60`: one stands on the storey of the player within so many seconds. `officers street 60`: nobody is above.
             let on_foot = || w.people.iter().filter(|p| p.role == Role::Officer && !p.dead && p.seated.is_none());
@@ -3928,7 +3989,7 @@ fn act(
                 }
             };
         }
-        "watch" => {
+        "watch" if matches!(word(1), "cars" | "people") => {
             let (reach, model) = (number(2, 30.0), word(3));
             let near = |at: Vec3| at.distance(w.me.at) < reach;
             let many = if word(1) == "cars" {
@@ -4174,15 +4235,11 @@ fn act(
             done = Some(true);
         }
         "hideout" => {
-            // `hideout clear <id>`: the player has cleared this hideout. The books hear of it, and its place can be taken over.
+            // `hideout clear <id>`: its people are taken out of sight (the group is gone), and the hideout reports it cleared by its own
+            // state; the books hear of that news. Through the world: `act` already reads the news from this crate (prowl).
             let hideout = words.get(2).map(|w| w.to_string()).unwrap_or_default();
-            // Through the world: `act` already reads these news (prowl), so a second writer here would conflict with it.
             commands.queue(move |world: &mut bevy::prelude::World| {
-                world.write_message(oc_hideouts::wants::HideoutNews {
-                    hideout,
-                    by: String::new(),
-                    what: oc_hideouts::wants::What::Cleared,
-                });
+                world.write_message(oc_hideouts::wants::ClearHideout { hideout });
             });
             done = Some(true);
         }
@@ -4211,6 +4268,65 @@ fn act(
             } else {
                 send.stars.write(oc_police::wants::SetStars { stars });
             }
+            done = Some(true);
+        }
+        "mark" => {
+            play.mark = Some([look.wallet.cash, look.wallet.account, look.wallet.dirty, i64::from(w.wanted.stars)]);
+            println!(
+                "mark: cash {} account {} dirty {} stars {}",
+                look.wallet.cash, look.wallet.account, look.wallet.dirty, w.wanted.stars
+            );
+            done = Some(true);
+        }
+        "watch" => {
+            // `watch courier|victim|robber|officer|raid [seconds] [within] [metres]`: the player stands `metres` from the nearest one (5 by
+            // default), on ground that is not inside anything, facing it. `victim` is the nearest bag on the ground (where a courier fell).
+            // Waited for up to the seconds (3 by default), and taken only once it is within `within` metres (any distance by default). Nobody
+            // of that kind in time, or no ground to stand on: the step fails, and so does the script.
+            let fits = |m: &&Man| match word(1) {
+                "courier" => look.carriers.contains(m.id) && !m.dead,
+                "robber" => look.thieves.contains(m.id) && !m.dead,
+                "officer" => m.role == Role::Officer && !m.dead && m.seated.is_none(),
+                "raid" => look.raiders.contains(m.id) && !m.dead,
+                _ => false,
+            };
+            let mut target = w.people.iter().filter(fits).map(|m| m.at).min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at)));
+            if word(1) == "victim" {
+                target = look.bags.iter().map(|t| t.translation).min_by(|a, b| a.distance(w.me.at).total_cmp(&b.distance(w.me.at)));
+            }
+            let within = number(3, f32::MAX);
+            match target {
+                Some(at) if flat(at).distance(flat(w.me.at)) <= within => {
+                    let metres = number(4, 5.0);
+                    let spot = [metres, 8.0, 12.0, 20.0, 30.0].into_iter().find_map(|d| {
+                        (0..12)
+                            .map(|k| flat(at) + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 12.0) * d)
+                            .find(|p| !oc_people::streets::in_solid(&w.game.solids, *p, at.y))
+                    });
+                    place = spot.map(|p| {
+                        let face = flat(at) - p;
+                        (p, face.x.atan2(face.y))
+                    });
+                    if place.is_none() {
+                        println!("watch {}: no ground to stand on {metres} m from it at {at:?}", word(1));
+                    }
+                    done = place.is_some().then_some(true).or((t > number(2, 3.0)).then_some(false));
+                }
+                _ => done = (t > number(2, 3.0)).then_some(false),
+            }
+            if done == Some(false) {
+                let seen: Vec<(Vec3, bool)> = w.people.iter().filter(fits).map(|m| (m.at, m.dead)).collect();
+                println!("watch {}: nobody of that kind in time; candidates {seen:?}", word(1));
+            }
+        }
+        "bribe" => {
+            // `bribe no|yes`: the next bribe at a front is refused, or paid, whatever the dice say. Set once, then the bribe takes it.
+            let refuse = word(1) == "no";
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                if let Some(mut l) = world.get_resource_mut::<oc_laundry::plugin::Laundering>() {
+                    l.0.next_refusal = Some(refuse);
+                }
+            });
             done = Some(true);
         }
         "strike" => {
@@ -4781,6 +4897,7 @@ impl Plugin for PlayPlugin {
             .insert_resource(TimeUpdateStrategy::ManualDuration(step))
             .insert_resource(Play {
                 steps: steps(&script, &|name| fs::read_to_string(self.script.with_file_name(format!("{name}.txt"))).unwrap_or_default()),
+                mark: None,
                 t: 0.0,
                 first: true,
                 depth: None,

@@ -1,0 +1,24 @@
+# One street of trees from 8, 25 and 60 m, at 13:00 in clear weather, High detail. The crowns are bare in Winter (limbs and twig cards) and
+# blossom on the cherries in Spring. Run once per season with OPENCITY_EARLY=1 OPENCITY_SEASON=Spring|Winter and OPENCITY_MUTE=1.
+# The same street as seasons-twigs.txt (`place 250 256 270`), looking along it: 8 m, 25 m and 60 m from its trees, and a view against the sky.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 13
+place 250 248 270
+wait 3
+shot 01-8m
+place 250 231 270
+wait 3
+shot 02-25m
+place 250 204 270
+wait 3
+shot 03-60m
+place 250 204 270
+turn 90 0
+wait 2
+shot 04-sky
+state

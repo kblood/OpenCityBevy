@@ -59,6 +59,7 @@ impl Plugin for SkyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Light>()
             .init_resource::<Seasons>()
+            .init_resource::<SeasonEase>()
             .init_resource::<Told>()
             .init_resource::<Picture>()
             .init_resource::<Beacons>()
@@ -134,6 +135,11 @@ pub struct Seasons {
     pub on: bool,
     pub lock: usize,
 }
+
+/// The season as the sky shows it, faded over a few seconds when it changes (see `season::Ease`). Written by the sky every frame; the
+/// sea's swell reads it.
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct SeasonEase(pub crate::season::Ease);
 
 fn go_on(
     mut sky: ResMut<Sky>,
@@ -777,6 +783,7 @@ fn show_light(
     mut light: ResMut<Light>,
     clock: Res<Clock>,
     seasons: Res<Seasons>,
+    mut ease: ResMut<SeasonEase>,
     view: Res<View>,
     time: Res<Time>,
     town: Option<Res<Town>>,
@@ -793,8 +800,14 @@ fn show_light(
     }
     let mut air = scene.0.and_then(Air::of).unwrap_or_else(|| sky.skies.air());
     air.flash *= flashes.0.clamp(0.0, 1.0);
-    let look = look::look_in(clock.hour, &air, crate::season::window(seasons.on, clock.day, clock.hour, seasons.lock));
-    let dress = crate::season::dress(seasons.on, clock.day, clock.hour, seasons.lock);
+    let target = crate::season::Shown {
+        dress: crate::season::dress(seasons.on, clock.day, clock.hour, seasons.lock),
+        window: crate::season::window(seasons.on, clock.day, clock.hour, seasons.lock),
+        swell: crate::season::swell(seasons.on, clock.day, clock.hour, seasons.lock),
+    };
+    let shown = ease.0.step((seasons.on, seasons.lock), clock.dt, target);
+    let look = look::look_in(clock.hour, &air, shown.window);
+    let dress = shown.dress;
     // In a sequence the game's sky waits; its rain still falls, by the sequence's own clock.
     let (fall, drops) = if filming.on {
         let come = come(&air) * clock.seconds;
@@ -819,8 +832,8 @@ fn show_light(
         leaves: Vec4::from_array(dress.leaves),
         grass: Vec4::from_array(dress.grass),
         // x: how many crown texels fall away; y: how many meadow flowers stay shut (0 is every flower, as before the seasons);
-        // z: how much of the grass turns grey before its tint (0 is the tint alone, as before).
-        bare: Vec4::new(dress.bare, 1.0 - dress.bloom, dress.desat, 0.0),
+        // z: how much of the grass turns grey before its tint (0 is the tint alone, as before); w: how much blossom (spring).
+        bare: Vec4::new(dress.bare, 1.0 - dress.bloom, dress.desat, dress.blossom),
     };
 }
 

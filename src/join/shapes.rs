@@ -12,6 +12,7 @@ use crate::{
     export::CURB,
     look::*,
     stage::{Drawn, Patch, Stage},
+    stream::CrownPart,
 };
 use bevy::{
     camera::{
@@ -81,10 +82,14 @@ fn street(
     if std::mem::replace(&mut *done, true) {
         return;
     }
-    let mut put = |drawn: Drawn, at: Transform, place: Vec2, detail: bool| {
+    // `crown` is set for the bare crown of a thin tree, which is drawn in winter only (see `citymesh::thin_bare`).
+    let mut put = |drawn: Drawn, at: Transform, place: Vec2, detail: bool, crown: Option<bool>| {
         let tag = MeshTag::new(if detail { TAG_DETAIL } else { 0 });
         let patch = Patch { centre: place, detail, gone: false };
-        commands.spawn((drawn, at, tag, patch, Thing(Hidden::key(place)), Visibility::Hidden));
+        let mut e = commands.spawn((drawn, at, tag, patch, Thing(Hidden::key(place)), Visibility::Hidden));
+        if let Some(winter) = crown {
+            e.insert(CrownPart(winter));
+        }
     };
     // The Christmas strings: on the shopping streets and in the squares, and not at all with `OPENCITY_CHRISTMAS=0` (for the comparison).
     let strings_on = seasons.0 && !oc_platform::env::var("OPENCITY_CHRISTMAS").is_ok_and(|v| v == "0");
@@ -98,7 +103,7 @@ fn street(
             let key = ("lamp".to_string(), round(out.length()), round(bulb.y));
             let drawn = known.entry(key).or_insert_with(|| dress(&stage, &mut meshes, citymesh::lamp(out.length(), bulb.y))).clone();
             let at = Transform::from_xyz(l.x, 0.0, l.z).with_rotation(Quat::from_rotation_y(out.x.atan2(out.y)));
-            put(drawn, at, foot, false);
+            put(drawn, at, foot, false, None);
         }
         if strings_on {
             // Only the shopping streets are strung: the lamps of the other tiles stay plain.
@@ -119,10 +124,13 @@ fn street(
                 known.insert(key.clone(), dress(&stage, &mut meshes, shape));
             }
             let at = Transform::from_xyz(p.x, p.y, p.z).with_rotation(Quat::from_rotation_y(p.yaw));
-            put(known[&key].clone(), at, Vec2::new(p.x, p.z), true);
+            put(known[&key].clone(), at, Vec2::new(p.x, p.z), true, None);
         }
         for t in tile.trees.iter().filter(|t| citymesh::is_thin(t)) {
-            put(dress(&stage, &mut meshes, citymesh::thin_tree(t)), Transform::IDENTITY, Vec2::new(t.x, t.z), false);
+            put(dress(&stage, &mut meshes, citymesh::thin_tree(t)), Transform::IDENTITY, Vec2::new(t.x, t.z), false, None);
+            if let Some(bare) = citymesh::thin_bare(t) {
+                put(dress(&stage, &mut meshes, bare), Transform::IDENTITY, Vec2::new(t.x, t.z), false, Some(true));
+            }
         }
     }
     if strings_on {

@@ -177,7 +177,8 @@ impl Street {
         }
         self.run(0.04);
         self.send(Hurt { who, by: None, amount: 500.0, how: Harm::Shot, at: Vec3::ZERO, push: Vec3::ZERO });
-        self.run(0.06);
+        // What the dead leave falls once they lie: LAY_DOWN seconds after the blow.
+        self.run(0.6);
         self.lying()
     }
     fn lying(&mut self) -> Vec<Loot> {
