@@ -593,6 +593,10 @@ pub(crate) struct Play {
     pending: Arc<AtomicUsize>,
     /// The mean brightness of picture regions, taken by `measure` once each picture is drawn: name and mean (0 dark, 255 light).
     gauges: Arc<std::sync::Mutex<Vec<(String, f32)>>>,
+    /// Set once `hazards on` has passed: `hazards off` means nothing until a car has been seen with its hazards on.
+    hazards_on: bool,
+    /// What `hazards` last saw of the car: its blinker and whether its driver is in it.
+    hazards_last: Option<(i8, bool)>,
     dir: PathBuf,
     /// The sequence that runs, and its second.
     film: String,
@@ -4070,15 +4074,34 @@ fn act(
                 .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
             match near {
                 None => done = (t > 60.0).then_some(false),
+                // Off means nothing before a car has been seen with its hazards on.
+                Some(_) if !want_on && !play.hazards_on => {
+                    let line = "play: hazards off: no car was seen with its hazards on before it: NOT as expected";
+                    println!("{line}");
+                    record(line);
+                    done = Some(false);
+                }
                 Some(c) => {
                     let (lights, driver_in) = (c.vehicle.blinker, c.vehicle.seats[0].is_some());
                     let ok = if want_on { lights == 2 && !driver_in } else { lights == 0 && driver_in };
+                    // While it waits, each change of what the car shows is printed, so that the log says how it went.
+                    if play.hazards_last != Some((lights, driver_in)) {
+                        play.hazards_last = Some((lights, driver_in));
+                        let driver = if driver_in { "in the car" } else { "out" };
+                        record(&format!(
+                            "play: hazards watch at {t:.1} s: car {:?} blinker {lights}, driver {driver}, at {:.1}, {:.1}",
+                            c.id, c.at.x, c.at.z
+                        ));
+                    }
                     if ok || t > 60.0 {
                         let verdict = if ok { "as expected" } else { "NOT as expected" };
                         let driver = if driver_in { "in the car" } else { "out" };
                         let line = format!("play: hazards {} at {t:.1} s: blinker {lights}, driver {driver}: {verdict}", word(1));
                         println!("{line}");
                         record(&line);
+                        if ok && want_on {
+                            play.hazards_on = true;
+                        }
                         done = Some(ok);
                     }
                 }
@@ -4542,6 +4565,8 @@ impl Plugin for PlayPlugin {
                 shut_out: HashSet::new(),
                 pending: Arc::default(),
                 gauges: Arc::default(),
+                hazards_on: false,
+                hazards_last: None,
                 dir: self.dir.clone(),
                 started: Instant::now(),
                 limit: self.limit,

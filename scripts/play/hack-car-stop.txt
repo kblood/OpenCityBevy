@@ -14,7 +14,7 @@ cash 9000
 dirty 200
 place 159.8 262 0
 wait 2
-near driven 9 driven
+near driven 4 driven
 wait 1
 tap t
 until menu 5
@@ -39,7 +39,7 @@ tap t
 until menu 5
 choose hacking
 until menu 3
-choose mote hatch
+choose on the road
 until menu 3
 choose stop
 solve
