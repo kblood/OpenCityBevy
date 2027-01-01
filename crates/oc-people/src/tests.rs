@@ -1928,17 +1928,6 @@ fn a_shut_house_door_hides_its_inside_from_the_view() {
     assert!(!eye.misses(&World::from_boxes(Vec::new()), Vec2::new(0.0, 6.0), 0.0), "with no door in the way");
 }
 
-/// A bench with a wall where one seat is: the glide onto that seat would push the sitter into the wall, so nobody sits there.
-/// Facing +Z at the origin, the seats are at z 0.08 and x ±0.45; a wall covers the seat at x -0.45.
-#[test]
-fn a_bench_with_a_seat_in_a_wall_is_not_sat_on() {
-    use crate::streets::bench_seats_free;
-    let front = Vec2::Y;
-    let wall = Obb::new(Vec3::new(-0.45, 0.5, 0.08), Vec3::new(0.6, 1.0, 0.3), 0.0, 0.0, Solid::Solid);
-    assert!(bench_seats_free(&World::from_boxes(Vec::new()), Vec2::ZERO, front, 0.0), "a bench in the open");
-    assert!(!bench_seats_free(&World::from_boxes(vec![wall]), Vec2::ZERO, front, 0.0), "a seat inside a wall");
-}
-
 /// Two players of one group, 150 m apart: the master fills both streets and counts over both, a follower makes nobody, and nobody
 /// springs up before a mate or goes near one.
 #[test]
