@@ -31,6 +31,15 @@ pub const WIDEST: f32 = SLOTS as f32 * SLOT;
 pub fn right(way: Vec2) -> Vec2 {
     Vec2::new(-way.y, way.x)
 }
+
+/// Both seats of a bench facing `front`, and the places a sitter walks to before sitting down, lie in nothing solid.
+/// The glide onto a seat ignores walls, so a seat inside one would push the sitter into it.
+pub fn bench_seats_free(solids: &World, at: Vec2, front: Vec2, y: f32) -> bool {
+    [0.45, -0.45].into_iter().all(|side: f32| {
+        let along = right(front) * side;
+        [0.08, 0.68].into_iter().all(|reach: f32| depth(solids, at + front * reach + along, y) <= 0.0)
+    })
+}
 pub fn yaw_of(way: Vec2) -> f32 {
     way.x.atan2(way.y)
 }
@@ -238,8 +247,10 @@ impl Streets {
         }
         for p in city.tiles.iter().flat_map(|t| &t.props).filter(|p| p.kind == "bench") {
             let (at, front) = (Vec2::new(p.x, p.z), Vec2::new(p.yaw.sin(), p.yaw.cos()));
-            // Sit towards the open side.
-            let open = |way: Vec2| !streets.on_road(at + way * 0.75, 0.1) && !in_solid(solids, at + way * 0.75, p.y);
+            // Sit towards the open side, where both seats and the places to sit down from are in nothing solid.
+            let open = |way: Vec2| {
+                !streets.on_road(at + way * 0.75, 0.1) && !in_solid(solids, at + way * 0.75, p.y) && bench_seats_free(solids, at, way, p.y)
+            };
             if let Some(front) = [front, -front].into_iter().find(|way| open(*way)) {
                 streets.benches.push(Bench { at, y: p.y, front });
             }

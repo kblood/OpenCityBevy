@@ -145,6 +145,92 @@ type People = (
     Has<Leaving>,
 );
 
+/// One frame of one walker, kept only when `OC_TRACE` is set: where it is and what it does, and the nearest person and car.
+#[derive(Clone)]
+struct Step {
+    frame: u64,
+    second: f64,
+    at: Vec3,
+    velocity: Vec3,
+    depth: f32,
+    act: String,
+    flags: String,
+    near: String,
+}
+
+/// The last frames of every walker, and the first frame in which each one stood in a wall.
+#[derive(Resource, Default)]
+struct Trace {
+    on: bool,
+    frame: u64,
+    rings: HashMap<Entity, std::collections::VecDeque<Step>>,
+    flagged: std::collections::HashSet<Entity>,
+    dumped: usize,
+}
+
+/// Records every walker each frame, then dumps the ring of the first six walkers that stand in a wall.
+fn trace(
+    mut trace: ResMut<Trace>,
+    clock: Res<Clock>,
+    town: Option<Res<Town>>,
+    people: Query<(Entity, &Person, &Body, &Act, &Knocked, Has<Leaving>, Has<Entering>, Has<Seated>, Has<Dead>)>,
+    cars: Query<(Entity, &Body), With<Vehicle>>,
+) {
+    if !trace.on {
+        return;
+    }
+    let Some(town) = town else { return };
+    trace.frame += 1;
+    let frame = trace.frame;
+    if frame % 600 == 1 {
+        eprintln!("TRACE alive at frame {frame}, {} walkers", people.iter().count());
+    }
+    let snapshot: Vec<(Entity, Vec3, Vec3)> = people.iter().map(|(e, _, b, ..)| (e, b.at, b.velocity)).collect();
+    let car_at: Vec<(Entity, Vec3)> = cars.iter().map(|(e, b)| (e, b.at)).collect();
+    for (entity, person, body, act, knocked, leaving, entering, seated, dead) in &people {
+        if !body.at.is_finite() {
+            continue;
+        }
+        let p = Vec2::new(body.at.x, body.at.z);
+        let low = body.at.y + 0.45;
+        let high = body.at.y + HEIGHT - 0.1;
+        let (_, hit) = town.solids.slide(p, RADIUS - 0.1, low, high);
+        let depth = town.solids.slide(p, RADIUS - 0.1, low, high).0.distance(p);
+        let nearest_person = snapshot.iter().filter(|(e, ..)| *e != entity).map(|(_, at, _)| at.distance(body.at)).fold(f32::MAX, f32::min);
+        let nearest_car = car_at.iter().map(|(_, at)| at.distance(body.at)).fold(f32::MAX, f32::min);
+        let near = format!("person {nearest_person:.2} m, car {nearest_car:.2} m, role {:?}", person.role);
+        let flags = format!(
+            "leaving {leaving} entering {entering} seated {seated} dead {dead} limp {} knocked-leaving {:?}",
+            knocked.limp, knocked.leaving
+        );
+        let step = Step { frame, second: clock.seconds, at: body.at, velocity: body.velocity, depth, act: format!("{act:?}"), flags, near };
+        let in_wall = !dead && !entering && !knocked.limp && *act != Act::Sit && !seated && hit.is_some();
+        let first = in_wall && trace.flagged.insert(entity);
+        let room = trace.dumped < 6;
+        let ring = trace.rings.entry(entity).or_default();
+        ring.push_back(step);
+        if ring.len() > 40 {
+            ring.pop_front();
+        }
+        let dump: Option<Vec<Step>> = (first && room).then(|| ring.iter().cloned().collect());
+        if let Some(ring) = dump {
+            trace.dumped += 1;
+            let born = ring.first().map(|s| s.frame);
+            eprintln!(
+                "TRACE walker {entity} {:?} first in a wall at frame {frame}, second {:.2}; ring starts at frame {born:?}",
+                person.role, clock.seconds
+            );
+            for s in &ring {
+                eprintln!(
+                    "TRACE   f{} t{:.2} at [{:.3} {:.3} {:.3}] v [{:.2} {:.2} {:.2}] depth {:.3} act {} | {} | {}",
+                    s.frame, s.second, s.at.x, s.at.y, s.at.z, s.velocity.x, s.velocity.y, s.velocity.z, s.depth, s.act, s.flags, s.near
+                );
+            }
+        }
+    }
+    trace.rings.retain(|e, _| people.contains(*e));
+}
+
 /// Looks for broken states twice a second, and ends the run.
 fn watch(
     mut tally: ResMut<Tally>,
@@ -395,6 +481,7 @@ impl Plugin for HeadlessPlugin {
         // The bot, if there is one. What only this report needs is not the game's.
         timetable::claim(app, "bot");
         contract_messages!(counters);
-        app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, watch);
+        app.insert_resource(Trace { on: std::env::var_os("OC_TRACE").is_some(), ..default() });
+        app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, (trace, watch).chain());
     }
 }
