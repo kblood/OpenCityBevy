@@ -145,7 +145,8 @@ pub fn plain_walkers(on: bool, day: u32, lock: usize) -> bool {
 pub struct Dress {
     pub leaves: [f32; 4],
     pub grass: [f32; 4],
-    /// How many crown texels fall away, 0 to 1: bare trees in winter, so one sees through them.
+    /// Which crown is drawn, 0 to 1: 0 is the leaf crown, 1 the bare one (winter). The shader discards a leaf texel where its
+    /// dither threshold (0 to 0.97) is below this, and a wood texel where it is at or above, so only exactly 0 and 1 are clean.
     pub bare: f32,
     /// The share of the meadow's flowers that are out, 0 to 1: every flower is 1 (summer, and off), none is 0 (winter).
     pub bloom: f32,
@@ -156,10 +157,10 @@ pub struct Dress {
 }
 
 impl Dress {
-    /// The dress `t` of the way from `a` to `b` (0 is `a`, 1 is `b`).
+    /// The dress `t` of the way from `a` to `b` (0 is `a`, 1 is `b`). At 1 it is `b` exactly, so a settled fade is never 0.9999.
     pub fn lerp(a: Dress, b: Dress, t: f32) -> Dress {
-        let mix = |x: [f32; 4], y: [f32; 4]| std::array::from_fn(|i| x[i] + (y[i] - x[i]) * t);
-        let one = |x: f32, y: f32| x + (y - x) * t;
+        let mix = |x: [f32; 4], y: [f32; 4]| std::array::from_fn(|i| if t >= 1.0 { y[i] } else { x[i] + (y[i] - x[i]) * t });
+        let one = |x: f32, y: f32| if t >= 1.0 { y } else { x + (y - x) * t };
         Dress {
             leaves: mix(a.leaves, b.leaves),
             grass: mix(a.grass, b.grass),
@@ -186,7 +187,7 @@ pub fn dress_of(season: Season) -> Dress {
             Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0, bloom: 0.2, desat: 0.0, blossom: 0.0 }
         }
         Season::Winter => {
-            Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.05, 1.00, 1.00, 1.0], bare: 0.8, bloom: 0.0, desat: 0.6, blossom: 0.0 }
+            Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.05, 1.00, 1.00, 1.0], bare: 1.0, bloom: 0.0, desat: 0.6, blossom: 0.0 }
         }
     }
 }
@@ -549,6 +550,10 @@ mod ease_tests {
         Shown { dress: dress_of(Season::Winter), window: daylight(Some(Season::Winter)), swell: 1.5 }
     }
 
+    fn plain() -> Shown {
+        Shown { dress: PLAIN, window: daylight(None), swell: 1.0 }
+    }
+
     #[test]
     fn the_first_frame_shows_the_target_at_once() {
         let mut ease = Ease::default();
@@ -578,6 +583,44 @@ mod ease_tests {
         ease.step((true, 0), 0.016, summer());
         // The calendar moved on: the blend over the day is already in the target, so the target is shown as it is.
         assert_eq!(ease.step((true, 0), 0.0, winter()), winter());
+    }
+
+    /// The crown switch is a dither: a settled season must be exactly 0 (leaves) or 1 (bare), never in between.
+    #[test]
+    fn every_seasons_settled_bare_is_exactly_zero_or_one() {
+        for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
+            let bare = dress_of(season).bare;
+            assert!(bare == 0.0 || bare == 1.0, "{season:?}: {bare}");
+        }
+        assert_eq!(dress_of(Season::Winter).bare, 1.0);
+        assert_eq!(PLAIN.bare, 0.0);
+    }
+
+    /// The fade from a leaf crown to a bare one and back lands on exactly 1.0 and 0.0, also after overshooting the fade time.
+    #[test]
+    fn the_crown_fade_lands_on_exactly_zero_and_one_with_the_lock() {
+        let mut ease = Ease::default();
+        ease.step((true, 0), 0.0, summer());
+        ease.step((true, 4), 0.0, winter());
+        for _ in 0..50 {
+            ease.step((true, 4), 0.37, winter());
+        }
+        assert_eq!(ease.shown().dress.bare, 1.0, "winter lands on exactly 1");
+        ease.step((true, 0), 0.0, summer());
+        for _ in 0..50 {
+            ease.step((true, 0), 0.37, summer());
+        }
+        assert_eq!(ease.shown().dress.bare, 0.0, "summer lands on exactly 0");
+        // Turning the seasons off lands on plain (0), from winter as well.
+        ease.step((true, 4), 0.0, winter());
+        for _ in 0..50 {
+            ease.step((true, 4), 0.37, winter());
+        }
+        ease.step((false, 4), 0.0, plain());
+        for _ in 0..50 {
+            ease.step((false, 4), 0.37, plain());
+        }
+        assert_eq!(ease.shown().dress.bare, 0.0, "off lands on exactly 0");
     }
 
     #[test]

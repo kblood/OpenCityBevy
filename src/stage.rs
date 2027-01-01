@@ -434,6 +434,12 @@ fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<(Entity, Opt
     }
 }
 
+/// Whether a crown is drawn: the bare one (`bare`) from the first moment of winter's fade, the leaf one until the fade is over. At rest
+/// exactly one of the two is drawn; during the fade both are, and the shader dithers one into the other.
+fn crown_shown(bare: bool, winter: f32) -> bool {
+    if bare { winter > 0.0 } else { winter < 1.0 }
+}
+
 /// Whether a car has its lamps on. The player's own key turns round what the dark decides.
 fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
     if players { vehicle.lights != dark } else { vehicle.lights || driven && dark }
@@ -542,7 +548,7 @@ fn show_world(
         let reach = reach(patch.detail, picture.detail(), to);
         let mut want = !patch.gone && patch.centre.distance(at) < reach;
         if let Some(crown) = crown {
-            want &= if crown.0 { winter > 0.0 } else { winter < 1.0 };
+            want &= crown_shown(crown.0, winter);
         }
         visible.set_if_neq(if want { Visibility::Visible } else { Visibility::Hidden });
     }
@@ -898,6 +904,18 @@ impl Plugin for StagePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Winter's crowns: at rest one of the two is drawn, and during the fade both are (the dither hides the other).
+    #[test]
+    fn at_rest_one_crown_is_drawn_and_during_the_fade_both() {
+        for (winter, leaves, bare) in [(0.0, true, false), (1.0, false, true)] {
+            assert_eq!(crown_shown(false, winter), leaves, "leaves at {winter}");
+            assert_eq!(crown_shown(true, winter), bare, "bare at {winter}");
+        }
+        for winter in [0.001, 0.25, 0.5, 0.75, 0.999] {
+            assert!(crown_shown(false, winter) && crown_shown(true, winter), "both during the fade at {winter}");
+        }
+    }
     use bevy::ecs::system::RunSystemOnce;
     use oc_hideouts::wants::Lamp;
 

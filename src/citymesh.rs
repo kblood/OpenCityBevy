@@ -208,7 +208,8 @@ fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f3
     };
     let root = foot + Vec3::Y * height * 0.40;
     let base = trunk * 0.75;
-    // The tips in order: a limb's own, then its two branches, so the ones that are not a limb's own are the branches.
+    // The tips in order: a limb's own, then its two branches, so the ones that are not a limb's own are the branches. Each is
+    // kept with the point it grows from, so a card can sit on its own wood.
     let mut tips = Vec::new();
     for i in 0..LIMBS {
         let k = i as i32;
@@ -218,7 +219,7 @@ fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f3
         let length = height * (0.30 + 0.04 * r(20 + k)) * if slim { 0.85 } else { 1.0 };
         let tip = inside(root + dir * length);
         winter.limb(root, tip, base, base * 0.45, 3, wood);
-        tips.push(tip);
+        tips.push((root, tip));
         let branch = root + dir * length * 0.55;
         let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
         for (j, sign) in [1.0, -1.0].into_iter().enumerate() {
@@ -226,10 +227,15 @@ fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f3
             let way = dir * turn.cos() + side * turn.sin();
             let end = inside(branch + way * length * 0.45);
             winter.limb(branch, end, base * 0.5, base * 0.2, 3, wood);
-            tips.push(end);
+            tips.push((branch, end));
         }
     }
-    let cards = CARDS.map(|k| tips[k]);
+    // A card is 0.20 of the tree's height across, about the length of the last limb: centred 60% of the way out along its
+    // own limb, it lies on the wood instead of hanging off the tip in the air.
+    let cards = CARDS.map(|k| {
+        let (from, to) = tips[k];
+        from.lerp(to, 0.6)
+    });
     let size = height * 0.20;
     for (k, at) in cards.into_iter().enumerate() {
         // The two planes cross, and each is drawn from both sides.
