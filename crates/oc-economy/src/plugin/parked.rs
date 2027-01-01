@@ -70,7 +70,7 @@ pub(super) fn park(
     mut commands: Commands,
     mut kerbs: ResMut<Kerbs>,
     (on, clock, town, garaged): (Res<ParkCars>, Res<Clock>, Res<Town>, Res<Garaged>),
-    (view, plenty, turf): (Option<Res<View>>, Option<Res<Plenty>>, Option<Res<Turf>>),
+    (view, plenty, turf, together): (Option<Res<View>>, Option<Res<Plenty>>, Option<Res<Turf>>, Option<Res<PlayGroup>>),
     player: Query<&Body, With<Player>>,
     parked: Query<Standing, Without<Blare>>,
     cars: Query<&Body, With<Vehicle>>,
@@ -82,10 +82,13 @@ pub(super) fn park(
     }
     kerbs.next = clock.seconds + CHECK_EVERY;
     let me = flat(me.at);
+    let group = PlayGroup::grouped(together.as_deref());
+    // Metres from the nearest of the group.
+    let from = |at: Vec2| PlayGroup::away(group, me, at);
     let kerbs = &mut *kerbs;
     let level @ (most, share) = plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     if kerbs.level.replace(level).is_some_and(|old| level > old) {
-        let near = SLOTS.iter().enumerate().filter(|(i, s)| s.at.distance(me) < NEAR && !kerbs.decided.contains(i));
+        let near = SLOTS.iter().enumerate().filter(|(i, s)| from(s.at) < NEAR && !kerbs.decided.contains(i));
         kerbs.waiting.extend(near.map(|(i, _)| i));
     }
     kerbs.turn = (kerbs.turn + 1) % TURNS;
@@ -111,13 +114,13 @@ pub(super) fn park(
             count += 1;
         }
     }
-    kerbs.decided.retain(|&i| SLOTS[i].at.distance(me) < NEAR + HYSTERESIS);
-    kerbs.waiting.retain(|&i| SLOTS[i].at.distance(me) < NEAR + HYSTERESIS);
+    kerbs.decided.retain(|&i| from(SLOTS[i].at) < NEAR + HYSTERESIS);
+    kerbs.waiting.retain(|&i| from(SLOTS[i].at) < NEAR + HYSTERESIS);
 
-    let ours = |i: usize| Turf::fills_flat(turf.as_deref(), SLOTS[i].at);
+    let ours = |i: usize| PlayGroup::fills_flat(together.as_deref(), turf.as_deref(), SLOTS[i].at);
     // What a nearer friend's machine fills comes here later, unseen, if it is ours after all.
     if turf.as_ref().is_some_and(|t| !t.others.is_empty()) {
-        let near = SLOTS.iter().enumerate().filter(|(i, s)| s.at.distance(me) < NEAR && !kerbs.decided.contains(i) && !ours(*i));
+        let near = SLOTS.iter().enumerate().filter(|(i, s)| from(s.at) < NEAR && !kerbs.decided.contains(i) && !ours(*i));
         kerbs.waiting.extend(near.map(|(i, _)| i));
     }
     let open = |d: f32, i: usize| {
@@ -125,7 +128,7 @@ pub(super) fn park(
         d < NEAR && !kerbs.decided.contains(&i) && parking::used(i, share) && !waits
     };
     let open = |d: f32, i: usize| open(d, i) && ours(i);
-    let mut new: Vec<(f32, usize)> = SLOTS.iter().enumerate().map(|(i, s)| (s.at.distance(me), i)).filter(|(d, i)| open(*d, *i)).collect();
+    let mut new: Vec<(f32, usize)> = SLOTS.iter().enumerate().map(|(i, s)| (from(s.at), i)).filter(|(d, i)| open(*d, *i)).collect();
     if new.is_empty() {
         return;
     }
@@ -133,6 +136,8 @@ pub(super) fn park(
     let mut standing: Vec<Vec2> = cars.iter().map(|b| flat(b.at)).collect();
     standing.extend(garaged.fleet.cars.iter().filter_map(|c| c.stands()).map(|(p, _)| p));
     let mut made = 0;
+    // Over a group the usual number is for all that it sees.
+    let most = (most as f32 * spread(me, group.map_or(&[], |g| &g.mates), NEAR)).round() as usize;
     for (away, i) in new {
         if made == PER_CHECK {
             break;
@@ -146,6 +151,15 @@ pub(super) fn park(
         }
         let car = parking::plan(&SLOTS[i], i, clock.day, clock.hour);
         if car.is_some() && kerbs.waiting.contains(&i) && !(away > GO_FROM - 1.0 && unseen(view.as_deref(), &town, SLOTS[i].at)) {
+            continue;
+        }
+        // Nothing appears where a mate's camera might see it. It waits.
+        let mate_sees = PlayGroup::watchers(group, SLOTS[i].at).any(|eye| {
+            let to = grounded(&town, SLOTS[i].at) + Vec3::Y - eye;
+            let length = to.length().max(0.01);
+            town.solids.sweep(eye, to / length, length, 0.1) >= length - 2.0
+        });
+        if car.is_some() && mate_sees {
             continue;
         }
         kerbs.decided.insert(i);

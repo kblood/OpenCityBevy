@@ -1562,6 +1562,24 @@ fn a_parked_car_is_not_taken_from_under_a_friend() {
     assert!(before.is_disjoint(&list(&mut g)));
 }
 
+/// The master of a group parks the cars of a mate's street, where the mate does not look; a follower parks none.
+#[test]
+fn only_the_master_of_a_group_parks_cars() {
+    let me = Vec2::new(130.0, 122.0);
+    for follows in [false, true] {
+        let mut g = Game::new("kerbs-group", me);
+        let here = Vec3::new(me.x, 0.0, me.y);
+        // A mate nearer to every place than this player, looking away from them all.
+        g.app.insert_resource(Turf { me: here + Vec3::X * 150.0, others: vec![(here, 0.0)] });
+        g.app.insert_resource(PlayGroup { mates: vec![here], looks: vec![std::f32::consts::PI], follows });
+        g.res_mut::<ParkCars>().0 = true;
+        g.run(8.0);
+        let q = |q: Query<Entity, With<parked::Parked>>| q.iter().count();
+        let parked = g.app.world_mut().run_system_once(q).unwrap();
+        assert_eq!(parked > 0, !follows, "follows {follows}: {parked} parked");
+    }
+}
+
 #[test]
 fn a_car_on_the_lot_is_not_taken_from_under_a_friend() {
     let stand = dealer::stand(1).0;
