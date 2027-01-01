@@ -45,6 +45,16 @@ fn the_game_as_players_get_it_runs_without_a_fault() {
     assert!(ready, "the city never came");
     (0..300).for_each(|_| frame(&mut app));
 
+    // The seasons are in the released game, and a new game starts in spring or summer, never in winter.
+    let seasons = app.world().resource::<oc_sky::plugin::Seasons>();
+    assert!(seasons.on, "the seasons are off in the released game");
+    let day = app.world().resource::<oc_contract::Clock>().day;
+    let season = oc_sky::season::season_of_day(day);
+    assert!(
+        matches!(season, oc_sky::season::Season::Spring | oc_sky::season::Season::Summer),
+        "a new game starts in {season:?} (day {day})"
+    );
+
     let found: Vec<String> = faults::all().iter().map(|f| format!("{} times: {}", f.times, f.text)).collect();
     assert!(found.is_empty(), "engine faults:\n{}", found.join("\n"));
 }
