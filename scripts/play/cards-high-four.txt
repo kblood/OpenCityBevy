@@ -1,0 +1,43 @@
+# Four in a row and the highest card, with the mouse alone (no key aims): the pointer moves over the table, a click drops or takes a card.
+# Pictures: the pointer over the columns, a drop; the highest card with the pointer on a card, and a take.
+#   node scripts/smoke.mjs --play scripts/play/cards-high-four.txt --out test-results/cards-high-four
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 90 73 180
+wait 6
+walk 87.6 68.5
+wait 1
+reads 20 FOUR IN A ROW
+tap e
+wait 4
+shot cards-20-four-begin
+mouse 0.4 0 0.5
+wait 0.5
+shot cards-21-four-pointer-moved
+tap fire
+wait 1.5
+shot cards-22-four-dropped
+tap e
+wait 1
+walk 92.8 68.5
+wait 1
+turn 180 0
+reads 20 HIGHEST CARD
+tap e
+wait 4
+shot cards-23-high-begin
+mouse -0.3 0 0.6
+wait 0.5
+shot cards-24-high-pointer-on-a-card
+tap fire
+wait 1
+shot cards-25-high-taken
+mouse 0.8 0.3 1.0
+wait 0.5
+shot cards-26-high-mouse-moved-camera-still
+state

@@ -1,6 +1,6 @@
 //! Changing hands: the keeper's entity becomes a puppet, the other's puppet becomes kept, and the [`NetId`] stays.
 
-use super::{Going, Known, Mirrored, NET, flat, heir};
+use super::{Going, Known, Mirrored, NET, flat, heir, steered};
 use crate::{
     protocol::{Kept, NetId, SeenBy, Word},
     seam::{Friends, HeardWord, Leave, SendWord, Side},
@@ -64,6 +64,17 @@ fn heal_to(world: &mut World, entity: Entity, value: Option<&Value>) {
     }
 }
 
+fn moving(world: &World, entity: Entity) -> Option<Value> {
+    let body = world.get::<Body>(entity).filter(|_| world.get::<Vehicle>(entity).is_some())?;
+    (body.velocity != Vec3::ZERO).then(|| body.velocity.to_array().to_vec().into())
+}
+fn move_on(world: &mut World, entity: Entity, value: Option<&Value>) {
+    let speed = value.and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok());
+    if let (Some(speed), Some(mut body)) = (speed, world.get_mut::<Body>(entity)) {
+        body.velocity = crate::puppets::motion::possible(Vec3::from_array(speed));
+    }
+}
+
 impl Default for Baggage {
     /// What `oc_contract` knows of a car.
     fn default() -> Baggage {
@@ -73,6 +84,8 @@ impl Default for Baggage {
         all.add("spared", there::<Spared>, put::<Spared>);
         // The hurt stay hurt: a puppet is made in full health.
         all.add("health", hurt, heal_to);
+        // A car on the move drives on. Its puppet has stopped by the time the word is here, as nothing more is sent of it.
+        all.add("speed", moving, move_on);
         all
     }
 }
@@ -153,7 +166,15 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
     if net(world, entity) {
         let to = heir_of(world, entity);
         world.entity_mut(entity).insert((Owner("core"), Motion::Free));
+        let was = world.get::<Body>(entity).map(|b| b.velocity);
         world.resource_scope(|world, baggage: Mut<Baggage>| baggage.unpack(world, entity, more));
+        let at_wheel = world.get::<Vehicle>(entity).map(|v| v.seats[0].is_some_and(|d| world.get::<Player>(d).is_some()));
+        if let (Some(at_wheel), Some(was)) = (at_wheel, was)
+            && !steered(to, at_wheel)
+            && let Some(mut body) = world.get_mut::<Body>(entity)
+        {
+            body.velocity = was;
+        }
         // Who is to look after it hears of it, and drives it or walks it on.
         world.write_message(Release { entity, to });
     }
