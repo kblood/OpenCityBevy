@@ -1,0 +1,185 @@
+# flicker, the quay mural: 30 frames, 2 cm sideways a frame, at 40 m straight on and at 6 m on the slant; High
+quality 2
+hour 12
+wait 12
+
+put 586.000 0.2 524.160 180.00
+wait 0.1
+shot mural-40-00
+put 585.980 0.2 524.160 180.00
+wait 0.1
+shot mural-40-01
+put 585.960 0.2 524.160 180.00
+wait 0.1
+shot mural-40-02
+put 585.940 0.2 524.160 180.00
+wait 0.1
+shot mural-40-03
+put 585.920 0.2 524.160 180.00
+wait 0.1
+shot mural-40-04
+put 585.900 0.2 524.160 180.00
+wait 0.1
+shot mural-40-05
+put 585.880 0.2 524.160 180.00
+wait 0.1
+shot mural-40-06
+put 585.860 0.2 524.160 180.00
+wait 0.1
+shot mural-40-07
+put 585.840 0.2 524.160 180.00
+wait 0.1
+shot mural-40-08
+put 585.820 0.2 524.160 180.00
+wait 0.1
+shot mural-40-09
+put 585.800 0.2 524.160 180.00
+wait 0.1
+shot mural-40-10
+put 585.780 0.2 524.160 180.00
+wait 0.1
+shot mural-40-11
+put 585.760 0.2 524.160 180.00
+wait 0.1
+shot mural-40-12
+put 585.740 0.2 524.160 180.00
+wait 0.1
+shot mural-40-13
+put 585.720 0.2 524.160 180.00
+wait 0.1
+shot mural-40-14
+put 585.700 0.2 524.160 180.00
+wait 0.1
+shot mural-40-15
+put 585.680 0.2 524.160 180.00
+wait 0.1
+shot mural-40-16
+put 585.660 0.2 524.160 180.00
+wait 0.1
+shot mural-40-17
+put 585.640 0.2 524.160 180.00
+wait 0.1
+shot mural-40-18
+put 585.620 0.2 524.160 180.00
+wait 0.1
+shot mural-40-19
+put 585.600 0.2 524.160 180.00
+wait 0.1
+shot mural-40-20
+put 585.580 0.2 524.160 180.00
+wait 0.1
+shot mural-40-21
+put 585.560 0.2 524.160 180.00
+wait 0.1
+shot mural-40-22
+put 585.540 0.2 524.160 180.00
+wait 0.1
+shot mural-40-23
+put 585.520 0.2 524.160 180.00
+wait 0.1
+shot mural-40-24
+put 585.500 0.2 524.160 180.00
+wait 0.1
+shot mural-40-25
+put 585.480 0.2 524.160 180.00
+wait 0.1
+shot mural-40-26
+put 585.460 0.2 524.160 180.00
+wait 0.1
+shot mural-40-27
+put 585.440 0.2 524.160 180.00
+wait 0.1
+shot mural-40-28
+put 585.420 0.2 524.160 180.00
+wait 0.1
+shot mural-40-29
+put 591.638 0.2 486.212 -110.00
+wait 0.1
+shot mural-06-00
+put 591.631 0.2 486.231 -110.00
+wait 0.1
+shot mural-06-01
+put 591.624 0.2 486.250 -110.00
+wait 0.1
+shot mural-06-02
+put 591.618 0.2 486.269 -110.00
+wait 0.1
+shot mural-06-03
+put 591.611 0.2 486.287 -110.00
+wait 0.1
+shot mural-06-04
+put 591.604 0.2 486.306 -110.00
+wait 0.1
+shot mural-06-05
+put 591.597 0.2 486.325 -110.00
+wait 0.1
+shot mural-06-06
+put 591.590 0.2 486.344 -110.00
+wait 0.1
+shot mural-06-07
+put 591.583 0.2 486.362 -110.00
+wait 0.1
+shot mural-06-08
+put 591.577 0.2 486.381 -110.00
+wait 0.1
+shot mural-06-09
+put 591.570 0.2 486.400 -110.00
+wait 0.1
+shot mural-06-10
+put 591.563 0.2 486.419 -110.00
+wait 0.1
+shot mural-06-11
+put 591.556 0.2 486.438 -110.00
+wait 0.1
+shot mural-06-12
+put 591.549 0.2 486.456 -110.00
+wait 0.1
+shot mural-06-13
+put 591.542 0.2 486.475 -110.00
+wait 0.1
+shot mural-06-14
+put 591.536 0.2 486.494 -110.00
+wait 0.1
+shot mural-06-15
+put 591.529 0.2 486.513 -110.00
+wait 0.1
+shot mural-06-16
+put 591.522 0.2 486.532 -110.00
+wait 0.1
+shot mural-06-17
+put 591.515 0.2 486.550 -110.00
+wait 0.1
+shot mural-06-18
+put 591.508 0.2 486.569 -110.00
+wait 0.1
+shot mural-06-19
+put 591.501 0.2 486.588 -110.00
+wait 0.1
+shot mural-06-20
+put 591.495 0.2 486.607 -110.00
+wait 0.1
+shot mural-06-21
+put 591.488 0.2 486.626 -110.00
+wait 0.1
+shot mural-06-22
+put 591.481 0.2 486.644 -110.00
+wait 0.1
+shot mural-06-23
+put 591.474 0.2 486.663 -110.00
+wait 0.1
+shot mural-06-24
+put 591.467 0.2 486.682 -110.00
+wait 0.1
+shot mural-06-25
+put 591.460 0.2 486.701 -110.00
+wait 0.1
+shot mural-06-26
+put 591.453 0.2 486.720 -110.00
+wait 0.1
+shot mural-06-27
+put 591.447 0.2 486.738 -110.00
+wait 0.1
+shot mural-06-28
+put 591.440 0.2 486.757 -110.00
+wait 0.1
+shot mural-06-29

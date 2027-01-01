@@ -1286,6 +1286,18 @@ mod tests {
         assert_eq!(hidden_faces(&[&x, &turned])[0], 0, "a turned neighbour does not cover a face");
     }
 
+    #[test]
+    fn a_face_on_a_tile_border_stays_while_the_neighbour_is_in_another_tile() {
+        // `tile_chunks` hides faces among one tile's boxes only, so a box across the border never hides a face: the face is drawn.
+        // When the neighbour is gone, the face is still drawn, and a rebuild of the tile that has it (`forget_cleared` rebuilds
+        // every tile whose bounds touch the cleared ground) finds it whole again.
+        let (x, y) = (a_box([0.0, 1.0, 0.0], [2.0, 2.0, 2.0]), a_box([2.0, 1.0, 0.0], [2.0, 2.0, 2.0]));
+        assert_eq!(hidden_faces(&[&x]), vec![0], "tile A alone: x's face on the border is drawn");
+        assert_eq!(hidden_faces(&[&y]), vec![0], "tile B alone: y's face on the border is drawn");
+        assert_eq!(hidden_faces(&[&x, &y])[0] & PLUS_BIT[0], PLUS_BIT[0], "in one tile, the face between them is hidden");
+        assert_eq!(hidden_faces(&[&x])[0] & PLUS_BIT[0], 0, "the face comes back once the neighbour is gone");
+    }
+
     /// Feet hear the ground that eyes see: `oc_sound::steps` has the same rule in its own words.
     #[test]
     fn grass_sounds_like_grass_where_it_is_drawn() {
