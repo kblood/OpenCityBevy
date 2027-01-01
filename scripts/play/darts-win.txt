@@ -1,0 +1,49 @@
+# A whole darts game won by the player with the mouse alone, {aim} held for steady aim. The aims are the ones the game asks for: after
+# each turn the camera settles on what wants() asks for, and the player only clicks. `hold aim+fire N` holds the right button and
+# clicks the left one every 0.4 s for N seconds; a click in the rival's turn is dropped, one in the player's turn throws as soon as
+# the dart may go. In the second turn the look is swung to triple 20 (-80.37, -4.85 degrees), where a dart worth 60 is more than
+# the 21 left: it counts nothing and the turn goes on. `turn` takes yaw in degrees and pitch in radians.
+#   RUST_LOG=warn,oc_leisure::plugin::darts=info node scripts/smoke.mjs --play scripts/play/darts-win.txt --out test-results/darts-win
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 99 66 -150
+wait 6
+walk 95.2 62.4
+wait 1
+reads 20 DARTS FOR
+tap e
+wait 0.5
+hold aim+fire 1.2
+wait 0.3
+shot darts-win-01-own-turn-e-leave
+hold aim+fire 3.5
+wait 1.5
+shot darts-win-02-turn-one-done
+wait 3
+turn -80.37 -0.0847
+shot darts-win-03-aim-triple-20
+hold aim+fire 3.5
+wait 1
+shot darts-win-04-dart-does-not-count
+wait 4
+shot darts-win-05-rival-turn
+hold aim+fire 3.5
+wait 1.5
+shot darts-win-06-single-one
+wait 4
+shot darts-win-07-rival-turn
+hold aim+fire 3.5
+wait 2
+shot darts-win-08-turn-four
+hold aim+fire 3.5
+wait 4
+shot darts-win-09-turn-five
+hold aim+fire 3.5
+wait 3
+shot darts-win-10-won-paid
+state

@@ -9,7 +9,8 @@
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
-//!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
+//!   mouse, in radians, as for the weapon wheel; `mouse right up [s]`: the same move spread evenly over so many seconds, a small
+//!   motion in every frame, as a hand makes it; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `pad on|off`: from here on the steps' keys, clicks and turns come from a gamepad, by the buttons that the player's settings have
 //!   for them; keys without a button do nothing then. `button south|lb|..[+..] [n]`: these buttons of the pad, together; `stick x y
 //!   [s]`: its left stick; `bound id X+A`: fails unless this action is on this button, by the names in the game's texts
@@ -2189,8 +2190,15 @@ fn act(
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
+            let aimed = word(1).split('+').any(|k| k == "aim");
             if word(1).split('+').any(|k| k == "fire") {
-                hands.buttons.push(MouseButton::Left);
+                // With {aim} held, fire is clicked every 0.4 s, one click a dart, as a player's clicks come.
+                if !aimed || t % 0.4 < 0.12 {
+                    hands.buttons.push(MouseButton::Left);
+                }
+            }
+            if aimed {
+                hands.buttons.push(MouseButton::Right);
             }
             done = (t >= number(2, 1.0)).then_some(true);
         }
@@ -2247,6 +2255,13 @@ fn act(
         "swing" => {
             hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));
             done = Some(true);
+        }
+        "mouse" => {
+            // A steady move of the mouse, as a person makes it: so many radians of look to the right and up, spread over so many
+            // seconds, one small motion in every frame (the same as `swing` in each of them).
+            let secs = number(3, 0.5).max(dt);
+            hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0)) * (dt / secs);
+            done = (t + dt >= secs).then_some(true);
         }
         "fast" => {
             hands.keys.extend(word(2).split('+').filter_map(key));
