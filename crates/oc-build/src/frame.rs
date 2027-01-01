@@ -73,33 +73,110 @@ pub fn hedges(plot: &Plot, walls: [bool; 2]) -> Vec<Part> {
 pub const GRASS_C: u32 = 0x5f9e45;
 pub const PATH_C: u32 = 0xc9bfa6;
 pub const DRIVE_C: u32 = 0x6b6e73;
-const LAWN_HIGH: f32 = 0.02;
-const PATH_HALF: f32 = 0.8;
+/// The lawn is a flat slab a few centimetres up; the path and the drive lie a little over it, so that they show.
+pub const LAWN_HIGH: f32 = 0.05;
+pub const TRACK_HIGH: f32 = 0.07;
+/// Half the width of the path to the front door; the door is 1.1 m wide.
+pub const PATH_HALF: f32 = 0.8;
 
-/// The garden of a built house: grass in front of and behind it, a path from the pavement to the door, a drive to the garage
-/// and hedges along the front and the back. The side hedges come from `hedges`. Walked over, so the lawn and the path are slabs.
-pub fn garden(plot: &Plot, shell_deep: f32, garages: u8) -> Vec<Part> {
-    use crate::plots::DRIVE_HALF;
+/// A rectangle in the plot's `(u, v)`: its low corner and its high corner.
+pub type Rect = ([f32; 2], [f32; 2]);
+
+fn inside(p: [f32; 2], r: Rect) -> bool {
+    p[0] > r.0[0] && p[0] < r.1[0] && p[1] > r.0[1] && p[1] < r.1[1]
+}
+
+/// The garage bays that are built, as `(u0, u1, v0)`: the bay's width across and the front `v` where its door stands.
+pub fn bays(plot: &Plot, garages: u8) -> Vec<(f32, f32, f32)> {
+    let hd = plot.deep / 2.0;
+    crate::shells::GARAGE_SLOTS
+        .iter()
+        .take(garages as usize)
+        .map(|(sign, a, b)| {
+            let (u0, u1) = if *sign > 0.0 { (*a, *b) } else { (-*b, -*a) };
+            (u0, u1, -hd + 0.5)
+        })
+        .collect()
+}
+
+/// The rectangles a garden must keep out of: the house and each built garage.
+pub fn blocked(plot: &Plot, shell: crate::shells::Shell, garages: u8) -> Vec<Rect> {
+    use crate::shape::{GARAGE_DEEP, front_v};
+    let (w, d) = shell.size();
+    let vf = front_v(plot);
+    let mut out = vec![([-w / 2.0, vf], [w / 2.0, vf + d])];
+    out.extend(bays(plot, garages).into_iter().map(|(u0, u1, v0)| ([u0, v0], [u1, v0 + GARAGE_DEEP])));
+    out
+}
+
+/// The lawn: the plot's ground, with the house and the garages left out.
+fn lawn(plot: &Plot, blocked: &[Rect]) -> Vec<Part> {
+    use crate::shape::Role;
+    let (hw, hd) = (plot.wide / 2.0, plot.deep / 2.0);
+    let mut us = vec![-hw, hw];
+    let mut vs = vec![-hd, hd];
+    for r in blocked {
+        us.extend([r.0[0], r.1[0]]);
+        vs.extend([r.0[1], r.1[1]]);
+    }
+    for (axis, half) in [(&mut us, hw), (&mut vs, hd)] {
+        axis.retain(|x| *x >= -half && *x <= half);
+        axis.sort_by(|a, b| a.total_cmp(b));
+        axis.dedup();
+    }
+    let mut out = Vec::new();
+    for u in us.windows(2) {
+        for v in vs.windows(2) {
+            let c = [(u[0] + u[1]) / 2.0, (v[0] + v[1]) / 2.0];
+            if blocked.iter().any(|r| inside(c, *r)) {
+                continue;
+            }
+            out.push(Part { role: Role::Slab, min: [u[0], -0.02, v[0]], max: [u[1], LAWN_HIGH, v[1]], colour: GRASS_C });
+        }
+    }
+    out
+}
+
+/// The garden of a built house: a lawn round the house and the garages, a path from the pavement to the front door, a drive from
+/// the pavement to each built garage's own door, and hedges along the front and the back. The side hedges come from `hedges`.
+/// The path and the drive are walked over, so they are slabs; the hedges are not.
+pub fn garden(plot: &Plot, shell: crate::shells::Shell, garages: u8) -> Vec<Part> {
     use crate::shape::{Role, front_v};
     let (hw, hd) = (plot.wide / 2.0, plot.deep / 2.0);
-    let front = front_v(plot);
-    let back = front + shell_deep;
-    let mut out = vec![Part { role: Role::Slab, min: [-hw, -0.02, -hd], max: [hw, LAWN_HIGH, front], colour: GRASS_C }];
-    if back < hd - 0.6 {
-        out.push(Part { role: Role::Slab, min: [-hw, -0.02, back], max: [hw, LAWN_HIGH, hd], colour: GRASS_C });
+    let vf = front_v(plot);
+    let (_, d) = shell.size();
+    let vb = vf + d;
+    let blocked = blocked(plot, shell, garages);
+    let mut out = lawn(plot, &blocked);
+    let bays = bays(plot, garages);
+    // The drive covers each bay's full width and ends at its door, so that it leads to the door and not past it.
+    for (u0, u1, v0) in &bays {
+        out.push(Part { role: Role::Slab, min: [*u0, -0.02, -hd], max: [*u1, TRACK_HIGH, *v0], colour: DRIVE_C });
     }
-    // The drive runs from the pavement to the garage; without a garage only the path reaches the door.
-    let gap = if garages > 0 { DRIVE_HALF } else { PATH_HALF };
-    if garages > 0 {
-        out.push(Part { role: Role::Slab, min: [-DRIVE_HALF, -0.02, -hd], max: [DRIVE_HALF, LAWN_HIGH + 0.01, -hd + 4.0], colour: DRIVE_C });
+    // The path comes straight from the pavement to the front wall, across the door.
+    out.push(Part { role: Role::Slab, min: [-PATH_HALF, -0.02, -hd], max: [PATH_HALF, TRACK_HIGH, vf], colour: PATH_C });
+    // The front hedge is cut where the path and each bay come through.
+    let mut gaps: Vec<(f32, f32)> = vec![(-PATH_HALF, PATH_HALF)];
+    gaps.extend(bays.iter().map(|(u0, u1, _)| (*u0, *u1)));
+    gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (end, mut at) = (hw - 0.1, -hw + 0.1);
+    let mut runs = Vec::new();
+    for (a, b) in gaps {
+        if a > at {
+            runs.push((at, a.min(end)));
+        }
+        at = at.max(b);
     }
-    out.push(Part { role: Role::Slab, min: [-PATH_HALF, -0.02, -hd], max: [PATH_HALF, LAWN_HIGH + 0.02, front], colour: PATH_C });
-    // Hedges along the front, broken where the drive and the path come through, and across the back if the house leaves room.
-    let front_hedge = [(-hw + 0.1, -gap - 0.2), (gap + 0.2, hw - 0.1)];
-    for (a, b) in front_hedge {
-        out.push(Part { role: Role::Boundary, min: [a, 0.0, -hd + 0.1], max: [b, HEDGE_HIGH, -hd + 0.5], colour: HEDGE_C });
+    if at < end {
+        runs.push((at, end));
     }
-    if back < hd - 0.6 {
+    for (a, b) in runs {
+        if b - a > 0.05 {
+            out.push(Part { role: Role::Boundary, min: [a, 0.0, -hd + 0.1], max: [b, HEDGE_HIGH, -hd + 0.5], colour: HEDGE_C });
+        }
+    }
+    // Across the back, if the house leaves room between it and the back edge.
+    if vb < hd - 0.6 {
         out.push(Part { role: Role::Boundary, min: [-hw + 0.5, 0.0, hd - 0.5], max: [hw - 0.5, HEDGE_HIGH, hd - 0.1], colour: HEDGE_C });
     }
     out
@@ -209,6 +286,60 @@ mod tests {
                 let b = placed(p, &strip);
                 for c in corners(&b) {
                     assert!(c[0] >= x0 - 1e-3 && c[0] <= x1 + 1e-3 && c[1] >= z0 - 1e-3 && c[1] <= z1 + 1e-3, "{}", p.id);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod garden_tests {
+    use super::*;
+    use crate::plots::PLOTS;
+    use crate::shape::{DOOR_W, front_v};
+    use crate::shells::{MAX_GARAGES, Shell, garage_places, shell_fits};
+
+    fn rect(p: &Part) -> Rect {
+        ([p.min[0], p.min[2]], [p.max[0], p.max[2]])
+    }
+
+    /// Two rectangles that share some area (touching edges do not count).
+    fn cross(a: Rect, b: Rect) -> bool {
+        a.0[0] < b.1[0] && b.0[0] < a.1[0] && a.0[1] < b.1[1] && b.0[1] < a.1[1]
+    }
+
+    #[test]
+    fn the_drive_leads_to_each_garage_door_and_the_path_to_the_front_door() {
+        for plot in PLOTS.iter() {
+            let (hd, vf) = (plot.deep / 2.0, front_v(plot));
+            for shell in [Shell::S, Shell::M, Shell::L] {
+                if !shell_fits(plot, shell) {
+                    continue;
+                }
+                for garages in 0..=garage_places(plot).min(MAX_GARAGES) {
+                    let g = garden(plot, shell, garages);
+                    let blocked = blocked(plot, shell, garages);
+                    for p in &g {
+                        for b in &blocked {
+                            assert!(!cross(rect(p), *b), "{} {shell:?} {garages} garages: a garden part is in the house or a garage", plot.id);
+                        }
+                    }
+                    for (u0, u1, v0) in bays(plot, garages) {
+                        let drive = g.iter().find(|p| p.colour == DRIVE_C && p.min[0] <= u0 && p.max[0] >= u1 && (p.max[2] - v0).abs() < 1e-3);
+                        assert!(drive.is_some(), "{} {shell:?} {garages}: no drive to a garage door at {u0}..{u1}", plot.id);
+                        assert!(drive.unwrap().min[2] <= -hd + 0.01, "{}: the drive starts at the pavement", plot.id);
+                    }
+                    let path = g.iter().find(|p| p.colour == PATH_C && p.min[0] <= -DOOR_W / 2.0 && p.max[0] >= DOOR_W / 2.0);
+                    let path = path.unwrap_or_else(|| panic!("{} {shell:?}: no path across the front door", plot.id));
+                    assert!((path.max[2] - vf).abs() < 1e-3, "{}: the path ends at the front wall", plot.id);
+                    assert!(path.min[2] <= -hd + 0.01, "{}: the path starts at the pavement", plot.id);
+                    // The hedges along the sides are not in `garden`; they must keep out of the drive and the path too.
+                    let tracks: Vec<Rect> = g.iter().filter(|p| p.colour == DRIVE_C || p.colour == PATH_C).map(rect).collect();
+                    for hedge in g.iter().filter(|p| p.colour == HEDGE_C).map(rect).chain(hedges(plot, [false, false]).iter().map(rect)) {
+                        for track in &tracks {
+                            assert!(!cross(hedge, *track), "{} {shell:?} {garages}: a hedge crosses the drive or the path", plot.id);
+                        }
+                    }
                 }
             }
         }

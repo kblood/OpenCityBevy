@@ -321,7 +321,7 @@ pub fn standing(save: &Save, plot: &Plot) -> Vec<Part> {
     let mut parts = standing_house(save, plot);
     if let Some(shell) = build.shell {
         parts.extend(frame::hedges(plot, [build.walls.left, build.walls.right]));
-        parts.extend(frame::garden(plot, shell.size().1, build.garages));
+        parts.extend(frame::garden(plot, shell, build.garages));
     }
     parts
 }
