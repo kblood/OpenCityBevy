@@ -265,7 +265,7 @@ fn section(set: Set) -> Section {
             Section::Hands
         }
         Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
-        | Replays => Section::Comfort,
+        | Season | Replays => Section::Comfort,
         _ => Section::Picture,
     }
 }
