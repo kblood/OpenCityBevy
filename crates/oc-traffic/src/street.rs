@@ -44,6 +44,29 @@ const TIGHT: f32 = 0.6;
 /// Room beside what stands there, when a car passes it. For being in its way then, less counts than otherwise: or it would turn out
 /// past somebody and still stop for them.
 const PAST: f32 = 0.55;
+/// A sideways shift counts as an indicator only beyond `ASIDE_ON` metres, and it stops only below `ASIDE_OFF`: in between, what was
+/// shown stays. Once shown, an indicator stays for `ASIDE_HOLD` seconds. Without this, a car that stands with a jitter about zero
+/// flashes its indicator about every 40 ms.
+const ASIDE_ON: f32 = 0.6;
+const ASIDE_OFF: f32 = 0.3;
+const ASIDE_HOLD: f64 = 1.5;
+
+/// What an indicator shows for a sideways shift at `now`: the dead zone of [`ASIDE_ON`] and [`ASIDE_OFF`], and a change only once
+/// `ASIDE_HOLD` seconds have passed since the last one.
+fn steady_side(shown: &mut i8, since: &mut f64, shift: f32, now: f64) -> i8 {
+    let want = if shift.abs() > ASIDE_ON {
+        shift.signum() as i8
+    } else if shift.abs() < ASIDE_OFF {
+        0
+    } else {
+        *shown
+    };
+    if want != *shown && now >= *since + ASIDE_HOLD {
+        *shown = want;
+        *since = now;
+    }
+    *shown
+}
 const PAST_IT: f32 = 0.45;
 /// So far behind the car they are when it comes back into its lane.
 const BACK_IN: f32 = 2.0;
@@ -233,6 +256,9 @@ pub struct Car {
     ahead: VecDeque<usize>,
     odo: f32,
     aside: Option<Aside>,
+    /// The indicator shown for the sideways shift of `aside` (-1, 0 or 1), and since when it has been shown.
+    aside_side: i8,
+    aside_since: f64,
     passing: bool,
     /// What it needs of the lane against its own while it passes something, and when it last waited for one who does that.
     over: Option<spells::Narrow>,
@@ -2514,7 +2540,20 @@ impl Street {
         self.graph.edges[lane].path.height(s)
     }
 
+    /// The sideways shift of a car that drives aside, as its indicator: see [`ASIDE_ON`].
+    fn hold_aside(&mut self, i: usize) {
+        let now = self.now;
+        let c = &mut self.cars[i];
+        let Some(a) = c.aside else {
+            c.aside_side = 0;
+            return;
+        };
+        let shift = a.at(c.odo + c.half.y + 5.0) - a.at(c.odo);
+        steady_side(&mut c.aside_side, &mut c.aside_since, shift, now);
+    }
+
     fn blink(&mut self, i: usize) {
+        self.hold_aside(i);
         let c = &self.cars[i];
         let e = &self.graph.edges[c.edge];
         let side = |turn: Turn| match turn {
@@ -2526,11 +2565,10 @@ impl Street {
         if !e.way && self.to_line(c) < (10.0 + 2.5 * c.speed).clamp(30.0, 55.0) {
             blinker = side(self.next_turn(c));
         }
-        if let Some(a) = c.aside {
-            // Towards where the track goes from here.
-            let shift = a.at(c.odo + c.half.y + 5.0) - a.at(c.odo);
-            if shift.abs() > 0.3 {
-                blinker = shift.signum() as i8;
+        if c.aside.is_some() {
+            // Towards where the track goes from here, once the shift is steady enough to show.
+            if c.aside_side != 0 {
+                blinker = c.aside_side;
             }
         } else if c.yielded > 0.0 && c.lean > 0.4 {
             blinker = 1;
@@ -2682,6 +2720,8 @@ impl Street {
             ahead: VecDeque::new(),
             odo: 0.0,
             aside: None,
+            aside_side: 0,
+            aside_since: f64::NEG_INFINITY,
             passing: false,
             over: None,
             lets_at: f64::NEG_INFINITY,
@@ -3683,5 +3723,30 @@ mod tests {
         let p = s.graph.edges[up].path.sample(90.0).0;
         let h = s.graph.edges[up].path.height(90.0);
         assert!((s.graph.road_height(p, h, 9.0) - h).abs() < 1e-4);
+    }
+
+    /// A sideways shift that jitters about zero does not flash an indicator, and a real shift that jitters round the dead zone
+    /// stays shown for the hold.
+    #[test]
+    fn a_jitter_about_zero_does_not_flash_the_indicator() {
+        let (mut shown, mut since) = (0i8, f64::NEG_INFINITY);
+        for k in 0..100 {
+            let shift = if k % 2 == 0 { 0.45 } else { -0.2 };
+            assert_eq!(steady_side(&mut shown, &mut since, shift, 10.0 + f64::from(k) * 0.04), 0, "frame {k}");
+        }
+        let mut seen = vec![];
+        for k in 0..50 {
+            let shift = if k % 2 == 0 { 0.8 } else { 0.45 };
+            seen.push(steady_side(&mut shown, &mut since, shift, 20.0 + f64::from(k) * 0.04));
+        }
+        assert!(seen.iter().all(|&s| s == 1), "a real shift shows, and the dead zone keeps it");
+        // The shift flips to the other side every frame for two seconds: the indicator changes at most once per hold, not every frame.
+        let mut flip = vec![];
+        for k in 0..50 {
+            let shift = if k % 2 == 0 { -0.8 } else { 0.8 };
+            flip.push(steady_side(&mut shown, &mut since, shift, 30.0 + f64::from(k) * 0.04));
+        }
+        let changes = flip.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(changes <= 2, "{changes} changes in two seconds");
     }
 }
