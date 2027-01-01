@@ -7,7 +7,7 @@ survey only: nothing here is built. Numbers are counted from code or from runs; 
 
 - Paintings of shapes (posters): one quad and one texture layer each, 24 pictures, layers 26 to 49. They were a stack of flat
   shapes, 2 mm apart. 86 of them in the test city, now 172 triangles in all (2 each).
-- Murals (layer Mural): one quad each, a texture layer.
+- Blank-wall mural (layer Mural): one quad, a texture layer. The gang murals are boxes again, see "Round 4" (tried as a texture and taken out).
 - Car skins: their own layers, after the pictures (50 onward).
 
 ## Gang murals (crates/oc-hideouts/src/turf.rs, `paint`)
@@ -25,6 +25,8 @@ The lettering adds more plates; it is not counted here because it needs the font
 plates is about 264 triangles, and the three murals 45 boxes, about 540 triangles, before the lettering. One texture quad is 2 triangles per
 mural. The cost is per turf that holds a mural, so it is highest where the city has most turfs. Texture would save nearly
 all of these triangles and would keep the lettering crisp. Normal map: not needed here; the mural is flat.
+Round 4 tried the texture again and took it out: it flickered more than the boxes (see "Round 4"). Until the texel edges are
+solved, the gang murals stay boxes.
 
 ## Other flat things (judged, not counted)
 
@@ -43,7 +45,7 @@ all of these triangles and would keep the lettering crisp. Normal map: not neede
 
 ## The next three steps
 
-1. Done in round 2: the gang murals are one texture quad each (see "Round 2" below). Pictures of the murals are still to do.
+1. Done in round 2 and taken back in round 4: the gang murals are boxes again (see "Round 4"). Texture for them is closed.
 2. Measure the slant flicker of doors and signs with the map method (jump pixels per view), before and after `wobble_face`.
 3. Measure a brick relief with and without a normal map on Low and High, including frame time on the HD 620 if possible.
 
@@ -73,3 +75,57 @@ Walls without holes: the night play `night-q2` on both builds, three views of ho
 Not done in round 2: pictures of the gang murals (day and night, straight on and at a slant); a straight-on view of a gang mural
 was not found (the play coordinates are not in the frame of `CORNERS`); the brick relief measurement (task 3). No brick normal map
 has been built into the game or measured.
+
+## Round 4: gang murals as texture, measured and taken out
+
+Round 2 made each gang mural one stuck texture quad. Round 3 found it flickered more than the boxes, and round 4 tried to cure that.
+Nothing below is a fix. The murals are boxes again (`Give the gang murals back their boxes`).
+
+Method: the quay mural (6 m on the slant, 40 m straight on) and the 45 m painting, 30 frames each, camera 2 cm sideways a frame, High
+and hour 12. Counts are jump-and-return pixels per frame in a fixed box: flat is a pixel away from any strong edge in the middle
+frame, edge is one within 3 px of one. The plain wall beside each picture, in a box of the same size, is the noise floor.
+
+| Build | Mural 6 m slant, flat / edge | Mural 40 m, flat / edge | Painting 45 m, flat / edge |
+|---|---|---|---|
+| Boxes, 458ee564 (old geometry) | 25.5 / 66.7 | 18.0 / 81.7 | not in the table |
+| Texture, first version | 49.2 / 74.5 | 20.3 / 91.4 | 25.9 / 31.5 |
+| Texture, brightness fixed | 86.4 / 39.0 | 31.4 / 75.8 | 19.9 / 29.1 (paint in the merged build) |
+| Plain wall beside | 0.7 / 1.3 | fence: 0 / 0 | 23.1 / 4.0 |
+| Texture, sampler linear min+mip | 60.9 / 9.6 | 39.4 / 68.2 | 23.5 / 23.3 |
+| Texture, push out 5 cm | 96.2 / 41.4 | 31.4 / 75.6 | no change |
+| Texture, dither off | 93.4 / 32.2 | 38.9 / 68.4 | 20.8 / 28.2 |
+| Texture, linear + 5 cm | 64.1 / 9.9 | 38.4 / 68.9 | same as linear |
+| Texture, texel-edge ramp (textureLoad, trilinear) | 58.7 / 10.6 | 40.5 / 67.9 | 22.4 / 23.5 |
+
+What each row settles:
+
+- Brightness: a texel is read doubled by the shader, and a mural stored as raw bytes came out twice as bright (g2 +69% to +99%
+  against the old). Halving the texel (as the paintings do through `ink`) brought the boards within 6% of the old, day and night.
+- Depth: the board stands 4 cm in front of the wall face (0.16 m against 0.12 m). A push of 5 cm out changed nothing, so it is
+  not a depth fight. By calculation the depth step is about 5 micrometres at 40 m and 16 at 150 m (reversed Z, near 0.08 m).
+- Faces in the board's plane within 2 cm: only the mural quad. The wall's front is 4 cm behind it; the lamp blocks are above the
+  board or 3.5 cm out. One entity per corner is replaced in place, so no old backing board or second copy stays.
+- Dither: turning it off changed nothing. It is not the cause.
+- Sampler: linear min and mip filtering lowers the 6 m edges from 39 to about 10 and leaves the 40 m board as it was. It is not
+  the cure for the flat count.
+- Texel-edge ramp (the coordinator's formula, corrected): `clamp((t - seam) / fwidth, ±0.5)` puts the sample at the texel edge
+  almost everywhere, so the texture blurs; the correct form measures from the edge, over one pixel. Even corrected, it matches
+  plain linear filtering. The mip levels were not changed.
+- Noise floor: the plain wall at 6 m counts 0.7 and the board 59 to 96. At 40 m the flat count of the board is 18 to 41 against
+  0 on the fence. Texel edges moving by less than a pixel do not explain it: the 40 m board is in the texels-smaller-than-a-pixel
+  regime, where the cure reduces to plain linear filtering.
+- Painting: the flat count (20 to 23) is level with the plain wall beside it. Its edges (29) are the one part that stands out.
+- Walking past at walking speed, painting tracked frame to frame (jump-and-return pixels, median per frame):
+  - walk, 0.14 m a frame: 0.5.88 median 32, total 6,058; now 32, total 9,100; cure 30, total 7,696.
+  - walk with 0.6 degree turn a frame: 0.5.88 median 324, total 13,740; now 66, total 4,760; cure 40, total 4,060.
+  The current build, 0.5.89 and now render identical frames for painting, so that is one line.
+- 150 m: the quay mural is a few pixels at 150 m and cannot be read in either build.
+
+Crops of three consecutive frames (change maps): at 40 m the changes are single-pixel columns along the letter strokes, with no
+chequer pattern (so not dither) and no band that slides as a whole (so not two sheets in one plane). At 6 m the changes sit on
+the letter edges.
+
+Not done: frame times for the sampler (not committed, so none were needed); a 1:1 close-up of the texture cure (reverted). Texel-
+level art at 40 m remains unsolved; the next thing to test is the mip chain, not the murals' geometry.
+
+Mips: a hand-made chain, averaged per 2 by 2 in the stored space (not picked), so the mips are in the same space as the texels.
