@@ -51,7 +51,7 @@ Measured on the owner's PC (RTX 5090), before against after the change of distan
 | | Before | After |
 | --- | --- | --- |
 | Frame time alone, Low | 5.5 ms | 5.5 ms |
-| Frame time alone, Middle | MIDB ms | MIDA ms |
+| Frame time alone, Middle | 5.55 ms | 6.19 ms |
 | Frame time alone, High | 5.9 ms | 6.7 ms |
 | Two players, host sends | 23 to 27 kB/s | 27 to 28 kB/s |
 | Four players, host sends | 170 kB/s | 197 to 215 kB/s (some 70 a guest) |
