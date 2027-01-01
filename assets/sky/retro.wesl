@@ -391,6 +391,23 @@ fn search_width(along: f32) -> f32 {
     return mix(0.2, 3.2, along);
 }
 
+// The snapped corner keeps its own face. Depth on a plane seen along a ray goes with dot(normal, ray), so the depth of a
+// snapped corner is scaled by the same ratio: the corner stays in its plane instead of tilting by its half pixel.
+// Not in the shared block: sky.wesl has the same wobble and would change with it, and its geometry is not checked for this.
+// Its vertex does carry a normal, so it could take this later, with the shared lines changed in both files.
+fn wobble_face(clip: vec4<f32>, height: f32, face: vec3<f32>) -> vec4<f32> {
+    let snapped = wobble(clip, height);
+    if (snapped.w <= 0.0 || clip.w <= 0.05) { return snapped; }
+    let p00 = view.clip_from_view[0][0];
+    let p11 = view.clip_from_view[1][1];
+    let n = normalize((view.view_from_world * vec4<f32>(face, 0.0)).xyz);
+    let ray_old = vec3<f32>(clip.x / clip.w / p00, clip.y / clip.w / p11, -1.0);
+    let ray_new = vec3<f32>(snapped.x / snapped.w / p00, snapped.y / snapped.w / p11, -1.0);
+    let old = dot(n, ray_old);
+    let ratio = select(clamp(dot(n, ray_new) / old, 0.25, 4.0), 1.0, abs(old) < 0.05);
+    return vec4<f32>(snapped.xy, snapped.z * ratio, snapped.w);
+}
+
 @vertex
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
@@ -435,11 +452,12 @@ fn vertex(v: Vertex) -> Varying {
         let shake = sin(seconds * 5.3 + world.x * 1.9 + world.z * 2.3 + world.y * 1.4) * min(high, 3.0) * 0.004 * min(length(wind), 14.0);
         world = vec4<f32>(world.x + wind.x * lean + shake, world.y, world.z + wind.y * lean - shake, 1.0);
     }
-    out.clip = wobble(position_world_to_clip(world.xyz), world.y);
+    let face = mesh_normal_local_to_world(v.normal.xyz, v.instance);
+    out.clip = wobble_face(position_world_to_clip(world.xyz), world.y, face);
     // The wall behind a lining wobbles by itself; this keeps it behind. Floors do not wobble.
     if ((get_tag(v.instance) & TAG_ROOM) != 0u && world.y > 0.2) { out.clip.z *= 1.01; }
     out.world = world.xyz;
-    out.normal = mesh_normal_local_to_world(v.normal.xyz, v.instance);
+    out.normal = face;
     out.colour = v.colour.rgb;
     out.code = code;
     out.layer = layer;

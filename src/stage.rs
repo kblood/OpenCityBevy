@@ -472,6 +472,7 @@ fn show_world(
     helicopters: Query<&Helicopter>,
     (player, boats, yard): (Query<&Seated, With<Player>>, Query<(&Craft, &Body, &Vehicle)>, Option<Res<Yard>>),
     mut patches: Query<(&Patch, &mut Visibility)>,
+    mut logged_snap: Local<Option<f32>>,
 ) {
     let eye = game.eye_transform();
     *camera.0 = eye;
@@ -480,6 +481,10 @@ fn show_world(
     }
 
     let snap = if settings.calm { 0.0 } else { [0.0, 1.0, 0.4][settings.wobble.min(2)] };
+    if *logged_snap != Some(snap) {
+        debug!("wobble: the corners snap with strength {snap} (0 = off)");
+        *logged_snap = Some(snap);
+    }
     let size = stage.picture.as_vec2();
     picture.set_if_neq(sky::Picture {
         size,
