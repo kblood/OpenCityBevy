@@ -281,7 +281,9 @@ fn comes(
     s.looked = clock.seconds + 0.5;
     let s = &mut *s;
     s.parties.retain_mut(|p| {
-        let gone = rooms.0[p.room].distance(here) > LEAVES;
+        // A friend who is still there sees them too.
+        let room = &rooms.0[p.room];
+        let gone = room.distance(here) > LEAVES && !Turf::friend_within(turf.as_deref(), room.at(0.0, room.depth() / 2.0), LEAVES);
         send(&mut p.guests, gone);
         !gone
     });
