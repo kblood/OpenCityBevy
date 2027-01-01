@@ -363,7 +363,8 @@ mod tests {
         };
         let usual = step(&mut app, false).1;
         assert_eq!(step(&mut app, true), (usual, -oc_camera::pose::STEEPEST));
-        assert_eq!(step(&mut app, false), (usual, usual));
+        // Put away, the look stays where the phone left it (75 degrees up, not the 80 of the usual look): it is not pulled back.
+        assert_eq!(step(&mut app, false), (-oc_camera::pose::STEEPEST, usual));
     }
 
     #[test]

@@ -128,6 +128,8 @@
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop|speed]`, with a speed for the airboat, which
 //!   slides; `air-unit x z [s]`: sails on towards there and looks round at the police's helicopter until it is in the picture;
+//!   `copter [s]`: keeps the mouse on the nearest police helicopter for that many seconds, and with `grip aim+fire` fires whenever the
+//!   crosshair is on it; `downed [s]`: waits until that helicopter lies shot down, and fails when the seconds are over first;
 //!   `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text, on foot in their steps; in a car it

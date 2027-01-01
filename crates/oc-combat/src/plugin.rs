@@ -37,6 +37,7 @@ pub struct CombatPlugin;
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ShotCar>()
+            .add_message::<oc_contract::Rocket>()
             .add_message::<oc_contract::TakeWeapon>()
             .add_message::<Cuffed>()
             .add_message::<crate::wants::OpenBoot>()
@@ -92,6 +93,7 @@ impl Plugin for CombatPlugin {
                 throw::flee,
                 throw::offer,
                 aboard::show,
+                orders::empty_hands,
             )
                 .chain()
                 .after(Phase::Think)
@@ -130,6 +132,7 @@ impl Plugin for CombatPlugin {
                 hurts::suffer,
                 trip::travel,
                 loot::lay_out,
+                loot::let_go,
                 loot::pick_up,
                 hurts::mend,
                 (loot::save, boot::save).chain(),
@@ -190,6 +193,8 @@ pub struct Combatant {
     /// Sits in a car; the weapon that waits until there is room or a hand for it; what the road does to the aim.
     sits: bool,
     stowed: Option<&'static str>,
+    /// Lost the gun in a knock-out and has it no more: until a weapon is in the hand again, an officer or a criminal does not aim or fire.
+    pub disarmed: bool,
     /// What was in the hand at death, and the rounds in it.
     fell_with: Option<(&'static str, u32)>,
     shake: Shake,

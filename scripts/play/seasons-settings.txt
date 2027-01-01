@@ -1,0 +1,18 @@
+# The Settings page, Reading and comfort: the Snow and Season rows side by side, with the seasons on (OPENCITY_EARLY=1).
+#   OPENCITY_EARLY=1 OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/seasons-settings.txt --out <dir>
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+weather clear
+hour 13
+cash 350
+tap escape
+page 3 paused
+choose settings
+page 3 settings
+choose reading and comfort
+page 3 reading and comfort
+wait 1
+shot 01-comfort-snow-season

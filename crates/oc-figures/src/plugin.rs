@@ -5,7 +5,7 @@ use crate::{
     figure::{Cabin, Figure, LOCK, Load, Now, Seat, bears},
     limp::Bumper,
     looks::{Kind, Looks, Top},
-    props::{Prop, prop},
+    props::{Prop, prop, unknown},
     sculpt::Batch,
     wants::{
         Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Glance, Holds, Lies, Lifted, Loose, Muzzle,
@@ -28,6 +28,8 @@ use std::collections::HashMap;
 
 /// The far shape begins here, without anything in the hands but an umbrella; from here on a pose is also new only every third frame, and from [`DIM`] on every sixth.
 const FAR: f32 = 40.0;
+/// How high over the ground a thing turns that can be picked up: over somebody who lies there, who would hide it.
+const HOVER: f32 = 0.42;
 const DIM: f32 = 80.0;
 const GONE: f32 = 220.0;
 /// The picture is about 90 degrees wide; whoever is nearer than this is always drawn, for their shadow.
@@ -491,12 +493,17 @@ fn show(
 
     for (thing, at, flies) in &loose {
         if at.translation.distance_squared(view.eye) < FAR * FAR {
-            let shape = things.entry(thing.0.clone()).or_insert_with(|| prop(&thing.0));
+            let shape = things.entry(thing.0.clone()).or_insert_with(|| {
+                Some(prop(&thing.0).unwrap_or_else(|| {
+                    warn!("no shape for {:?}: it is drawn as a box", thing.0);
+                    unknown()
+                }))
+            });
             if let Some(p) = shape.as_ref().filter(|_| flies) {
                 batches[0].stiff(&p.shape, &Affine3A::from_scale_rotation_translation(Vec3::splat(1.3), at.rotation, at.translation));
             } else if let Some(p) = shape {
                 let turn = Quat::from_rotation_y((clock.seconds % 6.0) as f32 * std::f32::consts::TAU / 6.0);
-                let place = Affine3A::from_scale_rotation_translation(Vec3::splat(1.3), turn, at.translation + Vec3::Y * 0.12);
+                let place = Affine3A::from_scale_rotation_translation(Vec3::splat(1.3), turn, at.translation + Vec3::Y * HOVER);
                 batches[0].stiff(&p.shape, &place);
                 batches[0].blob(at.translation + Vec3::Y * 0.028, Vec2::Y, Vec2::splat(0.28));
             }

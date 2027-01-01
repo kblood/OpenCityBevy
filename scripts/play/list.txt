@@ -54,6 +54,10 @@ play/arms-3.txt 420
 play/arms-thrown.txt 420
 play/arms-keys.txt 240
 play/weapon-drops.txt 240
+play/heli-pistol.txt 120
+play/heli-smg.txt 120
+play/heli-rifle.txt 120
+play/heli-rocket.txt 120
 play/horn.txt 300
 play/tactics.txt 300
 play/tactics-night.txt 300

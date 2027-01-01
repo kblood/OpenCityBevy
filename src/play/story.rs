@@ -459,6 +459,26 @@ impl Told {
                 });
                 if there { Some(true) } else { (t > number(3, 20.0)).then_some(false) }
             }
+            // Keeps the mouse on the nearest police helicopter, as a person does, and fires while it is in the picture: with `grip aim`
+            // held, the left button goes down only when the crosshair is on the hull. Ends when it lies, or after the seconds given.
+            "copter" => {
+                let nearest = tale.copters.iter().min_by(|a, b| a.0.at.distance(w.me.at).total_cmp(&b.0.at.distance(w.me.at)));
+                if let Some(at) = nearest.filter(|(_, h)| !h.wreck).map(|(b, _)| b.at) {
+                    let off = play.look(w, hands, at);
+                    if off < 0.05 && t % 0.4 < 0.15 {
+                        hands.buttons.push(MouseButton::Left);
+                    }
+                }
+                // Over when it lies shot down, or the seconds are.
+                let lies = nearest.is_some_and(|(_, h)| h.wreck);
+                (lies || t >= number(1, 10.0)).then_some(true)
+            }
+            // Waits until the nearest police helicopter lies shot down; fails when the seconds are over first.
+            "downed" => {
+                let nearest = tale.copters.iter().min_by(|a, b| a.0.at.distance(w.me.at).total_cmp(&b.0.at.distance(w.me.at)));
+                let lies = nearest.is_some_and(|(_, h)| h.wreck);
+                if lies { Some(true) } else { (t >= number(1, 30.0)).then_some(false) }
+            }
             "taxi" => now.map_or(Some(false), |n| {
                 // Not over those who cross in front of it, but nobody stops for soldiers who shoot.
                 let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());
