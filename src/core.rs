@@ -1264,6 +1264,19 @@ mod tests {
         app.world().resource::<Heard>().0.iter().filter(|h| h.starts_with(what)).count()
     }
 
+    /// As a car is left when the friend at its wheel drops out of the game: ours, with the speed it had and nobody in it.
+    #[test]
+    fn a_car_left_on_the_move_with_nobody_at_the_wheel_brakes_to_a_stop() {
+        let mut app = plain(Vec::new());
+        let car = car(&mut app, CORE, Vec3::ZERO, 0.0, Motion::Free);
+        run(&mut app, 0.1);
+        app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 9.0;
+        run(&mut app, 10.0);
+        let body = get::<Body>(&app, car);
+        assert!(body.velocity.length() < 0.1, "{:.2} m/s", body.velocity.length());
+        assert!((1.0..60.0).contains(&body.at.z), "{:.1} m", body.at.z);
+    }
+
     #[test]
     fn the_player_takes_a_parked_car_drives_and_dives_out() {
         let mut app = plain(vec![]);

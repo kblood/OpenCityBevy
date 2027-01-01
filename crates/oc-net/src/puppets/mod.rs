@@ -5,7 +5,7 @@
 //! Solid: local walkers go round a `Guided` person and are pushed out of any car, a local car stops against a guided one, and traffic
 //! brakes for whatever it does not drive itself (`src/sim.rs`, `oc-traffic`). A hard hit frees a car for one frame; it slides back.
 
-mod motion;
+pub(crate) mod motion;
 mod people;
 #[cfg(test)]
 mod tests;
@@ -200,7 +200,7 @@ fn retire(
     mut puppets: Query<(Entity, &Puppet, &mut Follow, Option<&Owner>, Option<&Vehicle>, Option<&Person>)>,
     players: Query<(), With<Player>>,
     (friends, view, bodies): (Res<Friends>, Option<Res<View>>, Query<&Body>),
-    (mine, seats, cars): (Query<&Body, With<Player>>, Query<&Seated>, Query<&Vehicle>),
+    (mine, seats, cars, who): (Query<&Body, With<Player>>, Query<&Seated>, Query<&Vehicle>, Query<&Person>),
     mut release: MessageWriter<Release>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -241,7 +241,9 @@ fn retire(
             if (left || !playing) && !friend && here.is_some_and(|h| h.0 < reach && nearest(h)) {
                 let seated = seats.get(entity).ok().filter(|_| person.is_some());
                 let car = seated.map_or(vehicle, |s| cars.get(s.car).ok());
-                let driven = car.filter(|v| v.seats[0].is_some()).map(|v| v.keeper);
+                // A friend at the wheel is no driver of the city's: with them gone the car has nobody, and rolls to a stop.
+                let driven =
+                    car.filter(|v| v.seats[0].is_some_and(|d| !who.get(d).is_ok_and(|p| p.role == Role::Player))).map(|v| v.keeper);
                 commands.entity(entity).try_remove::<(Puppet, Follow, FriendName)>();
                 commands.entity(entity).try_insert(Owner("core"));
                 if seated.is_none() {

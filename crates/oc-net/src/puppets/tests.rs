@@ -642,6 +642,52 @@ fn a_late_place_is_slid_to_and_only_a_far_one_or_an_unseen_one_jumps() {
 
 // ---- with the deeds -------------------------------------------------------------------------------------------------------
 
+/// A car of friend 1's doing `speed`, with the own player near, and the friend's figure at its wheel or nobody.
+fn car_of_a_friend(speed: Vec3, driven: bool) -> (App, Entity, [Option<Entity>; 2], Entity) {
+    let mut app = app();
+    app.world_mut().resource_mut::<Heard>().seats = true;
+    let half = Vec3::new(0.35, 0.9, 0.35);
+    let me = app.world_mut().spawn((Player, Body { at: Vec3::X * 20.0, half, ..Body::default() })).id();
+    let moving = Place { velocity: speed, ..place(Vec3::ZERO, 1.0) };
+    let mirror = app.world_mut().spawn((id(2), Kept(1), moving, car())).id();
+    let friend = driven.then(|| {
+        let person = ShownPerson { role: Role::Player, player: Some(1), seat: Some((id(2), 0)), act: Act::Sit, ..shown() };
+        app.world_mut().spawn((id(0), Kept(1), place(Vec3::ZERO, 1.0), person)).id()
+    });
+    run(&mut app, 0.5);
+    let car = puppet(&app, 2);
+    (app, car, [Some(mirror), friend], me)
+}
+
+#[test]
+fn a_car_left_by_a_lost_friend_rolls_on_as_nobodys() {
+    let speed = Vec3::Z * 9.0;
+    for driven in [false, true] {
+        let (mut app, car, mirrors, _) = car_of_a_friend(speed, driven);
+        assert_eq!(get::<Vehicle>(&app, car).seats[0].is_some(), driven);
+        for mirror in mirrors.into_iter().flatten() {
+            app.world_mut().despawn(mirror);
+        }
+        run(&mut app, 4.0);
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("core", Motion::Free), "driven: {driven}");
+        assert_eq!(get::<Body>(&app, car).velocity, speed, "driven: {driven}");
+        let to: Vec<&str> = heard(&app).release.iter().filter(|r| r.entity == car).map(|r| r.to).collect();
+        assert_eq!(to, ["core"], "driven: {driven}");
+    }
+}
+
+#[test]
+fn a_car_taken_over_with_the_own_player_in_it_keeps_a_speed_a_vehicle_can_have() {
+    for (sent, kept) in [(Vec3::Z * 9.0, Vec3::Z * 9.0), (Vec3::Z * 5000.0, Vec3::Z * 100.0), (Vec3::Z * f32::NAN, Vec3::ZERO)] {
+        let (mut app, car, [mirror, _], me) = car_of_a_friend(sent, false);
+        app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[1] = Some(me);
+        app.world_mut().despawn(mirror.unwrap());
+        run(&mut app, 0.2);
+        assert_eq!(get::<Body>(&app, car).velocity, kept, "sent {sent}");
+        assert_eq!(get::<Motion>(&app, car), Motion::Free);
+    }
+}
+
 /// The host with its own car, and the people of friends 1 and 2 beside it.
 fn two_at_my_car() -> (App, Entity, [Entity; 2]) {
     let mut app = app();

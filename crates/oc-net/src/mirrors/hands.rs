@@ -71,7 +71,7 @@ fn moving(world: &World, entity: Entity) -> Option<Value> {
 fn move_on(world: &mut World, entity: Entity, value: Option<&Value>) {
     let speed = value.and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok());
     if let (Some(speed), Some(mut body)) = (speed, world.get_mut::<Body>(entity)) {
-        body.velocity = Vec3::from_array(speed);
+        body.velocity = crate::puppets::motion::possible(Vec3::from_array(speed));
     }
 }
 
