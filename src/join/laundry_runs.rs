@@ -1138,7 +1138,13 @@ fn raid(
                     if boarded && held_at.is_some() && car_at.distance(raid.door) < ARRIVAL_NEAR {
                         let since = *p.held_since.get_or_insert(now);
                         if now - since >= ARRIVAL_HELD {
-                            info!("raid {}: car {pi} held {:.0} s near the door: the officers get out at {:.0},{:.0}", raid.front, now - since, car_at.x, car_at.y);
+                            info!(
+                                "raid {}: car {pi} held {:.0} s near the door: the officers get out at {:.0},{:.0}",
+                                raid.front,
+                                now - since,
+                                car_at.x,
+                                car_at.y
+                            );
                             p.part = CarPart::Parked;
                             *pedals = Pedals { handbrake: true, ..default() };
                         }

@@ -29,14 +29,17 @@ export function raidVerdict(raw) {
     const first = [...text.matchAll(new RegExp(`police car ${u.n} has gone (\\d+) m in its first 20 s`, 'g'))].map(m => Number(m[1]));
     return { n: u.n, away: gone.length > 0 || moved.length > 0, what, patrol: patrol.length > 0, first: first[0] ?? null };
   });
-  const away = cars_.filter(c => c.away).length;
+  // A car the raid gave up (its crew never got back in) is removed by the raid itself, out of sight: it is gone, and named so.
+  const given = [...text.matchAll(/raid \S+: car (\d+) with its crew gone, out of sight/g)].length;
+  const away = cars_.filter(c => c.away).length + given;
   const checks = [
     { name: 'cars sent', ok: cars.size >= 2, detail: `${cars.size} car${cars.size === 1 ? '' : 's'} came from the street` },
     { name: 'officers seated', ok: handed.length > 0 && seated > 0, detail: `${seated} officers seated at hand-over` },
     { name: 'officers dead', ok: true, detail: `${dead} officers dead at hand-over (not judged)` },
-    { name: 'left behind', ok: handed.length === cars.size, detail: `${cars.size - handed.length} of ${cars.size} cars not handed to the police` },
+    { name: 'left behind', ok: handed.length + given === cars.size, detail: `${cars.size - handed.length - given} of ${cars.size} cars neither handed to the police nor given up` },
+    { name: 'given up', ok: true, detail: `${given} car${given === 1 ? '' : 's'} given up by the raid (crew never in), removed out of sight` },
     ...cars_.map(c => ({ name: `police car ${c.n}`, ok: c.away, detail: `${c.what}${c.patrol ? ', back on patrol first' : ''}; first 20 s: ${c.first === null ? 'not logged' : c.first + ' m'}` })),
-    { name: 'away', ok: away >= cars.size && cars.size > 0, detail: `${away} of ${cars.size} cars away` },
+    { name: 'away', ok: away >= cars.size && cars.size > 0, detail: `${away} of ${cars.size} cars away (${cars_.filter(c => c.away).length} police, ${given} raid)` },
   ];
   return { ok: checks.every(c => c.ok), checks };
 }

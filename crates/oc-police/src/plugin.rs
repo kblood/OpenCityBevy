@@ -35,8 +35,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Cue, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hint, Hurt, Keeper,
-    MakeCar, MakePerson, Motion, Notice, OffRoad, Pay, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines,
-    Owner, Spoken, Teleport, Town, Utter, Vehicle, Wanted,
+    MakeCar, MakePerson, Motion, Notice, OffRoad, Owner, Pay, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback,
+    Shines, Spoken, Teleport, Town, Utter, Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -962,7 +962,13 @@ fn take_over(
             for &who in &living {
                 get_out.write(GetOut { who, dive: false });
             }
-            info!("police take over the car {} at {:.0},{:.0}: the driver is dead, {} officer(s) get out", police.units, at.x, at.y, living.len());
+            info!(
+                "police take over the car {} at {:.0},{:.0}: the driver is dead, {} officer(s) get out",
+                police.units,
+                at.x,
+                at.y,
+                living.len()
+            );
             continue;
         }
         let mut unit = unit_for(police.units, Duty::Leave, take.crew.clone(), at, clock.seconds, false);
@@ -1046,7 +1052,13 @@ mod wish_tests {
             }
             who.id()
         });
-        let car = app.world_mut().spawn((oc_contract::Body::default(), oc_contract::Vehicle { shape: 1.0, seats: [Some(crew[0]), Some(crew[1]), None, None], ..default() })).id();
+        let car = app
+            .world_mut()
+            .spawn((
+                oc_contract::Body::default(),
+                oc_contract::Vehicle { shape: 1.0, seats: [Some(crew[0]), Some(crew[1]), None, None], ..default() },
+            ))
+            .id();
         (car, crew)
     }
 

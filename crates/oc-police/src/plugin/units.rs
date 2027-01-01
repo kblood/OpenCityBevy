@@ -157,7 +157,12 @@ pub fn dispatch(
         let shuts = matches!(unit.duty, Duty::Lost | Duty::Leave) && unit.stand.seconds > junction::TOO_LONG;
         if unseen(at, if stuck || shuts { 60.0 } else { far }) && driver != Some(mark.who) {
             let why = if stuck { ", stuck" } else { "" };
-            info!("{now:.1} a police car {} is taken back at {at:.0}, {:.0} m from the player: {:?}{why}", unit.number, at.distance(here), unit.duty);
+            info!(
+                "{now:.1} a police car {} is taken back at {at:.0}, {:.0} m from the player: {:?}{why}",
+                unit.number,
+                at.distance(here),
+                unit.duty
+            );
             // Whoever only drove away from them has not beaten them.
             if unit.duty == Duty::Respond && (stuck || working == unit.crew.len()) {
                 p.force.back();
@@ -191,10 +196,19 @@ pub fn dispatch(
         if let Some(from) = unit.handed_at {
             if !unit.handed_20 && now - unit.handed_since >= 20.0 {
                 unit.handed_20 = true;
-                info!("{now:.1} police car {} has gone {:.0} m in its first 20 s, from {:.0},{:.0}", unit.number, at.distance(from), from.x, from.y);
+                info!(
+                    "{now:.1} police car {} has gone {:.0} m in its first 20 s, from {:.0},{:.0}",
+                    unit.number,
+                    at.distance(from),
+                    from.x,
+                    from.y
+                );
             }
             if at.distance(from) >= 60.0 {
-                info!("{now:.1} police car {} has come 60 m from its hand-over at {:.0},{:.0}, now at {:.0},{:.0}", unit.number, from.x, from.y, at.x, at.y);
+                info!(
+                    "{now:.1} police car {} has come 60 m from its hand-over at {:.0},{:.0}, now at {:.0},{:.0}",
+                    unit.number, from.x, from.y, at.x, at.y
+                );
                 unit.handed_at = None;
             }
         }
@@ -203,7 +217,10 @@ pub fn dispatch(
             if patrols < PATROLS {
                 unit.duty = Duty::Patrol;
                 if unit.handed_at.is_some() {
-                    info!("{now:.1} police car {} goes back on patrol at {:.0},{:.0} (no stars, {patrols} patrols)", unit.number, at.x, at.y);
+                    info!(
+                        "{now:.1} police car {} goes back on patrol at {:.0},{:.0} (no stars, {patrols} patrols)",
+                        unit.number, at.x, at.y
+                    );
                 }
             }
         }
