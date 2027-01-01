@@ -1590,11 +1590,20 @@ fn hear(
     (folk, players): (Query<&Person>, Query<(), With<Player>>),
     (mut alarms, mut fired, mut say): (MessageReader<Alarm>, MessageReader<Fired>, MessageWriter<Say>),
     mut got_in: MessageReader<GotIn>,
+    mut asked: MessageReader<WaitThere>,
     mut releases: ParamSet<(MessageReader<Release>, MessageWriter<Release>)>,
 ) {
     let began = Instant::now();
     let t = &mut *traffic;
     let now = clock.seconds;
+    // A car asked to wait with its hazards on is still its driver's when the driver gets out: the stop is in force before the
+    // leaving is heard, whichever of the two was sent first in this frame.
+    for w in asked.read().filter(|w| w.hazards) {
+        if let Some(a) = t.autos.iter_mut().find(|a| a.car == w.car && a.fright.is_none()) {
+            a.hazards_until = now + f64::from(w.seconds);
+            a.hazards_out = false;
+        }
+    }
     let heard: Vec<Release> = releases.p0().read().copied().collect();
     let mut release = releases.p1();
     for r in heard {
@@ -1972,6 +1981,24 @@ mod tests {
     }
 
     /// A driver who never comes back: the wait ends at its ceiling, and the car is then an ordinary empty car, never a crash.
+    /// Hacking asks for the wait and releases the driver in the same frame. Over 20 timings of that frame the car keeps its driver
+    /// and stays in its lane: the leaving is never heard before the stop is.
+    #[test]
+    fn a_driver_released_in_the_frame_the_stop_is_asked_for_is_still_the_cars_driver() {
+        for step in 0..20 {
+            let mut app = game();
+            run(&mut app, 8.0 + step as f32 * 0.05);
+            let (car, driver) = lane_car_with_driver(&mut app);
+            driver_gets_out(&mut app, car, driver);
+            app.world_mut().write_message(WaitThere { car, seconds: 90.0, hazards: true });
+            app.world_mut().write_message(Release { entity: driver, to: "walker" });
+            run(&mut app, 0.5);
+            let a = app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).expect("the car is still traffic's");
+            assert_eq!(a.driver, Some(driver), "timing {step}: the driver is still the car's");
+            assert!(matches!(a.state, State::Lane(_)), "timing {step}: {:?}", a.state);
+        }
+    }
+
     #[test]
     fn a_driver_who_never_comes_back_leaves_an_ordinary_empty_car_after_the_ceiling() {
         let mut app = game();

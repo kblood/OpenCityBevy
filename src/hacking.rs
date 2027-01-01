@@ -239,7 +239,54 @@ impl Plugin for HackingGlue {
                 ),
             )
             .init_resource::<Glances>()
-            .add_systems(Update, summon.in_set(Phase::React).run_if(resource_exists::<Hacks>));
+            .add_systems(Update, (summon.in_set(Phase::React).run_if(resource_exists::<Hacks>), watch_driver));
+    }
+}
+
+/// Diagnostic for a car stop: the car it landed on and whoever is at its wheel. Every change of who sits there, and of what moves
+/// them, is logged with the clock, and so is every GetIn, GetOut and Release that is sent, so that a way out and back in can be read.
+#[allow(clippy::type_complexity)]
+fn watch_driver(
+    last: Res<LastStop>,
+    clock: Res<Clock>,
+    vehicles: Query<(&Body, &Vehicle, &Motion, Option<&Owner>)>,
+    people: Query<(Option<&Seated>, Has<crate::doors::Entering>, Has<Walk>)>,
+    mut gets_in: MessageReader<GetIn>,
+    mut gets_out: MessageReader<GetOut>,
+    mut releases: MessageReader<Release>,
+    mut watched: Local<Option<(Entity, Option<Entity>)>>,
+    mut before: Local<String>,
+) {
+    let now = clock.seconds;
+    for m in gets_in.read() {
+        info!("driver watch {now:.2} s: GetIn {:?} into {:?} seat {} force {}", m.who, m.car, m.seat, m.force);
+    }
+    for m in gets_out.read() {
+        info!("driver watch {now:.2} s: GetOut {:?} dive {}", m.who, m.dive);
+    }
+    for m in releases.read() {
+        info!("driver watch {now:.2} s: Release {:?} to {:?}", m.entity, m.to);
+    }
+    let Some(car) = last.0 else { return };
+    let Ok((body, vehicle, motion, owner)) = vehicles.get(car) else { return };
+    // The driver is kept while the car is watched, even after they have left the seat.
+    let kept = watched.filter(|(c, _)| *c == car).and_then(|(_, d)| d);
+    let who = vehicle.seats[0].or(kept);
+    *watched = Some((car, who));
+    let (seated, entering, walking) =
+        who.and_then(|w| people.get(w).ok()).map_or((None, false, false), |(s, e, walk)| (s.map(|s| (s.car, s.seat)), e, walk));
+    let line = format!(
+        "car {car:?} at ({:.1}, {:.1}) speed {:.1} motion {motion:?} owner {} blinker {} | seat 0 {:?} | driver {who:?} seated {seated:?} entering {entering} walking {walking}",
+        body.at.x,
+        body.at.z,
+        body.velocity.length(),
+        owner.map_or("-", |o| o.0),
+        vehicle.blinker,
+        vehicle.seats[0],
+    );
+    if *before != line {
+        info!("driver watch {now:.2} s: {line}");
+        *before = line;
     }
 }
 
@@ -322,9 +369,10 @@ fn nearby(
     // needs its installation and its car still here. The list is cleared on the frame after.
     let shut_now = near.busy && !busy;
     near.busy = busy;
-    // While a connection runs its target is kept as it was chosen: a car stop takes the car off the road, and the offer that
-    // made it would go with it before the hack lands.
-    if shut_now || hacks.session.is_some() {
+    // While a connection runs on a target that was already chosen from the phone, that target is kept as it was: a car stop takes
+    // the car off the road, and the offer that made it would go with it before the hack lands.
+    let chosen = hacks.session.as_ref().is_some_and(|s| installed.0.iter().any(|i| i.target.id == s.target.id));
+    if shut_now || chosen {
         return;
     }
     // What was added last time is taken out first: the list is made anew while the phone is open, and is empty when it is shut.
