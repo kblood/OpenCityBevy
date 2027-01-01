@@ -13,7 +13,8 @@ use oc_figures::{
     wants::Wears,
 };
 use oc_hideouts::{groups::GROUPS, wants::Disguise};
-use oc_hud::{pages::Picture, wants as hud};
+use oc_hud::{pages::Picture, party::INKS, wants as hud};
+use oc_net::seam::Side;
 use oc_wardrobe::wants::{self as wardrobe, Cloth, Ink, Sewn, Shown};
 use std::sync::Arc;
 
@@ -41,12 +42,29 @@ fn part(step: Res<oc_missions::wants::Step>, mut part: ResMut<wardrobe::Part>) {
     }
 }
 
-fn wear(mut commands: Commands, worn: Res<wardrobe::Worn>, players: Query<(Entity, Option<&Wears>), With<Player>>) {
+fn wear(mut commands: Commands, worn: Res<wardrobe::Worn>, side: Res<Side>, players: Query<(Entity, Option<&Wears>), With<Player>>) {
     for (player, wears) in &players {
-        if wears.is_none() || worn.is_changed() {
-            commands.entity(player).try_insert(Wears(looks(&worn.0)));
+        if wears.is_none() || worn.is_changed() || side.is_changed() {
+            commands.entity(player).try_insert(Wears(told_apart(&worn.0, *side)));
         }
     }
+}
+
+/// Among friends, whoever still has the top and jacket they began with wears a jacket in the colour of their name and map mark, so
+/// that they can be told apart. Chosen clothes stay as they are, and so does everything when playing alone.
+fn told_apart(s: &Shown, side: Side) -> Looks {
+    let number = match side {
+        Side::Alone => return looks(s),
+        Side::Host => 0,
+        Side::Guest(n) => usize::from(n),
+    };
+    let first = wardrobe::Worn::default().0;
+    let mut out = looks(s);
+    if (s.top, s.over) == (first.top, first.over) {
+        let [r, g, b, _] = INKS[number % INKS.len()];
+        out.cloth = u32::from_be_bytes([0, r, g, b]);
+    }
+    out
 }
 
 fn impress(
@@ -239,6 +257,20 @@ fn looks(s: &Shown) -> Looks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn friends_in_the_clothes_they_began_with_get_a_jacket_of_their_own_colour() {
+        let first = wardrobe::Worn::default().0;
+        let alone = told_apart(&first, Side::Alone);
+        assert_eq!(alone, looks(&first));
+        let cloths = [Side::Host, Side::Guest(1), Side::Guest(2), Side::Guest(3)].map(|side| told_apart(&first, side).cloth);
+        for (n, cloth) in cloths.iter().enumerate() {
+            assert!(!cloths[n + 1..].contains(cloth));
+        }
+        let mut chosen = first;
+        chosen.top.main ^= 0x101010;
+        assert_eq!(told_apart(&chosen, Side::Guest(1)), looks(&chosen));
+    }
 
     #[test]
     fn the_first_clothes_are_the_look_the_game_always_began_with() {
