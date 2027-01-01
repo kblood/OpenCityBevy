@@ -14,7 +14,7 @@ use crate::{
     yaw_of,
 };
 use bevy::prelude::*;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Fired, Fx, Harm, Held, Hurt, Owner, Role, Town, View};
+use oc_contract::{Aircraft, Alarm, AlarmKind, Body, Clock, Fired, Fx, Harm, Held, Hurt, Owner, Rocket, Role, Rotorcraft, Town, View};
 
 /// Seconds between two calls over the loudspeaker, and between two reports to the cars.
 const HAIL: f64 = 12.0;
@@ -312,13 +312,21 @@ pub fn hits(
     town: Res<Town>,
     held: Option<Res<Held>>,
     mut police: ResMut<Police>,
-    mut news: ParamSet<(MessageReader<Fired>, MessageReader<Alarm>, Out)>,
+    mut news: ParamSet<(MessageReader<Fired>, MessageReader<Alarm>, Out, MessageReader<Rocket>)>,
     mut helis: Query<(Entity, &mut Pilot)>,
+    mut aircraft: ResMut<Aircraft>,
 ) {
     let p = &mut *police;
     let now = clock.seconds;
     let shots: Vec<Fired> = news.p0().read().copied().collect();
     let blasts: Vec<Alarm> = news.p1().read().filter(|a| a.kind == AlarmKind::Blast).copied().collect();
+    let rockets: Vec<Rocket> = news.p3().read().copied().collect();
+    // What the rockets in the air may steer for: the helicopters that still fly.
+    aircraft.0 = helis
+        .iter()
+        .filter(|(_, p)| matches!(p.heli.state, State::Flying))
+        .map(|(_, p)| Rotorcraft { at: p.heli.at, velocity: p.heli.velocity, hull: p.heli.hull() })
+        .collect();
     let Some(mark) = p.mark.clone() else { return };
     let mut out = news.p2();
     for (it, mut pilot) in &mut helis {
@@ -330,17 +338,17 @@ pub fn hits(
                 continue;
             }
             let weapon = held.as_ref().filter(|_| shot.by == mark.who).map_or("", |h| h.weapon.as_str());
-            let amount = match weapon {
-                "shotgun" | "sawnoff" => 15.0,
-                "smg" => 30.0,
-                "rifle" => 47.0,
-                "marksman" => 95.0,
-                // Its wires do not reach so far, and do nothing to a machine.
-                "taser" => continue,
-                _ => 38.0,
-            };
+            let Some(amount) = heli::round_harm(weapon) else { continue };
             out.fx(Fx::Spark, h.at + (shot.from - h.at).normalize_or(Vec3::NEG_Y) * 1.1, Vec3::NEG_Y, 0.8);
             taken.push((shot.by, amount));
+        }
+        // A rocket that flies through the hull brings it down in one go, whoever fired it (never by their own people).
+        for rocket in rockets.iter().filter(|r| r.by != it && h.touched(r.from, r.to)) {
+            if p.person(rocket.by).is_none_or(|f| f.role == Role::Officer) {
+                continue;
+            }
+            out.fx(Fx::Spark, h.at + (rocket.from - h.at).normalize_or(Vec3::NEG_Y) * 1.1, Vec3::NEG_Y, 0.8);
+            taken.push((rocket.by, heli::HEALTH));
         }
         for blast in blasts.iter().filter(|b| b.at.distance(h.at) < 12.0) {
             let by = match blast.by {

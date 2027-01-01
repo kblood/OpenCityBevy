@@ -1,0 +1,30 @@
+# A police helicopter over a wanted person on foot: a rifle, fired at it until it lies shot down.
+# Real mouse and keys: the helicopter is looked at and aimed at with the mouse, the gun is fired with the left button while the
+# crosshair is on the hull. `state` before and after gives the rounds in the hand, so the rounds fired are the difference.
+#   node scripts/smoke.mjs --play scripts/play/heli-rifle.txt --out test-results/heli-rifle
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+stars 0
+place 126 84 -90
+wait 1
+stars 3
+reads 60 suspect in sight
+wait 3
+give rifle 60
+arm rifle
+air-unit 126 84 25
+shot heli-rifle-seen
+state
+grip aim
+copter 40
+grip off
+shot heli-rifle-after-fire
+state
+downed 2
+state
+shot heli-rifle-down
+wait 4
+shot heli-rifle-lies

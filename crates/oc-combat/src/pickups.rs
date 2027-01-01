@@ -1,6 +1,6 @@
 //! What the dead drop, and what lies about: money, rounds, armour and weapons.
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,9 +64,41 @@ pub fn beside(feet: Vec3, n: usize) -> Vec3 {
     feet + Vec3::new(sin, 0.0, cos) * 0.55
 }
 
+/// Where a thing that leaves the body lies: beside the feet, out of any wall or car in the way, and on the floor under it: the road,
+/// the pavement, the stairs or the floor of a room. Never in the ground and never in the air.
+pub fn lying(solids: &oc_city::collide::World, feet: Vec3, n: usize) -> Vec3 {
+    let at = beside(feet, n);
+    // Only what stands in the way at the height of the thing, not a stair or a kerb that the body lies on.
+    let (flat, _) = solids.slide(Vec2::new(at.x, at.z), 0.12, feet.y + 0.3, feet.y + 1.2);
+    Vec3::new(flat.x, solids.ground(flat, feet.y + 1.0, 0.0), flat.y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_falls_lies_on_the_floor_under_it_and_never_in_a_wall() {
+        use oc_city::collide::{Kind, Obb, World};
+        let flat = World::from_boxes(Vec::new());
+        let feet = Vec3::new(5.0, 0.0, -3.0);
+        for n in 0..6 {
+            let at = lying(&flat, feet, n);
+            assert!(at.y.abs() < 1e-3, "on the road: {at}");
+            assert!((Vec2::new(at.x, at.z) - Vec2::new(feet.x, feet.z)).length() < 1.5, "beside the body: {at}");
+        }
+        // A body that lies on a step: the thing lies on the step too, not on the road below.
+        let step = Obb::new(Vec3::new(5.0, 0.2, -2.45), Vec3::new(2.0, 0.4, 2.0), 0.0, 0.0, Kind::Solid);
+        let stepped = World::from_boxes(vec![step]);
+        let at = lying(&stepped, Vec3::new(5.0, 0.4, -3.0), 0);
+        assert!((at.y - 0.4).abs() < 1e-3, "on the step: {at}");
+        // A wall between the body and the thing: it is pushed out of the wall, and lies on the road.
+        let wall = Obb::new(Vec3::new(5.0, 1.0, -2.45), Vec3::new(0.6, 2.0, 2.0), 0.0, 0.0, Kind::Solid);
+        let walled = World::from_boxes(vec![wall]);
+        let at = lying(&walled, feet, 0);
+        assert!((at.x - 5.0).abs() > 0.3, "in the wall: {at}");
+        assert!(at.y.abs() < 1e-3, "on the road beside the wall: {at}");
+    }
 
     #[test]
     fn money_and_rounds_go_before_weapons_and_no_weapon_goes_before_the_players_eyes() {

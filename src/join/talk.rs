@@ -543,6 +543,18 @@ mod tests {
     use super::*;
     use bevy::ecs::system::{RunSystemOnce, SystemState};
 
+    /// Every weapon that can be dropped, picked up or carried has a shape of its own: one that is not drawn would be picked up
+    /// from where nothing shows.
+    #[test]
+    fn every_weapon_that_can_lie_on_the_ground_has_a_shape_of_its_own() {
+        for w in &oc_combat::weapons::WEAPONS {
+            assert!(oc_figures::props::prop(w.id).is_some(), "no shape for the weapon {}", w.id);
+            assert!(oc_figures::props::prop(&format!("{}{}", w.id, oc_figures::props::LAMP)).is_some(), "{}", w.id);
+        }
+        assert!(oc_figures::props::prop("").is_none() && oc_figures::props::prop("nonesuch").is_none());
+        assert!(!oc_figures::props::unknown().shape.verts.is_empty());
+    }
+
     #[test]
     fn the_chosen_views_are_kept_and_come_back() {
         let mut app = App::new();
