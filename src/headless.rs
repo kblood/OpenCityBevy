@@ -57,6 +57,25 @@ struct Tally {
     jams: Value,
     /// Where the player is to begin.
     start: Option<Vec2>,
+    /// Walkers guided up from a bench, and since when they have been inside one.
+    glides: BTreeMap<Entity, f64>,
+}
+
+/// A walker guided up from a bench (Motion::Guided) may stand inside the bench for the length of the glide: this long at most.
+/// The glide takes 0.6 s; anyone still inside after this is stuck, and counts as in a wall.
+const GLIDE_GRACE: f64 = 2.0;
+
+/// Whether this look excuses someone inside a solid. Only a guided walker is excused, and only for `GLIDE_GRACE` seconds.
+/// Once the guidance ends the excuse ends, so a walker who is free and still inside a solid is always a problem.
+fn glide_excused(glides: &mut BTreeMap<Entity, f64>, who: Entity, guided: bool, in_wall: bool, now: f64) -> bool {
+    if !guided {
+        glides.remove(&who);
+        return false;
+    }
+    if !in_wall {
+        return false;
+    }
+    now - *glides.entry(who).or_insert(now) <= GLIDE_GRACE
 }
 
 /// What a vehicle has been through, to tell why it is a wreck.
@@ -249,6 +268,7 @@ fn watch(
     ),
     people: Query<People>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
+    motions: Query<&Motion>,
     vehicles: Query<&Vehicle>,
     mut table: Option<ResMut<Timetable>>,
     mut teleport: MessageWriter<Teleport>,
@@ -297,12 +317,26 @@ fn watch(
             }
             let p = Vec2::new(body.at.x, body.at.z);
             let low = body.at.y + 0.45;
-            if !dead
-                && !entering
-                && !knocked.limp
-                && *act != Act::Sit
-                && let Some(hit) = town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1
-            {
+            let guided = motions.get(entity).is_ok_and(|m| *m == Motion::Guided);
+            let was_gliding = tally.glides.contains_key(&entity);
+            let hit = if !dead && !entering && !knocked.limp && *act != Act::Sit {
+                town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1
+            } else {
+                None
+            };
+            let excused = glide_excused(&mut tally.glides, entity, guided, hit.is_some(), clock.seconds);
+            if was_gliding && !guided && std::env::var_os("OC_TRACE").is_some() {
+                eprintln!(
+                    "TRACE glide over: {entity} at {} act {act:?} motion free, in a wall {} t {:.2}",
+                    body.at,
+                    hit.is_some(),
+                    clock.seconds
+                );
+            }
+            if excused && std::env::var_os("OC_TRACE").is_some() && !was_gliding {
+                eprintln!("TRACE glide excused: {entity} at {} act {act:?} guided up inside a solid, t {:.2}", body.at, clock.seconds);
+            }
+            if let Some(hit) = hit.filter(|_| !excused) {
                 tally.problem("a person stands in a wall", || {
                     format!(
                         "{:?} of {} at {} act {act:?} hit {hit:?} vel {:?} leaving {leaving} knocked {:?} t {:.1}",
@@ -474,6 +508,7 @@ impl Plugin for HeadlessPlugin {
                 wrecks: Vec::new(),
                 jams: Value::Null,
                 start: self.at,
+                glides: BTreeMap::new(),
             });
         macro_rules! counters {
             ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};
@@ -483,5 +518,40 @@ impl Plugin for HeadlessPlugin {
         contract_messages!(counters);
         app.insert_resource(Trace { on: std::env::var_os("OC_TRACE").is_some(), ..default() });
         app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, (trace, watch).chain());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A guided walker inside a solid is excused for the glide, and only that long; a stuck one is still a problem.
+    #[test]
+    fn a_guided_walker_in_a_solid_is_excused_for_two_seconds_only() {
+        let mut world = World::new();
+        let (who, other) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let mut glides = BTreeMap::new();
+        // Guided up from the bench, inside it: excused from the first look, and for the 0.6 s glide.
+        assert!(glide_excused(&mut glides, who, true, true, 10.0));
+        assert!(glide_excused(&mut glides, who, true, true, 10.6));
+        assert!(glide_excused(&mut glides, who, true, true, 12.0), "two seconds is still the glide");
+        assert!(!glide_excused(&mut glides, who, true, true, 12.1), "stuck for longer than the glide is a problem");
+        // Not guided and in a solid: never excused, the walk is stuck (this is the stuck-glide case).
+        assert!(!glide_excused(&mut glides, other, false, true, 10.0));
+        // Guided but out of the solid: nothing to excuse.
+        assert!(!glide_excused(&mut glides, other, true, false, 10.0));
+    }
+
+    /// When the guidance ends, the excuse ends: a free walker inside a solid is a problem at once.
+    #[test]
+    fn the_excuse_ends_with_the_glide() {
+        let mut world = World::new();
+        let who = world.spawn_empty().id();
+        let mut glides = BTreeMap::new();
+        assert!(glide_excused(&mut glides, who, true, true, 5.0));
+        assert!(!glide_excused(&mut glides, who, false, true, 5.3), "free now, so no excuse");
+        assert!(!glides.contains_key(&who), "the glide is over");
+        // Guided again later starts the count afresh.
+        assert!(glide_excused(&mut glides, who, true, true, 20.0), "a new glide gets its own two seconds");
     }
 }
