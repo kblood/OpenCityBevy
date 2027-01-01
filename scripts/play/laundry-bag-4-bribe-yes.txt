@@ -38,3 +38,36 @@ shot 02-after-the-payment
 expect dirty down 200 10
 expect stars down 1 10
 shot 03-stars-after
+
+# ---- the paid officer walks back to their car, gets in and drives off: a picture, then the patrol cars (police 4), for a minute
+shot leave-01
+police 4
+shot leave-02
+police 4
+shot leave-03
+police 4
+shot leave-04
+police 4
+shot leave-05
+police 4
+shot leave-06
+police 4
+shot leave-07
+police 4
+shot leave-08
+police 4
+shot leave-09
+police 4
+shot leave-10
+police 4
+shot leave-11
+police 4
+shot leave-12
+police 4
+shot leave-13
+police 4
+shot leave-14
+police 4
+shot leave-15
+police 4
+shot leave-end

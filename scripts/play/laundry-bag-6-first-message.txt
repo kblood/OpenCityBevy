@@ -1,0 +1,21 @@
+# The first message: $600 of dirty money and no business yet. Bertrand Loom texts that the small business is for sale, and a $ mark goes on the map.
+# Pictures: first-map (the $ mark on the map), then first-message (the text in the phone's Messages).
+tap backspace 3
+title off
+weather clear
+guard
+hour 9
+cash 3000
+dirty 600
+wait 3
+tap m
+wait 1
+shot first-map
+tap m
+wait 1
+tap t
+until menu 3
+choose Messages
+wait 1
+shot first-message
+expect dirty same 600 3
