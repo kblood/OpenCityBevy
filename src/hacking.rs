@@ -9,13 +9,14 @@ use bevy::prelude::*;
 use oc_bodywork::{BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
 use oc_contract::{
-    Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role,
-    Seated, Town, Unstarted, Vehicle, Walk,
+    Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Hint, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release,
+    Role, Seated, Town, Unstarted, Vehicle, Walk,
 };
 use oc_economy::backroom::BACKS;
 use oc_figures::wants::Glance;
 use oc_hacking::{
     cameras::Camera as HackCamera,
+    gear::Tool,
     plugin::{Hacks, Installation, Installed, Open, Summon, act_name},
     session::Told,
     target::{Act, Axis as HackAxis, Kind, Target},
@@ -235,6 +236,8 @@ impl Plugin for HackingGlue {
                     honk.after(effects),
                     driver_out.after(effects),
                     horn.after(effects),
+                    prompt,
+                    help_line.after(landed),
                     screen,
                 ),
             )
@@ -297,11 +300,67 @@ fn row(mut phone: ResMut<PhoneApps>) {
     }
 }
 
-fn forward(mut opened: MessageReader<AppOpened>, mut open: MessageWriter<Open>) {
+fn forward(mut opened: MessageReader<AppOpened>, mut open: MessageWriter<Open>, mut hint: MessageWriter<Hint>) {
     for a in opened.read() {
         if a.id == APP {
             open.write(Open);
+            // Where the gear comes from. The HUD shows it once and keeps it under Help.
+            hint.write(Hint { id: "hacking-gear".into(), title: "Hacking".into(), text: GEAR.into() });
         }
+    }
+}
+
+/// Where the gear is bought, for the hint the first time the app is opened.
+const GEAR: &str = "Gear: the field handset and software at Quayle's Radio & Repairs, Port Wren.";
+
+/// The help line for each kind of hack: its title and its text, as the Help page shows them. `{phone}` is the player's key for the
+/// phone, as in the other hints. Every kind has one, and a test checks them all.
+pub fn guide(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::Camera => ("Cameras", "{phone}, then Hacking: watch, turn, loop or wipe a camera."),
+        Kind::Door => ("Doors", "Hacking opens a place's front or back door. Software: Doors."),
+        Kind::Alarm => ("Alarm boxes", "Hacking switches off a place's alarm box. Software: Doors."),
+        Kind::Lights => ("Lights", "Hacking switches off the lights inside a place."),
+        Kind::Lamps => ("Street lamps", "Hacking puts a block's street lamps out for 3 minutes. Software: City."),
+        Kind::Signal => ("Crossings", "Hacking holds the lights at a crossing. Software: City."),
+        Kind::Cash => ("Cash machines", "Hacking makes a cash machine pay out. Software: City."),
+        Kind::ParkedCar => ("Parked cars", "Hacking unlocks a parked car. Software: Cars."),
+        Kind::CarEngine => ("Car engines", "Hacking starts the engine of a car beside you. Software: Cars."),
+        Kind::CarLure => ("Car owners", "Hacking sounds a car's horn to draw its owner out. Software: Cars."),
+        Kind::CarBoot => ("Car boots", "Hacking opens a car's boot. Software: Cars."),
+        Kind::CarStop => ("Moving cars", "Hacking stops a car on the road; its driver gets out. Software: Cars."),
+    }
+}
+
+/// The help line of a kind of hack, sent when one of that kind has landed. The HUD keeps it under Help once it has been shown.
+fn help_line(mut done: MessageReader<HackDone>, mut hint: MessageWriter<Hint>) {
+    for d in done.read() {
+        let (title, text) = guide(d.kind);
+        hint.write(Hint { id: format!("hacking-{:?}", d.kind), title: title.into(), text: text.into() });
+    }
+}
+
+/// Metres from the player within which a car of somebody else is named as something the car software can hack.
+const PROMPT: f32 = 8.0;
+
+/// A prompt, once for a save: a player who carries the software for cars and stands by a car of somebody else is told what the phone
+/// can do with it.
+fn prompt(
+    hacks: Option<Res<Hacks>>,
+    player: Query<&Body, With<Player>>,
+    cars: Query<(&Body, &Vehicle)>,
+    mut hint: MessageWriter<Hint>,
+    mut told: Local<bool>,
+) {
+    let (Some(hacks), Ok(body)) = (hacks, player.single()) else { return };
+    if *told || !hacks.kit.tools.contains(&Tool::Cars) {
+        return;
+    }
+    let here = Vec2::new(body.at.x, body.at.z);
+    if cars.iter().any(|(b, v)| v.keeper != Keeper::Player && here.distance(Vec2::new(b.at.x, b.at.z)) <= PROMPT) {
+        *told = true;
+        let (title, text) = guide(Kind::ParkedCar);
+        hint.write(Hint { id: "hacking-ParkedCar".into(), title: title.into(), text: text.into() });
     }
 }
 
@@ -912,6 +971,43 @@ mod tests {
     fn a_model_reads_as_a_word() {
         assert_eq!(pretty("mote_hatch"), "Mote hatch");
         assert_eq!(pretty(""), "");
+    }
+
+    #[test]
+    fn every_hack_has_a_help_line_with_its_keys_and_its_software_written_as_the_tables_write_them() {
+        let kinds = [
+            Kind::Camera,
+            Kind::Door,
+            Kind::Alarm,
+            Kind::Lights,
+            Kind::Lamps,
+            Kind::Signal,
+            Kind::Cash,
+            Kind::ParkedCar,
+            Kind::CarEngine,
+            Kind::CarLure,
+            Kind::CarBoot,
+            Kind::CarStop,
+        ];
+        let mut titles = std::collections::BTreeSet::new();
+        for kind in kinds {
+            let (title, text) = guide(kind);
+            assert!(!title.is_empty() && !text.is_empty(), "{kind:?} has no help line");
+            assert!(titles.insert(title), "{title} is a line twice");
+            // Keys are written in braces as the hints write them, and the software as its own name.
+            for word in text.split(['{', '}']).skip(1).step_by(2) {
+                assert!(["phone"].contains(&word), "{kind:?} names an unknown key {word}");
+            }
+            if let Some(software) = kind.software() {
+                assert!(text.contains(&format!("Software: {software:?}")), "{kind:?} does not name its software");
+            }
+        }
+    }
+
+    #[test]
+    fn the_gear_hint_says_where_the_gear_is_bought() {
+        assert!(GEAR.contains("Quayle's Radio & Repairs, Port Wren"));
+        assert!(GEAR.contains("field handset"));
     }
 
     /// The world the glue needs, with the real messages and the phone's hacks: nothing else.

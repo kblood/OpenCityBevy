@@ -1,5 +1,6 @@
-# The car stopped from the phone, seen from six metres on the pavement, at dusk: the driver walks to the open bonnet and looks at the engine.
-# The player stands 6-7 m from the car (beside left driven 5 0) and looks at it. Two pictures a quarter of a blink apart (the hazard lights on and off), with the car and the driver in frame.
+# The car stopped from the phone, at dusk, seen from the three-quarter front: the camera is set from the stopped car's own place and
+# heading (stopped-log prints them), 3 m out in front and 4 m to the side, so 6-8 m away. The driver walks to the open bonnet and looks
+# at the engine. Two pictures a quarter of a blink apart (the hazard lights on and off), with the car and the driver in frame.
 #   node scripts/smoke.mjs --play scripts/play/hack-bonnet-dusk.txt --out <dir> --limit 900 (OPENCITY_EARLY=1 OPENCITY_MUTE=1; no --exe)
 title off
 tap backspace 3
@@ -42,6 +43,9 @@ until menu 3
 choose stop
 solve
 wait 8
+stopped-log
+beside front stopped 3 4
+wait 1
 shot 01-bonnet-dusk-a
 wait 0.25
 shot 02-bonnet-dusk-b

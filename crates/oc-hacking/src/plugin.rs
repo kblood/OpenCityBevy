@@ -830,9 +830,6 @@ fn carry_out(
         Breach::CarTheft => {
             crimes.write(Crime { kind: CrimeKind::CarTheft, by: who, victim: None, at: spot });
         }
-        Breach::CarJacking => {
-            crimes.write(Crime { kind: CrimeKind::CarJacking, by: who, victim: None, at: spot });
-        }
     };
     for &told in &report.told {
         if told == Told::Police {

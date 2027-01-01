@@ -2117,7 +2117,13 @@ fn act(
     let mut aim: Option<f32> = None;
     let to = Vec2::new(number(1, 0.0), number(2, 0.0));
     let tipped = play.tipped;
-    let named = |c: &Wagon, name: &str| if name == "tipped" { tipped == Some(c.id) } else { c.is(name) };
+    // `stopped` is the car a car stop landed on (the one `hazards` watches), whoever is at its wheel.
+    let stopped = look.last_stop.as_ref().and_then(|l| l.0);
+    let named = |c: &Wagon, name: &str| match name {
+        "tipped" => tipped == Some(c.id),
+        "stopped" => stopped == Some(c.id),
+        _ => c.is(name),
+    };
     let drives = matches!(word(0), "drive" | "taxi" | "tail" | "trail" | "laps" | "onto" | "hop");
     let mounts = drives && play.mounts(&w, &mut hands);
     match word(0) {
@@ -4373,6 +4379,24 @@ fn act(
             }
             play.tipped = near.map(|c| c.id);
             done = Some(near.is_some());
+        }
+        "stopped-log" => {
+            // What the camera is set from: the car a car stop landed on, its place and heading, its bonnet (the angle of its panel,
+            // over 0.3 is open) and where its driver is. Logged at once, so that `beside front stopped OUT ASIDE` can be checked against it.
+            let car = look.last_stop.as_ref().and_then(|l| l.0);
+            match w.cars.iter().find(|c| Some(c.id) == car) {
+                None => done = Some(false),
+                Some(c) => {
+                    let (id, at, yaw, half) = (c.id, c.at, c.yaw, c.half);
+                    let driver = c.vehicle.seats[0];
+                    commands.queue(move |world: &mut bevy::ecs::world::World| {
+                        let bonnet = world.get::<oc_bodywork::wants::Panels>(id).map(|p| p.all[oc_bodywork::BONNET].angle);
+                        let seat = driver.and_then(|d| world.get::<Body>(d).map(|b| (d, b.at)));
+                        info!("play: stopped-log car {id:?} at {at:?} yaw {yaw:.3} half {half:?} bonnet angle {bonnet:?} driver {seat:?}");
+                    });
+                    done = Some(true);
+                }
+            }
         }
         "beside" => {
             // On foot at one side of the nearest car, looking at it.
