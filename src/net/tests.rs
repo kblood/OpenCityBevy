@@ -13,7 +13,7 @@ fn app() -> App {
 }
 
 fn friend(number: u8, name: &str, x: f32) -> Friend {
-    Friend { number, name: name.into(), ping: 30, at: Vec3::new(x, 0.0, 0.0), yaw: 0.0 }
+    Friend { number, name: name.into(), ping: 30, at: Vec3::new(x, 0.0, 0.0), yaw: 0.0, group: number }
 }
 
 fn player(app: &mut App, x: f32) {

@@ -25,6 +25,7 @@ fn older_or_newer(theirs: u32, ours: u32) -> &'static str {
     match theirs {
         1 => "0.5.86 or earlier",
         2 => "0.5.87",
+        3 => "0.5.88 or 0.5.89",
         t if t < ours => "an older one",
         _ => "a newer one",
     }
@@ -571,7 +572,7 @@ impl Drop for Session {
 }
 
 fn friend(number: u8, name: &str, ping: u32, at: Vec3, yaw: f32) -> Friend {
-    Friend { number, name: name.to_string(), ping, at, yaw }
+    Friend { number, name: name.to_string(), ping, at, yaw, group: number }
 }
 
 fn apply(mirrors: &mut Mirrors, world: &mut World, parcel: Parcel, now: f64) {

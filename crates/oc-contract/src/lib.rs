@@ -543,6 +543,45 @@ impl Turf {
     }
 }
 
+/// The players whose surroundings overlap with this machine's, when friends play together: one machine of such a group, its master,
+/// makes the passers-by, the traffic and the parked cars for all of it. Written by the net. With no `mates` (alone, or apart) each
+/// machine fills for itself, by [`Turf`].
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Together {
+    /// Where the others of this group are.
+    pub mates: Vec<Vec3>,
+    /// Another of the group is its master: this machine makes nobody, and takes nobody away for being one too many.
+    pub follows: bool,
+}
+impl Together {
+    /// The group this machine is in, when it is not on its own.
+    pub fn grouped(together: Option<&Together>) -> Option<&Together> {
+        together.filter(|t| !t.mates.is_empty())
+    }
+
+    /// Does this machine make passers-by, traffic and parked cars at `at`?
+    pub fn fills(together: Option<&Together>, turf: Option<&Turf>, at: Vec3) -> bool {
+        let Some(group) = Self::grouped(together) else { return Turf::fills(turf, at) };
+        !group.follows
+            && turf.is_none_or(|turf| {
+                let far = |p: Vec3| Vec2::new(p.x - at.x, p.z - at.z).length();
+                let ours = group.mates.iter().fold(far(turf.me), |d, &m| d.min(far(m)));
+                let mut others = turf.others.iter().filter(|o| !group.mates.contains(&o.0));
+                others.all(|&(other, bonus)| ours <= far(other) - bonus)
+            })
+    }
+    /// The same for a place on the ground.
+    pub fn fills_flat(together: Option<&Together>, turf: Option<&Turf>, at: Vec2) -> bool {
+        Self::fills(together, turf, Vec3::new(at.x, 0.0, at.y))
+    }
+
+    /// Metres on the ground from `at` to the nearest of the group: this machine's own player at `me`, or a mate.
+    pub fn away(together: Option<&Together>, me: Vec2, at: Vec2) -> f32 {
+        let mates = together.into_iter().flat_map(|t| &t.mates);
+        mates.fold(me.distance(at), |d, m| d.min(Vec2::new(m.x, m.z).distance(at)))
+    }
+}
+
 /// On somebody at a fixed post (a shopkeeper, a ranger) whom every machine makes for itself, so that its own counter and jobs work
 /// when a friend stands nearer. The net makes no mirror of such a person.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -1620,5 +1659,26 @@ mod cleared_tests {
         assert!(held.holds(Vec2::new(16.0, 236.0)), "on the edge counts as on it");
         assert!(!held.holds(Vec2::new(60.0, 220.0)), "off the east side");
         assert!(!held.holds(Vec2::new(30.0, 205.0)), "off the south side");
+    }
+}
+
+#[cfg(test)]
+mod together_tests {
+    use super::*;
+
+    #[test]
+    fn apart_the_turf_decides_and_in_a_group_only_its_master_fills() {
+        let x = |x: f32| Vec3::new(x, 0.0, 0.0);
+        let turf = Turf { me: x(0.0), others: vec![(x(100.0), 0.0), (x(1000.0), 0.0)] };
+        let mates = |follows| Together { mates: vec![x(100.0)], follows };
+        for (place, apart, master) in [(10.0, true, true), (90.0, false, true), (400.0, false, true), (900.0, false, false)] {
+            assert_eq!(Together::fills(None, Some(&turf), x(place)), apart, "{place}");
+            assert_eq!(Together::fills(Some(&Together::default()), Some(&turf), x(place)), apart, "{place}");
+            assert_eq!(Together::fills(Some(&mates(false)), Some(&turf), x(place)), master, "{place}");
+            assert!(!Together::fills(Some(&mates(true)), Some(&turf), x(place)), "{place}");
+        }
+        assert!(Together::fills(None, None, x(5.0)));
+        assert_eq!(Together::away(Some(&mates(false)), Vec2::ZERO, Vec2::new(130.0, 0.0)), 30.0);
+        assert_eq!(Together::away(None, Vec2::ZERO, Vec2::new(130.0, 0.0)), 130.0);
     }
 }

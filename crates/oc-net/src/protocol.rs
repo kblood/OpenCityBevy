@@ -9,7 +9,7 @@ use oc_vehicles::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 /// The host is 0, the guests are 1 to 3.
 pub const MOST_GUESTS: u8 = 3;
 
@@ -269,4 +269,6 @@ pub struct Friend {
     /// Always known, however far away.
     pub at: Vec3,
     pub yaw: f32,
+    /// The number of the master of this player's group, as the host has it; one's own number when apart from everybody.
+    pub group: u8,
 }
