@@ -1058,7 +1058,7 @@ mod tests {
         let faces: Vec<_> = parts.values().flatten().flat_map(|b| b.faces().collect::<Vec<_>>()).collect();
         assert_eq!(faces.len(), 2, "one quad of two triangles");
         for (corners, _, layer) in &faces {
-            assert!((Layer::Mural as usize + 1..Layer::Cars as usize).contains(&(*layer as usize)), "layer {layer}");
+            assert!((Layer::Twigs as usize + 1..Layer::Cars as usize).contains(&(*layer as usize)), "layer {layer}");
             assert!(corners.iter().all(|c| (c.z - w.foot.z - 0.02).abs() < 0.01), "{corners:?}");
         }
     }

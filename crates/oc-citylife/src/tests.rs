@@ -665,13 +665,13 @@ fn the_same_day_gives_the_same_spots() {
     assert!(choices.iter().any(|c| *c != choices[0]), "the choice is not the same every day");
 }
 
-/// In autumn and winter the walkers wear their own clothes, and in summer and spring the light ones they have always had.
+/// In autumn and winter the walkers wear jackets (no light clothes), and in summer and spring the light ones they have always had.
 #[test]
-fn the_walkers_wear_their_own_clothes_in_a_cold_season() {
+fn the_walkers_wear_jackets_in_a_cold_season() {
     let beach = places::venues().into_iter().find(|v| v.id == "beach").expect("the beach");
     let talker = beach.spots.iter().find(|s| matches!(s.does, Does::Talk)).expect("a walker");
-    assert_eq!(places::dressed(&beach, talker, AUTUMN), Wear::Own);
-    assert_eq!(places::dressed(&beach, talker, WINTER), Wear::Own);
+    assert!(matches!(places::dressed(&beach, talker, AUTUMN), Wear::Work(..)));
+    assert!(matches!(places::dressed(&beach, talker, WINTER), Wear::Work(..)));
     assert_eq!(places::dressed(&beach, talker, SPRING), Wear::Light);
     assert_eq!(places::dressed(&beach, talker, SUMMER), Wear::Light);
 }
