@@ -130,7 +130,7 @@ fn settle(lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
 }
 
 /// As near as this to another player, nobody is taken away for being far from this one.
-const WATCHED: f32 = 105.0;
+const WATCHED: f32 = 215.0;
 
 pub(crate) type PersonRow = (Entity, &'static Body, &'static Act, &'static Owner, Has<Player>, Has<Dead>, Has<Seated>);
 

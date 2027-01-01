@@ -1,0 +1,15 @@
+# Frame time and head count on a busy street downtown at noon: what the distances to which people and cars exist cost. One
+# quality to a run (change the `quality` line to 0 or 2), early, before anything happens in the street that empties it.
+# It measures, so it is played by hand and only with nothing else running:
+#   python q.py --alone OpenCityBevy.exe --play scripts/play/distance-frames.txt --draw --limit 200 --out <dir>
+title off
+guard
+tap backspace 3
+weather clear
+hour 12
+quality 1
+place 126 84 -90
+wait 16
+census here
+frames 12 here
+shot distance

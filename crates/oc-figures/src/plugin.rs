@@ -31,7 +31,9 @@ const FAR: f32 = 40.0;
 /// How high over the ground a thing turns that can be picked up: over somebody who lies there, who would hide it.
 const HOVER: f32 = 0.42;
 const DIM: f32 = 80.0;
-const GONE: f32 = 220.0;
+/// From here on a pose is new only every twelfth frame.
+const TINY: f32 = 130.0;
+const GONE: f32 = 235.0;
 /// The picture is about 90 degrees wide; whoever is nearer than this is always drawn, for their shadow.
 const SIGHT: f32 = 0.52;
 const BESIDE: f32 = 5.0;
@@ -389,8 +391,10 @@ fn show(
             1
         } else if away < DIM {
             3
-        } else {
+        } else if away < TINY {
             6
+        } else {
+            12
         };
         // The falling fall on when nobody looks, or they would do it in the player's face later.
         let falling = limp && away < DIM;
