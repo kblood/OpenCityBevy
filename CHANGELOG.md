@@ -4,6 +4,23 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.89 · 1 January 2027
+
+What you asked for after playing: look up, shoot helicopters down, a menu for everything in a vehicle, and games that can be played with the mouse.
+
+- To play together it is best that everybody has 0.5.89. It still lets 0.5.88 in, but that mix has not been tried.
+- You can look up 80 degrees, on foot and in a car, so you can aim at a helicopter overhead.
+- The police helicopter can be shot down: some seven rounds from a pistol, nine from a submachine gun, six from a rifle, or one rocket. The rocket steers towards it.
+- Weapons that were dropped could be hidden under the one who dropped them. Now they turn in the air over the spot, where you see them.
+- Officers and criminals drop their weapon when they are knocked out too, and officers who die drop theirs even if it was in the holster.
+- *Tab* in a car, boat, aircraft or on a motorbike opens a ring with everything you can control: radio, lights, horn, sails and more, each with its key on it. Help shows the same.
+- The radio says why it is quiet when the engine is off.
+- The game of pairs is played with the mouse: you point at a card and click, and the camera stays still.
+- Darts give points, and a dart over what is left no longer counts as one too many: it counts nothing and the turn goes on.
+- Paintings on walls no longer flicker, and doors and other thin things on walls flicker less when seen at a slant.
+- Cars keep their indicators on steadily while they change lanes.
+- In a game with friends, a car that changes hands drives on at its speed.
+
 ## 0.5.88 · 31 December 2026
 
 Playing together: what one of you sees, the other sees too.
