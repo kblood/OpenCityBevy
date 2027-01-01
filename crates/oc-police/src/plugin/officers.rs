@@ -111,7 +111,10 @@ pub fn act(
     mut out: Out,
     units: Query<&Unit>,
     // In a boat there is only their seat.
-    mut cops: Query<(Entity, &Body, &mut Cop, &mut Walk, &mut Act, Option<&Seated>, Has<oc_contract::PaidOff>), (Without<Dead>, Without<Aboard>)>,
+    mut cops: Query<
+        (Entity, &Body, &mut Cop, &mut Walk, &mut Act, Option<&Seated>, Has<oc_contract::PaidOff>),
+        (Without<Dead>, Without<Aboard>),
+    >,
     mut fallen: Query<&mut Walk, (With<Cop>, With<Dead>)>,
 ) {
     fallen.iter_mut().for_each(|mut walk| *walk = Walk::default());
@@ -1104,4 +1107,3 @@ mod reach_tests {
         assert!((reach_distance(1.0, -6.0) - 6.08).abs() < 0.01);
     }
 }
-

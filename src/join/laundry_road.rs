@@ -1062,7 +1062,15 @@ mod city_tests {
                         }
                         let yaw = (door.x - p.x).atan2(door.y - p.y).to_degrees();
                         let score = (d - 12.0).abs() + turn.to_degrees().abs() / 10.0 + (h - 2.0);
-                        best.push((score, format!("{id}: at ({:.1}, {:.1}) d {d:.0} m turn {:.0} deg eye {h:.0} m up, yaw {yaw:.0}", p.x, p.y, turn.to_degrees())));
+                        best.push((
+                            score,
+                            format!(
+                                "{id}: at ({:.1}, {:.1}) d {d:.0} m turn {:.0} deg eye {h:.0} m up, yaw {yaw:.0}",
+                                p.x,
+                                p.y,
+                                turn.to_degrees()
+                            ),
+                        ));
                     }
                 }
             }

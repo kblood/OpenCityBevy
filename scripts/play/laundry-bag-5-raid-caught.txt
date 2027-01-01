@@ -178,8 +178,8 @@ shot leave-29
 wait 1
 shot leave-30
 expect dirty down 5000 240
-wait 40
+police 40
 shot away
-wait 40
+police 40
 shot away-2
 shot end

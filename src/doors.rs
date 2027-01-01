@@ -1529,4 +1529,3 @@ mod tests {
         assert_eq!(count(Temper::Flee, 0.0, false), 0);
     }
 }
-

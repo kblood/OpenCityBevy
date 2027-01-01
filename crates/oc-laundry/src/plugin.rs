@@ -156,10 +156,14 @@ fn first_dirty(
     }
     let l = &mut laundering.0;
     let sale = for_sale(&holdings);
-    if !l.told_first && wallet.dirty >= TELL_AT
+    if !l.told_first
+        && wallet.dirty >= TELL_AT
         && let (Some(mut desk), Some((_, name, at))) = (desk, sale.first())
     {
-        desk.phone.inbox.add(TELLER, format!("That money smells. Buy a small business and wash it there. The {name} in {} is for sale.", district(*at)));
+        desk.phone.inbox.add(
+            TELLER,
+            format!("That money smells. Buy a small business and wash it there. The {name} in {} is for sale.", district(*at)),
+        );
         l.told_first = true;
     }
     if !l.told_first {
