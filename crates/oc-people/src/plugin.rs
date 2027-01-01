@@ -68,7 +68,7 @@ impl Plugin for PeoplePlugin {
 
 /// The street network. A test or another tool may insert its own before the city is loaded.
 #[derive(Resource)]
-pub struct Pavement(pub Streets);
+pub struct Pavement(pub std::sync::Arc<Streets>);
 
 impl People {
     /// Who is on their way through the city's day: residents who come into the street and go in at their doors.
@@ -199,7 +199,7 @@ fn open(town: Res<Town>, mut commands: Commands) {
         error!("no people in the street: {why}");
         Streets::default()
     });
-    commands.insert_resource(Pavement(streets));
+    commands.insert_resource(Pavement(std::sync::Arc::new(streets)));
     commands.insert_resource(People {
         crowd: Crowd::default(),
         population: Population::new(0x00C1_7E57),
@@ -1142,7 +1142,7 @@ mod tests {
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(solids), folder: "nowhere".into() });
         // The made-up streets take the place of the ones that cannot be read.
         app.update();
-        app.insert_resource(Pavement(streets));
+        app.insert_resource(Pavement(std::sync::Arc::new(streets)));
         let body = Body { at: Vec3::new(70.0, 0.0, 8.5), ..default() };
         let hero = app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 0 }, Owner("core"))).id();
         (app, hero)

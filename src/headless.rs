@@ -5,7 +5,7 @@ use crate::{
     bot::Bot,
     contract_messages,
     core::{Built, CORE, Fleet, Moves},
-    doors::Entering,
+    doors::{Entering, Leaving},
     faults,
     game::{Game, Loader},
     player::{HEIGHT, RADIUS},
@@ -142,6 +142,7 @@ type People = (
     Option<&'static Seated>,
     Has<Dead>,
     Has<Entering>,
+    Has<Leaving>,
 );
 
 /// Looks for broken states twice a second, and ends the run.
@@ -194,7 +195,7 @@ fn watch(
     if clock.seconds >= tally.next_look {
         tally.next_look = clock.seconds + 0.5;
         let mut now: BTreeMap<String, usize> = BTreeMap::new();
-        for (entity, (person, act), body, owner, knocked, seated, dead, entering) in &people {
+        for (entity, (person, act), body, owner, knocked, seated, dead, entering, leaving) in &people {
             *now.entry(format!("{act:?} {}", if seated.is_some() { "in cars" } else { "on foot" })).or_default() += 1;
             *now.entry(format!("{:?}", person.role)).or_default() += 1;
             *now.entry(format!("people of {}", owner.0)).or_default() += 1;
@@ -214,9 +215,14 @@ fn watch(
                 && !entering
                 && !knocked.limp
                 && *act != Act::Sit
-                && town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1.is_some()
+                && let Some(hit) = town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1
             {
-                tally.problem("a person stands in a wall", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
+                tally.problem("a person stands in a wall", || {
+                    format!(
+                        "{:?} of {} at {} act {act:?} hit {hit:?} vel {:?} leaving {leaving} knocked {:?} t {:.1}",
+                        person.role, owner.0, body.at, body.velocity, knocked.leaving, clock.seconds
+                    )
+                });
             }
             if body.at.y < oc_water::water::bottom(p) - 0.5 || body.at.y > 400.0 {
                 tally.problem("a person is under or over the city", || format!("{:?} of {} at {}", person.role, owner.0, body.at));

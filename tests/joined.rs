@@ -29,7 +29,12 @@ struct Heard {
     /// Every line the game put on the screen for a player, in order: why a step was refused.
     notices: Vec<String>,
 }
-fn hear(mut heard: ResMut<Heard>, mut crimes: MessageReader<Crime>, mut setbacks: MessageReader<Setback>, mut notices: MessageReader<Notice>) {
+fn hear(
+    mut heard: ResMut<Heard>,
+    mut crimes: MessageReader<Crime>,
+    mut setbacks: MessageReader<Setback>,
+    mut notices: MessageReader<Notice>,
+) {
     heard.crimes.extend(crimes.read().copied());
     heard.setbacks += setbacks.read().count();
     let said: Vec<String> = notices.read().map(|n| n.text.to_string()).collect();
@@ -103,11 +108,12 @@ fn city(assets: &Path) -> App {
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
     }
-    let ready = (0..60).any(|_| {
+    // The city and the residents are both ready: the residents are read in the background, and nobody leaves a door before.
+    let ready = (0..600).any(|_| {
         step(&mut app);
-        app.world().get_resource::<Game>().is_some_and(|g| g.ready)
+        app.world().get_resource::<Game>().is_some_and(|g| g.ready) && opencity_bevy::lives::loaded(&app)
     });
-    assert!(ready, "the city never came");
+    assert!(ready, "the city or the residents never came");
     app
 }
 fn at(app: &App, e: Entity) -> Vec3 {
@@ -596,7 +602,7 @@ fn why_nobody(app: &mut App, me: Entity, car: Entity) -> String {
     let heard = &world.resource::<Heard>().notices;
     let recent = heard[heard.len().saturating_sub(5)..].to_vec();
     let entering = world.get::<opencity_bevy::doors::Entering>(me).copied();
-    let vehicle = world.get::<Vehicle>(car).map(|v| (v.keeper, v.seats.clone()));
+    let vehicle = world.get::<Vehicle>(car).map(|v| (v.keeper, v.seats));
     format!("player entering {entering:?}, car {vehicle:?}, last notices {recent:?}, people {people}")
 }
 
