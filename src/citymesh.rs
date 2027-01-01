@@ -194,12 +194,26 @@ fn add_tree(big: &mut Builder, summer: &mut Builder, winter: &mut Builder, t: &T
 /// twigs at their ends. The tips stay inside the summer crown's outline. Limbs are three-sided prisms, so a crown costs 90 triangles of
 /// wood, and each crossed card 8 (both sides, as the material culls the back). Four of the cards are drawn only near the tree, see
 /// `TWIG_FAR` in look.rs: far away a crown is the limbs and two cards, 106 triangles.
-fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f32) {
+/// One limb or branch of a bare crown: from `from` to `to`, starting `r0` thick and ending `r1`. A root limb starts on the trunk (`parent`
+/// is None); a branch starts on its limb (`parent` is that limb's index in the list).
+#[derive(Clone, Copy, Debug)]
+struct Limb {
+    from: Vec3,
+    to: Vec3,
+    /// Read by the connectivity test only.
+    #[cfg_attr(not(test), allow(dead_code))]
+    parent: Option<usize>,
+    r0: f32,
+    r1: f32,
+}
+
+/// The wood of a bare crown, and the cards: each card's centre and the limb it sits on. Limbs come in order: a root limb, then its two
+/// branches, and so on for each of the five.
+fn bare_layout(t: &Tree, foot: Vec3, height: f32, trunk: f32) -> (Vec<Limb>, Vec<(Vec3, usize)>) {
     const LIMBS: usize = 5;
     const CARDS: [usize; 6] = [1, 4, 5, 8, 10, 13];
     let slim = t.species == 1;
     let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 300 + k);
-    let wood = Paint::new(0x4a4440, Layer::Bark).code(WINTER);
     let centre = foot + Vec3::Y * height * if slim { 0.56 } else { 0.66 };
     let reach = height * if slim { 0.16 } else { 0.24 };
     let inside = |p: Vec3| {
@@ -208,8 +222,9 @@ fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f3
     };
     let root = foot + Vec3::Y * height * 0.40;
     let base = trunk * 0.75;
-    // The tips in order: a limb's own, then its two branches, so the ones that are not a limb's own are the branches. Each is
-    // kept with the point it grows from, so a card can sit on its own wood.
+    let mut limbs: Vec<Limb> = Vec::new();
+    // The tips in order: a limb's own, then its two branches, so the ones that are not a limb's own are the branches. Each is kept as
+    // its index in `limbs`, so a card can sit on its own wood.
     let mut tips = Vec::new();
     for i in 0..LIMBS {
         let k = i as i32;
@@ -218,26 +233,42 @@ fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f3
         let dir = Vec3::new(lean.sin() * a.sin(), lean.cos(), lean.sin() * a.cos());
         let length = height * (0.30 + 0.04 * r(20 + k)) * if slim { 0.85 } else { 1.0 };
         let tip = inside(root + dir * length);
-        winter.limb(root, tip, base, base * 0.45, 3, wood);
-        tips.push((root, tip));
-        let branch = root + dir * length * 0.55;
+        limbs.push(Limb { from: root, to: tip, parent: None, r0: base, r1: base * 0.45 });
+        let limb = limbs.len() - 1;
+        tips.push(limb);
+        // The branch grows from the limb itself, so it still starts on the wood when the tip was pulled in to the crown's reach.
+        let branch = root.lerp(tip, 0.55);
         let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
         for (j, sign) in [1.0, -1.0].into_iter().enumerate() {
             let turn = sign * (30.0 + 10.0 * r(30 + 2 * k + j as i32)).to_radians();
             let way = dir * turn.cos() + side * turn.sin();
             let end = inside(branch + way * length * 0.45);
-            winter.limb(branch, end, base * 0.5, base * 0.2, 3, wood);
-            tips.push((branch, end));
+            limbs.push(Limb { from: branch, to: end, parent: Some(limb), r0: base * 0.5, r1: base * 0.2 });
+            tips.push(limbs.len() - 1);
         }
     }
-    // A card is 0.20 of the tree's height across, about the length of the last limb: centred 60% of the way out along its
-    // own limb, it lies on the wood instead of hanging off the tip in the air.
-    let cards = CARDS.map(|k| {
-        let (from, to) = tips[k];
-        from.lerp(to, 0.6)
-    });
+    // A card is 0.20 of the tree's height across, about the length of the last limb: centred 60% of the way out along its own limb, it
+    // lies on the wood instead of hanging off the tip in the air.
+    let cards = CARDS
+        .map(|k| {
+            let l = limbs[tips[k]];
+            (l.from.lerp(l.to, 0.6), tips[k])
+        })
+        .to_vec();
+    (limbs, cards)
+}
+
+fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f32) {
+    const CARDS: usize = 6;
+    let wood = Paint::new(0x4a4440, Layer::Bark).code(WINTER);
+    let (limbs, cards) = bare_layout(t, foot, height, trunk);
+    for l in &limbs {
+        winter.limb(l.from, l.to, l.r0, l.r1, 3, wood);
+    }
+    let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 300 + k);
     let size = height * 0.20;
-    for (k, at) in cards.into_iter().enumerate() {
+    debug_assert_eq!(cards.len(), CARDS);
+    for (k, (at, _)) in cards.into_iter().enumerate() {
         // The two planes cross, and each is drawn from both sides.
         let turn = r(40 + k as i32) * std::f32::consts::TAU;
         let paint = Paint::new(0xffffff, Layer::Twigs).code(if k < 2 { TWIG } else { TWIG_FAR });
@@ -1045,6 +1076,50 @@ mod tests {
             trees += 1;
         }
         assert!(trees > 40);
+    }
+
+    /// Distance from `p` to the segment `a`-`b`.
+    fn off_segment(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+        let ab = b - a;
+        let u = ((p - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+        (p - (a + ab * u)).length()
+    }
+
+    #[test]
+    fn every_bare_limb_and_card_sits_on_its_own_tree() {
+        for k in 0..120 {
+            let t = Tree {
+                x: 100.0 + k as f32 * 7.3,
+                z: 40.0 - k as f32 * 3.1,
+                scale: 1.0 + 0.03 * k as f32,
+                yaw: k as f32 * 0.7,
+                species: (k % 2) as u8,
+                crown: 0x486b46,
+            };
+            let height = 4.5 * t.scale;
+            let foot = Vec3::new(t.x, 0.0, t.z);
+            let (limbs, cards) = bare_layout(&t, foot, height, 0.6 * t.scale);
+            assert_eq!(limbs.len(), 5 + 10, "tree {k}");
+            let root = foot + Vec3::Y * height * 0.40;
+            for (i, l) in limbs.iter().enumerate() {
+                match l.parent {
+                    // A root limb starts on the trunk axis, at 0.40 of the height, where the trunk (0.45 of the height) still stands.
+                    None => assert!((l.from - root).length() < 1e-4, "tree {k}: root limb {i} at {:?}", l.from),
+                    // A branch starts on its parent limb, which is drawn before it.
+                    Some(p) => {
+                        assert!(p < i, "tree {k}: branch {i} before its parent {p}");
+                        let d = off_segment(l.from, limbs[p].from, limbs[p].to);
+                        assert!(d < 1e-3, "tree {k}: branch {i} is {d} m off its parent {p}");
+                    }
+                }
+            }
+            assert_eq!(cards.len(), 6, "tree {k}");
+            for (c, (at, limb)) in cards.iter().enumerate() {
+                let l = &limbs[*limb];
+                let d = off_segment(*at, l.from, l.to);
+                assert!(d < 1e-3, "tree {k}: card {c} is {d} m off its limb {limb}");
+            }
+        }
     }
 
     #[test]
