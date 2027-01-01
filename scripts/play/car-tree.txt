@@ -1,23 +1,23 @@
-# A car drives into the Christmas tree on the Wren plaza (72.97 90.79). The car is taken from the midrise street to the west, set down on
-# the lane at 7.5 101, and steered straight at the trunk over open ground. The tree is up, since the player is far off when it is set.
-# `steer` logs the car's place and speed every two seconds: it must stop or bounce at the trunk, not pass through it or stick inside it.
+# Car into the tree on Wren plaza at 30 km/h. The car is a stolen parked car: `unseen` and `stars 0` keep the police away, and `bring`
+# sets it down on the paving 25 m north of the trunk (72.97 65.79, facing it). `hit` FAILS if the car passes the trunk or never
+# gets within 6 m of it; it passes when the car has stopped there. Log lines `hit car at` say where it is and how fast, every second.
 #   OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/car-tree.txt --out <dir>
 title off
 tap backspace 3
 guard
+unseen
+size 2
 weather clear
 quality 2
-hour 12
 day 26
+hour 12
 place -20 108 0
 wait 3
 steal parked
-wait 1
-shot 01-car-parked
-drive 7.5 101 6 stop 120
-wait 1
-shot 02-car-on-lane
-steer 72.97 90.79 8
+stars 0
+bring 72.97 65.79 0
 wait 2
-shot 03-after-steer
+shot 01-before-hit
+hit 72.97 90.79 30
+shot 02-after-hit
 state

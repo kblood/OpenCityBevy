@@ -1,5 +1,6 @@
 # Frame time for the Christmas lights: the same spot on the Wren plaza by night, at quality 2. The run is made with the lights on and
 # with OPENCITY_CHRISTMAS=0 (off), in turn, with q.py --alone. Limit: the lights add at most 0.3 ms.
+#   started by hand: OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/frames-q2.txt --out <dir>
 title off
 tap backspace 3
 guard

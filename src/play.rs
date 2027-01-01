@@ -17,6 +17,9 @@
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
 //!   somebody has said it; tells where the patrol cars are, and fails when none stays near
+//! - `hit x z [km/h] [s]`: the car drives straight at a point (a trunk) at that speed; fails if its middle passes the point or it never
+//!   gets within 6 m, passes when it has stopped there; tells where it is every second. `bump x z [metres] [s]`: on foot, the same at a
+//!   point: passes when the walker has stopped within `metres` of it (2.5 by default) and never came within half a metre, else fails
 //! - `steer x z [speed]`: straight at a point over open ground, `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
@@ -533,6 +536,10 @@ pub(crate) struct Play {
     /// Where the car it drives has been held up, for how many seconds, and how many of them before a red light.
     held_up: (Vec2, f32, f32),
     steer: f32,
+    /// For `hit` and `bump`: the least distance to the point so far, for how many seconds it has stood still, and where it was last.
+    hit_min: f32,
+    still: f32,
+    last: Vec2,
     /// What the front wheels had too little of.
     owed: f32,
     gas: f32,
@@ -2394,6 +2401,92 @@ fn act(
             }
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
             done = if there { Some(true) } else { (t > number(3, 240.0)).then_some(false) };
+        }
+        // A car drives straight at a point (a trunk, a wall) at this speed in km/h. It fails when the car's middle gets past the point,
+        // and when it never comes within six metres of it; it passes when it has come that near and stood still there for two seconds.
+        "hit" => {
+            if t <= dt {
+                (play.hit_min, play.still) = (f32::MAX, 0.0);
+            }
+            done = w.car().map_or(Some(false), |own| {
+                let at = flat(own.at);
+                let (ahead, way) = (Vec2::new(own.yaw.sin(), own.yaw.cos()), to - at);
+                let (speed, pace) = (flat(own.velocity).length(), number(3, 30.0) / 3.6);
+                play.hit_min = play.hit_min.min(way.length());
+                play.still = if speed < 0.3 && t > 3.0 { play.still + dt } else { 0.0 };
+                if (t % 1.0) < dt && t > 0.5 {
+                    play.say(
+                        w.clock.seconds,
+                        format!(
+                            "hit car at {:.2}, {:.2}, {speed:.2} m/s, {:.2} m to the point, closest {:.2} m",
+                            own.at.x,
+                            own.at.z,
+                            way.length(),
+                            play.hit_min
+                        ),
+                    );
+                }
+                if way.dot(ahead) < 0.0 {
+                    play.say(w.clock.seconds, format!("hit PASSED the point: car at {:.2}, {:.2}, {speed:.2} m/s", own.at.x, own.at.z));
+                    return Some(false);
+                }
+                let side = way.normalize_or_zero().dot(Vec2::new(-ahead.y, ahead.x));
+                if side.abs() > 0.05 {
+                    hands.keys.push(if side > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
+                }
+                let forward = flat(own.velocity).dot(ahead);
+                if forward < pace {
+                    hands.keys.push(KeyCode::KeyW);
+                } else if forward > pace + 0.4 {
+                    hands.keys.push(KeyCode::Space);
+                }
+                if play.still > 2.0 && play.hit_min <= 6.0 {
+                    play.say(
+                        w.clock.seconds,
+                        format!("hit STOPPED at {:.2}, {:.2}, {:.2} m from the point", own.at.x, own.at.z, play.hit_min),
+                    );
+                    Some(true)
+                } else if t > number(4, 40.0) {
+                    play.say(
+                        w.clock.seconds,
+                        format!("hit NEVER REACHED it: car at {:.2}, {:.2}, closest {:.2} m", own.at.x, own.at.z, play.hit_min),
+                    );
+                    Some(false)
+                } else {
+                    None
+                }
+            });
+        }
+        // On foot: walks straight at a point (a trunk). It passes when it has stopped within `metres` of the point (2.5 by default)
+        // and never came within half a metre of it; it fails when it gets to within half a metre, or does not stop in time.
+        "bump" => {
+            if t <= dt {
+                (play.hit_min, play.still, play.last) = (f32::MAX, 0.0, w.at());
+            }
+            let (p, metres) = (w.at(), number(3, 2.5));
+            play.hit_min = play.hit_min.min(p.distance(to));
+            play.still = if p.distance(play.last) < 0.01 && t > 3.0 { play.still + dt } else { 0.0 };
+            play.last = p;
+            play.walk(&w, &mut hands, to, false, 0.0);
+            done = if play.hit_min < 0.5 {
+                play.say(w.clock.seconds, format!("bump went THROUGH: walker at {:.2}, {:.2}", p.x, p.y));
+                Some(false)
+            } else if play.still > 2.0 {
+                let ok = play.hit_min <= metres;
+                play.say(
+                    w.clock.seconds,
+                    format!(
+                        "bump stopped at {:.2}, {:.2}, {:.2} m from the point, {}",
+                        p.x,
+                        p.y,
+                        play.hit_min,
+                        if ok { "held" } else { "too far" }
+                    ),
+                );
+                Some(ok)
+            } else {
+                (t > number(4, 20.0)).then_some(false)
+            };
         }
         "drive" => {
             if (t % 5.0) < dt && t > 1.0 {
@@ -4648,6 +4741,9 @@ impl Plugin for PlayPlugin {
                 ride: None,
                 off: false,
                 steer: 0.0,
+                hit_min: f32::MAX,
+                still: 0.0,
+                last: Vec2::ZERO,
                 behind: 0.0,
                 crash: None,
                 guard: false,
