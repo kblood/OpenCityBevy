@@ -482,13 +482,15 @@ const CROUCHED: f32 = 0.42;
 const FORWARD: f32 = 0.06;
 /// How far from the eye a wall matters for what is in the hands.
 pub const REACH: f32 = 2.0;
+/// How far up one looks on foot and in a car, in radians: 80 degrees, so that a helicopter overhead can be shot at.
+pub const SKY: f32 = 1.396;
 /// How far up and down one looks from their own eyes, on foot and on a seat, and how far round on a seat.
-const OWN_FOOT: (f32, f32) = (-1.2, 1.25);
-const OWN_SEAT: (f32, f32) = (-0.8, 0.95);
+const OWN_FOOT: (f32, f32) = (-SKY, 1.25);
+const OWN_SEAT: (f32, f32) = (-SKY, 0.95);
 const ROUND: f32 = 2.5;
 
-/// How far up the player looks on foot, without a phone before their eyes.
-const UP: f32 = 0.6;
+/// How far up the camera behind the player follows the phone, in radians: 34 degrees, as it always did.
+const PHONE_UP: f32 = 0.6;
 /// How far off the camera stays, as a part of the usual distance.
 const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
 /// The camera on foot minds the cars that it will come to in this many seconds.
@@ -533,7 +535,7 @@ impl Eye {
         match self.own {
             _ if self.phone => oc_camera::pose::STEEPEST,
             Some(Sight { seat: None, .. }) => -OWN_FOOT.0,
-            _ => UP,
+            _ => SKY,
         }
     }
     /// How far down, on foot.
@@ -543,7 +545,7 @@ impl Eye {
     /// Takes up the phone's camera or puts it away, and then nobody looks up more than usual.
     pub fn hold_phone(&mut self, up: bool) {
         if self.phone && !up {
-            self.pitch = self.pitch.max(-UP);
+            self.pitch = self.pitch.max(-PHONE_UP);
         }
         self.phone = up;
     }
@@ -552,7 +554,7 @@ impl Eye {
     }
     /// The pitch of the camera behind the player.
     pub fn behind_pitch(&self) -> f32 {
-        if self.phone { self.pitch.max(-UP) } else { self.pitch }
+        if self.phone { self.pitch.max(-PHONE_UP) } else { self.pitch }
     }
 
     /// `look` in radians: x right, y up.
@@ -561,7 +563,7 @@ impl Eye {
         let range = match () {
             _ if self.own.is_some_and(|o| o.seat.is_some()) => OWN_SEAT,
             _ if flies => (-0.7, 1.35),
-            _ if in_car => (-0.05, 0.9),
+            _ if in_car => (-SKY, 0.9),
             _ => (-self.most_up(), self.most_down()),
         };
         self.pitch = (self.pitch - look.y).clamp(range.0, range.1);
@@ -1058,15 +1060,32 @@ mod tests {
         };
         let usual = [(9.0, false, false), (-9.0, false, false), (9.0, true, false), (9.0, false, true)];
         let all = |eye: &mut Eye| usual.map(|(up, in_car, flies)| turned(eye, up, in_car, flies));
-        assert_eq!(all(&mut eye), [-0.6, 0.95, -0.05, -0.7]);
+        // On foot and in a car one looks up 80 degrees, which reaches a helicopter overhead.
+        assert_eq!(all(&mut eye), [-SKY, 0.95, -SKY, -0.7]);
+        assert!((SKY.to_degrees() - 80.0).abs() < 0.1);
         eye.hold_phone(true);
         let steep = all(&mut eye);
         assert!((steep[0].to_degrees() + 75.0).abs() < 0.1, "{steep:?}");
-        assert_eq!(steep[1..], [0.95, -0.05, -0.7]);
+        assert_eq!(steep[1..], [0.95, -SKY, -0.7]);
         turned(&mut eye, 9.0, false, false);
-        assert_eq!(eye.behind_pitch(), -0.6);
+        assert_eq!(eye.behind_pitch(), -PHONE_UP);
         eye.hold_phone(false);
-        assert_eq!((eye.pitch, turned(&mut eye, 9.0, false, false)), (-0.6, -0.6));
+        assert_eq!((eye.pitch, turned(&mut eye, 9.0, false, false)), (-PHONE_UP, -SKY));
+    }
+
+    #[test]
+    fn the_camera_behind_the_player_stays_over_the_ground_when_looking_up_steeply() {
+        for aiming in [false, true] {
+            let mut game = Game::new(Arc::default());
+            game.solids = Arc::new(oc_city::collide::World::from_boxes(Vec::new()));
+            game.eye.pitch = -SKY;
+            (0..30).for_each(|_| game.look(0.1, 0.0, aiming, None));
+            let place = game.eye.place;
+            assert!(place.y >= 0.0, "aiming {aiming}: the camera is {place} under the ground");
+            // It has come closer and lower, not through the player: the head stays out of the picture.
+            let head = game.walker.position + Vec3::Y * 1.52;
+            assert!(place.distance(head) > 0.3, "aiming {aiming}: the camera is in the player at {place}");
+        }
     }
 
     #[test]

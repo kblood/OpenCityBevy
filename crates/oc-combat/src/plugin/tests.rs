@@ -204,9 +204,9 @@ fn the_dead_drop_the_weapon_in_their_hand_with_the_rounds_in_it() {
         (Role::Criminal, Some(("smg", 50)), vec![gun("smg", 30)]),
         (Role::Officer, Some(("shotgun", 4)), vec![gun("shotgun", 4)]),
         (Role::Civilian, Some(("knife", 0)), vec![gun("knife", 0)]),
-        // Nothing in the hand: as ever.
+        // Nothing in the hand: the gun that is holstered drops, and a criminal with no gun leaves a magazine as ever.
         (Role::Criminal, None, vec![Loot::Rounds(0)]),
-        (Role::Officer, None, vec![Loot::Rounds(0)]),
+        (Role::Officer, None, vec![gun("pistol", 15)]),
         (Role::Civilian, None, vec![]),
     ];
     for (role, weapon, leaves) in cases {

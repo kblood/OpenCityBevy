@@ -130,6 +130,7 @@ impl Plugin for CombatPlugin {
                 hurts::suffer,
                 trip::travel,
                 loot::lay_out,
+                loot::let_go,
                 loot::pick_up,
                 hurts::mend,
                 (loot::save, boot::save).chain(),

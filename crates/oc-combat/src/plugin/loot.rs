@@ -135,14 +135,14 @@ pub fn lay_out(
         if p.seated.is_some() {
             continue;
         }
-        put(pickups::beside(p.body.at, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
+        put(pickups::lying(&town.solids, p.body.at, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
         dropped += 1;
         let (thing, until) = match p.fight.fell_with {
             Some((id, loaded)) => (Loot::Weapon(id.into(), loaded), longer),
             None if rounds => (Loot::Rounds(0), until),
             None => continue,
         };
-        put(pickups::beside(p.body.at, dropped), thing, until);
+        put(pickups::lying(&town.solids, p.body.at, dropped), thing, until);
         dropped += 1;
     }
     let seen = |at: Vec3| view.as_ref().is_some_and(|v| pickups::watched(v.eye, v.forward, at));
@@ -150,6 +150,32 @@ pub fn lay_out(
     let (who, lying): (Vec<Entity>, Vec<Lies>) = old.iter().filter_map(|(e, p, place)| Some((e, lies(p, place.translation)?))).unzip();
     for i in pickups::gone(&lying, dropped, clock.seconds) {
         commands.entity(who[i]).try_despawn();
+    }
+}
+
+/// A criminal or an officer knocked out lets go of the gun in the hand: it lies on the floor beside them, and they have it no more.
+/// Once for each knock-out.
+pub fn let_go(mut commands: Commands, clock: Res<Clock>, town: Res<Town>, mut folk: Folk, mut done: Local<Vec<(Entity, f64)>>) {
+    let now = clock.seconds;
+    done.retain(|(_, until)| *until > now);
+    for mut p in &mut folk {
+        if p.player || p.dead.is_some() || !matches!(p.person.role, Role::Criminal | Role::Officer) || !p.fight.down(now) {
+            continue;
+        }
+        let who = p.id;
+        if done.iter().any(|(e, until)| *e == who && (*until - p.fight.down_until).abs() < 1e-9) {
+            continue;
+        }
+        done.push((who, p.fight.down_until));
+        let Some(held) = p.fight.arms.held() else { continue };
+        let (id, loaded) = (held.weapon.id, held.rounds.loaded);
+        p.fight.arms.lose(id);
+        let at = pickups::lying(&town.solids, p.body.at, 0);
+        commands.spawn((
+            Pickup { loot: Loot::Weapon(id.into(), loaded), until: Some(now + pickups::WEAPON_SECONDS) },
+            Transform::from_translation(at),
+            Owner(NAME),
+        ));
     }
 }
 
