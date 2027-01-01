@@ -15,18 +15,21 @@ pub struct Placed {
     pub yaw: f32,
 }
 
-/// The world box of a part of a plot.
+/// The height of a plot's ground floor above the world's `y = 0`: the paving of every plot is at 0.16 m (measured by
+/// `the_garden_lies_above_the_paving_of_every_plot`), and the plot is lifted a little over it, so that its floor is not under it.
+pub const BASE: f32 = 0.17;
+
+/// The world box of a part of a plot. A part that starts at the ground (`-0.02` to `0.05`) goes 5 cm into it, so that it does not
+/// hover over the paving; every part is then lifted by `BASE`.
 pub fn placed(plot: &Plot, part: &Part) -> Placed {
     let (cu, cv) = ((part.min[0] + part.max[0]) / 2.0, (part.min[2] + part.max[2]) / 2.0);
     let at = plot.at(cu, cv);
     // Where the plot's `u` points in the world: the box's own `x`.
     let du = plot.at(1.0, 0.0) - plot.at(0.0, 0.0);
     let yaw = (-du.y).atan2(du.x);
-    Placed {
-        centre: [at.x, (part.min[1] + part.max[1]) / 2.0, at.y],
-        size: [part.max[0] - part.min[0], part.max[1] - part.min[1], part.max[2] - part.min[2]],
-        yaw,
-    }
+    let low = if (-0.02..=0.05).contains(&part.min[1]) { part.min[1] - 0.05 } else { part.min[1] };
+    let (low, high) = (low + BASE, part.max[1] + BASE);
+    Placed { centre: [at.x, (low + high) / 2.0, at.y], size: [part.max[0] - part.min[0], high - low, part.max[2] - part.min[2]], yaw }
 }
 
 /// The corners of a placed box on the ground, in the world's `(x, z)`, in the order of the four corners of its base.
@@ -73,12 +76,10 @@ pub fn hedges(plot: &Plot, walls: [bool; 2]) -> Vec<Part> {
 pub const GRASS_C: u32 = 0x5f9e45;
 pub const PATH_C: u32 = 0xc9bfa6;
 pub const DRIVE_C: u32 = 0x6b6e73;
-/// The lawn is a flat slab a few centimetres up; the path and the drive lie a little over it, so that they show.
-/// The paving of every plot is at 0.16 m (measured from the exported city by `the_garden_lies_above_the_paving_of_every_plot`).
-/// KNOWN WRONG: the paving of every plot is at 0.16 m, so this lawn lies under it. Raising the lawn to 0.18 m and the path to 0.19 m
-/// stops the walk at the front door (inside the house is not reached; see the ignored test `the_garden_lies_above_the_paving_of_every_plot`).
-pub const LAWN_HIGH: f32 = 0.14;
-pub const TRACK_HIGH: f32 = 0.14;
+/// The lawn is a flat slab, 2 cm over the plot's ground; the path and the drive lie 3 cm over it, so that they show. Those are
+/// heights in the plot's own frame: `placed` lifts them by `BASE`, so the lawn is 2 cm over the paving (which is at 0.16 m).
+pub const LAWN_HIGH: f32 = 0.02;
+pub const TRACK_HIGH: f32 = 0.03;
 /// Half the width of the path to the front door; the door is 1.1 m wide.
 pub const PATH_HALF: f32 = 0.8;
 

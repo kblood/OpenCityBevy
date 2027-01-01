@@ -496,7 +496,7 @@ fn yaw_of(way: Vec2) -> f32 {
 /// The world point of a plot's `u` and `v`, on the ground.
 fn ground(plot: &Plot, uv: [f32; 2]) -> Vec3 {
     let p = plot.at(uv[0], uv[1]);
-    Vec3::new(p.x, 0.0, p.y)
+    Vec3::new(p.x, frame::BASE, p.y)
 }
 
 /// Where the van parks, and where it comes from: the parking spot moved `VAN_OUT` metres back along the plot's `v`.
@@ -569,7 +569,7 @@ fn door(park: Vec3, yaw: f32, seat: usize) -> Vec3 {
     let side = if seat.is_multiple_of(2) { -1.0 } else { 1.0 };
     let back = if seat >= 2 { -1.0 } else { 0.8 };
     let p = Vec2::new(park.x, park.z) + right(yaw) * side * (HALF.x + DOOR_OUT) + ahead(yaw) * back;
-    Vec3::new(p.x, 0.0, p.y)
+    Vec3::new(p.x, park.y, p.y)
 }
 
 /// Plans what is to be changed: every plot whose state in the town differs from what the yard says, that is owned and not cleared, or
@@ -1568,7 +1568,8 @@ mod tests {
         for part in treads {
             let c = Vec3::from_array(frame::placed(&plot, part).centre);
             let g = world.ground(Vec2::new(c.x, c.z), part.max[1] + 0.3, 0.0);
-            assert!((g - part.max[1]).abs() < 1e-3, "the tread at {c:?} stands at {g} m, not {} m", part.max[1]);
+            let top = part.max[1] + frame::BASE;
+            assert!((g - top).abs() < 1e-3, "the tread at {c:?} stands at {g} m, not {top} m");
         }
     }
 
@@ -1892,7 +1893,6 @@ mod tests {
     /// plot, before anything is built. The garden is laid above it, so it cannot be under the paving. Needs the exported city
     /// (OC_CITY, or assets/city): without it the test fails rather than passing with nothing checked.
     #[test]
-    #[ignore = "the lawn is under the paving (0.16 m); raising it stops the walk at the front door, not yet fixed"]
     fn the_garden_lies_above_the_paving_of_every_plot() {
         let town = real_town().expect("the exported city is needed: set OC_CITY to assets/city");
         let mut top = f32::MIN;
@@ -1907,8 +1907,14 @@ mod tests {
             }
         }
         println!("ground under the plots: lowest {low} highest {top}, lawn {} path {}", frame::LAWN_HIGH, frame::TRACK_HIGH);
-        assert!(frame::LAWN_HIGH >= top + 0.02, "the lawn ({}) is at least 2 cm above the highest paving ({top})", frame::LAWN_HIGH);
-        assert!(frame::TRACK_HIGH >= top + 0.02, "the path and drive are above the paving too");
+        let base = frame::BASE;
+        assert!(
+            base + frame::LAWN_HIGH >= top + 0.02,
+            "the lawn ({}) is at least 2 cm above the highest paving ({top})",
+            base + frame::LAWN_HIGH
+        );
+        assert!(base + frame::TRACK_HIGH >= top + 0.02, "the path and drive are above the paving too");
+        assert!(base > top, "the plot's floor (at {base}) is above the highest paving ({top})");
     }
 
     fn real_town() -> Option<Town> {
