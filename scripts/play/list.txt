@@ -386,7 +386,7 @@ play/end-curtain.txt 780
 play/build-buy.txt 300
 play/build-house.txt 300
 play/build-look-crew.txt 700
-play/build-look-house.txt 900
+play/build-look-house.txt 780
 play/build-look-works-road.txt 500
 play/build-shop.txt 300
 play/over-the-bay.txt 780
@@ -420,3 +420,8 @@ play/ring-close.txt 150
 play/radio-steal-driven.txt 120
 play/card-small.txt 60
 play/ring-lights-key.txt 120
+play/radio-aircraft.txt 90
+play/radio-boat.txt 90
+play/radio-motorbike.txt 90
+play/radio-stolen.txt 90
+play/menu-season-probe.txt 120
