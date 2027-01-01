@@ -7,6 +7,7 @@
 //! never moves anything backwards and no sequence numbers are needed. Nothing but `NetId` names a mirror.
 
 use super::parcel::{self, Parcel};
+use crate::mirrors::sudden;
 use crate::protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle};
 use bevy::ecs::query::QueryState;
 use bevy::prelude::*;
@@ -20,7 +21,7 @@ struct CopyFrom(u8);
 const NEAR: (f32, f64) = (40.0, 1.0 / 20.0);
 const MIDDLE: (f32, f64) = (120.0, 1.0 / 10.0);
 const FAR: f64 = 1.0 / 5.0;
-/// What stands still is said again this often, in case the last word of it was lost.
+/// What stands still is said again this often, in case the last word of it was lost: half as often when nobody who sees it is near.
 const STILL: f64 = 0.5;
 /// When very much moves, everything is sent less often, to stay near this many bytes of places a second.
 const BUDGET: f64 = 40_000.0;
@@ -108,6 +109,10 @@ impl Mirrors {
                     person: told.person.clone(),
                     vehicle: told.vehicle.clone(),
                 });
+                // Those who are shown it now hear where it is with it.
+                if show_to == to {
+                    (told.place, told.sent) = (place, now);
+                }
             }
             let left = told.to & !to & present;
             if left != 0 {
@@ -149,11 +154,12 @@ impl Mirrors {
             let is_moving = moved(&place, &told.place);
             // Half a frame early rather than a whole frame late.
             let early = 0.008;
-            let due = if is_moving { now + early >= told.due } else { now - told.sent >= STILL };
+            let urgent = sudden(told.place.velocity, place.velocity);
+            let due = if is_moving { urgent || now + early >= told.due } else { now - told.sent >= if nearest < NEAR.0 { STILL } else { 2.0 * STILL } };
             if due {
                 told.place = place;
                 told.sent = now;
-                told.due = (told.due + interval).max(now + interval - 2.0 * early);
+                told.due = if urgent { now + interval - early } else { (told.due + interval).max(now + interval - 2.0 * early) };
                 batches.entry(to).or_default().push((id, place));
             }
         }

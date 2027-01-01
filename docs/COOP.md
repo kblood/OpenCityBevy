@@ -15,7 +15,7 @@ Two to four players in one city: one opens their game, the others join it. Every
    master is the host if it is in the group, else the lowest number. Only the master makes new passers-by, traffic and parked cars
    for the group (`oc_contract::PlayGroup`), counts them over all that the group sees (whoever keeps them), and fills where there are
    fewest. Only the master takes one away for being one too many; nobody goes near a mate, or where a mate's camera may see it.
-   What exists keeps its keeper, so nothing blinks; only a passer-by or a car of the traffic that is getting far from its keeper (90 m, 130 m) and is 30 m nearer a player who sees it becomes that player's, so that walking apart takes nobody away. What a player uses stays on
+   What exists keeps its keeper, so nothing blinks; only a passer-by or a car of the traffic that is getting far from its keeper (180 m, 250 m) and is 30 m nearer a player who sees it becomes that player's, so that walking apart takes nobody away. What a player uses stays on
    their own machine. Apart, each is master for themselves. All else that is made out of nothing (animals, farms, cyclists of
    `oc-cycling`, encounters) is still made by whoever is nearest (`oc_contract::Turf::mine`).
 4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
@@ -32,15 +32,54 @@ Two to four players in one city: one opens their game, the others join it. Every
 9. **Nothing hops in sight.** A puppet off its place walks or slides there; only what nobody sees may jump. Getting in and out is shown
    with the usual motions. Two copies of one parked car are settled before either player can see it.
 
+## How far people and cars exist
+
+Alone and together. Nobody is made or taken away nearer than 200 m unless it is out of the picture or behind something.
+
+| | Made | Taken away | How many |
+| --- | --- | --- | --- |
+| People, near | 30 to 95 m | | the usual number, counted to 110 m |
+| People, far | 110 to 200 m | beyond 215 m | 0.6 of the usual number |
+| Traffic, near | 28 to 130 m | | the usual number, counted to 160 m |
+| Traffic, far | 160 to 250 m | beyond 280 m | 0.7 of the usual number |
+| Parked cars | as their places come within 220 m | beyond 228 m | the places there are, up to the quality's cap |
+
+### What it costs
+
+Measured on the owner's PC (RTX 5090), before against after the change of distances:
+
+| | Before | After |
+| --- | --- | --- |
+| Frame time alone, Low | 5.5 ms | 5.5 ms |
+| Frame time alone, Middle | MIDB ms | MIDA ms |
+| Frame time alone, High | 5.9 ms | 6.7 ms |
+| Two players, host sends | 23 to 27 kB/s | 27 to 28 kB/s |
+| Four players, host sends | 170 kB/s | 197 to 215 kB/s (some 70 a guest) |
+
+Four players cost some 1.7 Mbit/s of the host's upload, which an ordinary home connection has. Most of it is places. Left for
+later: a smaller encoding of a place.
+
+On a guest, the largest step in one frame beyond 40 m was 0.05 m for a person and 0.31 m for a car, at 60, 120 and 200 m.
+
+A far passer-by is one of the crowd like any other, so nothing changes when somebody comes nearer; they are only posed less often
+(every 12th frame beyond 130 m). The other players are told of people to 230 m (kept to 250 m) and of vehicles to 350 m.
+
 ## What goes over the wire
 
 | What | How often | Lost ones |
 | --- | --- | --- |
-| `Place` of what a player keeps, to those near it | up to 20 a second, those far away less | do not matter |
+| `Place` of what a player keeps, to those near it | by the distance of the nearest who sees it, see below | do not matter |
 | `ShownPerson`, `ShownVehicle`, `Kept` | when they change | sent again |
 | `Word` | when it happens | sent again, in order |
 | `SharedState` from the host | once a second and at a change | sent again |
 | `Friend`: where everybody is | twice a second, at any distance | do not matter |
+
+How often a place is sent: 20 a second within 30 m (the other players and what they drive, within 60 m), 10 within 60 m (150 m
+for players), 7 within 100 m, 5 within 150 m and 3 beyond. What is sudden does not wait for its turn: a change in what somebody
+is doing (a fall, death, getting in or out) or a change of speed of more than 1.5 m/s. What stands still is said again every
+half second, every second when nobody who sees it is within 40 m. A hit is decided on the shooter's machine against what it
+draws, so a slower rate does not spoil an aim. The puppet waits as long as its latest places were apart (at most 0.35 s), and
+carries a moving thing over a place that got lost.
 
 A mirror is an entity of its own beside the game's entity, with `NetId`, `Kept`, `Place`, `ShownPerson` or `ShownVehicle`, and `SeenBy`.
 The player's own person is a mirror like any other, with `player: Some(number)`. The wire copies a mirror to the players in its
@@ -73,7 +112,8 @@ Nothing that somebody can see goes away because of who was keeping it. When a pl
 the hospital, a taxi ride) or leaves, the people and vehicles their game keeps go to the nearest other player who sees them, as they
 are. When a friend's connection is lost, each game keeps the mirrors it is the nearest to. What nobody sees goes. What was given
 away and is not heard of again within a few seconds goes too. Not handed over: the cast of a mission, a story's cars, and a car with
-the leaving player in it.
+the leaving player in it. Open: in one pair play a city bus with its riders went at 95 m from the host (the bus service has no
+hand-over), and it has not been reproduced since.
 
 ## The first version: what is left out on purpose
 
