@@ -1158,8 +1158,10 @@ fn raid(
                         if p.duty.contains(&Duty::Gone) {
                             error!("raid {}: car {pi} leaves with an officer given up", raid.front);
                         }
+                        let dead_n = crew.iter().filter(|who| dead.get(**who).is_ok()).count();
+                        let seated_n = crew.len() - dead_n;
                         takes.write(TakeOver { car, crew: crew.to_vec() });
-                        info!("raid {}: car {pi} handed to the police with its officers", raid.front);
+                        info!("raid {}: car {pi} handed to the police with its officers (seated {seated_n}, dead {dead_n})", raid.front);
                         p.done = true;
                         continue;
                     }
