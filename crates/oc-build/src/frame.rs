@@ -375,7 +375,6 @@ mod garden_tests {
 
 #[cfg(test)]
 mod walk_out_tests {
-    use super::*;
     use crate::plots::PLOTS;
     use crate::shape::{Role, shape};
     use crate::shells::{Build, MAX_GARAGES, Shell, garage_places, shell_fits};
