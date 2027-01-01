@@ -127,7 +127,10 @@ that can be believed. Nobody is left standing for good.
   getting nearer, 40 s altogether), they walk off among the passers-by. What they were doing is not carried over: a fire burns out
   by itself.
 - Somebody living who was lying in the road gets up after a few seconds.
-- A mission's cast and a story's cars stay with the host.
+- A mission's cast and a story's cars stay with the host, also when the host goes far away: a guest who is near goes on being told of
+  them, and sees them move. When the mission then lets go of them (failed, won, given up) with another player within 200 m of a person
+  or 250 m of a car, nothing is removed: people join the passers-by, a driven car joins the traffic, an empty one is left parked.
+  Not covered: a second try of a mission clears the street at once, whoever looks.
 
 ### A raid that changes hands (not built)
 

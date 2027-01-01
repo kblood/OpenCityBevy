@@ -33,6 +33,11 @@ const PATIENCE: f64 = 8.0;
 /// Longer than anybody needs to get in, also past a driver who fights.
 const GRIP: f64 = 8.0;
 const WALK: f32 = 1.35;
+/// So far off a friend may still see somebody, or a car: people are shown to about 200 m and traffic to 250 m.
+const FRIEND_SEES: f32 = 200.0;
+const FRIEND_SEES_CAR: f32 = 250.0;
+const PEOPLE: &str = "people";
+const TRAFFIC: &str = "traffic";
 /// So long a parked car stays that has to make room while the player looks at it. Shorter than a mission waits for its cars.
 const LOOKS_AWAY: f64 = 3.0;
 /// So near its place a car looks whether the kerb is free there.
@@ -463,8 +468,26 @@ impl Troupe {
             let off = hero.off(at);
             let unseen = off > 14.0 && !st.sees(at);
             if unseen || off > 130.0 || (since > 45.0 && off > 25.0) {
-                st.commands.entity(e.entity).try_despawn();
-                return false;
+                let reach = if e.car { FRIEND_SEES_CAR } else { FRIEND_SEES };
+                if !Turf::friend_within(st.turf.as_deref(), at, reach) {
+                    st.commands.entity(e.entity).try_despawn();
+                    return false;
+                }
+                // A friend may be looking: nothing vanishes, it goes on as part of the city.
+                match seated {
+                    _ if e.car => {
+                        e.stay_behind(st);
+                        return false;
+                    }
+                    None => {
+                        st.release.write(Release { entity: e.entity, to: PEOPLE });
+                        return false;
+                    }
+                    // Goes with the car.
+                    Some(seat) if ours.contains(&seat.car) => return true,
+                    // Gets out of a stranger's car first.
+                    Some(_) => {}
+                }
             }
             if e.car {
                 e.drive_away(st, map);
@@ -582,6 +605,17 @@ impl Extra {
             && st.bodies.get(self.entity).is_ok_and(|b| b.5.is_some_and(|o| o.0 == MISSIONS))
         {
             st.release.write(Release { entity: self.entity, to });
+        }
+    }
+
+    /// A car of ours that stays in the city: with a driver it joins the traffic with all who sit in it, without one it is left parked.
+    fn stay_behind(&self, st: &mut Stage) {
+        let Ok(mut vehicle) = st.vehicles.get_mut(self.entity) else { return };
+        let driven = vehicle.seats.first().is_some_and(|s| s.is_some());
+        vehicle.keeper = if driven { Keeper::Civilian } else { Keeper::Nobody };
+        let to = if driven { TRAFFIC } else { CORE };
+        for entity in vehicle.seats.iter().flatten().copied().chain([self.entity]) {
+            st.release.write(Release { entity, to });
         }
     }
 
