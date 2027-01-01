@@ -111,7 +111,7 @@ pub fn act(
     mut out: Out,
     units: Query<&Unit>,
     // In a boat there is only their seat.
-    mut cops: Query<(Entity, &Body, &mut Cop, &mut Walk, &mut Act, Option<&Seated>), (Without<Dead>, Without<Aboard>)>,
+    mut cops: Query<(Entity, &Body, &mut Cop, &mut Walk, &mut Act, Option<&Seated>, Has<oc_contract::PaidOff>), (Without<Dead>, Without<Aboard>)>,
     mut fallen: Query<&mut Walk, (With<Cop>, With<Dead>)>,
 ) {
     fallen.iter_mut().for_each(|mut walk| *walk = Walk::default());
@@ -128,7 +128,7 @@ pub fn act(
         now,
     );
     perched(p, &mut out, cops.iter().filter(|c| c.5.is_none() && now >= c.2.down_until).map(|c| (c.0, c.1.at)).collect(), now);
-    for (me, body, mut cop, mut walk, mut act, seated) in &mut cops {
+    for (me, body, mut cop, mut walk, mut act, seated, paid) in &mut cops {
         let cop = &mut *cop;
         let at = flat(body.at);
         let unit = units.get(cop.unit).ok();
@@ -205,6 +205,24 @@ pub fn act(
         if !outside {
             *act = Act::Move;
             board(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut out, now, dt, &mut plans, unit);
+            continue;
+        }
+        if paid && stars == 0 {
+            // Paid off: no chase for what was done before. Without a car to go back to, they walk off, away from the player.
+            *act = Act::Move;
+            (cop.aside, cop.goal) = (None, None);
+            if let Some(spot) = p.mark.as_ref().map(|m| flat(m.at))
+                && let Some(to) = force::make_way(
+                    &p.fronts,
+                    at,
+                    spot,
+                    |q| nav::stands(&town.solids, body.at.y, q, &outlines),
+                    |q| nav::clear(&town.solids, body.at, q, &outlines),
+                )
+                && go(&town.solids, &outlines, body, cop, &mut walk, to, officer::RUN, now, dt, &mut plans)
+            {
+                *walk = Walk { face: Some(yaw_of(spot - at)), ..Walk::default() };
+            }
             continue;
         }
         if duty == Duty::Stop {
@@ -1057,5 +1075,32 @@ mod reach_tests {
         assert_eq!(reach_distance(1.0, 2.0), 1.0);
         // From above, on the deck, to the road beside the bridge: the same rule works the other way.
         assert!((reach_distance(1.0, -6.0) - 6.08).abs() < 0.01);
+    }
+}
+
+/// A paid officer goes back to their car: it is taken out of the chase, so its crew get in and it drives off (see `act`).
+/// Once the player has a star again, the officer is no longer paid off and goes on as any other.
+pub fn paid_off(
+    mut bribed: MessageReader<oc_contract::Bribed>,
+    clock: Res<Clock>,
+    police: Res<Police>,
+    mut commands: Commands,
+    cops: Query<&Cop>,
+    mut units: Query<&mut Unit>,
+    paid: Query<Entity, With<oc_contract::PaidOff>>,
+) {
+    if police.level.stars() > 0 {
+        for who in &paid {
+            commands.entity(who).try_remove::<oc_contract::PaidOff>();
+        }
+    }
+    for b in bribed.read() {
+        let Ok(cop) = cops.get(b.who) else { continue };
+        commands.entity(b.who).try_insert(oc_contract::PaidOff);
+        if let Ok(mut unit) = units.get_mut(cop.unit)
+            && !matches!(unit.duty, Duty::Haul(_) | Duty::Lost)
+        {
+            (unit.duty, unit.out, unit.since, unit.search) = (Duty::Leave, false, clock.seconds, None);
+        }
     }
 }

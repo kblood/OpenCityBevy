@@ -1149,7 +1149,7 @@ pub(crate) fn player_at_door(
     mut player: Query<(Entity, &Body, &Walker, &Knocked, &mut Walk, Option<&Seated>, Option<&Entering>, Has<Dead>), With<Player>>,
     mut cars: Cars,
     (lent, leaving, friend): (Query<(), With<oc_missions::wants::Lent>>, Query<(), With<Leaving>>, Option<Res<Partner>>),
-    seeds: Query<&Person>,
+    seeds: Query<(Entity, &Person, Has<oc_contract::PaidOff>, &Body)>,
     mut get_in: MessageWriter<GetIn>,
     mut get_out: MessageWriter<GetOut>,
     mut alarm: MessageWriter<Alarm>,
@@ -1221,7 +1221,7 @@ pub(crate) fn player_at_door(
         chase.said = format!("JACK THE {}", model.name.to_uppercase());
         if !chase.noticed && d < NOTICE {
             chase.noticed = true;
-            let seed = vehicle.seats[0].and_then(|e| seeds.get(e).ok()).map_or(vehicle.seed(), |p| p.seed);
+            let seed = vehicle.seats[0].and_then(|e| seeds.get(e).ok()).map_or(vehicle.seed(), |p| p.1.seed);
             if temper(seed, speed, true) == Temper::Flee {
                 // The drivers' own lane decides how one floors it; here the run is over.
                 alarm.write(Alarm { at: car.position, kind: AlarmKind::Fight, by: Some(me), reach: 12.0 });
@@ -1352,6 +1352,13 @@ pub(crate) fn player_at_door(
     let lent = owner.0 == oc_missions::plugin::MISSIONS && lent.contains(target);
     let ours = owner.0 == CORE || vehicle.keeper == Keeper::Player || anybodys || lent;
     let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || !ours;
+    // A paid officer of this car, in it or within talking distance, is not robbed in front of them: the F prompt waits until they are out of the way.
+    if taken {
+        let paid: Vec<(Entity, Vec3)> = seeds.iter().filter(|s| s.2).map(|s| (s.0, s.3.at)).collect();
+        if guarded_by_paid(&vehicle.seats, &paid, body.at) {
+            return;
+        }
+    }
     let what = match (taken, model.bike.is_some()) {
         (true, _) => "STEAL",
         (_, true) => "GET ON",
@@ -1370,6 +1377,21 @@ mod tests {
     use super::*;
     use crate::collide::{Kind, Obb, World};
     use std::path::Path;
+
+    #[test]
+    fn a_paid_officer_within_talking_distance_or_in_the_car_holds_the_steal_prompt() {
+        let near = Entity::from_raw_u32(9).unwrap();
+        let far = Entity::from_raw_u32(11).unwrap();
+        let nobody = [None, None, None, None];
+        // Within 3 m of the player: the prompt waits.
+        assert!(guarded_by_paid(&nobody, &[(near, Vec3::new(1.0, 0.0, 1.0))], Vec3::ZERO));
+        // Far off and not in the car: the prompt is shown, so stealing stays possible.
+        assert!(!guarded_by_paid(&nobody, &[(far, Vec3::new(40.0, 0.0, 0.0))], Vec3::ZERO));
+        // In the car, far from the player: the prompt waits for them to be out of it.
+        assert!(guarded_by_paid(&[Some(far), None, None, None], &[(far, Vec3::new(40.0, 0.0, 0.0))], Vec3::ZERO));
+        // Nobody paid at all.
+        assert!(!guarded_by_paid(&nobody, &[], Vec3::ZERO));
+    }
 
     fn model() -> Model {
         Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/cars/mote_hatch.json")).unwrap()
@@ -1501,4 +1523,9 @@ mod tests {
         assert!((320..480).contains(&count(Temper::Resist, 6.0, true)));
         assert_eq!(count(Temper::Flee, 0.0, false), 0);
     }
+}
+
+/// Whether a paid officer stands within talking distance, or is in the car: the F prompt to steal it waits for them.
+fn guarded_by_paid(seats: &[Option<Entity>], paid: &[(Entity, Vec3)], at: Vec3) -> bool {
+    paid.iter().any(|(e, p)| p.distance(at) < 3.0 || seats.contains(&Some(*e)))
 }

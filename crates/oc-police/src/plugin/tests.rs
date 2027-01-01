@@ -1125,3 +1125,50 @@ fn a_leaving_car_with_no_stars_and_too_few_patrols_goes_on_patrol_and_is_kept_at
     let unit = g.app.world().get::<Unit>(car).expect("it is not taken back: it becomes a patrol car first");
     assert_eq!(unit.duty, Duty::Patrol, "no stars and fewer than two patrols: it goes back on patrol");
 }
+
+/// The officer seated in a police car made by `police_car_at`.
+fn crew_of(g: &Game, car: Entity) -> Entity {
+    g.app.world().get::<Unit>(car).unwrap().crew[0]
+}
+
+#[test]
+fn a_paid_officer_sends_the_car_back_for_them_and_is_no_longer_in_the_chase() {
+    let mut g = Game::new(vec![]);
+    let car = police_car_at(&mut g, Duty::Respond, Vec2::new(0.0, -94.0 - 20.0));
+    let officer = crew_of(&g, car);
+    // The bribe has taken the stars away before the officer is told.
+    g.send(SetStars { stars: 0 });
+    g.send(oc_contract::Bribed { who: officer });
+    g.run(0.2);
+    assert!(g.app.world().get::<oc_contract::PaidOff>(officer).is_some(), "the officer is paid off");
+    let unit = g.app.world().get::<Unit>(car).expect("the car is still here");
+    assert!(!unit.out, "the car is not out on the road: its crew walk back to it and get in");
+    assert_ne!(unit.duty, Duty::Respond, "the car is not sent after the player");
+}
+
+#[test]
+fn a_new_star_takes_the_paid_off_mark_away() {
+    let mut g = Game::new(vec![]);
+    let car = police_car_at(&mut g, Duty::Leave, Vec2::new(0.0, -94.0 - 20.0));
+    let officer = crew_of(&g, car);
+    g.send(SetStars { stars: 0 });
+    g.send(oc_contract::Bribed { who: officer });
+    g.run(0.2);
+    assert!(g.app.world().get::<oc_contract::PaidOff>(officer).is_some());
+    // A new crime in front of them: the player gets a star again.
+    g.send(SetStars { stars: 1 });
+    g.run(0.2);
+    assert!(g.app.world().get::<oc_contract::PaidOff>(officer).is_none(), "a new star ends the leave");
+}
+
+#[test]
+fn a_paid_officer_whose_car_is_gone_stays_paid_off_and_does_not_break_the_game() {
+    let mut g = Game::new(vec![]);
+    let car = police_car_at(&mut g, Duty::Leave, Vec2::new(0.0, -94.0 - 20.0));
+    let officer = crew_of(&g, car);
+    g.send(SetStars { stars: 0 });
+    g.send(oc_contract::Bribed { who: officer });
+    g.app.world_mut().despawn(car);
+    g.run(0.5);
+    assert!(g.app.world().get::<oc_contract::PaidOff>(officer).is_some(), "still paid off, on foot");
+}

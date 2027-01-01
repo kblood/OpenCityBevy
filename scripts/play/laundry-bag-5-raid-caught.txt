@@ -1,43 +1,45 @@
 # RAID CAUGHT (raid-caught): dirty money on the player (5000); the player stands at the door and gives up when asked (E).
-# The raid: the front is bought; the player stands on the pavement opposite the barber, turned to the door, for the whole raid. At heat 100
-# the police cars come from far off, the officers walk to the door, in to the counter, and the raid counts once they are inside.
-# Pictures are taken at the parts of the raid (about every 5 s), not every half second.
+# The raid: the front is bought at its door (Cask & Crown Liquor, the front with the best view, see find_the_raid_camera); the player
+# stands on the pavement opposite the door, across the road, turned to the door, for the whole raid. Passers-by cannot talk (unseen).
+# At heat 100 the police cars come from far off, the officers walk to the door, in to the counter, and the raid counts once they are inside.
+# Pictures: the arrival every 2 s, the door every 8 s, the leave every 1 s (officers out with the bags, in, and the cars away).
 tap backspace 3
 title off
 weather clear
 hour 9
-cash 3000
+cash 4000
 dirty 5000
 wait 1
 
-# ---- the barbers, bought as the first front; the player stands outside it, facing the door and the road
-place 88.97 93 0
+# ---- the liquor shop, bought as the first front at its door; the player stands on the street side of the door
+place 78.97 131.0 0
 hurry
 wait 2
-walk 88.97 103.0
+# The police are near this door: unseen, so that nobody sees the money being spent.
+unseen on
+walk 78.97 138.2
+# The sale is at the counter, inside the shop (78.97, 153.6), not at the door.
+walk 78.97 152.5 120
 turn 0 0.1
-reads 20 business for sale, $900
+reads 20 business for sale, $3,500
 tap e
 wait 0.3
 choose business
-reads 2 for $900?
+reads 2 for $3,500?
 tap enter
 reads 3 YOURS
 shot 01-front-bought
 wait 1
-# ---- out through the door on foot, to the pavement north of the door, and a test picture: the camera must be outside
+# ---- out to the pavement opposite the door, across the road, turned to the door: the camera for the whole raid
 tap backspace 2
-walk 88.97 95.0
-wait 3
+wait 1
+walk 78.97 126.5 200
+wait 2
 turn 0 0.1
-shot 02-outside-test
+shot 02-spot-test
 wait 1
 
-# The arrival: the player walks to the street spot west of the stops (70,128), outdoors, and turns east down the road to the two cars.
-# The walk is a real walk from the pavement by the door; the camera is never placed inside a room.
-walk 70 128 200
-turn 90 0.1
-shot car-spot-before
+# The raid: the player stays at the spot. Heat 100 sends the cars.
 mark
 heat 100
 hour 11
@@ -81,10 +83,6 @@ wait 2
 shot car-19-38s
 wait 2
 shot car-20-40s
-# The walk to the door: the far side of the building. Hours are spaced so each stage happens with the officers on their way.
-walk 88.97 95.0 240
-turn 0 0.1
-shot door-spot
 hour 12
 wait 8
 shot door-01
@@ -102,9 +100,6 @@ tap e
 wait 1
 tap e
 wait 1
-# close any passer-by who took the key as a talk
-tap escape
-wait 1
 wait 8
 shot door-06
 wait 8
@@ -120,46 +115,69 @@ wait 8
 shot door-11
 wait 8
 shot door-12
-# The way back to the cars: the officers come out and get in; the cars leave once all four are in.
-# The camera stands at the street spot west of the stops (70,128), about 17-25 m from the cars, facing them (yaw 90 looks along +x).
-walk 70 128 240
-turn 90 0.1
+# The way back: the officers come out with the bags and get in; the cars leave once all are in. One picture every second.
 hour 15
-wait 2
+wait 1
 shot leave-01
-wait 2
+wait 1
 shot leave-02
-wait 2
+wait 1
 shot leave-03
-wait 2
+wait 1
 shot leave-04
-wait 2
+wait 1
 shot leave-05
-wait 2
+wait 1
 shot leave-06
-wait 2
+wait 1
 shot leave-07
-wait 2
+wait 1
 shot leave-08
-wait 2
+wait 1
 shot leave-09
-wait 2
+wait 1
 shot leave-10
-wait 2
+wait 1
 shot leave-11
-wait 2
+wait 1
 shot leave-12
-wait 2
+wait 1
 shot leave-13
-wait 2
+wait 1
 shot leave-14
-wait 2
+wait 1
 shot leave-15
-wait 2
+wait 1
 shot leave-16
-wait 2
+wait 1
+shot leave-17
+wait 1
+shot leave-18
+wait 1
+shot leave-19
+wait 1
+shot leave-20
+wait 1
+shot leave-21
+wait 1
+shot leave-22
+wait 1
+shot leave-23
+wait 1
+shot leave-24
+wait 1
+shot leave-25
+wait 1
+shot leave-26
+wait 1
+shot leave-27
+wait 1
+shot leave-28
+wait 1
+shot leave-29
+wait 1
+shot leave-30
 expect dirty down 5000 240
-walk 88.97 100.0 120
 wait 40
 shot away
 wait 40

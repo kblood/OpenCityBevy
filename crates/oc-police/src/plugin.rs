@@ -102,6 +102,8 @@ impl Plugin for PolicePlugin {
             .add_message::<oc_contract::ArrestWish>()
             .add_message::<oc_contract::ArrestEnd>()
             .add_message::<oc_contract::TakeOver>()
+            .add_message::<oc_contract::Bribed>()
+            .add_systems(Update, officers::paid_off.in_set(Phase::Think).before(officers::act).run_if(resource_exists::<Town>))
             .add_systems(Update, (arrest_wish, arrest_end, take_over).in_set(Phase::Think))
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()

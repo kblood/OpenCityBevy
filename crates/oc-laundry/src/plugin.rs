@@ -97,6 +97,7 @@ impl Plugin for LaundryPlugin {
         let town = resource_exists::<Town>;
         app.add_message::<Dirty>()
             .add_message::<Heat>()
+            .add_message::<oc_contract::Bribed>()
             .add_message::<BagAction>()
             .init_resource::<Laundering>()
             .init_resource::<Asked>()
@@ -188,6 +189,7 @@ fn bribe_here(
     clock: Res<Clock>,
     mut notice: MessageWriter<Notice>,
     mut say: MessageWriter<Say>,
+    mut bribed: MessageWriter<oc_contract::Bribed>,
     mut told: Local<bool>,
 ) {
     let Ok(me) = player.single() else { return };
@@ -235,6 +237,7 @@ fn bribe_here(
                 wanted.squared_at = Some(clock.seconds);
                 say.write(Say { who: "Officer".into(), text: "I never saw you.".into(), seconds: 2.0, kind: Spoken::Street });
                 notice.write(Notice { text: format!("-{}", dollars(price)), big: false, answer: true });
+                bribed.write(oc_contract::Bribed { who: officer });
             }
             wallet.take(b.clean);
             wallet.dirty = l.dirty;
