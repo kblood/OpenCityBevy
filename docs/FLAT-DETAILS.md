@@ -43,6 +43,33 @@ all of these triangles and would keep the lettering crisp. Normal map: not neede
 
 ## The next three steps
 
-1. Turn the gang murals into one texture each (three quads), including the lettering. Count the triangles saved in the city.
+1. Done in round 2: the gang murals are one texture quad each (see "Round 2" below). Pictures of the murals are still to do.
 2. Measure the slant flicker of doors and signs with the map method (jump pixels per view), before and after `wobble_face`.
 3. Measure a brick relief with and without a normal map on Low and High, including frame time on the HD 620 if possible.
+
+## Round 2: measured (one machine, 50 tiles of the city export, release build)
+
+Triangles of the city's tiles, `tile_chunks` over all 50 tiles (`probe_tiles`), measured:
+
+| | before (0.5.89 base) | after | change |
+|---|---|---|---|
+| far triangles | 1,275,295 | 1,159,509 | -115,786 (-9.1%) |
+| near triangles | 2,609,694 | 2,233,488 | -376,206 (-14.4%) |
+| total | 3,884,989 | 3,392,997 | -491,992 (-12.7%) |
+
+Hidden faces (a face of a box that a drawn neighbour's face covers completely): 281,430 drawn boxes. The pass that finds them
+took 308 ms in total over the 50 tiles after the last change (measured). The first version took 1,120 ms; the last change is a
+grid of 16 m cells and one linked list, with a small hash.
+
+Tile build time, per tile on one thread: before 0.026 to 52.7 ms; after 0.030 to 70.7 ms (single runs, noisy). Sum over the tiles
+after: 909 ms (measured). The sum before was not measured: the probe printed only the range then.
+
+Gang murals: not in the city count (they are made from the hideouts, not the tiles). Per mural the boxes were about 540 triangles
+before the lettering (see above); now 2 triangles each. Not measured in a run.
+
+Walls without holes: the night play `night-q2` on both builds, three views of house walls: 0, 8 and 32 pixels differ out of
+921,600. These views are of the city's procedural paintings and walls, not of the gang murals.
+
+Not done in round 2: pictures of the gang murals (day and night, straight on and at a slant); a straight-on view of a gang mural
+was not found (the play coordinates are not in the frame of `CORNERS`); the brick relief measurement (task 3). No brick normal map
+has been built into the game or measured.
