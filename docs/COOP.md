@@ -112,9 +112,32 @@ Nothing that somebody can see goes away because of who was keeping it. When a pl
 the hospital, a taxi ride) or leaves, the people and vehicles their game keeps go to the nearest other player who sees them, as they
 are. When a friend's connection is lost, each game keeps the mirrors it is the nearest to. What nobody sees goes. What was given
 away and is not heard of again within a few seconds goes too. Not handed over: the cast of a mission, a story's cars, and a car with
-the leaving player in it. A police car that changes hands goes to the new keeper's police with its officers
-(`oc_contract::TakeOver`), who drive it off; whatever it was doing ended with whoever ran it. Open: in one pair play a city bus with its riders went at 95 m from the host (the bus service has no
+the leaving player in it. Open: in one pair play a city bus with its riders went at 95 m from the host (the bus service has no
 hand-over), and it has not been reproduced since.
+
+## What changes hands goes on, or goes home
+
+Whoever takes over a person or a car goes on with what it was doing, or, where that cannot be carried over, sends it home in a way
+that can be believed. Nobody is left standing for good.
+
+- Passers-by and traffic go on: the crowd and the traffic of the new keeper take them up.
+- A police car with its officers goes to the new keeper's police (`oc_contract::TakeOver`), who drive it off.
+- Officers, medics and firefighters on foot walk back to a car of their own service that came with them, get in and leave: the
+  police as above, an ambulance or fire engine as a car of the traffic. With no such car within 60 m, or no way to it (5 s without
+  getting nearer, 40 s altogether), they walk off among the passers-by. What they were doing is not carried over: a fire burns out
+  by itself.
+- Somebody living who was lying in the road gets up after a few seconds.
+- A mission's cast and a story's cars stay with the host.
+
+### A raid that changes hands (not built)
+
+A raid (`oc-laundry`) is to move to the player who is master where it is. Until it is on this line, its people and cars change hands
+by the rules above. To move the raid itself, the laundry part must provide:
+
+1. Its state as a string for `Baggage` or a word of its own: the front, the stage and the time in it, each car's part, line and leg,
+   and each officer's place in it, with people and cars named by `NetId`.
+2. A way to start a raid from that state on the new keeper's machine, with the entities already there and now its own.
+3. A way to drop a raid on the old keeper's machine that removes nothing.
 
 ## The first version: what is left out on purpose
 
