@@ -1,7 +1,7 @@
 # Seasons
 
 Owner's wish 21. Four seasons, seven game days each, so a year is 28 game days. A game day is 2880 real seconds (`oc-sky` `DAY_SECONDS`),
-so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has seen the pictures.
+so a season lasts 5.6 real hours. In the released game (0.5.90) the seasons are on in every build; the owner has approved them.
 
 ## What we have now (read before any change)
 
@@ -29,7 +29,7 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
   Those who leave walk off by the way they already take; the parasols come down only when nobody is on them, out of sight.
 - **Foliage.** The trees are `oc-city` `export::Tree` with colours from the city export; the tint shader is not found yet. Step 3 starts
   by finding where a tree's colour is set, and it must be a tint on what is there (no new textures or meshes per tree).
-- **Early.** `src/systems.rs` `early()`: true in debug builds and when `OPENCITY_EARLY=1`. New plugins are added behind it.
+- **Early.** `src/systems.rs` `early()`: true in debug builds and when `OPENCITY_EARLY=1`. Everything not yet released is added behind it. The seasons are not (see "Released" below).
 - **Co-op.** `docs/COOP.md`: each client runs its own district; the host's clock is the one that counts.
 
 ## What each season changes
@@ -218,3 +218,17 @@ Missing:
 - the host's Snow setting, for the same reason.
 
 Not tested between two machines: this is from the code only. The full co-op suite runs on Lenovo.
+
+## Released (0.5.90): how the seasons and the other settings go together
+
+- The seasons are on in every build, with no `OPENCITY_EARLY` needed: the crowns, grass, sea swell, beach crowd, day length, Christmas
+  strings and the Season setting. `tests/as_released.rs` checks that they are on and that a new game starts in spring.
+- A new game starts on day 0, which is spring. An old save keeps its day, so it lands in whatever season that day is (day 40 is summer).
+- **Season** (`Settings.season`, `SEASONS`): Automatic follows the calendar; a locked season only changes the look and the odds of
+  the weather. It does not move the day. It is each player's own setting.
+- **Snow** (`Settings.snow`, `SNOWS`): Snow falls only in winter, and only when Snow is `Rare` or `Winter`. With Snow `Off`, no season
+  has snow. A locked Winter with Snow `Off` has no snow, and a locked Summer with Snow `Winter` has none either, because a summer never
+  freezes.
+- **Co-op.** The day is the host's, so both players see the same calendar season when Season is Automatic. A locked season is each
+  player's own setting, so a guest with a locked season does not see the host's season. Following the host's lock needs a change in
+  `oc-net` (not yet made).

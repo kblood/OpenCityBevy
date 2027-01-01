@@ -1091,7 +1091,9 @@ fn set_note(set: Set) -> &'static str {
         Set::Stops => "A patrol that sees you drive wildly stops you for a fine.",
         Set::Tips => "Short hints, each once, when something is new.",
         Set::Fuel => "Engines use fuel. Filling stations sell it.",
-        Set::Snow => "Rare turns a rain to snow now and then. In a winter all of them, and it stays. Roads get slippery.",
+        Set::Snow => {
+            "Snow falls only in winter. Rare turns a rain to snow now and then; Winter turns all of them, and it stays. Roads get slippery."
+        }
         Set::Season => "Automatic follows the calendar: a season is seven game days. Pick one to keep it.",
         Set::Replays => "Says for a few seconds that a crash or a big jump can be seen again. The key works without it.",
         _ => "",

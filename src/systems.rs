@@ -227,8 +227,8 @@ impl Plugin for SystemsPlugin {
     fn build(&self, app: &mut App) {
         timetable::claim(app, "core");
         app.insert_resource(oc_hud::wants::GameVersion(env!("CARGO_PKG_VERSION").into()));
-        // The seasons are a work in progress: off in a release build, on wherever `early()` is. Off, the sky is the old one.
-        let on = early_in(app);
+        // The seasons are in the released game (0.5.90): on in every build. Off, the sky is the old one.
+        let on = true;
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
