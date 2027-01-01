@@ -39,7 +39,7 @@ const CONTROLS: &[(&str, &str)] = &[
     ("F1", "F1"), ("F2", "F2"), ("F3", "F3"), ("F4", "F4"), ("F5", "F5"), ("F6", "F6"), ("F7", "F7"), ("F8", "F8"),
     ("F9", "F9"), ("F10", "F10"), ("F11", "F11"), ("F12", "F12"),
     ("Shift", "Shift"), ("Ctrl", "Ctrl"), ("Alt", "Alt"), ("CapsLock", "Caps"), ("Space", "Space"), ("Enter", "Enter"),
-    ("Escape", "Esc"), ("Backspace", "Bksp"), ("Tab", "Tab"), ("Comma", ","), ("Period", "."), ("Slash", "/"),
+    ("Escape", "Esc"), ("Backspace", "Bksp"), ("Tab", "Tab"), ("Comma", "Comma"), ("Period", "Period"), ("Slash", "/"),
     ("Backslash", "\\"), ("Semicolon", ";"), ("Quote", "'"), ("LeftBracket", "["), ("RightBracket", "]"), ("Minus", "-"),
     ("Equals", "="), ("Backquote", "`"), ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
     ("PageUp", "PgUp"), ("PageDown", "PgDn"), ("Home", "Home"), ("End", "End"), ("Insert", "Ins"), ("Delete", "Del"),

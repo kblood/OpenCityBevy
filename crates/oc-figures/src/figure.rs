@@ -9,7 +9,7 @@ use crate::{
     limp::{Bumper, Limp},
     looks::{Diver, Looks},
     pastime::{self, HELD, LIPS, Meal, On, PLATE, TABLE, TASTED, Thing},
-    props::{Hold, Prop, parcel, prop},
+    props::{Hold, Prop, parcel, prop, unknown},
     rig::*,
     sculpt::{Batch, Shape},
     swim::{Afloat, Swim, Way},
@@ -880,7 +880,8 @@ impl Figure {
             _ => n.wields,
         };
         if self.tool.as_ref().map_or("", |t| t.0.as_str()) != id {
-            self.tool = prop(id).map(|p| (id.to_owned(), p));
+            // A thing with no shape of its own is a box in the hand, and never nothing.
+            self.tool = Some((id.to_owned(), prop(id).unwrap_or_else(unknown)));
         }
     }
 

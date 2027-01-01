@@ -133,9 +133,10 @@ pub enum Layer {
     Poster,
     /// One big painting for a blank wall.
     Mural,
-    /// Bare branches for a crown in winter: alpha 1 on a twig, 0 in the gaps. See [`twigs`].
+    /// Bare branches for a crown in winter: alpha 1 on a twig, 0 in the gaps. See [`twigs`]. The paintings come after it.
     Twigs,
-    Cars,
+    /// The first of the [`PICTURES`] paintings of shapes is `Twigs + 1`, see [`Paint::picture`]. The car skins come after them.
+    Cars = 27 + PICTURES as u8,
 }
 /// Bare branches for a winter crown, 128 texels a tile: a main branch in each 32-texel cell, with a side twig from its middle.
 /// Cells are drawn with their neighbours', and the hash wraps, so the pattern repeats without a seam. Alpha is 1 on a twig.
@@ -177,6 +178,9 @@ fn twigs(x: usize, y: usize) -> [f32; 4] {
 /// One texture tile covers this many metres.
 pub const TILE: f32 = 8.0;
 const N: usize = 128;
+/// The paintings of shapes for blank walls: 4 sets of colours, 3 motifs and 2 variants of their rolls, see [`picture_index`]. Each is one
+/// texture layer, drawn at start-up, so that a painting is one flat face and not a stack of shapes 2 mm apart.
+pub const PICTURES: usize = 24;
 const _: () = assert!(N == oc_bodywork::underside::TEXELS);
 
 // ---- material -----------------------------------------------------------------------------------------------------------
@@ -1003,7 +1007,98 @@ fn mural(x: usize, y: usize) -> [f32; 4] {
     shaded(hex, if worn { 1.15 } else { 0.9 } * (0.93 + 0.14 * chance(x as i32, y as i32, 91)), 1.0)
 }
 
-const DRAWN: [Layer; Layer::Cars as usize] = [
+/// The colours of the paintings of shapes, from the lightest to the last shape's: `dress` takes one of the four at random.
+pub const PICTURE_SETS: [[u32; 5]; 4] = [
+    [0xe8d9b4, 0xd9764a, 0x3f7f86, 0x2f4f6a, 0xe9b84c],
+    [0xcfe0dc, 0x5a8f6a, 0x2f5f56, 0xd9a441, 0xc85a4a],
+    [0x33405f, 0x6a5a8f, 0xc46a8a, 0xf0b070, 0xf2e6c8],
+    [0xf0e6d0, 0x7fa8c0, 0x4a6f94, 0xb84f46, 0x3a3f4a],
+];
+/// The texture layer of a painting of shapes: set (0..4), motif (0..3) and variant (0..2), which is a roll of the wall.
+pub fn picture_index(set: usize, motif: usize, variant: usize) -> usize {
+    (set.min(3) * 3 + motif.min(2)) * 2 + variant.min(1)
+}
+
+/// The shapes of painting `k` in order, each with its colour: a share of the picture in each corner, from its lower left one, against the
+/// clock. The picture is twice as wide as high, and later shapes lie before earlier ones. Corners outside it are drawn at its edge.
+pub fn motif_shapes(k: usize) -> Vec<(u32, Vec<[f32; 2]>)> {
+    let (set, motif, variant) = (k / 6, k / 2 % 3, k % 2);
+    let hues = PICTURE_SETS[set];
+    let mut out = vec![(hues[0], vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])];
+    // A circle, twice as wide as high in shares of the picture.
+    let round = |c: [f32; 2], r: f32| -> Vec<[f32; 2]> {
+        (0..10).map(|k| (k as f32 * std::f32::consts::PI / 5.0).sin_cos()).map(|(s, x)| [c[0] + x * r * 0.5, c[1] + s * r]).collect()
+    };
+    match motif {
+        0 => {
+            // Bands, and a sun low over them.
+            for k in 0..4 {
+                let (a, b) = (0.08 + k as f32 * 0.17, 0.28);
+                out.push((hues[k + 1], vec![[a, 0.0], [a + 0.11, 0.0], [a + b + 0.11, 1.0], [a + b, 1.0]]));
+            }
+            out.push((hues[4], round([0.16 + 0.14 * variant as f32, 0.74], 0.17)));
+        }
+        1 => {
+            // A sun behind hills, with a sea.
+            let x = [0.38, 0.62][variant];
+            for (k, r) in [(3, 0.44), (4, 0.33), (1, 0.22)] {
+                out.push((hues[k], round([x, 0.52], r)));
+            }
+            out.push((hues[2], vec![[0.0, 0.0], [0.62, 0.0], [0.27, 0.56], [0.0, 0.3]]));
+            out.push((hues[3], vec![[0.35, 0.0], [1.0, 0.0], [1.0, 0.38], [0.72, 0.62]]));
+            out.push((hues[1], vec![[0.0, 0.0], [1.0, 0.0], [1.0, 0.12], [0.0, 0.17]]));
+        }
+        _ => {
+            // Fish, five of them, each a little different in each variant.
+            const SIZES: [[f32; 5]; 2] = [[0.2, 0.6, 0.9, 0.4, 0.8], [0.7, 0.1, 0.5, 0.9, 0.3]];
+            for k in 0..5 {
+                let (x, y, r) = (0.14 + 0.18 * k as f32, 0.3 + 0.4 * ((k * 2 % 5) as f32 / 4.0), 0.13 + 0.05 * SIZES[variant][k]);
+                let long = r * 0.75;
+                let hue = hues[1 + k % 4];
+                out.push((hue, vec![[x - long, y], [x, y - r * 0.7], [x + long, y], [x, y + r * 0.7]]));
+                out.push((hue, vec![[x + long * 0.8, y], [x + long * 1.5, y - r * 0.6], [x + long * 1.5, y + r * 0.6]]));
+                out.push((hues[0], round([x - long * 0.55, y + r * 0.12], r * 0.12)));
+            }
+        }
+    }
+    for (_, corners) in &mut out {
+        for c in corners.iter_mut() {
+            *c = c.map(|v| v.clamp(0.0, 1.0));
+        }
+    }
+    out
+}
+
+/// Whether a point lies in a polygon (even-odd).
+fn inside(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
+    let mut hit = false;
+    let mut j = poly.len() - 1;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[j]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            hit = !hit;
+        }
+        j = i;
+    }
+    hit
+}
+
+/// Painting `k` as texels, row 0 at the top: the colour of the last shape that a texel's middle is in, with the same grain as the stucco
+/// of the walls had.
+fn picture_texels(k: usize) -> Vec<[f32; 4]> {
+    let shapes = motif_shapes(k);
+    (0..N * N)
+        .map(|i| {
+            let (x, y) = (i % N, i / N);
+            let p = [(x as f32 + 0.5) / N as f32, 1.0 - (y as f32 + 0.5) / N as f32];
+            let hex = shapes.iter().fold(0, |hex, (hue, poly)| if inside(p, poly) { *hue } else { hex });
+            let grain = (cloud(x, 0, 32, 14) - 0.5) * 0.05 + (chance(x as i32, y as i32, 17 + k as i32) - 0.5) * 0.045;
+            shaded(hex, 1.0 + grain, 1.0)
+        })
+        .collect()
+}
+
+const DRAWN: [Layer; Layer::Twigs as usize + 1] = [
     Layer::Plain,
     Layer::Asphalt,
     Layer::Pavement,
@@ -1134,7 +1229,7 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     out
 }
 
-/// The texture array with hand-made mips: the drawn layers, then one skin per car.
+/// The texture array with hand-made mips: the drawn layers, the paintings of shapes, then one skin per car.
 pub fn skins(cars: &[Vec<u8>]) -> Image {
     let mips = N.ilog2() + 1;
     let mut data = Vec::new();
@@ -1158,11 +1253,16 @@ pub fn skins(cars: &[Vec<u8>]) -> Image {
         }
         add(first, layer == Layer::Curtain);
     }
+    for k in 0..PICTURES {
+        let first = picture_texels(k).iter().flat_map(|v| v.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
+        add(first, false);
+    }
     for skin in cars {
         assert_eq!(skin.len(), N * N * 4, "a car skin has the wrong size");
         add(made_of(skin.clone()), true);
     }
-    let size = Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: (DRAWN.len() + cars.len()) as u32 };
+    assert_eq!(DRAWN.len() + PICTURES, Layer::Cars as usize, "the car skins come after the paintings");
+    let size = Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: (Layer::Cars as usize + cars.len()) as u32 };
     let mut image = Image::new_uninit(size, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
     image.texture_descriptor.mip_level_count = mips;
     image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
@@ -1216,14 +1316,27 @@ pub struct Paint {
     pub colour: [u8; 3],
     pub code: u8,
     pub layer: u8,
+    /// Stuck on a wall: the shader pulls it a little towards the eye, see `STUCK_PULL` in assets/sky/retro.wesl. Such a layer
+    /// is stored as -(layer + 1) in the normals, so it must be below 127.
+    pub stuck: bool,
 }
 
 impl Paint {
     pub fn new(hex: u32, layer: Layer) -> Paint {
-        Paint { colour: rgb(hex), code: PLAIN, layer: layer as u8 }
+        Paint { colour: rgb(hex), code: PLAIN, layer: layer as u8, stuck: false }
+    }
+    /// Painting `k` of [`PICTURES`], in white: its texels have the colours.
+    pub fn picture(k: usize) -> Paint {
+        debug_assert!(k < PICTURES);
+        Paint { colour: [255; 3], code: PLAIN, layer: Layer::Twigs as u8 + 1 + k as u8, stuck: false }
     }
     pub fn code(self, code: u8) -> Paint {
         Paint { code, ..self }
+    }
+    /// The same paint, for a face stuck on a wall.
+    pub fn stuck(self) -> Paint {
+        debug_assert!(self.layer < 127, "a stuck layer is stored as -(layer + 1)");
+        Paint { stuck: true, ..self }
     }
 }
 
@@ -1240,7 +1353,9 @@ impl Builder {
     pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], [Vec2; 3], u8)> + '_ {
         self.indices.chunks_exact(3).map(|t| {
             let of = [0, 1, 2].map(|i| t[i] as usize);
-            (of.map(|i| Vec3::from(self.positions[i])), of.map(|i| Vec2::from(self.uvs[i])), self.normals[of[0]][3] as u8)
+            let w = self.normals[of[0]][3];
+            let layer = if w < 0 { (-w - 1) as u8 } else { w as u8 };
+            (of.map(|i| Vec3::from(self.positions[i])), of.map(|i| Vec2::from(self.uvs[i])), layer)
         })
     }
 
@@ -1252,7 +1367,8 @@ impl Builder {
         self.max = self.max.max(p);
         let q = (n * 127.0).round();
         self.positions.push(p.to_array());
-        self.normals.push([q.x as i8, q.y as i8, q.z as i8, paint.layer as i8]);
+        let w = if paint.stuck { -(paint.layer as i8) - 1 } else { paint.layer as i8 };
+        self.normals.push([q.x as i8, q.y as i8, q.z as i8, w]);
         self.uvs.push(uv.to_array());
         self.colours.push([paint.colour[0], paint.colour[1], paint.colour[2], paint.code]);
         self.positions.len() as u32 - 1
@@ -1516,6 +1632,44 @@ mod tests {
         // Paper has none, and no colour runs over.
         let inks = (0..16 * 32 * 32).map(|i| poster(i as i32 / 1024, i % 32, i / 32 % 32));
         assert!(inks.into_iter().all(|c| c[3] == 1.0 && c.iter().take(3).all(|v| (0.0..=1.0).contains(v))));
+    }
+
+    /// Every set, motif and variant is a picture of its own: several colours, with its shapes in places, and not the same as another.
+    #[test]
+    fn every_painting_of_shapes_is_a_picture_of_its_own() {
+        let mut seen = Vec::new();
+        for (set, sheet) in PICTURE_SETS.iter().enumerate() {
+            for motif in 0..3 {
+                for variant in 0..2 {
+                    let k = picture_index(set, motif, variant);
+                    assert_eq!(motif_shapes(k)[0].0, sheet[0]);
+                    let texels = picture_texels(k);
+                    let colours: std::collections::BTreeSet<[u32; 3]> =
+                        texels.iter().map(|t| [t[0], t[1], t[2]].map(|v| (v * 1000.0) as u32)).collect();
+                    assert!(colours.len() > 3, "picture {k} is one colour");
+                    // Each of its own colours is in the picture, and its first shape is the ground.
+                    for hue in PICTURE_SETS[set].iter().skip(1).take(motif_shapes(k).len().min(3)) {
+                        let want = shaded(*hue, 1.0, 1.0);
+                        assert!(texels.iter().any(|t| (0..3).all(|c| (t[c] - want[c]).abs() < 0.06)), "picture {k} has no {hue:x}");
+                    }
+                    let key: Vec<u32> = texels.iter().map(|t| (t[0] * 1000.0) as u32 + (t[1] * 1000.0) as u32 * 3).collect();
+                    assert!(!seen.contains(&key), "picture {k} is the same as an earlier one");
+                    seen.push(key);
+                }
+            }
+        }
+        assert_eq!(seen.len(), PICTURES);
+    }
+
+    /// The paintings come after the drawn layers and before the car skins, and each is a layer of its own in the texture array.
+    #[test]
+    fn paintings_sit_between_the_drawn_layers_and_the_car_skins() {
+        assert_eq!(Layer::Twigs as usize + 1, DRAWN.len());
+        assert_eq!(Layer::Cars as usize, DRAWN.len() + PICTURES);
+        for k in 0..PICTURES {
+            assert_eq!(Paint::picture(k).layer as usize, DRAWN.len() + k);
+            assert!((Paint::picture(k).layer as usize) < Layer::Cars as usize);
+        }
     }
 
     #[test]
@@ -1957,5 +2111,22 @@ mod tests {
             };
             assert!(fits, "{}: {asked}", e.binding);
         }
+    }
+}
+
+#[cfg(test)]
+mod stuck_tests {
+    use super::*;
+
+    #[test]
+    fn a_face_stuck_on_a_wall_keeps_its_layer_and_says_so() {
+        let mut b = Builder::default();
+        let corners = [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y];
+        b.quad(corners, [Vec2::ZERO; 4], Paint::new(0, Layer::Poster).stuck());
+        b.quad(corners, [Vec2::ZERO; 4], Paint::new(0, Layer::Plain));
+        let layers: Vec<u8> = b.faces().map(|f| f.2).collect();
+        // One entry per triangle: two for each quad.
+        assert_eq!(layers, [Layer::Poster as u8, Layer::Poster as u8, Layer::Plain as u8, Layer::Plain as u8]);
+        assert!(b.normals[0][3] < 0 && b.normals[4][3] == 0);
     }
 }

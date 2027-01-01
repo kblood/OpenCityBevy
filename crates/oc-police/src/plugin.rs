@@ -89,6 +89,8 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::Rehearsal>()
             .init_resource::<wants::Cases>()
             .init_resource::<wants::Lifts>()
+            .add_message::<oc_contract::Rocket>()
+            .init_resource::<oc_contract::Aircraft>()
             .add_message::<wants::WalkOn>()
             .add_message::<wants::HoldCar>()
             .add_message::<wants::HoldDoor>()
