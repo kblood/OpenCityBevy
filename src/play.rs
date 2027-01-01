@@ -1921,7 +1921,8 @@ fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<
         if let Some(anchor) = anchor {
             let middle = Vec3::new(anchor.centre[0], floor + 0.72, anchor.centre[2]);
             let eye_at = |feet: Vec2| Vec3::new(feet.x, floor + 1.2, feet.y);
-            for radius in [2.5f32, 2.0, 3.0, 3.5] {
+            // Rooms are a few metres across, so the nearer points are tried when no point 2 to 3.5 m away lies in the room.
+            for radius in [2.5f32, 2.0, 3.0, 3.5, 1.5, 1.2] {
                 for step in 0..24 {
                     let angle = step as f32 * std::f32::consts::PI / 12.0;
                     let feet = Vec2::new(middle.x + radius * angle.sin(), middle.z + radius * angle.cos());
@@ -1935,6 +1936,7 @@ fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<
                     let clear = town.solids.sweep(eye, dir, dist - 0.4, 0.0) >= dist - 0.4 - 0.01;
                     if in_room && clear {
                         let yaw = dir.x.atan2(dir.z);
+                        println!("play: {name} stance at radius {radius} from the table at {middle:?}, eye {eye:?}, yaw {yaw}");
                         return Ok((Vec3::new(feet.x, floor + 0.5, feet.y), yaw));
                     }
                 }
