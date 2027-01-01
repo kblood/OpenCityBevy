@@ -6,6 +6,8 @@
 title off
 tap backspace
 guard
+no calls
+no tips
 weather clear
 hour 7.5
 wait 2
@@ -60,22 +62,61 @@ hour 8.25
 wait 1
 hour 8.85
 wait 1
+# a picture of the crew at work, the camera turned to the house
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 20-crew-at-0885
 hour 9.45
 wait 1
+# a picture of the crew at work, the camera turned to the house
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 20-crew-at-0945
 hour 10.05
 wait 1
+# a picture of the crew at work, the camera turned to the house
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 20-crew-at-1005
 hour 10.65
 wait 1
+# a picture of the crew at work, the camera turned to the house
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 20-crew-at-1065
 hour 11.25
 wait 1
+# a picture of the crew at work, the camera turned to the house
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 20-crew-at-1125
 hour 11.85
 wait 1
+# a picture of the crew at work, the camera turned to the house
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 20-crew-at-1185
 hour 12.45
 wait 1
+# a picture of the crew at work, the camera turned to the house
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 20-crew-at-1245
 hour 13.05
 wait 1
 hour 13.65
 wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 21-crew-walls-half-up
 hour 14.25
 wait 1
 hour 14.85
@@ -90,16 +131,243 @@ hour 17.25
 wait 1
 hour 17.85
 wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 21-crew-roof-on
 # The day ends with minutes still to do: the van leaves at 18:00 and the job waits for the next morning.
 hour 18.2
 wait 2
+# working day 2, stepped the same way
+hour 7.0
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-0700
+hour 7.6
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-0760
+hour 8.20
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-0820
+hour 8.80
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-0880
+hour 9.40
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-0940
+hour 10.00
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1000
+hour 10.60
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1060
+hour 11.20
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1120
+hour 11.80
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1180
+hour 12.40
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1240
+hour 13.00
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1300
+hour 13.60
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1360
+hour 14.20
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1420
+hour 14.80
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1480
+hour 15.40
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1540
+hour 16.00
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1600
+hour 16.60
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1660
+hour 17.20
+wait 1
+place 36 236 0
+turn 180 0.1
+wait 1
+shot 22-crew-day2-1720
+hour 18.2
+wait 2
+# working day 3, stepped the same way
 hour 7.0
 wait 1
 hour 7.6
 wait 1
-hour 8.2
+hour 8.20
 wait 1
-until nocrew 900
+hour 8.80
+wait 1
+hour 9.40
+wait 1
+hour 10.00
+wait 1
+hour 10.60
+wait 1
+hour 11.20
+wait 1
+hour 11.80
+wait 1
+hour 12.40
+wait 1
+hour 13.00
+wait 1
+hour 13.60
+wait 1
+hour 14.20
+wait 1
+hour 14.80
+wait 1
+hour 15.40
+wait 1
+hour 16.00
+wait 1
+hour 16.60
+wait 1
+hour 17.20
+wait 1
+hour 18.2
+wait 2
+# working day 4, stepped the same way
+hour 7.0
+wait 1
+hour 7.6
+wait 1
+hour 8.20
+wait 1
+hour 8.80
+wait 1
+hour 9.40
+wait 1
+hour 10.00
+wait 1
+hour 10.60
+wait 1
+hour 11.20
+wait 1
+hour 11.80
+wait 1
+hour 12.40
+wait 1
+hour 13.00
+wait 1
+hour 13.60
+wait 1
+hour 14.20
+wait 1
+hour 14.80
+wait 1
+hour 15.40
+wait 1
+hour 16.00
+wait 1
+hour 16.60
+wait 1
+hour 17.20
+wait 1
+hour 18.2
+wait 2
+# working day 5, stepped the same way
+hour 7.0
+wait 1
+hour 7.6
+wait 1
+hour 8.20
+wait 1
+hour 8.80
+wait 1
+hour 9.40
+wait 1
+hour 10.00
+wait 1
+hour 10.60
+wait 1
+hour 11.20
+wait 1
+hour 11.80
+wait 1
+hour 12.40
+wait 1
+hour 13.00
+wait 1
+hour 13.60
+wait 1
+hour 14.20
+wait 1
+hour 14.80
+wait 1
+hour 15.40
+wait 1
+hour 16.00
+wait 1
+hour 16.60
+wait 1
+hour 17.20
+wait 1
+hour 18.2
+wait 2
+# The house is built when the job has ended and the house stands: up to 600 s of working days.
+until built 600
 # The van leaves in the frame the job ends; the build stands a frame later, so give it a moment before the checks.
 wait 2
 # A missing stage or a crew left on the plot fails here: the house is not finished.

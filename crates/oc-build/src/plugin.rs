@@ -665,11 +665,9 @@ fn clear_plots(
         }
         // Only the player counts: passers-by on a large lot must not hold it up for ever.
         if !now && !out_of_sight(ground, view.as_deref(), bodies.iter().map(|b| b.at)) {
-            eprintln!("clear: {} waits: the player stands on the lot or can see it", plot.name);
             clearing.pending.push(k);
             continue;
         }
-        eprintln!("clear: {} {} (at once: {now})", plot.name, if owned { "cleared" } else { "put back" });
         // Some systems keep their own copy of the city from when they started; they keep it. The town's copy is changed, and copied
         // first if it is shared: once, and only now, when nobody is looking.
         if owned {

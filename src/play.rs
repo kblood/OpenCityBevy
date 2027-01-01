@@ -1936,7 +1936,6 @@ fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<
                     let clear = town.solids.sweep(eye, dir, dist - 0.4, 0.0) >= dist - 0.4 - 0.01;
                     if in_room && clear {
                         let yaw = dir.x.atan2(dir.z);
-                        println!("play: {name} stance at radius {radius} from the table at {middle:?}, eye {eye:?}, yaw {yaw}");
                         return Ok((Vec3::new(feet.x, floor + 0.5, feet.y), yaw));
                     }
                 }
