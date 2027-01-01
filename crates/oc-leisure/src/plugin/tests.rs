@@ -411,6 +411,7 @@ fn tennis_goes_on_as_long_as_somebody_is_there() {
 
 #[test]
 fn every_table_plays_its_game_to_the_end() {
+    use super::tables::POINT;
     use crate::{
         places::{HOST, PLAYER, TABLES, THEY},
         pool::Side,
@@ -443,9 +444,11 @@ fn every_table_plays_its_game_to_the_end() {
                 let to = Vec2::new(to.x, if which == 0 { hand.y } else { to.z });
                 let off = to - hand;
                 if off.length() > 0.02 {
-                    t.get_mut::<Pressed>().step = Vec2::new(off.x, -off.y).clamp_length_max(0.05) * 20.0;
+                    // The mouse moves the pointer, as a person's does: a small look each frame, and the camera does not turn.
+                    assert!(t.get::<Playing>().still, "{key}: the camera is free to turn while the pointer goes");
+                    t.get_mut::<Pressed>().look = Vec2::new(off.x, -off.y).clamp_length_max(0.02) / POINT;
                     t.run(1);
-                    t.get_mut::<Pressed>().step = Vec2::ZERO;
+                    t.get_mut::<Pressed>().look = Vec2::ZERO;
                 } else {
                     t.tap(Action::Fire, 1);
                     turns[0] += 1;
@@ -469,6 +472,42 @@ fn every_table_plays_its_game_to_the_end() {
         t.tap(Action::Interact, 1);
         assert_eq!((t.plays().0, t.get::<Partner>().0), (false, None));
     }
+}
+
+/// Where the card player's pointer is.
+fn table_hand(t: &Test) -> Vec2 {
+    match &t.get::<Leisure>().session {
+        Some(Session { game: Game::Table(seat), .. }) => seat.hand,
+        _ => panic!("no table game"),
+    }
+}
+
+#[test]
+fn a_push_of_the_keys_or_the_pad_moves_the_pointer_to_the_next_card_once() {
+    use crate::places::{PLAYER, TABLES};
+    let mut t = Test::new(over(TABLES[1] + PLAYER + Vec2::Y * 0.2, 0.0), 15);
+    t.run(5);
+    t.tap(Action::Interact, 1);
+    assert!(t.plays().0);
+    // The rival comes, or the player stands long enough for the game to begin.
+    t.run(400);
+    let before = table_hand(&t);
+    // One push right, as the arrow key or the left stick does it: the pointer lands on the card that lies that way.
+    t.get_mut::<Pressed>().step = Vec2::X;
+    t.run(1);
+    t.get_mut::<Pressed>().step = Vec2::ZERO;
+    t.run(1);
+    let once = table_hand(&t);
+    assert!(once.x > before.x + 0.05, "{before} -> {once}: the push went nowhere");
+    // Held down, it does not run on to the far side: one push, until the stick rests.
+    t.get_mut::<Pressed>().step = Vec2::X;
+    t.run(20);
+    t.get_mut::<Pressed>().step = Vec2::ZERO;
+    t.run(1);
+    let held = table_hand(&t);
+    assert!(held.x - once.x < 0.2, "held down, the pointer ran from {once} to {held}");
+    // The camera stays where it is while the pointer goes about: the mouse does not turn it.
+    assert!(t.get::<Playing>().still);
 }
 
 /// Lets the first press fall when the game asks for it, and lets go at this power.

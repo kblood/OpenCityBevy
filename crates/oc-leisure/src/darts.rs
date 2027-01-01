@@ -61,8 +61,8 @@ pub fn wants(left: u32) -> (u32, u32) {
 pub enum News {
     /// Where, and what it is worth.
     Hit(Vec2, u32, u32),
-    /// Too many: the turn does not count.
-    Bust(Side),
+    /// Over: the dart would take them under nothing. The turn does not count. What they had left, and what the dart was worth.
+    Bust(Side, u32, u32),
     /// Whose turn it is now, and what the last three brought.
     Next(Side, u32),
     Over(Side),
@@ -129,9 +129,9 @@ impl Darts {
             let own = &mut self.left[self.turn as usize];
             let worth = n * times;
             if worth > *own {
+                news.push(News::Bust(self.turn, *own, worth));
                 *own += self.brought;
                 (self.brought, self.done) = (0, true);
-                news.push(News::Bust(self.turn));
             } else {
                 *own -= worth;
                 self.brought += worth;
@@ -196,7 +196,7 @@ mod tests {
         };
         assert!(matches!(throws(&mut game, 20, 1)[..], [News::Hit(_, 20, 1)]));
         assert_eq!(game.left_of(Side::Me), 30);
-        assert_eq!(throws(&mut game, 20, 3).last(), Some(&News::Bust(Side::Me)));
+        assert_eq!(throws(&mut game, 20, 3).last(), Some(&News::Bust(Side::Me, 30, 60)));
         assert_eq!((game.left_of(Side::Me), game.ready()), (50, false));
         assert_eq!(throws(&mut game, 20, 3).first(), Some(&News::Next(Side::Rival, 0)));
         throws(&mut game, 20, 3);

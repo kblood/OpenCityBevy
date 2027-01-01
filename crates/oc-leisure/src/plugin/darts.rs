@@ -6,7 +6,7 @@ use super::{
     *,
 };
 use crate::{
-    darts::{Darts, FLIES, News, field, wants},
+    darts::{Darts, FLIES, FROM, News, field, points, wants},
     places::{BOARD, OCHE, POOL},
     pool::{Side, round},
     wants::{Camera, Grip},
@@ -55,6 +55,25 @@ fn towards(from: Vec3, to: Vec3) -> (f32, f32, f32) {
     let way = (to - from).normalize();
     (yaw_of(flat(way)), way.y.asin(), 0.8)
 }
+/// Where a dart lands when the crosshair is on the board: the look from the eye the camera has, to the board's plane, as a place
+/// of the board. None while the look does not go towards the board.
+pub(super) fn aimed(eye: Vec3, forward: Vec3, floor: f32) -> Option<Vec2> {
+    (forward.x < -0.3).then(|| {
+        let p = eye + forward * ((BOARD.x - eye.x) / forward.x);
+        Vec2::new(BOARD.z - p.z, p.y - BOARD.y - floor)
+    })
+}
+/// What a dart brought, in the words of the turn.
+fn worth(p: Vec2) -> String {
+    match points(p) {
+        (0, _) => "miss".into(),
+        (25, 2) => "bull 50".into(),
+        (25, _) => "25".into(),
+        (n, 1) => format!("{n}"),
+        (n, 2) => format!("double {n} = {}", 2 * n),
+        (n, _) => format!("triple {n} = {}", 3 * n),
+    }
+}
 /// From where one watches the other throw, and what is in the middle then.
 fn aside(floor: f32) -> (Vec3, Vec3) {
     (over(POOL + Vec2::new(0.5, 1.2), floor + 1.75), over(POOL + Vec2::new(-2.7, 2.15), floor + 1.45))
@@ -101,8 +120,10 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
                     out.tell("arcade_good", 0.4, 1.0);
                 }
             }
-            News::Bust(_) => {
-                s.word.say("Too many. The turn does not count.");
+            News::Bust(side, left, got) => {
+                // Said in points: whoever threw had this many left, and this dart would have taken more than that.
+                let who = if side == Side::Me { "you had" } else { "they had" };
+                s.word.say(format!("{got} is more than the {left} {who} left: this turn does not count."));
                 out.tell("menu-denied", 0.5, 1.0);
             }
             News::Next(side, brought) => {
@@ -160,14 +181,16 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
         show.turn += sway - s.sway;
         s.sway = sway;
         show.turn.x += if now.keys.steady { now.keys.step.x * 0.3 * dt } else { 0.0 };
-        let way = now.view.forward;
-        if stands && now.keys.main_now && m.game.ready() && way.x < -0.3 {
-            // Where the look meets the board.
-            let from = now.view.eye;
-            let p = from + way * ((BOARD.x - from.x) / way.x);
-            m.game.own(Vec2::new(BOARD.z - p.z, p.y - BOARD.y - floor), &mut l.chance);
-            m.threw[0] = 0.0;
-            out.play("stroke", from, 0.35, 1.6);
+        // The dart goes where the crosshair is: from the eye the camera sits at, along the look the camera has.
+        if stands && now.keys.main_now && m.game.ready() {
+            match aimed(eye(floor), now.view.forward, floor) {
+                Some(at) => {
+                    m.game.own(at, &mut l.chance);
+                    m.threw[0] = 0.0;
+                    out.play("stroke", eye(floor), 0.35, 1.6);
+                }
+                None => s.word.say("Turn to face the board first."),
+            }
         }
     } else if !mine && stands && m.game.ready() {
         m.since += dt;
@@ -178,18 +201,31 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
         }
     }
 
-    show.title = format!("Darts · you: {} · they: {}", m.game.left_of(Side::Me), m.game.left_of(Side::Rival));
-    let (n, times) = wants(m.game.left_of(Side::Me).max(1));
+    let (left_me, left_they) = (m.game.left_of(Side::Me), m.game.left_of(Side::Rival));
+    show.title = format!("Darts · Left: you {left_me} · they {left_they}");
+    let (n, times) = wants(left_me.max(1));
+    let what = match (n, times) {
+        (n, 1) => format!("{n}"),
+        (n, _) => format!("triple {n}, in the inner thin ring"),
+    };
+    // The turn so far: what each dart gave, the points that count, and the darts left in this turn.
+    let shots: Vec<String> = m.game.stuck.iter().map(|(p, _)| worth(*p)).collect();
+    let darts_left = 3usize.saturating_sub(m.game.stuck.len());
+    let turn = if shots.is_empty() {
+        "This turn: no darts yet, 3 left.".to_owned()
+    } else {
+        format!("This turn: {} = {} points. {darts_left} dart(s) left.", shots.join(", "), m.game.brought)
+    };
+    // The rules, once at the start, in a line or two.
+    let rules = if left_me == FROM && left_they == FROM {
+        "201 down to nothing, three darts a turn. Finish on exactly nothing: go under it and the turn does not count.\n"
+    } else {
+        ""
+    };
     show.text = match () {
         _ if s.word.left > 0.6 => s.word.text.clone(),
-        _ if mine => {
-            let what = match (n, times) {
-                (n, 1) => format!("{n}"),
-                (n, _) => format!("triple {n}, in the inner thin ring"),
-            };
-            format!("Try {what}. {{fire}}: throw. {{aim}}: hold your breath.")
-        }
-        _ => "They throw.".into(),
+        _ if mine => format!("{rules}Aim: {what}. {turn} {{fire}}: throw. {{aim}}: hold your breath."),
+        _ => format!("They throw. Left: you {left_me}, they {left_they}."),
     };
     show.cross = mine && s.result.is_none();
     // The whole board, and closer while one aims.
@@ -220,4 +256,24 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
         l.show(Prop::Dart, stretch(from - way, from).with_translation(from + way * 0.07));
     }
     Some((goes, hands[1]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_crosshair_on_a_field_is_the_field_the_dart_takes() {
+        let floor = 0.0;
+        for (n, times) in [(20, 3), (20, 1), (5, 2), (11, 3), (25, 2), (1, 1)] {
+            let at = field(n, times);
+            let from = eye(floor);
+            // The camera looks at the field; the dart goes where the look meets the board.
+            let forward = (spot(at, floor) - from).normalize();
+            let hit = aimed(from, forward, floor).expect("the look goes to the board");
+            assert!((hit - at).length() < 1e-4, "{n} x{times}: aimed {at} but the dart went to {hit}");
+            assert_eq!(points(hit), (n, times));
+        }
+        assert!(aimed(eye(floor), vec3(1.0, 0.0, 0.0), floor).is_none(), "a look away from the board throws nothing");
+    }
 }
