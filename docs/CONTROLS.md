@@ -59,6 +59,7 @@ missing or has another key.
 | Next weapon | Wheel down | Pad right | yes | |
 | Last weapon | Wheel up | Pad left | yes | |
 | Weapon wheel | Tab | hold the button for the next weapon | yes | point with the mouse or the right stick |
+| Everything in this vehicle | Tab | hold the button for the next weapon in a vehicle | yes | point with the mouse or the right stick; click or press the pad button to act |
 | Lamp on the gun | L | X+Pad left | yes | |
 | Bare hands | 1 | by the wheel | yes | |
 | Melee weapon | 2 | by the wheel | yes | |

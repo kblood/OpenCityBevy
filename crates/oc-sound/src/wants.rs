@@ -205,3 +205,8 @@ pub struct Inside {
 #[cfg_attr(feature = "game", derive(Resource))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tank(pub bool);
+
+/// The sounds that sound now, by name, as the mix has them this frame. Only what a play listens for reads it.
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Debug, Default)]
+pub struct Sounding(pub Vec<&'static str>);

@@ -1752,6 +1752,7 @@ struct Look<'w, 's> {
     shaders: Option<Res<'w, crate::warm::Shaders>>,
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
+    sounding: Option<Res<'w, oc_sound::wants::Sounding>>,
     view: Res<'w, View>,
     walkers: Option<Res<'w, oc_citylife::plugin::WalkerCount>>,
     christmas: Option<Res<'w, crate::systems::ChristmasCount>>,
@@ -3267,6 +3268,18 @@ fn act(
                 play.status(&w, look.wallet.cash, look.wallet.dirty);
             }
         }
+        "sound" => {
+            // `sound radio`: done once a sound with that name is being made, as the mix has it, muted or not. After the seconds it fails.
+            let name = word(1).to_lowercase();
+            let names: Vec<&str> = look.sounding.as_ref().map(|s| s.0.clone()).unwrap_or_default();
+            let heard = names.iter().any(|n| n.to_lowercase().contains(&name));
+            done = if heard { Some(true) } else { (t > number(2, 5.0)).then_some(false) };
+            if done == Some(false) {
+                play.say(w.clock.seconds, format!("no sound of {name}; sounding: {names:?}"));
+            } else if heard {
+                play.say(w.clock.seconds, format!("sound of {name}: {names:?}"));
+            }
+        }
         "reads" => {
             let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_lowercase();
             let on = |s: &str| s.to_lowercase().contains(&text);
@@ -4147,6 +4160,39 @@ fn act(
                     done = Some(true);
                 }
             }
+        }
+        "ring" => {
+            // `ring <yaw> <pitch> <secs> [picture] [click]`: holds Tab for the seconds. The view is not turned, so the pointer of the
+            // vehicle's ring goes the way given, from where one looks (degrees; pitch down is positive). The picture is taken while
+            // the ring is open, and `click` presses the mouse button once near the end, which acts on the field pointed at.
+            let yaw = w.game.eye.yaw + number(1, 0.0).to_radians();
+            let pitch = number(2, 0.0).to_radians();
+            let secs = number(3, 1.5);
+            let dir = Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
+            play.look(&w, &mut hands, w.view.eye + dir * 10.0);
+            hands.keys.push(KeyCode::Tab);
+            let ends = t >= secs - 0.6 && t < secs - 0.48;
+            if word(5) == "click" && ends {
+                hands.buttons.push(MouseButton::Left);
+            }
+            // The picture is taken once, as the seconds are about three quarters gone.
+            let at = 0.75 * secs;
+            if !word(4).is_empty()
+                && t >= at
+                && t - dt < at
+                && let Some(image) = output.as_ref().and_then(|o| o.image.clone())
+            {
+                play.pending.fetch_add(1, Ordering::SeqCst);
+                let (path, pending) = (play.dir.join(format!("{}.png", word(4))), play.pending.clone());
+                commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                    smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                        if let Err(e) = written {
+                            println!("play: {e}");
+                        }
+                    });
+                });
+            }
+            done = (t >= secs).then_some(true);
         }
         "measure" => {
             // The mean brightness of a rectangle of the picture as drawn: `measure name x0 y0 x1 y1`, in the picture's pixels.

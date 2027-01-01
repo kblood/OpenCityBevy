@@ -189,7 +189,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 85] = [
+pub const DOINGS: [Doing; 86] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -210,7 +210,9 @@ pub const DOINGS: [Doing; 85] = [
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", HANDS, "Wheel.Down", "", "Pad.Right"),
     act("last-weapon", "Last weapon", HANDS, "Wheel.Up", "", "Pad.Left"),
-    act("wheel", "Weapon wheel", PLAY, "Tab", "", ""),
+    act("wheel", "Weapon wheel", FOOT | SWIM, "Tab", "", ""),
+    // In a vehicle the same key opens its ring: what it has, and the keys for each.
+    act("ring", "Everything in this vehicle", CAR | RIDE | AIR, "Tab", "", ""),
     // In the order of the wheel's fields. A pad has the wheel.
     act("weapon-1", "Bare hands", PLAY, "1", "", ""),
     act("weapon-2", "Melee weapon", PLAY, "2", "", ""),

@@ -854,6 +854,21 @@ pub struct WheelShown {
     pub hint: String,
 }
 
+/// The ring of a vehicle: each field on its plate round the middle, the one pointed at lit, and what it is told in the middle.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RingShown {
+    /// The short name on each plate, clockwise from the top.
+    pub names: Vec<&'static str>,
+    /// The field pointed at.
+    pub at: Option<usize>,
+    /// What the pointed field is called, what it is in now, and the key or button for it.
+    pub name: String,
+    pub state: String,
+    pub key: String,
+    /// It acts while its button is held.
+    pub acting: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
     pub map: Option<SmallMap>,
@@ -874,15 +889,17 @@ pub struct Shown {
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
     pub wheel: Option<WheelShown>,
+    /// The ring of the vehicle, while it is open.
+    pub ring: Option<RingShown>,
     /// Gas in the eyes, 0 to 5. It lies under everything.
     pub veil: u8,
     /// Names over friends and the score. They lie under everything else too.
     pub party: PartyShown,
 }
 impl Shown {
-    /// The wheel lies over the places at the sides, and over the dials too.
+    /// The wheel, or the ring, lies over the places at the sides, and over the dials too.
     fn aside(&self) -> bool {
-        self.dials && self.wheel.is_none()
+        self.dials && self.wheel.is_none() && self.ring.is_none()
     }
     /// The words, or the bar, are where the tip is otherwise, which waits.
     pub fn over_the_tip(&self, places: &Places) -> bool {
@@ -1130,6 +1147,43 @@ fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
     let room = a.w - 2 * plate - 6;
     for (i, (text, ink)) in [(&s.name, WHITE), (&s.count, AMBER), (&s.hint, DIM)].into_iter().enumerate() {
         c.edged_mid(x, y - 14 + i as i32 * LINE, &cut(text, room), 1, ink);
+    }
+}
+
+/// The fields of a vehicle on plates round the middle, as the weapon wheel has its fields: as many as the vehicle has, each one short
+/// name. The middle says what the one pointed at is called, what it is in, and the key for it.
+fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
+    const HIGH: i32 = 11;
+    let n = s.names.len().max(1);
+    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
+    // The plates take as much of the ring as their neighbours leave them, and no more than a third of its width.
+    let wide = a.w * 3 / 10;
+    let ry = (a.h - HIGH) / 2;
+    let chord = 2.0 * ((a.w - wide) / 2) as f32 * (std::f32::consts::PI / n as f32).sin();
+    let plate = (wide as f32).min(chord * 0.92).max(40.0) as i32;
+    let (rx, ry) = ((a.w - plate) / 2, ry);
+    for (i, name) in s.names.iter().enumerate() {
+        let (sin, cos) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos();
+        let mid = (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32);
+        let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
+        let here = s.at == Some(i);
+        c.rect(p, PANEL);
+        c.frame(p, if here { AMBER } else { DARK });
+        let text = cut(name, plate - 4);
+        let ink = match (here, s.acting) {
+            (true, true) => WHITE,
+            (true, false) => AMBER,
+            _ => WHITE,
+        };
+        c.text(p.x + (plate - width(&text)) / 2, p.y + 2, &text, 1, ink);
+    }
+    let room = (a.w - 2 * plate - 6).max(40);
+    let told = if s.name.is_empty() { ("Point at what to use", DIM) } else { (s.name.as_str(), WHITE) };
+    let lines = [told, (s.state.as_str(), AMBER), (s.key.as_str(), DIM)];
+    for (i, (text, ink)) in lines.into_iter().enumerate() {
+        if !text.is_empty() {
+            c.edged_mid(x, y - 14 + i as i32 * LINE, &cut(text, room), 1, ink);
+        }
     }
 }
 
@@ -1426,8 +1480,17 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     let p = Places::of(c.width as i32, c.height as i32);
     // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
     // the player sits down at some dials or gets up. There the words take the place of the tip.
-    let under =
-        |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), (s.flight.is_some(), s.tip.tall, p.sought_at(s)));
+    let under = |s: &Shown| {
+        (
+            s.wheel.is_some(),
+            s.ring.is_some(),
+            s.aim.scope,
+            s.veil,
+            s.dials,
+            s.over_the_tip(&p),
+            (s.flight.is_some(), s.tip.tall, p.sought_at(s)),
+        )
+    };
     let last = last.filter(|l| under(l) == under(now) && l.party == now.party);
     if last.is_none() {
         c.wipe(c.whole());
@@ -1497,6 +1560,11 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     if now.wheel.is_some() {
         part!(wheel, p.wheel, |v| if let Some(v) = v {
             draw_wheel(c, p.wheel, v)
+        });
+    }
+    if now.ring.is_some() {
+        part!(ring, p.wheel, |v| if let Some(v) = v {
+            draw_ring(c, p.wheel, v)
         });
     }
     drawn

@@ -400,3 +400,8 @@ play/hack-city-cash.txt 200
 play/hack-job-1.txt 300
 play/hack-job-2.txt 300
 play/hack-job-3.txt 300
+play/ring-car.txt 120
+play/ring-boat.txt 120
+play/ring-aircraft.txt 120
+play/radio-parked.txt 90
+play/radio-bought.txt 90

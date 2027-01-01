@@ -16,7 +16,9 @@ use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Bulletin, Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Tank, Volumes, Wields};
+use crate::wants::{
+    Bulletin, Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Sounding, Tank, Volumes, Wields,
+};
 use bank::Bank;
 #[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
@@ -60,6 +62,7 @@ impl Plugin for SoundPlugin {
             .add_message::<Utter>()
             .insert_resource(Studio::new(quiet))
             .init_resource::<voices::Talk>()
+            .init_resource::<Sounding>()
             .init_resource::<radio::Gossips>()
             .add_systems(
                 Update,
@@ -1170,6 +1173,7 @@ fn send(
     output: Option<Res<Output>>,
     sinks: Query<(), With<AudioSink>>,
     mut batch: Local<Vec<Command>>,
+    mut sounding: ResMut<Sounding>,
 ) {
     let studio = &mut *studio;
     if output.is_some() && sinks.is_empty() && !cfg!(any(test, target_arch = "wasm32")) {
@@ -1189,6 +1193,8 @@ fn send(
     };
     let scene = Scene { ear, dt: studio.dt, paused: studio.paused, level: &level, hidden: &hidden };
     studio.stage.finish(&scene, &mut batch);
+    sounding.0.clear();
+    sounding.0.extend(studio.stage.names());
     if let Some(output) = output
         && let Ok(mut queue) = output.0.lock()
     {
