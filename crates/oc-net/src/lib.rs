@@ -5,6 +5,7 @@
 //! money, missions and the saved game. Friends play together, so everybody is believed, and nothing ever has to be played again.
 
 pub mod deeds;
+pub mod groups;
 pub mod mirrors;
 pub mod protocol;
 pub mod puppets;
