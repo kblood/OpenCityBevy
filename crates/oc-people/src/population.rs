@@ -272,7 +272,6 @@ impl Population {
         self.mates.iter().fold(me.distance(at), |d, m| d.min(Vec2::new(m.x, m.z).distance(at)))
     }
 
-
     /// Takes the far ones out (as [`Deed::Leaves`]) and names newcomers. The host makes them and adds their minds.
     pub fn step(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye) -> Vec<Birth> {
         let centre = s.player.at;
@@ -633,7 +632,8 @@ impl Population {
             }
             let y = s.solids.ground(at, 1.0, 0.0);
             // Not even when filling may somebody spring up before a mate, who has not jumped anywhere.
-            if in_solid(s.solids, at, y) || !filling && !eye.misses(s.solids, at, y) || mate_sees(&self.mates, &self.looks, s.solids, at, y) {
+            if in_solid(s.solids, at, y) || !filling && !eye.misses(s.solids, at, y) || mate_sees(&self.mates, &self.looks, s.solids, at, y)
+            {
                 continue;
             }
             let district = streets.district(at);
