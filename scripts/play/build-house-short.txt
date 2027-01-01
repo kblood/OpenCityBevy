@@ -12,6 +12,11 @@ wait 2
 plot-built
 until built 30
 wait 2
+# Bertrand Loom rings 25-35 s into the play (the time moves from run to run): press T through that window, then hide the controls card (Backspace).
+wait 14
+tap t 60
+tap backspace
+wait 1
 # ---- the finished house by day, from the front and from the side
 hour 12.5
 wait 2
