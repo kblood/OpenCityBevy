@@ -4,7 +4,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
     mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
-    population::{Eye, GONE, LEVELS, Piles, Population},
+    population::{Eye, LEVELS, OUT, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
     thief::{Prize, Thefts},
@@ -334,7 +334,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     // The walkers of mates, seen here as puppets. Whoever sits in a car is no part of the crowd.
     people.population.theirs = group.map_or_else(Vec::new, |t| {
         let walks = around.folk.iter().filter(|(_, _, person, dead, seated, _)| !seated && !dead && person.role == Role::Civilian);
-        let near = |at: Vec2| PlayGroup::away(Some(t), centre, at) <= GONE;
+        let near = |at: Vec2| PlayGroup::away(Some(t), centre, at) <= OUT;
         let seen = walks.filter(|(who, body, ..)| around.owners.get(*who).is_ok_and(|o| o.0 == "net") && near(flat(body.at)));
         seen.map(|(_, body, ..)| flat(body.at)).collect()
     });
@@ -1053,6 +1053,14 @@ mod tests {
         app.world_mut().query_filtered::<Entity, (With<Mine>, With<Body>)>().iter(app.world()).collect()
     }
 
+    use crate::population::GONE;
+
+    /// Those of them in the near street, round where the player stands.
+    fn near(app: &App, people: Vec<Entity>) -> Vec<Entity> {
+        let here = Vec3::new(70.0, 0.0, 8.5);
+        people.into_iter().filter(|&e| app.world().get::<Body>(e).unwrap().at.distance(here) <= GONE).collect()
+    }
+
     #[test]
     fn a_street_fills_flees_and_lets_go() {
         let (mut app, hero) = game();
@@ -1065,7 +1073,7 @@ mod tests {
         assert!(walking(&app, &people, 0.5) > 40);
 
         // A shot: they run. One dies, and stays where it is.
-        let victim = people[0];
+        let victim = near(&app, people.clone())[0];
         app.world_mut().write_message(Fired { by: hero, from: Vec3::new(70.0, 1.4, 8.5), to: Vec3::ZERO, hit: Some(victim) });
         app.world_mut().write_message(Died { who: victim, by: Some(hero), how: Harm::Shot });
         app.world_mut().entity_mut(victim).insert(Dead { since: 3.0, by: Some(hero) });
@@ -1168,7 +1176,8 @@ mod tests {
             let (mut app, _) = game();
             app.insert_resource(Plenty(level));
             (0..90).for_each(|_| app.update());
-            ours(&mut app).len()
+            let all = ours(&mut app);
+            near(&app, all).len()
         });
         assert!((30..70).contains(&low) && usual > low + 20, "{low} and {usual}");
     }

@@ -24,9 +24,9 @@ use oc_figures::{looks::Diver, wants::Wears};
 pub const NET: &str = "net";
 
 /// Metres from a player within which a person or a vehicle gets a mirror, and how much farther it stays, so that nothing flickers.
-const PEOPLE: f32 = 160.0;
+const PEOPLE: f32 = 230.0;
 const VEHICLES: f32 = 350.0;
-const PEOPLE_STAY: f32 = 175.0;
+const PEOPLE_STAY: f32 = 250.0;
 const VEHICLES_STAY: f32 = 375.0;
 /// An empty car goes to another player when its keeper is farther than this from it, and that player nearer than [`TAKES`]. Both are
 /// under the distance at which the game clears away what nobody sees.

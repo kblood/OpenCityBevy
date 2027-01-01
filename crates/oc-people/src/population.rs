@@ -7,15 +7,19 @@ use crate::{
     temper::{Sort, is_night, jogging, out_walking, playtime, seen},
     trouble::Trouble,
 };
+pub(crate) use far::OUT;
+pub use far::SEEN;
 use glam::{Vec2, Vec3};
 use oc_city::collide::World;
 use oc_contract::{spread, watchers};
 
-/// People round the player on a dry noon downtown.
+mod far;
+
+/// People round the player on a dry noon downtown, as far as [`GONE`]. Beyond that there are fewer.
 pub const FULL: f32 = 110.0;
 /// The same for the low, the middle and the high quality.
 pub const LEVELS: [f32; 3] = [60.0, FULL, 150.0];
-/// People appear this far off, and go when they are farther than [`GONE`].
+/// The near ring: people appear this far off. Whoever is no farther than [`GONE`] counts as near.
 const RING: (f32, f32) = (30.0, 95.0);
 pub(crate) const GONE: f32 = 110.0;
 /// Nobody goes so near a friend, whatever stands between: their camera looks over and round what their body cannot.
@@ -44,7 +48,7 @@ impl Eye {
     pub fn misses(&self, solids: &World, p: Vec2, y: f32) -> bool {
         let to = Vec3::new(p.x, y, p.y) - self.at;
         let flat = Vec2::new(to.x, to.z);
-        if flat.length() > 140.0 {
+        if flat.length() > SEEN {
             return true;
         }
         let ahead = Vec2::new(self.forward.x, self.forward.z).normalize_or_zero();
@@ -109,6 +113,10 @@ pub struct Population {
     last: Option<Vec2>,
     /// Pavements within the ring, and where the player was when they were listed.
     around: Vec<u32>,
+    /// The same for the far band.
+    afar: Vec<u32>,
+    /// The ring that newcomers are placed in.
+    band: (f32, f32),
     listed: Option<Vec2>,
     /// The share of the usual people that are about: it falls at once with trouble, and rises slowly when that is over.
     share: f32,
@@ -130,6 +138,8 @@ impl Population {
             fill: 0.0,
             last: None,
             around: Vec::new(),
+            afar: Vec::new(),
+            band: RING,
             listed: None,
             share: 1.0,
             shared: 0.0,
@@ -168,10 +178,12 @@ impl Population {
         let want = (usual * self.full / FULL).round() as usize;
         self.leave(crowd, s, eye, want);
 
-        // Who was left beside a friend far from here does not fill this street.
-        let here = |m: &Mind| self.friends.is_empty() || self.away(centre, m.at) <= GONE;
-        let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead() && here(m)).count();
-        let (walkers, robbers) = (alive(false) + self.theirs.len(), alive(true));
+        // Who is far off, or was left beside a friend, does not fill this street.
+        let here = |at: Vec2| self.away(centre, at) <= GONE;
+        let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead() && here(m.at)).count();
+        let walkers = alive(false) + self.theirs.iter().filter(|&&p| here(p)).count();
+        let robbers = alive(true);
+        let beyond = self.beyond(crowd, centre);
         if self.follows {
             return Vec::new();
         }
@@ -184,7 +196,15 @@ impl Population {
                 births.push(Birth { criminal, jogs: b.jogs && !criminal, ..b });
             }
         }
+        self.fill_afar((far::wanted(want), beyond), (crowd, s, streets, eye), filling, &mut births);
         births
+    }
+
+    /// How many walk in the far band.
+    fn beyond(&self, crowd: &Crowd, centre: Vec2) -> usize {
+        let there = |at: Vec2| (GONE..=OUT).contains(&self.away(centre, at));
+        let mine = crowd.minds.iter().filter(|m| !m.criminal && !m.dead() && there(m.at)).count();
+        mine + self.theirs.iter().filter(|&&p| there(p)).count()
     }
 
     fn leave(&mut self, crowd: &mut Crowd, s: &Scene, eye: &Eye, want: usize) {
@@ -195,7 +215,7 @@ impl Population {
         let beside_a_mate = |m: &Mind| self.mates.iter().any(|f| Vec2::new(f.x, f.z).distance(m.at) < GONE);
         let watched = |m: &Mind| {
             let head = Vec3::new(m.at.x, m.y + 1.4, m.at.y);
-            let near = |f: &&Vec3| Vec2::new(f.x, f.z).distance(m.at) < GONE;
+            let near = |f: &&Vec3| Vec2::new(f.x, f.z).distance(m.at) < OUT;
             friends
                 .iter()
                 .filter(near)
@@ -211,10 +231,13 @@ impl Population {
             gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
         }
         // Two at a time: nobody should turn round and find the street empty.
-        let here = |m: &Mind| friends.is_empty() || self.away(s.player.at, m.at) <= GONE;
-        let counted = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal && here(m)).count() + self.theirs.len();
+        let here = |at: Vec2| self.away(s.player.at, at) <= GONE;
+        let counted = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal && here(m.at)).count()
+            + self.theirs.iter().filter(|&&p| here(p)).count();
         // Only the master says that there are too many.
-        let mut surplus = if self.follows { 0 } else { counted.saturating_sub(want + want / 10).min(2) };
+        let over = |counted: usize, want: usize| if self.follows { 0 } else { counted.saturating_sub(want + want / 10).min(2) };
+        let mut surplus = over(counted, want);
+        let mut far_surplus = over(self.beyond(crowd, s.player.at), far::wanted(want));
         let mut walking: Vec<&Mind> = crowd.minds.iter().filter(|m| !m.dead()).collect();
         if !friends.is_empty() {
             // The farthest from everybody goes first.
@@ -225,11 +248,12 @@ impl Population {
             let distance = self.away(s.player.at, m.at);
             let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down)
                 || matches!(m.doing, Doing::Breaks(_) | Doing::GetsIn(_));
-            let too_many = surplus > 0 && !m.criminal && m.plays.is_none() && distance > 40.0;
-            let go = if pinned { distance > GONE * 1.6 } else { distance > GONE || m.stuck >= 8 || too_many };
-            if go && !watched(m) && (distance > GONE * 1.3 || hidden(m)) {
+            let left = if distance <= GONE { &mut surplus } else { &mut far_surplus };
+            let too_many = *left > 0 && !m.criminal && m.plays.is_none() && distance > 40.0;
+            let go = if pinned { distance > OUT * 1.1 } else { distance > OUT || m.stuck >= 8 || too_many };
+            if go && !watched(m) && (distance > OUT * 1.1 || hidden(m)) {
                 gone.push(m.id);
-                surplus = surplus.saturating_sub(1);
+                *left = left.saturating_sub(1);
             }
         }
         for id in gone {
@@ -239,7 +263,7 @@ impl Population {
                     let here = m.at.distance(s.player.at);
                     let why = match () {
                         _ if m.dead() => "a body that has lain its time",
-                        _ if here > GONE => "too far from this player",
+                        _ if here > OUT => "too far from this player",
                         _ if m.stuck >= 8 => "stuck",
                         _ => "one too many",
                     };
@@ -266,6 +290,14 @@ impl Population {
         };
         let near = streets.links.iter().enumerate().step_by(2).filter(|(_, l)| reaches(l));
         self.around = near.map(|(i, _)| i as u32).collect();
+        // Any pavement that has a part in the far band: looked at loosely, [`Population::place`] asks for the exact distance.
+        let far = |l: &crate::streets::Link| {
+            let within = |p: Vec2| l.point(l.place(p).0.clamp(0.0, l.length), 0.0).distance(p) < SEEN;
+            let beyond = |p: Vec2| [0.0, l.length].into_iter().any(|s| l.point(s, 0.0).distance(p) > GONE);
+            l.crossing.is_none() && l.length > 1.0 && (within(centre) && beyond(centre))
+        };
+        let afar = streets.links.iter().enumerate().step_by(2).filter(|(_, l)| far(l));
+        self.afar = afar.map(|(i, _)| i as u32).collect();
     }
 
     /// The share of those pavements that is out of trouble, and half of it with trouble near.
@@ -321,7 +353,7 @@ impl Population {
             return None;
         }
         // Over a group somebody new goes where there are fewest.
-        let emptiest = (!self.mates.is_empty()).then(|| {
+        let emptiest = (!self.mates.is_empty() && self.band == RING).then(|| {
             let about = |p: Vec2| {
                 let mine = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).map(|m| m.at);
                 let all = mine.chain(self.theirs.iter().copied()).chain(births.iter().map(|b| b.at));
@@ -340,7 +372,7 @@ impl Population {
             }
             let along = self.luck.between(0.0, link.length);
             let side = self.luck.between(-1.0, 1.0) * link.half_at(along);
-            let ring = if filling { FILL } else { RING.0 }..=RING.1;
+            let ring = if filling && self.band == RING { FILL } else { self.band.0 }..=self.band.1;
             // The clear side is worked out for the whole pavement the first time: not for one that is out of the ring anyway.
             let (middle, aside) = (self.away(centre, link.point(along, 0.0)), side.abs().max(WIDEST) + 0.1);
             if middle - aside > *ring.end() || middle + aside < *ring.start() {
