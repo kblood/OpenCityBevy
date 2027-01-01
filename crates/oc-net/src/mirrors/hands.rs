@@ -165,7 +165,9 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
     };
     if net(world, entity) {
         let to = heir_of(world, entity);
-        world.entity_mut(entity).insert((Owner("core"), Motion::Free));
+        let mut taken = world.entity_mut(entity);
+        taken.insert((Owner("core"), Motion::Free));
+        crate::puppets::let_be(&mut taken);
         let was = world.get::<Body>(entity).map(|b| b.velocity);
         world.resource_scope(|world, baggage: Mut<Baggage>| baggage.unpack(world, entity, more));
         let at_wheel = world.get::<Vehicle>(entity).map(|v| v.seats[0].is_some_and(|d| world.get::<Player>(d).is_some()));

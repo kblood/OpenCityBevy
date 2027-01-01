@@ -538,10 +538,11 @@ fn yours_waits_for_a_puppet_that_is_still_to_come() {
     app.world_mut().write_message(HeardWord { from: 0, what: Word::Yours { what: id, more: None } });
     app.update();
     let late = car(&mut app, x(0.0));
-    app.world_mut().entity_mut(late).insert(Owner(NET));
+    app.world_mut().entity_mut(late).insert((Owner(NET), crate::puppets::Puppet { id }));
     app.world_mut().resource_mut::<Known>().enter(id, late);
     app.update();
     assert_eq!(of::<Owner>(&app, late).0, "core");
+    assert!(app.world().get::<crate::puppets::Puppet>(late).is_none());
 }
 
 #[test]

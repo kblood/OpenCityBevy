@@ -231,6 +231,23 @@ fn a_mirror_gets_a_puppet_that_looks_and_does_as_it_says_and_goes_with_it() {
 }
 
 #[test]
+fn one_handed_to_us_stays_ours_while_the_old_mirror_is_still_here() {
+    let mut app = app();
+    let mirror = person_mirror(&mut app, 1, Vec3::new(3.0, 0.0, 0.0), shown());
+    run(&mut app, 0.5);
+    let walker = puppet(&app, 1);
+    // As a hand-over does, and the crowd takes them in the same frame.
+    let mut taken = app.world_mut().entity_mut(walker);
+    taken.insert(Owner("people"));
+    let_be(&mut taken);
+    run(&mut app, 0.5);
+    assert_eq!(get::<Owner>(&app, walker).0, "people");
+    app.world_mut().despawn(mirror);
+    run(&mut app, 2.0);
+    assert!(app.world().get_entity(walker).is_ok());
+}
+
+#[test]
 fn only_what_another_keeps_is_shown_and_alone_nothing_is() {
     let mut app = app();
     let ours = app.world_mut().spawn((id(1), Kept(0), place(Vec3::ZERO, 1.0), shown(), SeenBy(2))).id();
