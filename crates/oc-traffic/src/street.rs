@@ -2586,6 +2586,20 @@ impl Street {
 
     /// Fills the streets round `near` up to `want` cars, `most` at a time, where `hidden` says nobody looks. Returns the new.
     pub fn populate(&mut self, near: Vec2, want: usize, most: usize, hidden: &dyn Fn(Vec2) -> bool) -> Vec<u32> {
+        self.populate_round(&[near], &[], want, most, hidden)
+    }
+
+    /// The same round several players, the first of them our own: each new car goes where there are fewest. `theirs` are cars
+    /// that drive here and are another machine's.
+    pub fn populate_round(
+        &mut self,
+        centres: &[Vec2],
+        theirs: &[Vec2],
+        want: usize,
+        most: usize,
+        hidden: &dyn Fn(Vec2) -> bool,
+    ) -> Vec<u32> {
+        let Some(&near) = centres.first() else { return vec![] };
         let lanes: Vec<usize> = (0..self.graph.edges.len())
             .filter(|&e| {
                 let edge = &self.graph.edges[e];
@@ -2596,7 +2610,7 @@ impl Street {
                     && !self.blocked.iter().any(|b| b.0 == e)
                     && !self.no_way_on(e)
                     && self.barred.get(e) != Some(&true)
-                    && edge.path.project(near).1.abs() < RING.1
+                    && centres.iter().any(|&c| edge.path.project(c).1.abs() < RING.1)
             })
             .collect();
         let mut new = vec![];
@@ -2605,7 +2619,7 @@ impl Street {
         }
         // The cars that are missing where it is dangerous do not crowd the other streets.
         let want = (want as f32 * self.open_share(near)).ceil() as usize;
-        for _ in 0..40 {
+        for turn in 0..40 {
             if self.cars.len() >= want || new.len() >= most {
                 break;
             }
@@ -2621,8 +2635,10 @@ impl Street {
             let last = e.length() - half - if e.length() > 60.0 { 28.0 } else { 3.0 };
             let s = self.dice.between(half + 1.0, last.max(half + 1.0));
             let at = e.path.sample(s).0;
-            let far = at.distance(near);
-            if last > half + 1.0 && far > RING.0 && far < RING.1 && self.trouble.around(at, SHY).is_none() && hidden(at) {
+            let far = centres.iter().fold(f32::MAX, |d, &c| d.min(at.distance(c)));
+            // The last tries go anywhere, should there be no room where the fewest are.
+            let there = centres.len() < 2 || turn >= 30 || at.distance(self.emptiest(centres, theirs)) < RING.1;
+            if last > half + 1.0 && far > RING.0 && far < RING.1 && there && self.trouble.around(at, SHY).is_none() && hidden(at) {
                 let share = self.dice.between(0.28, 0.53);
                 if let Some(id) = self.add(model, lane, s, share) {
                     new.push(id);
@@ -2772,6 +2788,14 @@ impl Street {
             .filter(|c| c.at.distance(near) > FAR || (c.held_up > 45.0 && c.at.distance(near) > 20.0 && hidden(c.at)))
             .map(|c| c.id)
             .collect()
+    }
+
+    fn emptiest(&self, centres: &[Vec2], theirs: &[Vec2]) -> Vec2 {
+        let about = |c: Vec2| {
+            let cars = self.cars.iter().map(|car| car.at).chain(theirs.iter().copied());
+            cars.filter(|at| at.distance(c) < RING.1).count()
+        };
+        centres.iter().copied().min_by_key(|&c| about(c)).unwrap_or_default()
     }
 
     /// Up to `spare` cars to clear away because there should be fewer now, the farthest first. None that is near, and none that

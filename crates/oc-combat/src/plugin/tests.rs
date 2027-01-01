@@ -25,7 +25,12 @@ impl Street {
         app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
         app.add_message::<Attack>().add_message::<Hurt>().add_message::<Struck>().add_message::<Crash>().add_message::<GetOut>();
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Notice>().add_message::<PlaySound>();
-        app.add_message::<Effect>().add_message::<Fired>().add_message::<Died>().add_message::<Alarm>().add_message::<Crime>();
+        app.add_message::<Effect>()
+            .add_message::<Fired>()
+            .add_message::<oc_contract::Rocket>()
+            .add_message::<Died>()
+            .add_message::<Alarm>()
+            .add_message::<Crime>();
         app.add_message::<Setback>().add_message::<Saving>().add_message::<Restored>();
         app.init_resource::<Pressed>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 50, ..default() });
         app.insert_resource(Clock { seconds: 100.0, dt: 0.02, ..default() });
@@ -172,7 +177,8 @@ impl Street {
         }
         self.run(0.04);
         self.send(Hurt { who, by: None, amount: 500.0, how: Harm::Shot, at: Vec3::ZERO, push: Vec3::ZERO });
-        self.run(0.06);
+        // What the dead leave falls once they lie: LAY_DOWN seconds after the blow.
+        self.run(0.6);
         self.lying()
     }
     fn lying(&mut self) -> Vec<Loot> {
@@ -204,9 +210,9 @@ fn the_dead_drop_the_weapon_in_their_hand_with_the_rounds_in_it() {
         (Role::Criminal, Some(("smg", 50)), vec![gun("smg", 30)]),
         (Role::Officer, Some(("shotgun", 4)), vec![gun("shotgun", 4)]),
         (Role::Civilian, Some(("knife", 0)), vec![gun("knife", 0)]),
-        // Nothing in the hand: as ever.
+        // Nothing in the hand: the gun that is holstered drops, and a criminal with no gun leaves a magazine as ever.
         (Role::Criminal, None, vec![Loot::Rounds(0)]),
-        (Role::Officer, None, vec![Loot::Rounds(0)]),
+        (Role::Officer, None, vec![gun("pistol", 15)]),
         (Role::Civilian, None, vec![]),
     ];
     for (role, weapon, leaves) in cases {
@@ -218,6 +224,53 @@ fn the_dead_drop_the_weapon_in_their_hand_with_the_rounds_in_it() {
     for role in [Role::Story, Role::Medic, Role::Firefighter] {
         assert!(Street::new(vec![]).falls(role, 12.0, Some(("pistol", 12))).is_empty(), "{role:?}");
     }
+}
+
+/// An officer who lost the gun in a knock-out and wakes up still meaning to shoot does not aim empty hands.
+#[test]
+fn an_officer_who_lost_the_gun_in_a_knock_out_does_not_aim_empty_handed() {
+    let mut s = Street::new(vec![]);
+    let cop = s.person(Role::Officer, 12.0, std::f32::consts::PI);
+    let now = s.app.world().resource::<Clock>().seconds;
+    {
+        let mut fight = s.app.world_mut().get_mut::<Combatant>(cop).unwrap();
+        fight.arms.give(crate::weapons::find("pistol").unwrap(), 12);
+        fight.arms.draw(Some("pistol"), now);
+    }
+    // With the gun in hand, aiming stays.
+    s.app.world_mut().entity_mut(cop).insert(Act::Aim(0.0));
+    s.run(0.1);
+    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Aim(_))), "armed officers aim");
+    // Knocked out: the gun lies on the floor and the hands are empty.
+    let now = s.app.world().resource::<Clock>().seconds;
+    s.app.world_mut().get_mut::<Combatant>(cop).unwrap().sleep_until(now + 2.0);
+    s.run(0.1);
+    assert!(s.app.world().get::<Combatant>(cop).unwrap().arms.held().is_none(), "the gun was let go");
+    // Still down, with the police's plan saying aim: it lies limp.
+    s.app.world_mut().entity_mut(cop).insert(Act::Aim(0.0));
+    s.run(0.1);
+    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Limp)), "down, it lies limp: {:?}", s.app.world().get::<Act>(cop));
+    // Awake again with no gun: it neither aims nor fires.
+    s.run(2.5);
+    s.app.world_mut().entity_mut(cop).insert(Act::Fire(0.0));
+    s.run(0.1);
+    let act = s.app.world().get::<Act>(cop);
+    assert!(!matches!(act, Some(Act::Aim(_) | Act::Fire(_))), "awake with empty hands it does not aim or fire: {act:?}");
+}
+
+/// Someone else's to draw: an officer with nothing in the hand who was never knocked out keeps the aim another plan gives them.
+#[test]
+fn an_officer_with_nothing_drawn_who_was_never_knocked_out_keeps_the_aim() {
+    let mut s = Street::new(vec![]);
+    let cop = s.person(Role::Officer, 12.0, std::f32::consts::PI);
+    assert!(!s.app.world().get::<Combatant>(cop).unwrap().disarmed);
+    s.app.world_mut().entity_mut(cop).insert(Act::Aim(0.0));
+    s.run(0.1);
+    assert!(
+        matches!(s.app.world().get::<Act>(cop), Some(Act::Aim(_))),
+        "nothing drawn and never disarmed: {:?}",
+        s.app.world().get::<Act>(cop)
+    );
 }
 
 /// Or every fight after it would go another way.

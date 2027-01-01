@@ -43,6 +43,7 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>().add_message::<PlaceThing>();
         app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Mural>().add_message::<Sleep>();
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
+        app.add_message::<ClearHideout>();
         app.add_message::<Utter>().add_message::<Haul>().init_resource::<Boxes>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
         app.init_resource::<Smokes>().init_resource::<Disguise>().init_resource::<Takedown>();
@@ -50,7 +51,7 @@ impl Plugin for HideoutsPlugin {
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt, corners::corners).chain();
         app.add_systems(Update, think.in_set(Hands).in_set(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(Update, hands::burden.after(Phase::Think).before(Phase::Move));
-        let react = (news::falls, corners::blows, news::cars, news::missions, news::saves, news::tell).chain();
+        let react = (news::falls, corners::blows, news::cars, news::missions, news::clears, news::saves, news::tell).chain();
         app.add_systems(Update, react.in_set(Phase::React).run_if(resource_exists::<Town>));
         app.add_systems(Update, boxes::haul.in_set(Phase::React).after(news::saves).run_if(resource_exists::<Town>));
     }

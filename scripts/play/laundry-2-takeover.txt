@@ -1,0 +1,61 @@
+# The Lock-ups taken over: the group is cleared by the hideout's own rules, then the player takes the place over from the Books.
+# Under 200 s. Run muted: OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/laundry-2-takeover.txt --limit 120 --out test-results/laundry-2-takeover
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 9
+cash 3000
+dirty 5000
+wait 1
+
+# ---- the barbers, bought as the first front; the player stands outside it, facing the door and the road
+place 88.97 93 0
+wait 2
+walk 88.97 103.0
+turn 0 0.1
+reads 20 business for sale, $900
+tap e
+wait 0.3
+choose business
+reads 2 for $900?
+tap enter
+reads 3 YOURS
+shot 01-front-bought
+wait 1
+# ---- out through the door onto the pavement, facing the door (set down there)
+place 88.97 97 0
+turn 0 0.1
+tap backspace
+wait 1
+
+# ---- at the front, outside: a courier is hired from The Books
+tap t
+until menu 3
+choose The Books
+until menu 3
+choose Hire a courier
+reads 3 starts tomorrow
+tap backspace 2
+
+# ---- the Lock-ups: its group is taken out of sight by the play (the hideout is cleared by its own rules), then the place is taken over from the Books
+hideout clear lock-ups
+place -168 -98 0
+wait 3
+tap t
+until menu 3
+choose The Books
+until menu 3
+choose Take a place over
+until menu 3
+choose The Lock-ups
+wait 2
+shot 02-lock-ups-taken-over
+tap backspace 2
+
+# ---- back outside the front, phone closed, watching the door and the road
+# (outside, on the pavement, facing the door)
+wait 2
+place 88.97 97 0
+turn 0 0.1

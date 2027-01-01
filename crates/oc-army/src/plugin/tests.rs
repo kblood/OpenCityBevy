@@ -159,7 +159,7 @@ impl Game {
     }
     fn wanted(&mut self, stars: u8, seen: bool) {
         let at = self.app.world().get::<Body>(self.me).unwrap().at;
-        *self.app.world_mut().resource_mut::<Wanted>() = Wanted { stars, seen, last_known: Some(at), cooling: 0.0 };
+        *self.app.world_mut().resource_mut::<Wanted>() = Wanted { stars, seen, last_known: Some(at), cooling: 0.0, squared_at: None };
     }
 }
 const STREET: Vec3 = Vec3::new(0.0, 0.0, -94.0);

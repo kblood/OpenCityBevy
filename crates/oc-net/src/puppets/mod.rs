@@ -44,6 +44,12 @@ pub struct FriendName {
     pub name: String,
 }
 
+/// It has been taken over here: from this moment it is no puppet. The old keeper's mirror is still here for a little while, and a
+/// puppet that followed it on would be taken back from whoever looks after it now, and go with it.
+pub(crate) fn let_be(entity: &mut EntityWorldMut) {
+    entity.remove::<(Puppet, Follow, FriendName)>();
+}
+
 /// How a puppet follows its keeper.
 #[derive(Component)]
 struct Follow {

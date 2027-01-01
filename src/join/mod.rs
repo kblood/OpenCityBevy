@@ -112,7 +112,11 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
-        app.add_plugins(laundry::LaundryJoin).add_plugins(laundry_runs::LaundryRuns).add_plugins(laundry_bag::LaundryBagPlugin);
+        app.add_plugins(laundry::LaundryJoin).add_plugins(laundry_bag::LaundryBagPlugin);
+        // The runs act out the laundry's couriers and raids: a work in progress, so only where `early()` is (see `systems.rs`).
+        if crate::systems::early_in(app) {
+            app.add_plugins(laundry_runs::LaundryRuns);
+        }
         app.add_plugins((
             theft::TheftJoin,
             rob::RobJoin,

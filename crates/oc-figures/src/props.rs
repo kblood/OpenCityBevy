@@ -78,6 +78,34 @@ pub const IDS: [&str; 36] = [
     "shotgun-sight-lamp",
     "rifle-quiet-sight-lamp",
 ];
+/// The size and colour of a duffel bag: the same model in the arms and on the ground (the prop `bag`).
+pub const DUFFEL_SIZE: Vec3 = Vec3::new(0.40, 0.34, 0.25);
+pub const DUFFEL_COLOUR: u32 = 0x2e3a2c;
+
+/// A duffel bag of `size` (left to right, up, and ahead): a rounded body closed at both ends, with two straps over the top. It is the
+/// same model in the arms (`Carries` with a `Duffel`) and on the ground (the prop `bag`).
+pub fn duffel(s: &mut Sculpt, size: Vec3, colour: u32) {
+    const SIDES: usize = 10;
+    let (skin, half, top) = (Skin::on(HIPS), size / 2.0, size.y);
+    // Round in the middle, drawn in towards both ends.
+    let ring = |y: f32, k: f32| Ring::new(Vec3::Y * y, half.x * k, half.z * k, skin);
+    let rings = [ring(0.0, 0.80), ring(top * 0.22, 0.98), ring(top * 0.78, 0.98), ring(top, 0.80)];
+    s.tube(&rings, SIDES, 0.8, |_, _| Some(colour));
+    s.lid(&rings[0], SIDES, 0.8, false, shade(colour, 0.8));
+    s.lid(&rings[3], SIDES, 0.8, true, shade(colour, 1.1));
+    // Two straps over the top, one on each side of the middle, along the bag.
+    for side in [-1.0f32, 1.0] {
+        s.plate(Vec3::new(side * half.x * 0.45, top + 0.004, 0.0), Vec3::X * 0.018, Vec3::Z * (half.z + 0.02), skin, shade(colour, 1.35));
+    }
+}
+
+/// The duffel in the arms: a shape of its own, its middle at the origin.
+pub fn duffel_shape(size: Vec3, colour: u32) -> Shape {
+    let mut s = Sculpt::default();
+    duffel(&mut s, size, colour);
+    s.finish()
+}
+
 /// Behind the id of a gun that wears a silencer.
 pub const QUIET: &str = "-quiet";
 /// Behind that, for a gun with a sight on top and one with a lamp under the barrel: `rifle-quiet-sight-lamp`.
@@ -369,10 +397,7 @@ pub fn prop(id: &str) -> Option<Prop> {
             s.done(Hold::Small, Vec3::ZERO, 0.0, v(0.0, 0.0, 0.08))
         }
         "bag" => {
-            s.0.cube(v(0.0, 0.085, 0.0), v(0.340, 0.170, 0.250), Skin::on(HIPS), 0x2e3a2c);
-            s.0.cube(v(0.0, 0.190, 0.0), v(0.250, 0.060, 0.200), Skin::on(HIPS), 0x3d4d3a);
-            s.0.cube(v(0.0, 0.230, 0.0), v(0.120, 0.050, 0.120), Skin::on(HIPS), 0x3d4d3a);
-            s.0.cube(v(0.0, 0.212, 0.0), v(0.130, 0.020, 0.130), Skin::on(HIPS), 0xc9b27a);
+            duffel(&mut s.0, DUFFEL_SIZE, DUFFEL_COLOUR);
             s.done(Hold::Small, Vec3::ZERO, 0.0, Vec3::ZERO)
         }
         "notes" => {
@@ -413,8 +438,16 @@ pub fn prop(id: &str) -> Option<Prop> {
         }
         _ if id.contains("gun") || id.contains("rifle") => return prop("corvid"),
         _ if id.contains("sword") || id.contains("club") || id.contains("axe") => return prop("pipe"),
-        _ => return prop("pistol"),
+        // No shape of its own: the caller shows [`unknown`] and says so, rather than a pistol that is not there.
+        _ => return None,
     })
+}
+
+/// What stands in for a thing with no shape of its own: a small grey box, so that it is seen and not lost.
+pub fn unknown() -> Prop {
+    let mut s = Smith(Sculpt::default());
+    s.0.cube(Vec3::new(0.0, 0.05, 0.0), Vec3::new(0.12, 0.1, 0.3), Skin::on(HIPS), 0x6a6e74);
+    s.done(Hold::Bar, Vec3::ZERO, 0.0, Vec3::new(0.0, 0.0, 0.15))
 }
 
 #[cfg(test)]
