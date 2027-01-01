@@ -370,7 +370,8 @@ impl Plugin for ShapesPlugin {
                 (copter::pad, (copter::draw, copter::shine).chain()),
                 (
                     lamplight::hang,
-                    lamplight::go_out.run_if(resource_exists_and_changed::<Hidden>.or_else(resource_changed::<crate::hacking::Blackout>)),
+                    lamplight::go_out
+                        .run_if(resource_exists_and_changed::<Hidden>.or_else(resource_exists_and_changed::<crate::hacking::Blackout>)),
                     lamplight::shine,
                 )
                     .chain()
