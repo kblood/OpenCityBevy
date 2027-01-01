@@ -7,7 +7,8 @@ use crate::{
 };
 use bevy::{ecs::message::MessageCursor, platform::collections::HashMap, prelude::*};
 use oc_contract::{
-    Body, Cast, Dead, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled, Unstarted, Vehicle,
+    Body, Cast, Dead, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled, TakeOver, Unstarted,
+    Vehicle,
 };
 use serde_json::{Map, Value};
 
@@ -94,6 +95,35 @@ impl Default for Baggage {
 #[derive(Resource, Default)]
 pub(super) struct Coming(pub Vec<(NetId, Option<String>, f64)>);
 
+/// Police cars that have just become ours, and when the police are to have them: by then their officers are ours too.
+#[derive(Resource, Default)]
+pub(super) struct Orphans(pub Vec<(Entity, f64)>);
+const SETTLE: f64 = 0.5;
+
+/// Only the police that made a car know what it was doing, so ours take a handed-over one with its officers and drive it off, as
+/// they do a raid's ([`TakeOver`]). Without this it would stand where it was for good.
+fn adopt(world: &mut World, now: f64) {
+    let orphans = std::mem::take(&mut world.resource_mut::<Orphans>().0);
+    let (due, later): (Vec<_>, Vec<_>) = orphans.into_iter().partition(|o| now >= o.1);
+    world.resource_mut::<Orphans>().0 = later;
+    for (car, _) in due {
+        if net(world, car) {
+            continue;
+        }
+        let Some(vehicle) = world.get::<Vehicle>(car) else { continue };
+        let crew: Vec<Entity> = vehicle
+            .seats
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&w| !net(world, w) && world.get::<Person>(w).is_some_and(|p| p.role == Role::Officer))
+            .collect();
+        if !crew.is_empty() {
+            world.write_message(TakeOver { car, crew });
+        }
+    }
+}
+
 /// The seconds a puppet may take to appear.
 const WAIT: f64 = 5.0;
 
@@ -176,6 +206,10 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
             && let Some(mut body) = world.get_mut::<Body>(entity)
         {
             body.velocity = was;
+        }
+        if world.get::<Vehicle>(entity).is_some_and(|v| v.keeper == Keeper::Police) {
+            let due = world.resource::<Time<Real>>().elapsed_secs_f64() + SETTLE;
+            world.resource_mut::<Orphans>().0.push((entity, due));
         }
         // Who is to look after it hears of it, and drives it or walks it on.
         world.write_message(Release { entity, to });
@@ -260,6 +294,7 @@ pub(super) fn change(
     let coming = std::mem::take(&mut world.resource_mut::<Coming>().0);
     let still: Vec<_> = coming.into_iter().filter(|(what, more, until)| !take(world, *what, more.as_deref()) && now < *until).collect();
     world.resource_mut::<Coming>().0 = still;
+    adopt(world, now);
 
     given.retain(|g| now < g.2);
     for (from, word) in words {

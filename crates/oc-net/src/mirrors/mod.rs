@@ -137,6 +137,8 @@ impl Plugin for MirrorsPlugin {
             .init_resource::<Mirrored>()
             .init_resource::<Going>()
             .init_resource::<hands::Coming>()
+            .init_resource::<hands::Orphans>()
+            .add_message::<oc_contract::TakeOver>()
             .add_message::<Release>()
             .configure_sets(Update, MirrorsSystems.after(Phase::Show))
             .add_systems(Update, (hands::change, mirror).chain().run_if(not(seam::alone)).in_set(MirrorsSystems))

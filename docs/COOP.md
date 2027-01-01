@@ -112,7 +112,8 @@ Nothing that somebody can see goes away because of who was keeping it. When a pl
 the hospital, a taxi ride) or leaves, the people and vehicles their game keeps go to the nearest other player who sees them, as they
 are. When a friend's connection is lost, each game keeps the mirrors it is the nearest to. What nobody sees goes. What was given
 away and is not heard of again within a few seconds goes too. Not handed over: the cast of a mission, a story's cars, and a car with
-the leaving player in it. Open: in one pair play a city bus with its riders went at 95 m from the host (the bus service has no
+the leaving player in it. A police car that changes hands goes to the new keeper's police with its officers
+(`oc_contract::TakeOver`), who drive it off; whatever it was doing ended with whoever ran it. Open: in one pair play a city bus with its riders went at 95 m from the host (the bus service has no
 hand-over), and it has not been reproduced since.
 
 ## The first version: what is left out on purpose

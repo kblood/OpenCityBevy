@@ -745,3 +745,37 @@ fn what_is_sudden_does_not_wait_for_its_turn() {
     assert_eq!(step(0.3, -3.0, Act::Move), 0.3, "turned round");
     assert_eq!(step(0.4, -3.0, Act::Aim(0.0)), 0.4, "and did something");
 }
+
+#[test]
+fn a_police_car_that_is_handed_over_goes_to_the_police_with_its_officers() {
+    let mut net = Net::new(&[x(0.0), x(50.0)]);
+    let patrol = car(net.app(1), x(60.0));
+    net.app(1).world_mut().get_mut::<Vehicle>(patrol).unwrap().keeper = Keeper::Police;
+    let officers = [0, 1].map(|seat| {
+        let officer = person(net.app(1), x(60.0));
+        net.app(1).world_mut().get_mut::<Person>(officer).unwrap().role = Role::Officer;
+        sit(net.app(1), officer, patrol, seat);
+        officer
+    });
+    net.run(3);
+    let (id, crew) = (net.id(1, patrol), officers.map(|o| net.id(1, o)));
+    // As the game's own puppets are made: with the keeper of the car, the officers' role and their seats.
+    let theirs = net.puppet(0, id);
+    let crew = crew.map(|c| net.puppet(0, c));
+    net.app(0).world_mut().get_mut::<Vehicle>(theirs).unwrap().keeper = Keeper::Police;
+    for (seat, &officer) in crew.iter().enumerate() {
+        net.app(0).world_mut().get_mut::<Person>(officer).unwrap().role = Role::Officer;
+        sit(net.app(0), officer, theirs, seat as u8);
+    }
+    net.app(1).world_mut().write_message(Leave);
+    net.run(4);
+    let crew = crew.to_vec();
+    let mut taken = MessageCursor::<oc_contract::TakeOver>::default();
+    let mut all = Vec::new();
+    for _ in 0..60 {
+        net.tick();
+        let messages = net.app(0).world().resource::<Messages<oc_contract::TakeOver>>();
+        all.extend(taken.read(messages).cloned());
+    }
+    assert_eq!(all, [oc_contract::TakeOver { car: theirs, crew }]);
+}
