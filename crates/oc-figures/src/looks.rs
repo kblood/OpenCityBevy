@@ -15,10 +15,11 @@ pub enum Kind {
     Medic,
     Firefighter,
     Shopkeeper,
+    Builder,
 }
 impl Kind {
-    pub const ALL: [Kind; 7] =
-        [Kind::Player, Kind::Civilian, Kind::Officer, Kind::Criminal, Kind::Medic, Kind::Firefighter, Kind::Shopkeeper];
+    pub const ALL: [Kind; 8] =
+        [Kind::Player, Kind::Civilian, Kind::Officer, Kind::Criminal, Kind::Medic, Kind::Firefighter, Kind::Shopkeeper, Kind::Builder];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -237,6 +238,13 @@ impl Looks {
                 (l.top, l.cloth, l.under, l.trim) = (Top::Turnout, 0x8a6a3e, 0x2a2b30, 0xe9dc4a);
                 (l.legs, l.leg_cloth, l.shoe, l.sole) = (Legs::Trousers, 0x6e5432, 0x1c1c20, 0x3a3a3e);
                 l.hat = Some(Hat { shape: HatShape::Helmet, colour: 0xb5372a, band: 0xe9dc4a });
+                working(&mut l, &mut d);
+            }
+            Kind::Builder => {
+                // A hi-vis vest over a plain shirt, a yellow hard hat, ordinary trousers and boots.
+                (l.top, l.cloth, l.under, l.trim) = (Top::Vest, 0xf08a1e, d.of(&LIGHTS), 0xe9e2cf);
+                (l.legs, l.leg_cloth, l.shoe, l.sole) = (Legs::Trousers, d.of(&PLAINS), 0x3a2a1c, 0x1c1c20);
+                l.hat = Some(Hat { shape: HatShape::Helmet, colour: 0xf2c230, band: 0xf2c230 });
                 working(&mut l, &mut d);
             }
             Kind::Shopkeeper => {

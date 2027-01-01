@@ -386,6 +386,10 @@ play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
 play/build-buy.txt 300
 play/build-house.txt 300
+play/build-look-crew.txt 700
+play/build-look-house.txt 900
+play/build-look-works-road.txt 500
+play/build-shop.txt 300
 play/over-the-bay.txt 780
 play/harrow-row-run.txt 600
 play/quiet-hands.txt 360

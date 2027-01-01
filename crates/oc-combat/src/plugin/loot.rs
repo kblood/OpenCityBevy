@@ -143,7 +143,7 @@ pub fn lay_out(
             Role::Civilian | Role::Shopkeeper => (45.0, p.fight.arms.all().iter().any(|c| c.gun().is_some())),
             Role::Criminal => (60.0, true),
             Role::Officer => (30.0, true),
-            Role::Player | Role::Story | Role::Medic | Role::Firefighter => continue,
+            Role::Player | Role::Story | Role::Medic | Role::Firefighter | Role::Builder => continue,
         };
         if p.seated.is_some() {
             continue;

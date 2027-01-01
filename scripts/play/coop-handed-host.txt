@@ -1,0 +1,44 @@
+# Playing together: a car on the move changes hands. Both stand by a street, one goes 2 km away at once, and the other
+# follows a car the leaver drove for (handed) and takes a picture of it as it is taken over; then the other way round.
+# The host's half; coop-handed-guest.txt runs beside it: node scripts/pair.mjs coop-handed
+title off
+guard
+unseen
+tap backspace
+weather clear
+hour 13
+place 224 262 228
+wait 1
+friend seen 240
+told g-there 200
+wait 30
+say first-ready
+told first-go 200
+place 2237 -60 0
+told first-seen 120
+wait 2
+place 224 262 228
+friend within 40 30
+say back
+told g-settled 120
+wait 30
+told second-ready 200
+handed theirs 25
+handed look 0.6
+shot coop-handed-second-0-before
+say second-go
+handed look 0.2
+shot coop-handed-second-1
+handed look 0.8
+shot coop-handed-second-2
+handed look 1.0
+shot coop-handed-second-3
+handed look 1.5
+shot coop-handed-second-4
+handed look 2.5
+shot coop-handed-second-5
+handed look 8
+shot coop-handed-second-6
+friend beyond 1000 10
+say second-seen
+told g-done 60

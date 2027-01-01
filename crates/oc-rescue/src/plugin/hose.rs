@@ -21,6 +21,8 @@ const SOAKS: f32 = 2.0;
 const PUSH: f32 = 4.4;
 const AGAIN: f64 = 1.5;
 const SEEN_FROM: f32 = 110.0;
+/// How near the player must be for the firefighters' shouted lines to reach them; further off the caption would be heard across town.
+const HEARD_FROM: f32 = 60.0;
 /// The nozzle is held this high.
 const HIP: f32 = 1.08;
 const LAID: usize = 3;
@@ -158,7 +160,9 @@ pub fn work(
                 }
                 if unit.kit.is_none() && here.distance(from) < 6.0 {
                     unit.kit = Some(Kit::new(&mut commands, me + Vec3::Y));
-                    out.says("Firefighter", "Water on! Keep clear of the hose!");
+                    if heard(view.as_ref().map(|v| v.eye), me) {
+                        out.says("Firefighter", "Water on! Keep clear of the hose!");
+                    }
                     out.noise("clang", body.at);
                 }
                 if !r.burns(h.car) {
@@ -177,7 +181,9 @@ pub fn work(
                     h.at = Vec3::new(car.plan.at.x, car.y, car.plan.at.y);
                 }
                 if !r.burns(h.car) && h.wet > SOAKS {
-                    out.says("Firefighter", "It is out. Well done!");
+                    if heard(view.as_ref().map(|v| v.eye), h.at) {
+                        out.says("Firefighter", "It is out. Well done!");
+                    }
                     next = Some(None);
                 } else if r.car(h.car).is_none() || here.distance(target) > 18.0 {
                     next = Some(None);
@@ -274,5 +280,23 @@ fn push(r: &mut Rescue, out: &mut Out, jet: &[Vec3], face: f32, me: Entity, now:
                 out.says("Firefighter", "Get out of the water!");
             }
         }
+    }
+}
+
+/// Whether a line said at `at` reaches the player's ears: with no view to measure from, it does, as it always did.
+fn heard(eye: Option<Vec3>, at: Vec3) -> bool {
+    eye.is_none_or(|e| e.distance(at) < HEARD_FROM)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fire_across_town_is_not_heard() {
+        let eye = Vec3::new(0.0, 1.7, 0.0);
+        assert!(heard(Some(eye), Vec3::new(20.0, 0.0, 0.0)));
+        assert!(!heard(Some(eye), Vec3::new(400.0, 0.0, 0.0)));
+        assert!(heard(None, Vec3::new(400.0, 0.0, 0.0)));
     }
 }

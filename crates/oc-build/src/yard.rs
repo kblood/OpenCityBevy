@@ -142,7 +142,7 @@ fn build_line(plot: &Plot, current: &Build, candidate: &Build, funds: i64, pick:
                 return Line { text, right: "on it".into(), greyed: false, note: String::new() };
             }
             let (price, hours) = (cost(&after).price - cost(candidate).price, cost(&after).hours as i64 - cost(candidate).hours as i64);
-            let right = if price > 0 { format!("{} · {hours} h", money(price)) } else { String::new() };
+            let right = if price > 0 { format!("{} - {hours} h", money(price)) } else { String::new() };
             match refusals(plot, &after).first() {
                 Some(r) => Line { text, right, greyed: true, note: r.text().into() },
                 None => Line { text, right, greyed: false, note: String::new() },
@@ -154,11 +154,11 @@ fn build_line(plot: &Plot, current: &Build, candidate: &Build, funds: i64, pick:
 /// The words of a pick, given the build it is added to.
 fn text(pick: Pick, build: &Build) -> String {
     match pick {
-        Pick::Shell(Shell::S) => "A small shell, 8 × 10 m".into(),
-        Pick::Shell(Shell::M) => "A medium shell, 12 × 14 m".into(),
-        Pick::Shell(Shell::L) => "A large shell, 16 × 20 m".into(),
-        Pick::Floor => format!("Another floor · {} now", build.floors),
-        Pick::Garage => format!("A garage place · {} now", build.garages),
+        Pick::Shell(Shell::S) => "A small shell, 8 by 10 m".into(),
+        Pick::Shell(Shell::M) => "A medium shell, 12 by 14 m".into(),
+        Pick::Shell(Shell::L) => "A large shell, 16 by 20 m".into(),
+        Pick::Floor => format!("Another floor - {} now", build.floors),
+        Pick::Garage => format!("A garage place - {} now", build.garages),
         Pick::Workshop => "A workshop".into(),
         Pick::Pool => "A pool".into(),
         Pick::Wall(Side::Left) => "A stone wall on the left".into(),
