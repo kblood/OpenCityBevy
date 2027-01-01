@@ -24,9 +24,9 @@ use oc_figures::{looks::Diver, wants::Wears};
 pub const NET: &str = "net";
 
 /// Metres from a player within which a person or a vehicle gets a mirror, and how much farther it stays, so that nothing flickers.
-const PEOPLE: f32 = 160.0;
+const PEOPLE: f32 = 230.0;
 const VEHICLES: f32 = 350.0;
-const PEOPLE_STAY: f32 = 175.0;
+const PEOPLE_STAY: f32 = 250.0;
 const VEHICLES_STAY: f32 = 375.0;
 /// An empty car goes to another player when its keeper is farther than this from it, and that player nearer than [`TAKES`]. Both are
 /// under the distance at which the game clears away what nobody sees.
@@ -183,13 +183,16 @@ fn reach(others: &Others, at: Vec3, had: u8, radius: f32, stay: f32) -> u8 {
     })
 }
 
-/// Seconds between two places, by the distance of the nearest who sees it.
-fn interval(others: &Others, at: Vec3, seen: u8) -> f64 {
+/// Seconds between two places, by the distance of the nearest who sees it. `player` is a player's own figure or the car they
+/// are in, which the others watch closely. None may be as long as 0.4 s: a puppet takes such a gap for standing still.
+fn interval(others: &Others, at: Vec3, seen: u8, player: bool) -> f64 {
     let near = others.iter().filter(|o| seen & (1 << o.0) != 0).map(|o| flat(o.1, at)).fold(f32::MAX, f32::min);
     match near {
-        d if d <= 60.0 => 0.05,
-        d if d <= 150.0 => 0.1,
-        _ => 0.25,
+        d if d <= 30.0 || player && d <= 60.0 => 0.05,
+        d if d <= 60.0 || player && d <= 150.0 => 0.1,
+        d if d <= 100.0 => 0.15,
+        d if d <= 150.0 => 0.2,
+        _ => 0.3,
     }
 }
 
@@ -213,13 +216,23 @@ fn place(body: &Body, when: f64) -> Place {
     Place { at: body.at, yaw: body.yaw, velocity: body.velocity, when }
 }
 
-/// A new place, when one is due and the thing has moved.
-fn write_place(mine: &mut Mine, was: &mut Mut<Place>, body: &Body, now: f64, every: f64) {
-    if now + 0.001 < mine.due || !moved(was, body) {
+/// A change of speed or heading too great to wait for the next turn: braking hard, a sharp corner, a hit.
+const SUDDEN: f32 = 1.5;
+
+pub(crate) fn sudden(told: Vec3, now: Vec3) -> bool {
+    told.distance_squared(now) > SUDDEN * SUDDEN
+}
+
+/// A new place, when one is due and the thing has moved. Something else about it changing (`urgent`), or a sudden change of
+/// speed, does not wait for its turn.
+fn write_place(mine: &mut Mine, was: &mut Mut<Place>, body: &Body, now: f64, every: f64, urgent: bool) {
+    // Never oftener than the nearest are told.
+    let urgent = (urgent || sudden(was.velocity, body.velocity)) && now + 0.001 >= was.when + 0.05;
+    if !urgent && now + 0.001 < mine.due || !moved(was, body) {
         return;
     }
     // Keeps the beat when the frames do not divide it, and does not make up for a long rest.
-    mine.due = if now - mine.due < every { mine.due + every } else { now + every };
+    mine.due = if !urgent && now - mine.due < every { mine.due + every } else { now + every };
     **was = place(body, now);
 }
 
@@ -333,14 +346,14 @@ fn mirror(
             off_road: off_road.copied(),
             marks: marked.map(|m| Box::new(m.0.clone())),
         };
-        let every = interval(others, body.at, seen);
+        let ridden = v.seats.iter().flatten().any(|&s| people.get(s).is_ok_and(|p| p.9));
+        let every = interval(others, body.at, seen, ridden);
         if let Some(mine) = mirrored.all.get_mut(&entity)
             && let Ok((mut at, _, Some(mut was), mut by)) = mirrors.get_mut(mine.mirror)
         {
             (mine.frame, mine.seen) = (frame, seen);
             by.set_if_neq(SeenBy(seen));
-            write_place(mine, &mut at, body, now, every);
-            if was.model != v.model
+            let changed = was.model != v.model
                 || was.paint != v.paint
                 || was.keeper != v.keeper
                 || (was.shape - v.shape).abs() > 0.01
@@ -351,8 +364,9 @@ fn mirror(
                 || was.horn != v.horn
                 || was.blinker != v.blinker
                 || was.off_road != off_road.copied()
-                || was.marks.as_deref() != marked.map(|m| &m.0)
-            {
+                || was.marks.as_deref() != marked.map(|m| &m.0);
+            write_place(mine, &mut at, body, now, every, changed);
+            if changed {
                 *was = shown();
             }
         } else {
@@ -406,14 +420,13 @@ fn mirror(
             diver,
             lead: lead.copied(),
         };
-        let every = interval(others, at, seen);
+        let every = interval(others, at, seen, player);
         if let Some(mine) = mirrored.all.get_mut(&entity)
             && let Ok((mut at, Some(mut was), _, mut by)) = mirrors.get_mut(mine.mirror)
         {
             (mine.frame, mine.seen) = (frame, seen);
             by.set_if_neq(SeenBy(seen));
-            write_place(mine, &mut at, body, now, every);
-            if was.role != p.role
+            let changed = was.role != p.role
                 || was.seed != p.seed
                 || acts_differ(was.act, act)
                 || was.pastime != pastime.copied()
@@ -423,8 +436,9 @@ fn mirror(
                 || was.player != number
                 || was.wears.as_deref() != wears.as_ref()
                 || was.diver != diver
-                || was.lead != lead.copied()
-            {
+                || was.lead != lead.copied();
+            write_place(mine, &mut at, body, now, every, changed);
+            if changed {
                 *was = shown();
             }
         } else {

@@ -1,0 +1,13 @@
+# The friend of scripts/play/distance-pair-host.txt.
+title off
+guard
+tap backspace 3
+weather clear
+hour 12
+quality 1
+friend seen 240
+place 126 87 -90
+wait 5
+told h-done 400
+shot distance-guest
+wait 2

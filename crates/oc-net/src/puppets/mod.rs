@@ -239,7 +239,7 @@ fn retire(
             // what is near it, as far as it would have been told of it, if nobody else who stays is nearer. The friend goes.
             let left = playing && !friends.0.iter().any(|f| f.number == follow.keeper);
             let friend = person.is_some_and(|p| p.role == Role::Player);
-            let reach = if vehicle.is_some() { 350.0 } else { 160.0 };
+            let reach = if vehicle.is_some() { 350.0 } else { 230.0 };
             let here = mine.single().ok().zip(bodies.get(entity).ok()).map(|(me, b)| (me.at.distance(b.at), b.at));
             let nearest = |(d, at): (f32, Vec3)| {
                 let others = friends.0.iter().filter(|f| Some(f.number) != self::me(*side));

@@ -11,7 +11,7 @@ use glam::{Vec2, Vec3};
 use oc_beasts::four::joint::NECK_TOP;
 
 pub const MOST: usize = 2;
-const GONE: f32 = 105.0;
+const GONE: f32 = 215.0;
 /// The length of the lead.
 pub const LEAD: f32 = 2.2;
 const PACE: f32 = 1.15;

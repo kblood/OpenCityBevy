@@ -596,7 +596,7 @@ impl PlayGroup {
 }
 
 /// So far off a camera may still make somebody or something out with nothing in between.
-pub const SEEN_BY_A_MATE: f32 = 140.0;
+pub const SEEN_BY_A_MATE: f32 = 200.0;
 
 /// Where the cameras of those `mates` are whose picture `at` might be in, going by where they look and how far it is: whether
 /// something solid stands between is for the caller to find out. The word about a camera is half a second old, so the picture
