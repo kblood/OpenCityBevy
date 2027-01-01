@@ -1,0 +1,49 @@
+# The car stopped from the phone, seen from six metres on the pavement, at dusk: the driver walks to the open bonnet and looks at the engine.
+# The player stands 6-7 m from the car (beside left driven 5 0) and looks at it. Two pictures a quarter of a blink apart (the hazard lights on and off), with the car and the driver in frame.
+#   node scripts/smoke.mjs --play scripts/play/hack-bonnet-dusk.txt --out <dir> --limit 900 (OPENCITY_EARLY=1 OPENCITY_MUTE=1; no --exe)
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 18
+cash 9000
+dirty 200
+place 159.8 262 0
+wait 2
+near driven 4 driven
+wait 1
+beside left driven 5 0
+wait 1
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: cars
+wait 1
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose on the road
+until menu 3
+choose stop
+solve
+wait 8
+shot 01-bonnet-dusk-a
+wait 0.25
+shot 02-bonnet-dusk-b
+wait 0.25
+shot 03-bonnet-dusk-c
