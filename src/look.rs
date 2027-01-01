@@ -1272,19 +1272,27 @@ pub struct Paint {
     pub colour: [u8; 3],
     pub code: u8,
     pub layer: u8,
+    /// Stuck on a wall: the shader pulls it a little towards the eye, see `STUCK_PULL` in assets/sky/retro.wesl. Such a layer
+    /// is stored as -(layer + 1) in the normals, so it must be below 127.
+    pub stuck: bool,
 }
 
 impl Paint {
     pub fn new(hex: u32, layer: Layer) -> Paint {
-        Paint { colour: rgb(hex), code: PLAIN, layer: layer as u8 }
+        Paint { colour: rgb(hex), code: PLAIN, layer: layer as u8, stuck: false }
     }
     /// Painting `k` of [`PICTURES`], in white: its texels have the colours.
     pub fn picture(k: usize) -> Paint {
         debug_assert!(k < PICTURES);
-        Paint { colour: [255; 3], code: PLAIN, layer: Layer::Mural as u8 + 1 + k as u8 }
+        Paint { colour: [255; 3], code: PLAIN, layer: Layer::Mural as u8 + 1 + k as u8, stuck: false }
     }
     pub fn code(self, code: u8) -> Paint {
         Paint { code, ..self }
+    }
+    /// The same paint, for a face stuck on a wall.
+    pub fn stuck(self) -> Paint {
+        debug_assert!(self.layer < 127, "a stuck layer is stored as -(layer + 1)");
+        Paint { stuck: true, ..self }
     }
 }
 
@@ -1301,7 +1309,9 @@ impl Builder {
     pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], [Vec2; 3], u8)> + '_ {
         self.indices.chunks_exact(3).map(|t| {
             let of = [0, 1, 2].map(|i| t[i] as usize);
-            (of.map(|i| Vec3::from(self.positions[i])), of.map(|i| Vec2::from(self.uvs[i])), self.normals[of[0]][3] as u8)
+            let w = self.normals[of[0]][3];
+            let layer = if w < 0 { (-w - 1) as u8 } else { w as u8 };
+            (of.map(|i| Vec3::from(self.positions[i])), of.map(|i| Vec2::from(self.uvs[i])), layer)
         })
     }
 
@@ -1313,7 +1323,8 @@ impl Builder {
         self.max = self.max.max(p);
         let q = (n * 127.0).round();
         self.positions.push(p.to_array());
-        self.normals.push([q.x as i8, q.y as i8, q.z as i8, paint.layer as i8]);
+        let w = if paint.stuck { -(paint.layer as i8) - 1 } else { paint.layer as i8 };
+        self.normals.push([q.x as i8, q.y as i8, q.z as i8, w]);
         self.uvs.push(uv.to_array());
         self.colours.push([paint.colour[0], paint.colour[1], paint.colour[2], paint.code]);
         self.positions.len() as u32 - 1
@@ -2055,5 +2066,22 @@ mod tests {
             };
             assert!(fits, "{}: {asked}", e.binding);
         }
+    }
+}
+
+#[cfg(test)]
+mod stuck_tests {
+    use super::*;
+
+    #[test]
+    fn a_face_stuck_on_a_wall_keeps_its_layer_and_says_so() {
+        let mut b = Builder::default();
+        let corners = [Vec3::ZERO, Vec3::X, Vec3::X + Vec3::Y, Vec3::Y];
+        b.quad(corners, [Vec2::ZERO; 4], Paint::new(0, Layer::Poster).stuck());
+        b.quad(corners, [Vec2::ZERO; 4], Paint::new(0, Layer::Plain));
+        let layers: Vec<u8> = b.faces().map(|f| f.2).collect();
+        // One entry per triangle: two for each quad.
+        assert_eq!(layers, [Layer::Poster as u8, Layer::Poster as u8, Layer::Plain as u8, Layer::Plain as u8]);
+        assert!(b.normals[0][3] < 0 && b.normals[4][3] == 0);
     }
 }

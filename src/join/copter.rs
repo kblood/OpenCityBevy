@@ -50,7 +50,7 @@ impl Part {
     pub fn mesh(&self, skin: usize) -> (Mesh, Aabb) {
         let mut b = Builder::default();
         let code = if self.name == "glass" { PANE } else { CAR };
-        let paint = Paint { colour: [255; 3], code, layer: Layer::Cars as u8 + skin as u8 };
+        let paint = Paint { colour: [255; 3], code, layer: Layer::Cars as u8 + skin as u8, stuck: false };
         let pivot = Vec3::from(self.pivot);
         let swept = (self.name == "rotor_blur").then(|| Swept::of(&self.vertices, pivot, Vec3::from(self.axis)));
         if let Some(s) = &swept {

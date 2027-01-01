@@ -194,7 +194,7 @@ fn blank(size: UVec2, format: TextureFormat) -> Image {
 
 pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize, model: &str) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
+    let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8, stuck: false };
     // Faces that meet at less than 40 degrees shine as one panel and not as folded paper: at each corner they share the mean of their
     // normals, in which large ones count more.
     let at = |c: &[f32; 8]| Vec3::new(c[0], c[1], c[2]);

@@ -236,7 +236,7 @@ impl<'a> Plan<'a> {
     fn stick(&mut self, w: &Wall, [s0, s1, y0, y1]: Spot, off: f32, uvs: [Vec2; 4], paint: Paint, far: bool) {
         let corners = [(s0, y0), (s1, y0), (s1, y1), (s0, y1)].map(|(s, y)| w.at(s, y, off));
         if let Some(m) = self.mesh(corners[0], far, 1) {
-            m.quad(corners, uvs, paint);
+            m.quad(corners, uvs, paint.stuck());
         }
     }
 

@@ -391,22 +391,9 @@ fn search_width(along: f32) -> f32 {
     return mix(0.2, 3.2, along);
 }
 
-// The snapped corner keeps its own face. Depth on a plane seen along a ray goes with dot(normal, ray), so the depth of a
-// snapped corner is scaled by the same ratio: the corner stays in its plane instead of tilting by its half pixel.
-// Not in the shared block: sky.wesl has the same wobble and would change with it, and its geometry is not checked for this.
-// Its vertex does carry a normal, so it could take this later, with the shared lines changed in both files.
-fn wobble_face(clip: vec4<f32>, height: f32, face: vec3<f32>) -> vec4<f32> {
-    let snapped = wobble(clip, height);
-    if (snapped.w <= 0.0 || clip.w <= 0.05) { return snapped; }
-    let p00 = view.clip_from_view[0][0];
-    let p11 = view.clip_from_view[1][1];
-    let n = normalize((view.view_from_world * vec4<f32>(face, 0.0)).xyz);
-    let ray_old = vec3<f32>(clip.x / clip.w / p00, clip.y / clip.w / p11, -1.0);
-    let ray_new = vec3<f32>(snapped.x / snapped.w / p00, snapped.y / snapped.w / p11, -1.0);
-    let old = dot(n, ray_old);
-    let ratio = select(clamp(dot(n, ray_new) / old, 0.25, 4.0), 1.0, abs(old) < 0.05);
-    return vec4<f32>(snapped.xy, snapped.z * ratio, snapped.w);
-}
+// Stuck on a wall (see `Plan::stick`): a picture, poster or fitting. Its depth goes 1% towards the eye, so that the snapped
+// corners of a flat face on a wall do not sink behind the wall at a slant. Reverse depth: a larger z over w is nearer.
+const STUCK_PULL: f32 = 1.01;
 
 @vertex
 fn vertex(v: Vertex) -> Varying {
@@ -414,7 +401,9 @@ fn vertex(v: Vertex) -> Varying {
     let world_from_local = get_world_from_local(v.instance);
     var world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
     let code = u32(v.colour.a * 255.0 + 0.5);
-    let layer = u32(v.normal.w * 127.0 + 0.5);
+    // A negative w is a layer stuck on a wall, stored as -(layer + 1): see `Builder::vertex`.
+    let stuck = v.normal.w < 0.0;
+    let layer = u32(abs(v.normal.w) * 127.0 + 0.5) - select(0u, 1u, stuck);
     let to_eye = view.world_position.xyz - world.xyz;
     out.uv = v.uv;
     if (code == TRUNK || code == CABLE) {
@@ -453,7 +442,8 @@ fn vertex(v: Vertex) -> Varying {
         world = vec4<f32>(world.x + wind.x * lean + shake, world.y, world.z + wind.y * lean - shake, 1.0);
     }
     let face = mesh_normal_local_to_world(v.normal.xyz, v.instance);
-    out.clip = wobble_face(position_world_to_clip(world.xyz), world.y, face);
+    out.clip = wobble(position_world_to_clip(world.xyz), world.y);
+    if (stuck) { out.clip.z *= STUCK_PULL; }
     // The wall behind a lining wobbles by itself; this keeps it behind. Floors do not wobble.
     if ((get_tag(v.instance) & TAG_ROOM) != 0u && world.y > 0.2) { out.clip.z *= 1.01; }
     out.world = world.xyz;

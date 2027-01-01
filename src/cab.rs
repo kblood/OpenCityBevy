@@ -305,7 +305,7 @@ fn inside(model: &Model, skin: usize, cloth: [u32; 2]) -> Option<Fit> {
         return Some(fit);
     }
     // The skin from inside. Behind the driver the shader leaves its glass open; in front of that it goes up to the windows.
-    let lining = Paint { colour: rgb(0x34363c), code: INSIDE, layer: Layer::Cars as u8 + skin as u8 };
+    let lining = Paint { colour: rgb(0x34363c), code: INSIDE, layer: Layer::Cars as u8 + skin as u8, stuck: false };
     for t in model.vertices.chunks_exact(3) {
         if t[0][6] > APART || model.id == SCOUT.0 && t[0][4] > 0.8 && t[0][5] > 0.4 {
             continue;
