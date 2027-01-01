@@ -239,7 +239,7 @@ fn whoever_sits_in_a_car_goes_with_it() {
 fn three_players_each_see_what_is_near_them() {
     let mut net = Net::new(&[x(0.0), x(100.0), x(-100.0)]);
     let walker = person(net.app(0), x(90.0));
-    let guests_own = person(net.app(1), x(0.0));
+    let guests_own = person(net.app(1), x(20.0));
     net.run(3);
     assert_eq!(seen(net.app(0), walker), Some(0b010), "not to the one 190 m off");
     assert_eq!(seen(net.app(1), guests_own), Some(0b101));
@@ -691,4 +691,26 @@ fn whoever_leaves_hands_over_the_people_and_the_traffic_too() {
     for e in theirs {
         assert_eq!(of::<Owner>(net.app(1), e).0, "core");
     }
+}
+
+#[test]
+fn what_drifts_out_of_its_keepers_care_goes_to_the_one_it_is_near() {
+    let mut net = Net::new(&[x(0.0), x(20.0)]);
+    let walker = person(net.app(0), x(80.0));
+    net.run(4);
+    let id = net.id(0, walker);
+    let theirs = net.puppet(1, id);
+    // The friend goes away past the walker: still near enough to the keeper, nothing changes.
+    let friend = net.0[1].me;
+    put(net.app(1), friend, x(140.0));
+    net.run(4);
+    assert_eq!(of::<Owner>(net.app(0), walker).0, "people");
+    // Far from the keeper and near the friend: it is the friend's now, and stays so when the keeper comes back a little.
+    put(net.app(0), walker, x(100.0));
+    net.run(4);
+    assert_eq!((of::<Owner>(net.app(0), walker).0, of::<Owner>(net.app(1), theirs).0), (NET, "core"));
+    let me = net.0[0].me;
+    put(net.app(0), me, x(30.0));
+    net.run(4);
+    assert_eq!(of::<Owner>(net.app(0), walker).0, NET);
 }

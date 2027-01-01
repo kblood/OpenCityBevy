@@ -15,7 +15,7 @@ Two to four players in one city: one opens their game, the others join it. Every
    master is the host if it is in the group, else the lowest number. Only the master makes new passers-by, traffic and parked cars
    for the group (`oc_contract::PlayGroup`), counts them over all that the group sees (whoever keeps them), and fills where there are
    fewest. Only the master takes one away for being one too many; nobody goes near a mate, or where a mate's camera may see it.
-   What exists keeps its keeper, so meeting and parting need no change of hands, and nothing blinks. What a player uses stays on
+   What exists keeps its keeper, so nothing blinks; only a passer-by or a car of the traffic that is getting far from its keeper (90 m, 130 m) and is 30 m nearer a player who sees it becomes that player's, so that walking apart takes nobody away. What a player uses stays on
    their own machine. Apart, each is master for themselves. All else that is made out of nothing (animals, farms, cyclists of
    `oc-cycling`, encounters) is still made by whoever is nearest (`oc_contract::Turf::mine`).
 4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
