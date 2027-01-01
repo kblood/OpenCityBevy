@@ -412,6 +412,38 @@ pub fn thunder(mut flash: MessageReader<sky::Lightning>, mut tell: MessageWriter
     }
 }
 
+/// What the vehicle the player sits in has, for the ring that Tab opens. Nothing on foot.
+pub fn fitted(
+    player: Query<&Seated, With<Player>>,
+    cars: Query<(&Vehicle, Option<&OffRoad>, Has<Unstarted>, Has<super::boost::Boost>, Option<&oc_water::plugin::Craft>)>,
+    yard: Option<Res<oc_water::plugin::Yard>>,
+    mut shown: ResMut<hud::Fitted>,
+) {
+    let now = match player.single().ok().and_then(|seat| Some((seat, cars.get(seat.car).ok()?))) {
+        None => hud::Fitted::default(),
+        Some((seat, (v, _, cold, boost, boat))) => {
+            let craft = match oc_sound::drive::Make::of(&v.model) {
+                oc_sound::drive::Make::Car => hud::Craft::Road,
+                oc_sound::drive::Make::Motorcycle | oc_sound::drive::Make::Bicycle => hud::Craft::Bike,
+                oc_sound::drive::Make::Boat => hud::Craft::Boat,
+                oc_sound::drive::Make::Aircraft => hud::Craft::Air,
+                oc_sound::drive::Make::Horse => hud::Craft::Nothing,
+            };
+            let sail = boat
+                .is_some_and(|b| yard.as_ref().and_then(|y| y.0.get(b.kind)).is_some_and(|k| k.model.drive == oc_water::boat::Drive::Sail));
+            hud::Fitted {
+                craft,
+                driving: seat.seat == 0,
+                radio: oc_sound::drive::has_radio(&v.model),
+                sail,
+                boost: boost && seat.seat == 0,
+                cold,
+            }
+        }
+    };
+    shown.set_if_neq(now);
+}
+
 pub fn radio(now: Res<sound::RadioNow>, mut shown: ResMut<hud::OnAir>) {
     if now.is_changed() {
         shown.set_if_neq(hud::OnAir { station: now.station.clone(), title: now.title.clone() });

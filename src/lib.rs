@@ -3,6 +3,7 @@ pub mod boom;
 pub mod bot;
 pub mod cab;
 pub mod car;
+pub mod christmas_tree;
 pub mod citymesh;
 pub mod copies;
 pub mod core;

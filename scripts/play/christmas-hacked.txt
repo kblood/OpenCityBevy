@@ -1,0 +1,57 @@
+# The Christmas strings on the shopping street with the block hacked: the strings hang on the street lamps' circuit, so the bulbs of the strings
+# go dark with their block. The pavement of hack-city-lamps (159.8, 262; the downtown street, the lamp at 158.59, 268.43 faced for the phone), at night, the phone used like hack-city-lamps.txt.
+# Expect: the strings lit before the hack; their bulbs dull after it (02, 03); lit again when the block comes back (04, about 220 s).
+# Run with the lights (OPENCITY_SEASON=Winter):
+#   OPENCITY_MUTE=1 OPENCITY_EARLY=1 OPENCITY_SEASON=Winter node scripts/smoke.mjs --play scripts/play/christmas-hacked.txt --out <dir>
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+quality 2
+day 26
+hour 23
+cash 3000
+dirty 200
+place 159.8 262 0
+face 158.59 1.5 268.43
+wait 3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: the city
+wait 1
+choose buy field handset
+wait 1
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.5
+# Before: the strings lit at night, the phone away.
+shot 01-before
+strings near lit
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose street lamps, this block
+until menu 3
+choose lights out
+solve
+wait 2
+# Three seconds after the hack: the strings' bulbs are dull where the block is out.
+wait 1
+shot 02-hacked-3s
+strings near lit
+# Sixty seconds after the hack.
+wait 57
+shot 03-hacked-60s
+# The hack lasts about three minutes (180 s): after that the block comes back on. The shot is taken 20 s after it.
+wait 130
+shot 04-back-on
+strings near lit

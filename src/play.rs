@@ -9,7 +9,8 @@
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
-//!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
+//!   mouse, in radians, as for the weapon wheel; `mouse right up [s]`: the same move spread evenly over so many seconds, a small
+//!   motion in every frame, as a hand makes it; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `pad on|off`: from here on the steps' keys, clicks and turns come from a gamepad, by the buttons that the player's settings have
 //!   for them; keys without a button do nothing then. `button south|lb|..[+..] [n]`: these buttons of the pad, together; `stick x y
 //!   [s]`: its left stick; `bound id X+A`: fails unless this action is on this button, by the names in the game's texts
@@ -17,6 +18,9 @@
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
 //!   somebody has said it; tells where the patrol cars are, and fails when none stays near
+//! - `hit x z [km/h] [s]`: the car drives straight at a point (a trunk) at that speed; fails if its middle passes the point or it never
+//!   gets within 6 m, passes when it has stopped there; tells where it is every second. `bump x z [metres] [s]`: on foot, the same at a
+//!   point: passes when the walker has stopped within `metres` of it (2.5 by default) and never came within half a metre, else fails
 //! - `steer x z [speed]`: straight at a point over open ground, `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
@@ -535,6 +539,10 @@ pub(crate) struct Play {
     /// Where the car it drives has been held up, for how many seconds, and how many of them before a red light.
     held_up: (Vec2, f32, f32),
     steer: f32,
+    /// For `hit` and `bump`: the least distance to the point so far, for how many seconds it has stood still, and where it was last.
+    hit_min: f32,
+    still: f32,
+    last: Vec2,
     /// What the front wheels had too little of.
     owed: f32,
     gas: f32,
@@ -1754,6 +1762,7 @@ struct Look<'w, 's> {
     shaders: Option<Res<'w, crate::warm::Shaders>>,
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
+    sounding: Option<Res<'w, oc_sound::wants::Sounding>>,
     view: Res<'w, View>,
     walkers: Option<Res<'w, oc_citylife::plugin::WalkerCount>>,
     christmas: Option<Res<'w, crate::systems::ChristmasCount>>,
@@ -2191,8 +2200,15 @@ fn act(
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
+            let aimed = word(1).split('+').any(|k| k == "aim");
             if word(1).split('+').any(|k| k == "fire") {
-                hands.buttons.push(MouseButton::Left);
+                // With {aim} held, fire is clicked every 0.4 s, one click a dart, as a player's clicks come.
+                if !aimed || t % 0.4 < 0.12 {
+                    hands.buttons.push(MouseButton::Left);
+                }
+            }
+            if aimed {
+                hands.buttons.push(MouseButton::Right);
             }
             done = (t >= number(2, 1.0)).then_some(true);
         }
@@ -2249,6 +2265,13 @@ fn act(
         "swing" => {
             hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));
             done = Some(true);
+        }
+        "mouse" => {
+            // A steady move of the mouse, as a person makes it: so many radians of look to the right and up, spread over so many
+            // seconds, one small motion in every frame (the same as `swing` in each of them).
+            let secs = number(3, 0.5).max(dt);
+            hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0)) * (dt / secs);
+            done = (t + dt >= secs).then_some(true);
         }
         "fast" => {
             hands.keys.extend(word(2).split('+').filter_map(key));
@@ -2397,6 +2420,92 @@ fn act(
             let there = play.walk(&w, &mut hands, to, word(0) == "run", 0.6);
             done = if there { Some(true) } else { (t > number(3, 240.0)).then_some(false) };
         }
+        // A car drives straight at a point (a trunk, a wall) at this speed in km/h. It fails when the car's middle gets past the point,
+        // and when it never comes within six metres of it; it passes when it has come that near and stood still there for two seconds.
+        "hit" => {
+            if t <= dt {
+                (play.hit_min, play.still) = (f32::MAX, 0.0);
+            }
+            done = w.car().map_or(Some(false), |own| {
+                let at = flat(own.at);
+                let (ahead, way) = (Vec2::new(own.yaw.sin(), own.yaw.cos()), to - at);
+                let (speed, pace) = (flat(own.velocity).length(), number(3, 30.0) / 3.6);
+                play.hit_min = play.hit_min.min(way.length());
+                play.still = if speed < 0.3 && t > 3.0 { play.still + dt } else { 0.0 };
+                if (t % 1.0) < dt && t > 0.5 {
+                    play.say(
+                        w.clock.seconds,
+                        format!(
+                            "hit car at {:.2}, {:.2}, {speed:.2} m/s, {:.2} m to the point, closest {:.2} m",
+                            own.at.x,
+                            own.at.z,
+                            way.length(),
+                            play.hit_min
+                        ),
+                    );
+                }
+                if way.dot(ahead) < 0.0 {
+                    play.say(w.clock.seconds, format!("hit PASSED the point: car at {:.2}, {:.2}, {speed:.2} m/s", own.at.x, own.at.z));
+                    return Some(false);
+                }
+                let side = way.normalize_or_zero().dot(Vec2::new(-ahead.y, ahead.x));
+                if side.abs() > 0.05 {
+                    hands.keys.push(if side > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
+                }
+                let forward = flat(own.velocity).dot(ahead);
+                if forward < pace {
+                    hands.keys.push(KeyCode::KeyW);
+                } else if forward > pace + 0.4 {
+                    hands.keys.push(KeyCode::Space);
+                }
+                if play.still > 2.0 && play.hit_min <= 6.0 {
+                    play.say(
+                        w.clock.seconds,
+                        format!("hit STOPPED at {:.2}, {:.2}, {:.2} m from the point", own.at.x, own.at.z, play.hit_min),
+                    );
+                    Some(true)
+                } else if t > number(4, 40.0) {
+                    play.say(
+                        w.clock.seconds,
+                        format!("hit NEVER REACHED it: car at {:.2}, {:.2}, closest {:.2} m", own.at.x, own.at.z, play.hit_min),
+                    );
+                    Some(false)
+                } else {
+                    None
+                }
+            });
+        }
+        // On foot: walks straight at a point (a trunk). It passes when it has stopped within `metres` of the point (2.5 by default)
+        // and never came within half a metre of it; it fails when it gets to within half a metre, or does not stop in time.
+        "bump" => {
+            if t <= dt {
+                (play.hit_min, play.still, play.last) = (f32::MAX, 0.0, w.at());
+            }
+            let (p, metres) = (w.at(), number(3, 2.5));
+            play.hit_min = play.hit_min.min(p.distance(to));
+            play.still = if p.distance(play.last) < 0.01 && t > 3.0 { play.still + dt } else { 0.0 };
+            play.last = p;
+            play.walk(&w, &mut hands, to, false, 0.0);
+            done = if play.hit_min < 0.5 {
+                play.say(w.clock.seconds, format!("bump went THROUGH: walker at {:.2}, {:.2}", p.x, p.y));
+                Some(false)
+            } else if play.still > 2.0 {
+                let ok = play.hit_min <= metres;
+                play.say(
+                    w.clock.seconds,
+                    format!(
+                        "bump stopped at {:.2}, {:.2}, {:.2} m from the point, {}",
+                        p.x,
+                        p.y,
+                        play.hit_min,
+                        if ok { "held" } else { "too far" }
+                    ),
+                );
+                Some(ok)
+            } else {
+                (t > number(4, 20.0)).then_some(false)
+            };
+        }
         "drive" => {
             if (t % 5.0) < dt && t > 1.0 {
                 let speed = w.car().map_or(0.0, |c| c.velocity.length());
@@ -2414,6 +2523,18 @@ fn act(
         "steer" => {
             // Straight at a point over open ground, past the lanes: among cones a metre is much.
             done = w.car().map_or(Some(false), |own| {
+                if (t % 2.0) < dt && t > 0.5 {
+                    let speed = flat(own.velocity).length();
+                    play.say(
+                        w.clock.seconds,
+                        format!(
+                            "steer car at {:.2}, {:.2}, {speed:.2} m/s, {:.1} m to the point",
+                            own.at.x,
+                            own.at.z,
+                            flat(own.at).distance(to)
+                        ),
+                    );
+                }
                 let (ahead, way) = (Vec2::new(own.yaw.sin(), own.yaw.cos()), to - flat(own.at));
                 let side = way.normalize_or_zero().dot(Vec2::new(-ahead.y, ahead.x));
                 if side.abs() > 0.05 {
@@ -3269,6 +3390,18 @@ fn act(
             done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
             if done == Some(false) {
                 play.status(&w, look.wallet.cash, look.wallet.dirty);
+            }
+        }
+        "sound" => {
+            // `sound radio`: done once a sound with that name is being made, as the mix has it, muted or not. After the seconds it fails.
+            let name = word(1).to_lowercase();
+            let names: Vec<&str> = look.sounding.as_ref().map(|s| s.0.clone()).unwrap_or_default();
+            let heard = names.iter().any(|n| n.to_lowercase().contains(&name));
+            done = if heard { Some(true) } else { (t > number(2, 5.0)).then_some(false) };
+            if done == Some(false) {
+                play.say(w.clock.seconds, format!("no sound of {name}; sounding: {names:?}"));
+            } else if heard {
+                play.say(w.clock.seconds, format!("sound of {name}: {names:?}"));
             }
         }
         "reads" => {
@@ -4189,6 +4322,50 @@ fn act(
                 }
             }
         }
+        "ring" => {
+            // `ring <yaw> <pitch> <secs> [picture] [click]`: holds Tab for the seconds. The view is not turned, so the pointer of the
+            // vehicle's ring goes the way given, from where one looks (degrees; pitch down is positive). The picture is taken while
+            // the ring is open, and `click` presses the mouse button once near the end, which acts on the field pointed at. `with=<key>`
+            // presses that key once early in the hold, while Tab is still down: a phone, map or pause key then closes the ring.
+            let yaw = w.game.eye.yaw + number(1, 0.0).to_radians();
+            let pitch = number(2, 0.0).to_radians();
+            let secs = number(3, 1.5);
+            let dir = Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
+            play.look(&w, &mut hands, w.view.eye + dir * 10.0);
+            hands.keys.push(KeyCode::Tab);
+            let ends = t >= secs - 0.6 && t < secs - 0.48;
+            if word(5) == "click" && ends {
+                hands.buttons.push(MouseButton::Left);
+            }
+            let with = word(5).strip_prefix("with=").and_then(key);
+            let early = t >= 0.3 * secs && t < 0.3 * secs + 0.12;
+            if let Some(k) = with.filter(|_| early) {
+                hands.keys.push(k);
+            }
+            // `with=die` takes the player's life as the ring is open, as the `die` step does.
+            if word(5) == "with=die" && early {
+                let at = w.me.at + Vec3::Y * 1.2;
+                send.hurt.write(Hurt { who: w.me.id, by: None, amount: 900.0, how: Harm::Fall, at, push: Vec3::ZERO });
+            }
+            // The picture is taken once, as the seconds are about three quarters gone.
+            let at = 0.75 * secs;
+            if !word(4).is_empty()
+                && t >= at
+                && t - dt < at
+                && let Some(image) = output.as_ref().and_then(|o| o.image.clone())
+            {
+                play.pending.fetch_add(1, Ordering::SeqCst);
+                let (path, pending) = (play.dir.join(format!("{}.png", word(4))), play.pending.clone());
+                commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                    smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                        if let Err(e) = written {
+                            println!("play: {e}");
+                        }
+                    });
+                });
+            }
+            done = (t >= secs).then_some(true);
+        }
         "measure" => {
             // The mean brightness of a rectangle of the picture as drawn: `measure name x0 y0 x1 y1`, in the picture's pixels.
             let rect = [number(2, 0.0) as u32, number(3, 0.0) as u32, number(4, 0.0) as u32, number(5, 0.0) as u32];
@@ -4638,6 +4815,9 @@ impl Plugin for PlayPlugin {
                 ride: None,
                 off: false,
                 steer: 0.0,
+                hit_min: f32::MAX,
+                still: 0.0,
+                last: Vec2::ZERO,
                 behind: 0.0,
                 crash: None,
                 guard: false,

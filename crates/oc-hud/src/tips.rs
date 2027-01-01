@@ -28,23 +28,6 @@ pub const TIPS: [Tip<'static>; 14] = [
     Tip { id: "saving", title: "Saving", text: "The game saves itself. {pause}: save it yourself." },
     Tip { id: "phone", title: "Phone", text: "{phone} takes out the phone: messages, jobs and a cab." },
 ];
-/// The keys of a car, for whoever sits down behind the wheel: a line each, the ones used most first, as a small picture cuts the rest.
-pub const CAR_KEYS: Tip<'static> = Tip {
-    id: "car-keys",
-    title: "In the car",
-    text: "{signal-left}, {signal-right}: indicate\n{hazards}: hazard lights\n{lights}: headlights\n{radio}, {last-radio}: radio\n\
-           {horn}: horn\n{handbrake}: handbrake\n{boost}: boost, once fitted\n{camera}: camera\n{car-look-behind}: look behind\n\
-           {enter}: get out\n\
-           {car-keys}: this list again",
-};
-/// The same at the wheel of a boat. What is about sails it says too, as nothing else tells it.
-pub const BOAT_KEYS: Tip<'static> = Tip {
-    id: "car-keys",
-    title: "At the wheel",
-    text: "{forward}, {back}: more or less speed\nUnder sail {forward} hoists and hauls in, {back} eases and lowers\n{handbrake}: brake, then the anchor\n{lights}: lights\n\
-           {horn}: horn\n{radio}, {last-radio}: radio\n{camera}: camera\n{car-look-behind}: look behind\n{enter}: leave the wheel\n\
-           {car-keys}: this list again",
-};
 /// So many times it comes by itself, and for so long.
 const CARDS: u8 = 3;
 const CARD: f32 = 10.0;

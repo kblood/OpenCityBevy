@@ -579,11 +579,20 @@ fn player_wishes(
     mut kicks: MessageReader<TurnView>,
     (mut notice, mut alarm): (MessageWriter<Notice>, MessageWriter<Alarm>),
     mut honked: Local<f64>,
+    play: Option<Res<oc_leisure::wants::Playing>>,
 ) {
     let Ok((mut walk, act, seated, dead)) = player.single_mut() else { return };
     let caught = police.is_some_and(|p| p.by.is_some());
     let free = pressed.focus == Focus::Game;
-    let look = if free || pressed.focus == Focus::Play { pressed.look } else { Vec2::ZERO };
+    // A game that points with the mouse keeps the camera where it is: the mouse moves the pointer instead.
+    let still = play.is_some_and(|p| p.on && p.still);
+    let look = if still {
+        Vec2::ZERO
+    } else if free || pressed.focus == Focus::Play {
+        pressed.look
+    } else {
+        Vec2::ZERO
+    };
     // The view turns first, so the walker follows it in the same frame.
     let flies = game.flight.is_some();
     game.eye.turn(look, seated.is_some(), flies, clock.dt);

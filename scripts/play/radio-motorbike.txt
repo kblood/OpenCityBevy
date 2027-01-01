@@ -1,0 +1,22 @@
+# The radio on a motorbike: there is none, and the card says so by listing what the bike has.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-motorbike.txt --draw --size 1920x1080 --limit 90 --out test-results/radio-motorbike
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 basalt_roadster parked
+wait 0.3
+board basalt_roadster 20
+stars 0
+tap period
+wait 1.5
+shot 01-bike-period
+tap comma
+wait 1.5
+shot 02-bike-comma
+state

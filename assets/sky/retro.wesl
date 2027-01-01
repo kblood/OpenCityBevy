@@ -298,6 +298,7 @@ const EYE: u32 = 69u;
 const SEARCH: u32 = 70u;
 const METAL: u32 = 71u;
 const CLOTH: u32 = 72u;
+const STRING_BULB: u32 = 73u;
 
 // What the outside of a vehicle is made of. `shine` holds it in front of the point, and behind the point how much of the made-up skyline
 // is in it in Low; 0 is any other pane. The first four stand in the alpha of its skin as 208 and eight times the number, see `made_of` in
@@ -391,13 +392,19 @@ fn search_width(along: f32) -> f32 {
     return mix(0.2, 3.2, along);
 }
 
+// Stuck on a wall (see `Plan::stick`): a picture, poster or fitting. Its depth goes 1% towards the eye, so that the snapped
+// corners of a flat face on a wall do not sink behind the wall at a slant. Reverse depth: a larger z over w is nearer.
+const STUCK_PULL: f32 = 1.01;
+
 @vertex
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
     let world_from_local = get_world_from_local(v.instance);
     var world = mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
     let code = u32(v.colour.a * 255.0 + 0.5);
-    let layer = u32(v.normal.w * 127.0 + 0.5);
+    // A negative w is a layer stuck on a wall, stored as -(layer + 1): see `Builder::vertex`.
+    let stuck = v.normal.w < 0.0;
+    let layer = u32(abs(v.normal.w) * 127.0 + 0.5) - select(0u, 1u, stuck);
     let to_eye = view.world_position.xyz - world.xyz;
     out.uv = v.uv;
     if (code == TRUNK || code == CABLE) {
@@ -435,11 +442,13 @@ fn vertex(v: Vertex) -> Varying {
         let shake = sin(seconds * 5.3 + world.x * 1.9 + world.z * 2.3 + world.y * 1.4) * min(high, 3.0) * 0.004 * min(length(wind), 14.0);
         world = vec4<f32>(world.x + wind.x * lean + shake, world.y, world.z + wind.y * lean - shake, 1.0);
     }
+    let face = mesh_normal_local_to_world(v.normal.xyz, v.instance);
     out.clip = wobble(position_world_to_clip(world.xyz), world.y);
+    if (stuck) { out.clip.z *= STUCK_PULL; }
     // The wall behind a lining wobbles by itself; this keeps it behind. Floors do not wobble.
     if ((get_tag(v.instance) & TAG_ROOM) != 0u && world.y > 0.2) { out.clip.z *= 1.01; }
     out.world = world.xyz;
-    out.normal = mesh_normal_local_to_world(v.normal.xyz, v.instance);
+    out.normal = face;
     out.colour = v.colour.rgb;
     out.code = code;
     out.layer = layer;
@@ -1260,6 +1269,11 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
         glow = on;
     } else if (in.code == GLOW) {
         glow = 1.0;
+    } else if (in.code == STRING_BULB) {
+        // Lit while the block's lamps burn. Where a hacker has put them out the bulb is dull, the colour the dull bulbs have by day.
+        let live = blocks_dark(in.world.xz);
+        glow = live;
+        base *= mix(0.55, 1.0, live);
     } else if (in.code == DARK_GLASS) {
         shine = 0.45;
     } else if (in.code == LAMP) {

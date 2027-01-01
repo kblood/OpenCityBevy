@@ -1,0 +1,37 @@
+# The wait rule: the tree and the strings must not appear or vanish while the player looks at them. The player stands 30 m from the tree
+# on the plaza and looks at it. The season changes while it is in view (not hung to hung: day 24 to 25; hung to not hung: day 26 to 28),
+# and the tree may change only once the player has turned away.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/christmas-wait.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 12
+day 24
+place 72.97 60.79 0
+face 72.97 5 90.79
+wait 3
+shot 01-before-not-hung
+day 25
+wait 3
+shot 02-during-looking-season-starts
+turn 180 0
+wait 3
+turn 180 0
+wait 1
+face 72.97 5 90.79
+wait 2
+shot 03-after-turn-back-hung
+strings near
+day 28
+wait 3
+shot 04-during-looking-season-ends
+turn 180 0
+wait 3
+turn 180 0
+wait 1
+face 72.97 5 90.79
+wait 2
+shot 05-after-turn-back-gone
