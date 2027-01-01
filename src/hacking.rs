@@ -210,6 +210,7 @@ impl Plugin for HackingGlue {
     fn build(&self, app: &mut App) {
         app.init_resource::<Blackout>()
             .init_resource::<Near>()
+            .init_resource::<LastStop>()
             .add_message::<HackDone>()
             .add_message::<Hacked>()
             .add_message::<Honk>()
@@ -279,6 +280,10 @@ pub struct Near {
     cars: Vec<(u32, Entity)>,
 }
 
+/// The car the last car stop landed on, so that the play scripts can watch that one and no other.
+#[derive(Resource, Default)]
+pub struct LastStop(pub Option<Entity>);
+
 /// The Hacking app reports a hack that went in; this turns it into a [`HackDone`] with the installation it was made on.
 fn landed(mut hacked: MessageReader<Hacked>, installed: Res<Installed>, mut done: MessageWriter<HackDone>) {
     for h in hacked.read() {
@@ -320,6 +325,13 @@ fn nearby(
     let here = Vec2::new(body.at.x, body.at.z);
     let mut street = Vec::new();
     let mut found = Vec::new();
+    // One car on the road is the one a stop is for: the nearest that is moving with its driver at the wheel.
+    let on_the_road = |(_, body, vehicle, motion, _, _): &(Entity, &Body, &Vehicle, &Motion, Option<&Guarded>, bool)| {
+        vehicle.keeper != Keeper::Player && **motion == Motion::Guided && vehicle.seats[0].is_some()
+    };
+    let distance = |body: &Body| here.distance(Vec2::new(body.at.x, body.at.z));
+    let stopping =
+        cars.iter().filter(|c| on_the_road(c) && distance(c.1) <= NEAR).min_by(|a, b| distance(a.1).total_cmp(&distance(b.1))).map(|c| c.0);
 
     for (entity, body, vehicle, motion, guard, unstarted) in &cars {
         let at = Vec2::new(body.at.x, body.at.z);
@@ -340,14 +352,14 @@ fn nearby(
             }
             offers.push((LURE, Kind::CarLure, level(1), "parked"));
             offers.push((BOOTED, Kind::CarBoot, level(1), "parked"));
-        } else if *motion == Motion::Guided && vehicle.seats[0].is_some() {
+        } else if Some(entity) == stopping {
             offers.push((STOP, Kind::CarStop, level(3), "on the road"));
         }
         for (sub, kind, lvl, state) in offers {
             let id = CARS.wrapping_add(entity.index().index().wrapping_mul(8)).wrapping_add(sub);
             street.push(Installation {
                 target: Target::new(id, kind, lvl, None, [at.x, at.y]),
-                label: format!("{name}, {state}"),
+                label: if sub == STOP { format!("{name}, {state}, {:.0} m", here.distance(at)) } else { format!("{name}, {state}") },
                 camera: None::<HackCamera>,
             });
             found.push((id, entity));
@@ -422,6 +434,9 @@ fn effects(
     mut panels: MessageWriter<OpenPanel>,
     mut honks: MessageWriter<Honk>,
     mut stops: MessageWriter<CarStopped>,
+    cars: Query<(&Body, &Vehicle)>,
+    player: Query<&Body, With<Player>>,
+    mut last: ResMut<LastStop>,
 ) {
     for d in done.read() {
         let at = Vec2::new(d.at.x, d.at.z);
@@ -457,8 +472,16 @@ fn effects(
             }
             (Kind::CarStop, Act::Stop) => {
                 let Some(car) = car else { continue };
-                waits.write(WaitThere { car, seconds: STOPPED });
+                waits.write(WaitThere { car, seconds: STOPPED, hazards: true });
                 stops.write(CarStopped { car });
+                let (place, speed, driver) =
+                    cars.get(car).map_or((Vec3::ZERO, 0.0, None), |(b, v)| (b.at, b.velocity.length(), v.seats[0]));
+                let away = player.single().map_or(f32::NAN, |p| p.at.distance(place));
+                last.0 = Some(car);
+                info!(
+                    "car stop lands: target {} entity {car:?} at ({:.1}, {:.1}), {away:.1} m from the player, driver {driver:?}, speed {speed:.1} m/s",
+                    d.target, place.x, place.z
+                );
             }
             (Kind::Signal, Act::GreenFor(axis)) => {
                 let along = match axis {
@@ -605,16 +628,13 @@ fn honk(
     honking.0 = (!done).then_some(w);
 }
 
-/// The hazard lights of a stopped car, as `Vehicle::blinker` counts them (both indicators).
-const HAZARDS: i8 = 2;
-
-/// A car stopped on the road: its hazard lights go on, its driver gets out, walks to the bonnet, looks at the engine, and gets back in.
-/// The car stands meanwhile, and its lights go out when the driver is back.
+/// A car stopped on the road: its driver gets out, walks to the bonnet, looks at the engine, and gets back in.
+/// The car stands meanwhile. Its hazard lights are traffic's to show, for as long as the stop lasts (`WaitThere::hazards`).
 fn driver_out(
     mut stops: MessageReader<CarStopped>,
     mut stopping: ResMut<Stopping>,
     clock: Res<Clock>,
-    mut vehicles: Query<&mut Vehicle>,
+    vehicles: Query<&Vehicle>,
     bodies: Query<&Body>,
     mut releases: MessageWriter<Release>,
     mut get_out: MessageWriter<GetOut>,
@@ -633,9 +653,6 @@ fn driver_out(
         let Some(who) = vehicles.get(s.car).ok().and_then(|v| v.seats[0]) else { continue };
         get_out.write(GetOut { who, dive: false });
         releases.write(Release { entity: who, to: WALKER });
-        if let Ok(mut vehicle) = vehicles.get_mut(s.car) {
-            vehicle.blinker = HAZARDS;
-        }
         stopping.0 = Some(Driver { car: s.car, who, stage: Leave::Out, until: now + GETS_OUT });
     }
     let Some(mut d) = stopping.0 else { return };
@@ -683,9 +700,6 @@ fn driver_out(
             *walk = Walk::default();
             if now >= d.until || seated.contains(d.who) {
                 releases.write(Release { entity: d.who, to: CROWD });
-                if let Ok(mut vehicle) = vehicles.get_mut(d.car) {
-                    vehicle.blinker = 0;
-                }
                 done = true;
             }
         }
@@ -944,9 +958,9 @@ mod tests {
         assert!(guard_of(&app, e).key, "it runs with its key in it");
     }
 
-    /// The driver of a stopped car: the car's hazards are on while the driver is out, and off once the driver is back.
+    /// The driver of a stopped car gets out, and is back in once they have looked at the engine. Traffic shows the hazards, not this.
     #[test]
-    fn a_stopped_car_has_its_hazards_on_until_its_driver_is_back() {
+    fn a_stopped_car_has_its_driver_out_and_back_again() {
         let mut app = App::new();
         app.add_message::<CarStopped>()
             .add_message::<Release>()
@@ -961,12 +975,11 @@ mod tests {
         app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
         app.world_mut().write_message(CarStopped { car });
         app.update();
-        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, HAZARDS, "the stopped car's hazards are on");
-        // The driver is back: the stop is over and the lights go out.
+        assert!(app.world().resource::<Stopping>().0.is_some(), "the driver is out of the car and on their way to the bonnet");
+        // The driver is back: the stop is over.
         app.world_mut().resource_mut::<Stopping>().0.as_mut().expect("the driver is out").stage = Leave::Back;
         app.update();
         assert!(app.world().resource::<Stopping>().0.is_none(), "the driver is done");
-        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, 0, "the hazards go out with the driver");
     }
 
     #[test]
@@ -984,6 +997,7 @@ mod tests {
         let waits = app.world().resource::<Seen>().waits.clone();
         assert_eq!(waits.len(), 1);
         assert_eq!((waits[0].car, waits[0].seconds), (road, STOPPED));
+        assert!(waits[0].hazards, "a stopped car shows its hazards");
         car(&mut app, CARS + 24, Guard::default());
         hack(&mut app, CARS + 24, Kind::CarLure, Act::Lure);
         let sounds = app.world().resource::<Seen>().sounds.clone();
@@ -1103,7 +1117,8 @@ mod tests {
         app.world_mut().resource_mut::<oc_hacking::plugin::Hacks>().session = Some(session);
         press_out(&mut app);
         assert_eq!(app.world().resource::<Seen>().stops, 1, "the car is stopped in the frame the hack goes in");
-        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, HAZARDS, "and its hazards are on in that frame");
+        let waits = app.world().resource::<Seen>().waits.clone();
+        assert!(waits.iter().any(|w| w.car == car && w.hazards), "and traffic is asked for its hazards in that frame: {waits:?}");
     }
 
     #[test]

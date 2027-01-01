@@ -1763,6 +1763,7 @@ struct Look<'w, 's> {
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
     hacks: Option<Res<'w, oc_hacking::plugin::Hacks>>,
+    last_stop: Option<Res<'w, crate::hacking::LastStop>>,
     prompt: Res<'w, Prompt>,
     blips: Res<'w, Blips>,
     lights: Res<'w, Signals>,
@@ -4231,12 +4232,17 @@ fn act(
         "hazards" => {
             // `hazards on|off`: the hazard lights of the car nearest the player (within 8 m), and whether its driver is out of it. `on`
             // wants the lights on and the seat empty; `off` the lights out and the driver back in. Waits up to 60 s, and says what it saw.
+            // The car a car stop landed on is the one watched; before any stop, the nearest car within 8 m.
             let want_on = word(1) == "on";
-            let near = w
-                .cars
-                .iter()
-                .filter(|c| c.at.distance(w.me.at) < 8.0)
-                .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            let landed = look.last_stop.as_ref().and_then(|l| l.0);
+            let near = match landed {
+                Some(car) => w.cars.iter().find(|c| c.id == car),
+                None => w
+                    .cars
+                    .iter()
+                    .filter(|c| c.at.distance(w.me.at) < 8.0)
+                    .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))),
+            };
             match near {
                 None => done = (t > 60.0).then_some(false),
                 // Off means nothing before a car has been seen with its hazards on.
@@ -4254,8 +4260,11 @@ fn act(
                         play.hazards_last = Some((lights, driver_in));
                         let driver = if driver_in { "in the car" } else { "out" };
                         record(&format!(
-                            "play: hazards watch at {t:.1} s: car {:?} blinker {lights}, driver {driver}, at {:.1}, {:.1}",
-                            c.id, c.at.x, c.at.z
+                            "play: hazards watch at {t:.1} s: car {:?} blinker {lights}, driver {driver}, at {:.1}, {:.1}, {:.1} m from the player",
+                            c.id,
+                            c.at.x,
+                            c.at.z,
+                            c.at.distance(w.me.at)
                         ));
                     }
                     if ok || t > 60.0 {
@@ -4450,6 +4459,10 @@ fn finish(play: &mut Play, send: &mut Send) {
     );
     let good = play.failed.is_empty() && errors.is_empty() && faults.is_empty();
     record(&format!("play: {} steps failed {:?}, {} errors, {} faults", play.failed.len(), play.failed, errors.len(), faults.len()));
+    // A failed step is no logged error, so the game's fault file would say it did not know why: it is logged here, after the counts.
+    if !play.failed.is_empty() {
+        bevy::log::error!("play: steps failed {:?}", play.failed);
+    }
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
 }
 

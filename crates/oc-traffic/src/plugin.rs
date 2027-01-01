@@ -193,6 +193,8 @@ struct Auto {
     lot: usize,
     trip: Option<Trip>,
     pause: f64,
+    /// Until when the car shows its hazard lights, for a wait that asked for them.
+    hazards_until: f64,
 }
 
 #[derive(Resource)]
@@ -694,10 +696,13 @@ fn think(
         }
         let mut blinker = 0;
         let mut controls = crate::pilot::Controls { handbrake: true, ..Default::default() };
+        // A car that waits for its driver with its hazards on does not take the driver back in meanwhile.
+        let stopped = now < a.hazards_until;
 
         // The driver takes the seat as soon as both are there.
         if let Some(d) = a.driver
             && !seated
+            && !stopped
             && a.thief.is_none()
             && matches!(a.state, State::Lane(_) | State::GetsIn { .. } | State::Lot)
             && vehicle.seats[0].is_none()
@@ -717,7 +722,7 @@ fn think(
         } else if long {
             leave = Some("stood there for too long");
         }
-        let waits = matches!(a.state, State::Lane(_) | State::Lot) && a.driver.is_some() && !seated && a.thief.is_none();
+        let waits = matches!(a.state, State::Lane(_) | State::Lot) && a.driver.is_some() && !seated && a.thief.is_none() && !stopped;
         a.alone = if waits { a.alone + dt } else { 0.0 };
         match &mut a.state {
             State::Lane(id) => {
@@ -1116,6 +1121,9 @@ fn think(
             // The alarm of the car has its lamps and horn for the first moments.
             continue;
         }
+        if stopped {
+            blinker = HAZARDS;
+        }
         let horn = now < a.horn_until;
         let lights = dark && !matches!(a.state, State::Left { .. } | State::Stands { .. });
         if vehicle.blinker != blinker || vehicle.horn != horn || vehicle.lights != lights {
@@ -1449,6 +1457,7 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
         lot: 0,
         trip: None,
         pause: 0.0,
+        hazards_until: f64::NEG_INFINITY,
     }
 }
 
@@ -1667,11 +1676,17 @@ fn holds(mut traffic: ResMut<Traffic>, mut asked: MessageReader<SignalHold>) {
     }
 }
 
+/// The hazard lights of a car that waits with them on, as `Vehicle::blinker` counts them (both indicators).
+const HAZARDS: i8 = 2;
+
 /// A driver who was asked to wait does so.
 fn waits(mut traffic: ResMut<Traffic>, clock: Res<Clock>, mut asked: MessageReader<WaitThere>) {
     let t = &mut *traffic;
     for w in asked.read() {
         let Some(a) = t.autos.iter_mut().find(|a| a.car == w.car && a.fright.is_none()) else { continue };
+        if w.hazards {
+            a.hazards_until = clock.seconds + f64::from(w.seconds);
+        }
         match a.state {
             State::Lane(id) => t.street.halt(id, w.seconds),
             State::Lot => a.pause = clock.seconds + f64::from(w.seconds),
@@ -1831,6 +1846,25 @@ mod tests {
         all.map(|c| (c.0, *c.1, *c.2, c.3.clone())).collect()
     }
 
+    /// A car asked to wait with its hazards on shows them for the whole wait, and puts them out when it is over.
+    #[test]
+    fn a_car_that_waits_with_hazards_shows_them_until_the_wait_is_over() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let fast = |c: &(Entity, Body, Motion, Vehicle)| c.1.velocity.length() > 5.0;
+        let far = |c: &(Entity, Body, Motion, Vehicle)| flat(c.1.at).distance(Vec2::splat(30.0));
+        let near = ours(&mut app).into_iter().filter(fast).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let car = near.expect("one that drives").0;
+        app.world_mut().write_message(WaitThere { car, seconds: 8.0, hazards: true });
+        let blinker = |app: &App| app.world().get::<Vehicle>(car).unwrap().blinker;
+        for _ in 0..12 {
+            run(&mut app, 0.5);
+            assert_eq!(blinker(&app), 2, "the hazards are on while the car waits");
+        }
+        run(&mut app, 4.0);
+        assert_ne!(blinker(&app), 2, "the hazards go out once the wait is over");
+    }
+
     #[test]
     fn a_driver_waits_when_asked_and_then_drives_on() {
         let mut app = game();
@@ -1839,7 +1873,7 @@ mod tests {
         let far = |c: &(Entity, Body, Motion, Vehicle)| flat(c.1.at).distance(Vec2::splat(30.0));
         let near = ours(&mut app).into_iter().filter(fast).min_by(|a, b| far(a).total_cmp(&far(b)));
         let car = near.expect("one that drives").0;
-        app.world_mut().write_message(WaitThere { car, seconds: 8.0 });
+        app.world_mut().write_message(WaitThere { car, seconds: 8.0, hazards: false });
         run(&mut app, 6.0);
         let speed = |app: &App| app.world().get::<Body>(car).unwrap().velocity.length();
         assert!(speed(&app) < 0.3, "{}", speed(&app));
