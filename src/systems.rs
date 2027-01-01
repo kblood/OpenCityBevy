@@ -197,6 +197,16 @@ pub fn early() -> bool {
     cfg!(debug_assertions) || oc_platform::env::var("OPENCITY_EARLY").is_ok_and(|v| v == "1")
 }
 
+/// Put into the app before the game is, it is built as players get it, without what is not ready for them yet. For the test
+/// of that: tests are debug builds, where `early` is always on.
+#[derive(Resource)]
+pub struct AsReleased;
+
+/// `early` for the game being put together in `app`.
+pub fn early_in(app: &App) -> bool {
+    early() && !app.world().contains_resource::<AsReleased>()
+}
+
 /// For the pictures of each season: `OPENCITY_SEASON=Autumn` locks the season on the first frame (the play script sets the hour). Without
 /// it nothing is read, so a player never sees it.
 fn picture_start(mut done: Local<bool>, mut settings: ResMut<oc_hud::settings::Settings>) {
@@ -223,7 +233,7 @@ impl Plugin for SystemsPlugin {
         timetable::claim(app, "core");
         app.insert_resource(oc_hud::wants::GameVersion(env!("CARGO_PKG_VERSION").into()));
         // The seasons are a work in progress: off in a release build, on wherever `early()` is. Off, the sky is the old one.
-        let on = early();
+        let on = early_in(app);
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
@@ -278,7 +288,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
         // The hacking is switched on by `OPENCITY_EARLY=1` until it has been looked at; until then the robbery reads its default state.
-        hacking(app, early());
+        hacking(app, on);
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_theft::plugin::TheftPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
@@ -295,7 +305,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_cycling::plugin::CyclingPlugin);
         add!(oc_fuel::plugin::FuelPlugin);
         add!(oc_cash::plugin::CashPlugin);
-        if early() {
+        if on {
             add!(oc_laundry::plugin::LaundryPlugin);
         } else {
             // Others write and read these whether the laundry is there or not.

@@ -37,6 +37,41 @@ pub struct Watch {
     many: usize,
     /// How far from the nearest player each was that has gone.
     gone: Vec<f32>,
+    pub tail: Tail,
+}
+
+/// One car, followed frame by frame while it changes hands.
+#[derive(Default)]
+pub struct Tail {
+    pub car: Option<Entity>,
+    last: Option<Vec3>,
+    far: f32,
+    /// The longest step beyond what its speed accounts for.
+    jump: f32,
+    stood: f32,
+    longest: f32,
+}
+impl Tail {
+    pub fn take(&mut self, car: Entity) {
+        *self = Self { car: Some(car), ..Self::default() };
+    }
+    /// Every frame: where it is and how fast, or nothing when it has gone.
+    pub fn frame(&mut self, now: Option<(Vec3, f32)>, dt: f32) {
+        let Some((at, speed)) = now else {
+            self.car = None;
+            return;
+        };
+        if let Some(last) = self.last.replace(at) {
+            let step = at.distance(last);
+            self.far += step;
+            self.jump = self.jump.max(step - speed * dt);
+            self.stood = if speed < 0.5 { self.stood + dt } else { 0.0 };
+            self.longest = self.longest.max(self.stood);
+        }
+    }
+    pub fn told(&self) -> String {
+        format!("gone {:.0} m, the worst jump {:.2} m, longest standing {:.1} s", self.far, self.jump, self.longest)
+    }
 }
 impl Watch {
     pub fn take(&mut self, all: impl Iterator<Item = (Entity, Vec3)>) -> usize {
