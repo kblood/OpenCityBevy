@@ -1,0 +1,23 @@
+# The lights key with the ring open: L, as the plate "L Lights" says, turns the lights on once, and the ring stays open.
+# The state is read before and after the press, so that the lights can be seen to change once.
+#   G:/opencity-build/lane-car-ring/release/OpenCityBevy.exe --play scripts/play/ring-lights-key.txt --draw --size 1280x720 --limit 120 --out test-results/ring-lights-key
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 merrow_sedan parked
+wait 0.3
+board merrow_sedan 20
+stars 0
+state
+ring 0 0 1.5 lights-01-ring-centre
+state
+ring 0 0 2.0 lights-02-ring-with-l with=l
+state
+ring 0 0 1.5 lights-03-ring-after
+state

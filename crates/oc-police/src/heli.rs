@@ -277,6 +277,13 @@ impl Heli {
         }
     }
 
+    /// The hull as spheres in the world: the middle and the radius of each. What [`Heli::touched`] tests against.
+    pub fn hull(&self) -> Vec<(Vec3, f32)> {
+        let nose = ahead(self.yaw);
+        let nose = Vec3::new(nose.x, 0.0, nose.y);
+        HULL.iter().map(|(along, up, radius)| (self.at + nose * *along + Vec3::Y * *up, *radius)).collect()
+    }
+
     /// Whether a bullet from `a` to `b` goes through the hull.
     pub fn touched(&self, a: Vec3, b: Vec3) -> bool {
         let nose = ahead(self.yaw);
@@ -402,6 +409,19 @@ impl Gunner {
     }
 }
 
+/// What one hit from a gun does to the helicopter, by the gun's id; `None` for a weapon that does nothing to a machine.
+pub fn round_harm(weapon: &str) -> Option<f32> {
+    Some(match weapon {
+        "shotgun" | "sawnoff" => 15.0,
+        "smg" => 30.0,
+        "rifle" => 47.0,
+        "marksman" => 95.0,
+        // Its wires do not reach so far, and do nothing to a machine.
+        "taser" => return None,
+        _ => 38.0,
+    })
+}
+
 /// How likely a round from up there hits.
 pub fn chance(distance: f32, speed: f32) -> f32 {
     (0.6 - distance / 260.0 - speed * 0.012).clamp(0.06, 0.6)
@@ -418,6 +438,38 @@ pub fn compass(yaw: f32) -> &'static str {
 mod tests {
     use super::*;
     use crate::roads::tests::block;
+
+    /// How many hits of this much bring it down, from full health.
+    fn hits_to_bring_down(amount: f32) -> u32 {
+        let mut heli = Heli::new(Vec3::new(0.0, ALTITUDE, 0.0), 0.0);
+        (1..=100).find(|_| heli.hit(amount) == Hit::Down).unwrap_or(u32::MAX)
+    }
+
+    #[test]
+    fn a_round_from_straight_below_goes_through_the_cabin() {
+        let heli = Heli::new(Vec3::new(0.0, ALTITUDE, 0.0), 0.0);
+        // Up from the chest, along the middle of the cabin and well past it.
+        assert!(heli.touched(Vec3::new(0.0, 1.3, 0.0), Vec3::new(0.0, ALTITUDE + 30.0, 0.0)));
+        // Up beside it, out of the hull, passes by.
+        assert!(!heli.touched(Vec3::new(6.0, 1.3, 0.0), Vec3::new(6.0, ALTITUDE + 30.0, 0.0)));
+        // Turned a quarter round, the nose points along +x: the hull turns with it, and what hit the old nose now misses.
+        let turned = Heli::new(Vec3::new(0.0, ALTITUDE, 0.0), std::f32::consts::FRAC_PI_2);
+        assert!(turned.touched(Vec3::new(2.5, 1.3, 0.0), Vec3::new(2.5, ALTITUDE + 30.0, 0.0)), "the nose");
+        assert!(!turned.touched(Vec3::new(0.0, 1.3, 2.5), Vec3::new(0.0, ALTITUDE + 30.0, 2.5)), "beside the nose now");
+    }
+
+    #[test]
+    fn the_rounds_each_gun_needs_to_bring_it_down_are_within_a_magazine() {
+        // A pistol's magazine holds 15, a Harrier's and a Corvid's 30.
+        let (smg, pistol, rifle) = (
+            hits_to_bring_down(round_harm("smg").unwrap()),
+            hits_to_bring_down(round_harm("pistol").unwrap()),
+            hits_to_bring_down(round_harm("rifle").unwrap()),
+        );
+        assert_eq!((smg, pistol, rifle), (9, 7, 6));
+        assert!(smg <= 30 && pistol <= 15 && rifle <= 30);
+        assert_eq!(round_harm("taser"), None, "a stunner does nothing to it");
+    }
 
     const DT: f32 = 1.0 / 30.0;
     const PAD: Vec3 = Vec3::new(200.0, 11.5, 0.0);

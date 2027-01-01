@@ -231,6 +231,23 @@ fn a_mirror_gets_a_puppet_that_looks_and_does_as_it_says_and_goes_with_it() {
 }
 
 #[test]
+fn one_handed_to_us_stays_ours_while_the_old_mirror_is_still_here() {
+    let mut app = app();
+    let mirror = person_mirror(&mut app, 1, Vec3::new(3.0, 0.0, 0.0), shown());
+    run(&mut app, 0.5);
+    let walker = puppet(&app, 1);
+    // As a hand-over does, and the crowd takes them in the same frame.
+    let mut taken = app.world_mut().entity_mut(walker);
+    taken.insert(Owner("people"));
+    let_be(&mut taken);
+    run(&mut app, 0.5);
+    assert_eq!(get::<Owner>(&app, walker).0, "people");
+    app.world_mut().despawn(mirror);
+    run(&mut app, 2.0);
+    assert!(app.world().get_entity(walker).is_ok());
+}
+
+#[test]
 fn only_what_another_keeps_is_shown_and_alone_nothing_is() {
     let mut app = app();
     let ours = app.world_mut().spawn((id(1), Kept(0), place(Vec3::ZERO, 1.0), shown(), SeenBy(2))).id();
@@ -331,7 +348,7 @@ fn a_car_with_the_own_player_in_it_is_not_taken_from_under_them() {
 #[test]
 fn a_friend_has_a_name_is_nobodys_player_and_stays_ours() {
     let mut app = app();
-    app.insert_resource(Friends(vec![Friend { number: 1, name: "Ada".into(), ping: 20, at: Vec3::ZERO, yaw: 0.0 }]));
+    app.insert_resource(Friends(vec![Friend { number: 1, name: "Ada".into(), ping: 20, at: Vec3::ZERO, yaw: 0.0, group: 1, look: 0.0 }]));
     person_mirror(&mut app, 1, Vec3::ZERO, ShownPerson { role: Role::Player, player: Some(1), ..shown() });
     run(&mut app, 0.1);
     let who = puppet(&app, 1);
@@ -717,7 +734,7 @@ fn two_at_my_car() -> (App, Entity, [Entity; 2]) {
     (app, car, mirrors)
 }
 fn friend_at_origin() -> Friend {
-    Friend { number: 0, name: String::new(), ping: 0, at: Vec3::ZERO, yaw: 0.0 }
+    Friend { number: 0, name: String::new(), ping: 0, at: Vec3::ZERO, yaw: 0.0, group: 0, look: 0.0 }
 }
 fn friend(app: &App, n: u8) -> Entity {
     app.world().resource::<Known>().entity(NetId { maker: n, count: 0 }).expect("no puppet")
@@ -815,7 +832,15 @@ fn a_puppet_car_is_told_of_the_dents_and_of_new_ones() {
 fn what_a_friend_who_is_gone_kept_near_us_is_ours_and_the_friend_is_not() {
     for playing in [true, false] {
         let mut app = app();
-        app.insert_resource(Friends(vec![Friend { number: 1, name: "Ada".into(), ping: 20, at: Vec3::ZERO, yaw: 0.0 }]));
+        app.insert_resource(Friends(vec![Friend {
+            number: 1,
+            name: "Ada".into(),
+            ping: 20,
+            at: Vec3::ZERO,
+            yaw: 0.0,
+            group: 1,
+            look: 0.0,
+        }]));
         app.world_mut().spawn((Player, Body::default()));
         let walker = person_mirror(&mut app, 1, Vec3::new(20.0, 0.0, 0.0), shown());
         let ada = person_mirror(&mut app, 2, Vec3::ZERO, ShownPerson { role: Role::Player, player: Some(1), ..shown() });

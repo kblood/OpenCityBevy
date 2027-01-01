@@ -231,14 +231,20 @@ pub enum Cuffs {
     Closed,
     Broken,
 }
+/// The first seconds of being cuffed, when the presses do not count yet.
+const GRACE: f32 = 1.0;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Struggle {
     pub done: f32,
     pub free: f32,
+    /// Seconds since the cuffs began. Presses in the first second do not count: the press that offered a bribe is not a fight.
+    pub age: f32,
 }
 impl Struggle {
     pub fn step(&mut self, dt: f32, presses: u32) -> Cuffs {
         self.done += dt / CUFF_SECONDS;
+        self.age += dt;
+        let presses = if self.age < GRACE { 0 } else { presses };
         self.free = (self.free + MASH * presses as f32 - DRAIN * dt).max(0.0);
         match () {
             _ if self.free >= 1.0 => Cuffs::Broken,

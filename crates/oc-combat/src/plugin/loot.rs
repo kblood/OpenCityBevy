@@ -99,6 +99,16 @@ pub fn take(mut back: MessageReader<TakeWeapon>, mut folk: Folk) {
     }
 }
 
+/// How long a body takes to lie down: what it leaves behind falls then.
+pub const LAY_DOWN: f64 = 0.5;
+
+/// Takes the dead whose bodies lie by `now` out of `waiting`, and returns them: a body that has only just died is kept for later.
+pub fn due_drops(waiting: &mut Vec<(Entity, f64)>, now: f64) -> Vec<Entity> {
+    let due = waiting.iter().filter(|(_, died)| now - died >= LAY_DOWN).map(|(who, _)| *who).collect();
+    waiting.retain(|(_, died)| now - died < LAY_DOWN);
+    due
+}
+
 /// Three boxes of rounds by the start, and what the dead leave behind.
 pub fn lay_out(
     mut commands: Commands,
@@ -106,7 +116,9 @@ pub fn lay_out(
     town: Res<Town>,
     mut done: Local<bool>,
     mut died: MessageReader<Died>,
+    mut waiting: Local<Vec<(Entity, f64)>>,
     folk: Folk,
+    cars: Cars,
     old: Query<(Entity, &Pickup, &Transform)>,
     view: Option<Res<View>>,
     mut luck: ResMut<Luck>,
@@ -124,25 +136,33 @@ pub fn lay_out(
     }
     let [until, longer] = [pickups::SECONDS, pickups::WEAPON_SECONDS].map(|s| Some(clock.seconds + s));
     let mut dropped = 0;
-    for d in died.read() {
-        let Ok(p) = folk.get(d.who) else { continue };
+    // The dead keep what they had until they lie: what falls from them falls where they lie down, LAY_DOWN seconds after the blow.
+    waiting.extend(died.read().map(|d| (d.who, clock.seconds)));
+    for who in due_drops(&mut waiting, clock.seconds) {
+        let Ok(p) = folk.get(who) else { continue };
         let (usual, rounds) = match p.person.role {
             Role::Civilian | Role::Shopkeeper => (45.0, p.fight.arms.all().iter().any(|c| c.gun().is_some())),
             Role::Criminal => (60.0, true),
             Role::Officer => (30.0, true),
             Role::Player | Role::Story | Role::Medic | Role::Firefighter | Role::Builder => continue,
         };
-        if p.seated.is_some() {
-            continue;
-        }
-        put(pickups::beside(p.body.at, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
+        // Nothing lies inside a car: who dies at its wheel or in a seat has it all lie on the ground beside the car, on its right.
+        let feet = match p.seated.and_then(|s| cars.get(s.car).ok()) {
+            Some((_, car, _, _)) => {
+                let fwd = Vec2::new(car.yaw.sin(), car.yaw.cos());
+                let right = Vec2::new(-fwd.y, fwd.x) * (car.half.x + 0.9);
+                Vec3::new(car.at.x + right.x, car.at.y, car.at.z + right.y)
+            }
+            None => p.body.at,
+        };
+        put(pickups::lying(&town.solids, feet, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
         dropped += 1;
         let (thing, until) = match p.fight.fell_with {
             Some((id, loaded)) => (Loot::Weapon(id.into(), loaded), longer),
             None if rounds => (Loot::Rounds(0), until),
             None => continue,
         };
-        put(pickups::beside(p.body.at, dropped), thing, until);
+        put(pickups::lying(&town.solids, feet, dropped), thing, until);
         dropped += 1;
     }
     let seen = |at: Vec3| view.as_ref().is_some_and(|v| pickups::watched(v.eye, v.forward, at));
@@ -150,6 +170,33 @@ pub fn lay_out(
     let (who, lying): (Vec<Entity>, Vec<Lies>) = old.iter().filter_map(|(e, p, place)| Some((e, lies(p, place.translation)?))).unzip();
     for i in pickups::gone(&lying, dropped, clock.seconds) {
         commands.entity(who[i]).try_despawn();
+    }
+}
+
+/// A criminal or an officer knocked out lets go of the gun in the hand: it lies on the floor beside them, and they have it no more.
+/// Once for each knock-out.
+pub fn let_go(mut commands: Commands, clock: Res<Clock>, town: Res<Town>, mut folk: Folk, mut done: Local<Vec<(Entity, f64)>>) {
+    let now = clock.seconds;
+    done.retain(|(_, until)| *until > now);
+    for mut p in &mut folk {
+        if p.player || p.dead.is_some() || !matches!(p.person.role, Role::Criminal | Role::Officer) || !p.fight.down(now) {
+            continue;
+        }
+        let who = p.id;
+        if done.iter().any(|(e, until)| *e == who && (*until - p.fight.down_until).abs() < 1e-9) {
+            continue;
+        }
+        done.push((who, p.fight.down_until));
+        let Some(held) = p.fight.arms.held() else { continue };
+        let (id, loaded) = (held.weapon.id, held.rounds.loaded);
+        p.fight.arms.lose(id);
+        p.fight.disarmed = true;
+        let at = pickups::lying(&town.solids, p.body.at, 0);
+        commands.spawn((
+            Pickup { loot: Loot::Weapon(id.into(), loaded), until: Some(now + pickups::WEAPON_SECONDS) },
+            Transform::from_translation(at),
+            Owner(NAME),
+        ));
     }
 }
 
@@ -309,5 +356,21 @@ pub fn show_hands(mut commands: Commands, mut held: ResMut<Held>, mut fits: ResM
         room.iter_mut().zip(f.arms.all()).for_each(|(to, c)| *to = Some((c.weapon.id, c.room())));
         let [silencer, magazine, sight, lamp] = [Part::Silencer, Part::Magazine, Part::Sight, Part::Lamp].map(wants);
         fits.set_if_neq(Fits { silencer, magazine, sight, lamp, room });
+    }
+}
+
+#[cfg(test)]
+mod lying_down {
+    use super::*;
+
+    #[test]
+    fn what_the_dead_leave_falls_when_they_lie_and_not_at_the_blow() {
+        let (a, b) = (Entity::from_raw_u32(1).unwrap(), Entity::from_raw_u32(2).unwrap());
+        let mut waiting = vec![(a, 10.0), (b, 10.3)];
+        assert!(due_drops(&mut waiting, 10.0).is_empty(), "at the blow nothing falls");
+        assert_eq!(due_drops(&mut waiting, 10.0 + LAY_DOWN), vec![a], "the first lies, its things fall");
+        assert_eq!(waiting, vec![(b, 10.3)], "the second is still going down");
+        assert_eq!(due_drops(&mut waiting, 11.0), vec![b]);
+        assert!(waiting.is_empty());
     }
 }

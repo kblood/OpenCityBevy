@@ -1,7 +1,7 @@
 //! Answers: who fell, what missions want, the save, and how everything is doing.
 
 use super::*;
-use crate::{build::Block, turf::CORNERS};
+use crate::{build::Block, stash::REFILL, turf::CORNERS};
 use serde::Deserialize;
 
 /// The list of all hideouts as others see it.
@@ -136,6 +136,25 @@ pub(crate) fn cars(mut gangs: ResMut<Gangs>, a: Around, mut got_in: MessageReade
             }
             out.release.write(Release { entity: got.car, to: "core" });
         }
+    }
+}
+
+/// A hideout is cleared out of sight: its people are gone, its posts are empty, and `Cleared` comes from that state.
+pub(crate) fn clears(mut gangs: ResMut<Gangs>, a: Around, mut clear: MessageReader<ClearHideout>, mut out: Out) {
+    let g = &mut *gangs;
+    let day = a.clock.day;
+    for c in clear.read() {
+        let Some(i) = Layout::find(&c.hideout) else { continue };
+        let l = &LAYOUTS[i];
+        let r = g.ledger.of(l.id);
+        r.empty = (0..l.guards.len() as u8).collect();
+        r.robbed = day;
+        if r.back_on.is_none() {
+            r.back_on = Some(day + REFILL);
+        }
+        g.sites[i].disband(&mut out);
+        g.told.push((i, What::Cleared));
+        g.turf.emptied.push(i);
     }
 }
 

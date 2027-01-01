@@ -165,7 +165,9 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
     };
     if net(world, entity) {
         let to = heir_of(world, entity);
-        world.entity_mut(entity).insert((Owner("core"), Motion::Free));
+        let mut taken = world.entity_mut(entity);
+        taken.insert((Owner("core"), Motion::Free));
+        crate::puppets::let_be(&mut taken);
         let was = world.get::<Body>(entity).map(|b| b.velocity);
         world.resource_scope(|world, baggage: Mut<Baggage>| baggage.unpack(world, entity, more));
         let at_wheel = world.get::<Vehicle>(entity).map(|v| v.seats[0].is_some_and(|d| world.get::<Player>(d).is_some()));
@@ -186,6 +188,52 @@ fn heir_of(world: &World, entity: Entity) -> &'static str {
     let car = world.get::<Vehicle>(seated.map_or(entity, |s| s.car));
     let driven = car.and_then(|v| v.seats[0].filter(|&d| world.get::<Player>(d).is_none()).map(|_| v.keeper));
     heir(world.get::<Person>(entity).map(|p| p.role), seated.map(|s| s.seat), driven)
+}
+
+/// A passer-by or a car in the traffic farther than this from its keeper, and [`NEARER`] to a player who sees it, becomes that
+/// player's: the crowd and the traffic take away what is far from their own player, and must not do it in front of another. Both
+/// are inside the distances at which they do (110 m and 160 m).
+const WALKER_DRIFTS: f32 = 90.0;
+const CAR_DRIFTS: f32 = 130.0;
+const NEARER: f32 = 30.0;
+
+/// Hands on what is drifting out of its keeper's care towards somebody else, as when players walk or drive apart.
+fn drift(world: &mut World, me: Vec3) {
+    let others: Vec<(u8, Vec3)> = world.resource::<Friends>().0.iter().map(|f| (f.number, f.at)).collect();
+    let mine: Vec<(Entity, u8)> = world.resource::<Mirrored>().all.iter().map(|(&e, m)| (e, m.seen)).collect();
+    let mut gifts = Vec::new();
+    for (entity, seen) in mine {
+        let Some(owner) = world.get::<Owner>(entity).map(|o| o.0) else { continue };
+        let limit = if let Some(vehicle) = world.get::<Vehicle>(entity) {
+            let driven = vehicle.seats[0].is_some();
+            let ours = vehicle.seats.iter().flatten().any(|&s| world.get::<Player>(s).is_some());
+            if owner != "traffic" || !driven || ours || vehicle.keeper != Keeper::Civilian {
+                continue;
+            }
+            CAR_DRIFTS
+        } else {
+            let walker = world.get::<Person>(entity).is_some_and(|p| p.role == Role::Civilian);
+            if owner != "people" || !walker || world.get::<Seated>(entity).is_some() {
+                continue;
+            }
+            WALKER_DRIFTS
+        };
+        if world.get::<Cast>(entity).is_some() {
+            continue;
+        }
+        let Some(at) = world.get::<Body>(entity).map(|b| b.at) else { continue };
+        let far = flat(me, at);
+        let sees = others.iter().filter(|o| seen & (1 << o.0) != 0);
+        if let Some(&(to, _)) =
+            sees.min_by(|a, b| flat(a.1, at).total_cmp(&flat(b.1, at))).filter(|o| far > limit && flat(o.1, at) + NEARER < far)
+        {
+            gifts.push((entity, to));
+        }
+    }
+    gifts.sort();
+    for (entity, to) in gifts {
+        give(world, entity, to);
+    }
 }
 
 /// Answers [`Word::Want`] and [`Word::Yours`], gives away what was left behind, and on [`Leave`] all that others still see.
@@ -256,6 +304,10 @@ pub(super) fn change(
     let left = leaving.read(world.resource::<Messages<Leave>>()).count() > 0;
     if jumped || left {
         hand_over(world);
+    } else if let Some(at) = at
+        && *world.resource::<Side>() != Side::Alone
+    {
+        drift(world, at);
     }
 }
 

@@ -18,7 +18,8 @@ const ACROSS: f32 = 20.0 * PI / 180.0;
 /// Looking a little past the limit still fires along it.
 const SLACK: f32 = 12.0 * PI / 180.0;
 const LOWEST: f32 = -30.0 * PI / 180.0;
-const HIGHEST: f32 = 40.0 * PI / 180.0;
+/// Up out of the window as far as a helicopter overhead: 80 degrees.
+const HIGHEST: f32 = 80.0 * PI / 180.0;
 
 /// A place in a car. Even seats are on the left, seat 0 drives.
 #[derive(Clone, Copy, Debug)]
@@ -242,6 +243,16 @@ mod tests {
         assert!(edge.angle_between(way(&driver, 130.0, 0.0)) < 0.01);
         assert!(driver.aim(way(&driver, 0.0, -40.0)).unwrap().y > -0.12);
         assert!(driver.aim(way(&driver, 90.0, -40.0)).unwrap().y < -0.45);
+    }
+
+    #[test]
+    fn a_driver_can_shoot_up_at_a_helicopter_at_eighty_degrees() {
+        let driver = seat(HATCH, 0, 0.0);
+        // Straight ahead and 80 degrees up: the gun goes there, not to the limit of 40 degrees as before.
+        for pitch in [60.0f32, 75.0, 80.0] {
+            let aimed = driver.aim(way(&driver, 0.0, pitch)).unwrap_or_else(|| panic!("{pitch}"));
+            assert!((aimed.y.atan2(aimed.x.hypot(aimed.z)).to_degrees() - pitch).abs() < 0.5, "{pitch}: {aimed}");
+        }
     }
 
     #[test]
