@@ -1,0 +1,160 @@
+# A shop on Cellar Street: bought, built, entered, with its counter, till and shelves, and the takings of its first days.
+# Self-contained, muted and with the plots on (OPENCITY_EARLY=1):
+#   OPENCITY_EARLY=1 node scripts/smoke.mjs --play scripts/play/build-shop.txt --out test-results/build-shop --limit 2400
+# The plot's front door at (36, 228.6); the gate at (36, 242). A shell with a shop fitting, a counter by the door, a till on it, shelves.
+title off
+tap backspace
+guard
+weather clear
+hour 7.5
+wait 2
+
+# ---- buy the plot and build the shop
+place 50 228 0
+wait 2
+walk 52 233
+turn 57 0.1
+reads 20 E  BUY CELLAR STREET PLOT
+cash 10000
+tap e
+wait 0.3
+choose Buy the plot
+reads 2 Yours: Cellar Street plot
+tap enter
+reads 3 Yours: Cellar Street plot
+tap backspace
+walk 61.5 231.5
+turn 90
+wait 2
+turn -90
+walk 52 233
+turn 57 0.1
+wait 2
+tap e
+wait 0.3
+choose A small shell
+wait 0.3
+choose Another floor
+wait 0.3
+choose A flat roof
+wait 0.3
+choose Use it as a shop
+wait 0.3
+# The shop must have its counter on the ground and its stock room upstairs before the work starts.
+choose Start the work
+reads 2 The work starts
+reads 3 The work starts on Cellar Street plot
+tap backspace
+
+# ---- the work from the gate, two working days
+place 36 242 0
+wait 1
+turn 180 0.1
+hour 8.5
+wait 1
+shot 01-shop-work-begun
+hour 12.5
+wait 1
+shot 02-shop-work-half
+hour 18.5
+wait 60
+hour 8.5
+wait 1
+hour 9.5
+wait 1
+hour 10.5
+wait 1
+hour 11.5
+wait 1
+hour 13.5
+wait 1
+hour 14.5
+wait 1
+hour 15.5
+wait 1
+hour 16.5
+wait 1
+hour 17.5
+wait 1
+hour 18.5
+wait 60
+hour 8.5
+wait 1
+hour 9.5
+wait 1
+hour 10.5
+wait 1
+hour 11.5
+wait 1
+hour 13.5
+wait 1
+hour 14.5
+wait 1
+hour 15.5
+wait 1
+hour 16.5
+wait 1
+hour 17.5
+wait 1
+hour 18.5
+wait 60
+hour 8.5
+wait 1
+hour 9.5
+wait 1
+hour 10.5
+wait 1
+hour 11.5
+wait 1
+hour 13.5
+wait 1
+hour 14.5
+wait 1
+hour 15.5
+wait 1
+hour 16.5
+wait 1
+hour 17.5
+wait 1
+hour 18.5
+wait 60
+
+# ---- the finished shop by day, from the front, and in at the door
+hour 12.5
+wait 2
+place 36 246 0
+wait 1
+turn 180 0.1
+wait 2
+# The shop must have its counter on the ground and its stock room upstairs once it is built. A missing one fails here.
+plot counter
+plot stock 1
+place 36 246 0
+turn 180 0.1
+wait 1
+shot 03-shop-finished-front
+place 36 234 0
+wait 1
+walk 36 230
+turn 180 0.1
+walk 36 228.6
+wait 1
+walk 36 225
+wait 1
+plot counter
+wait 1
+shot 04-shop-counter-and-till
+turn 180 0.1
+wait 1
+shot 05-shop-customers-side
+plot counter
+wait 1
+shot 06-shop-open-by-day
+
+# ---- what it earns: the takings of one day, read from the till at close
+hour 17.5
+wait 2
+shot 07-shop-takings-at-five
+hour 18.5
+wait 60
+shot 08-shop-after-close

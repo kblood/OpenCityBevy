@@ -160,9 +160,8 @@ fn blocks(
         let mut out = Builder::default();
         let mut middle = Vec3::ZERO;
         for block in &blocks {
-            let layer = if block.size.max_element() > 2.0 { Layer::Concrete } else { Layer::Plain };
-            let paint = Paint::new(block.colour, layer);
-            out.cuboid(block.centre, block.size / 2.0, Mat3::from_rotation_y(block.yaw), 0x3f, paint, paint);
+            let (side, top) = build_paint(block.colour, block.size, block.centre);
+            out.cuboid(block.centre, block.size / 2.0, Mat3::from_rotation_y(block.yaw), 0x3f, side, top);
             middle += block.centre / blocks.len() as f32;
         }
         if key.contains("/garage/") {
@@ -173,6 +172,41 @@ fn blocks(
         let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
         commands.entity(entity).try_insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
     }
+}
+
+/// The paint of one box of a build, from the build's own palette and the city's materials: a house wall is the city's plaster or
+/// brick, its glass is the city's glass, lit warm in seven windows in ten so that a house shows light at night, and its lamps glow.
+fn build_paint(colour: u32, size: Vec3, at: Vec3) -> (Paint, Paint) {
+    use oc_build::shape as s;
+    let plain = |layer: Layer| Paint::new(colour, layer);
+    match colour {
+        c if citymesh::is_pane(c) => {
+            let p = plain(Layer::Glass).code(if window_lit(at) { LIT_WARM } else { DARK_GLASS });
+            (p, p)
+        }
+        s::WALL_C => (plain(Layer::Stucco), plain(Layer::Stucco)),
+        s::BRICK_C | s::STONE_C | s::RIM_C => (plain(Layer::Block), plain(Layer::Block)),
+        s::ROOF_C => (plain(Layer::Membrane), plain(Layer::Membrane)),
+        s::PITCHED_C => (plain(Layer::RoofTile), plain(Layer::RoofTile)),
+        s::FLOOR_C => (plain(Layer::Tiles), plain(Layer::Tiles)),
+        s::WOOD_C | s::DOOR_C | s::PANEL_C | s::POST_C => (plain(Layer::Boards), plain(Layer::Boards)),
+        s::CEIL_C => (plain(Layer::Plates), plain(Layer::Plates)),
+        s::MIXER_C => (plain(Layer::Plain), plain(Layer::Plain)),
+        s::LAMP_C => {
+            let p = plain(Layer::Plain).code(LAMP);
+            (p, p)
+        }
+        _ => {
+            let layer = if size.max_element() > 2.0 { Layer::Concrete } else { Layer::Plain };
+            (plain(layer), plain(layer))
+        }
+    }
+}
+
+/// Whether the window at `at` shows its light at night: a fixed pattern, so the same house lights the same windows each time.
+fn window_lit(at: Vec3) -> bool {
+    let cell = |v: f32| (v * 4.0).round() as i64;
+    (cell(at.x) * 31 + cell(at.y) * 17 + cell(at.z) * 7).rem_euclid(10) >= 3
 }
 
 /// What stands on a block has the block's own ground for a floor, and that may be grass: under a low roof it is paved.
@@ -332,7 +366,8 @@ impl Plugin for ShapesPlugin {
                 (copter::pad, (copter::draw, copter::shine).chain()),
                 (
                     lamplight::hang,
-                    lamplight::go_out.run_if(resource_exists_and_changed::<Hidden>.or_else(resource_changed::<crate::hacking::Blackout>)),
+                    lamplight::go_out
+                        .run_if(resource_exists_and_changed::<Hidden>.or_else(resource_exists_and_changed::<crate::hacking::Blackout>)),
                     lamplight::shine,
                 )
                     .chain()
@@ -403,5 +438,39 @@ mod tests {
             assert!(near > face + 0.005 && far < face + 0.03, "wall {i}: {near} to {far}");
         }
         assert_eq!(drawn(&walls[3..]).0, 0, "none on the roof");
+    }
+}
+
+#[cfg(test)]
+mod build_paint_tests {
+    use super::*;
+    use oc_build::shape as s;
+
+    #[test]
+    fn a_house_is_painted_in_the_citys_own_materials() {
+        let at = Vec3::new(1.0, 1.0, 1.0);
+        let big = Vec3::new(4.0, 2.7, 4.0);
+        assert_eq!(build_paint(s::WALL_C, big, at).0.layer, Layer::Stucco as u8);
+        assert_eq!(build_paint(s::BRICK_C, big, at).0.layer, Layer::Block as u8);
+        assert_eq!(build_paint(s::PITCHED_C, big, at).1.layer, Layer::RoofTile as u8);
+        assert_eq!(build_paint(s::FLOOR_C, big, at).1.layer, Layer::Tiles as u8);
+        assert_eq!(build_paint(s::WOOD_C, big, at).0.layer, Layer::Boards as u8);
+        assert_eq!(build_paint(s::CEIL_C, big, at).0.layer, Layer::Plates as u8);
+        assert_eq!(build_paint(s::MIXER_C, big, at).0.layer, Layer::Plain as u8);
+    }
+
+    #[test]
+    fn glass_is_city_glass_and_lamps_glow() {
+        let at = Vec3::new(1.0, 1.0, 1.0);
+        let (glass, _) = build_paint(s::GLASS_C, Vec3::new(1.0, 1.2, 0.1), at);
+        assert_eq!(glass.layer, Layer::Glass as u8);
+        assert!(glass.code == LIT_WARM || glass.code == DARK_GLASS);
+        assert_eq!(build_paint(s::LAMP_C, Vec3::splat(0.1), at).0.code, LAMP);
+    }
+
+    #[test]
+    fn about_seven_windows_in_ten_are_lit() {
+        let lit = (0..100).filter(|i| window_lit(Vec3::new(*i as f32 * 0.25, 1.5, (*i % 7) as f32 * 0.25))).count();
+        assert!((55..=85).contains(&lit), "lit windows: {lit}");
     }
 }

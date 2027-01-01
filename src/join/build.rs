@@ -12,7 +12,7 @@ use oc_economy::{buildings, wants as economy};
 pub struct BuildJoin;
 impl Plugin for BuildJoin {
     fn build(&self, app: &mut App) {
-        if crate::systems::early() {
+        if crate::systems::early_in(app) {
             app.add_plugins(BuildPlugin).add_systems(Update, boxes.in_set(Between::Answer));
         } else {
             // The streets listen for it whether anybody builds or not.

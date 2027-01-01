@@ -12,7 +12,7 @@
 //! new goes up from the bottom. A roof therefore comes off before a floor is added under it.
 
 use crate::plots::{DRIVE_HALF, Plot};
-use crate::shape::{CRANE_C, HOARD_C, Part, Piece, Role, Tag, VAN_C, shape};
+use crate::shape::{BRICK_C, CRANE_C, MIXER_C, POST_C, Part, Piece, Role, SIGN_C, TRIM_C, Tag, VAN_C, WOOD_C, front_v, shape};
 use crate::shells::{Build, Roof, Use, WORK_HOURS, cost, refund};
 use std::collections::BTreeMap;
 
@@ -23,7 +23,14 @@ pub const START_HOUR: u32 = 7;
 /// Hours the hoarding takes to put up, and again to take down, in minutes.
 const FENCE_MINUTES: u32 = 60;
 /// How high the hoarding stands.
-const HOARD_HIGH: f32 = 2.4;
+const HOARD_HIGH: f32 = 1.2;
+const POST_HIGH: f32 = 2.4;
+const POST_SPACING: f32 = 6.0;
+const POST_HALF: f32 = 0.07;
+const MIXER_HIGH: f32 = 1.5;
+const BRICK_HIGH: f32 = 0.8;
+/// The height of the pallet under the bricks.
+const PALLET_HIGH: f32 = 0.12;
 /// How high the van stands, and the crane's mast.
 const VAN_HIGH: f32 = 2.6;
 const CRANE_HIGH: f32 = 12.0;
@@ -185,19 +192,79 @@ pub fn clock(minute: u32) -> Clock {
     Clock { day: minute / DAY_MINUTES, hour: START_HOUR + (minute % DAY_MINUTES) / 60, minute: minute % 60 }
 }
 
-/// The hoarding round the plot: five panels, with the driveway open.
+/// The hoarding round the plot: low wooden boards on posts, open above so the walls going up can be seen from the pavement.
+/// The front has a gate under a header beam, with a blue sign on the boards beside it, so anyone on the plot can walk out.
 pub fn hoarding(plot: &Plot) -> Vec<Piece> {
     let (hw, hd) = (plot.wide / 2.0, plot.deep / 2.0);
-    let panel = |u: [f32; 2], v: [f32; 2]| Piece {
+    let board = |u: [f32; 2], v: [f32; 2]| Piece {
         tag: Tag::Hoarding,
-        part: Part { role: Role::Hoarding, min: [u[0], 0.0, v[0]], max: [u[1], HOARD_HIGH, v[1]], colour: HOARD_C },
+        part: Part { role: Role::Hoarding, min: [u[0], 0.0, v[0]], max: [u[1], HOARD_HIGH, v[1]], colour: WOOD_C },
     };
+    let bit = |u: [f32; 2], y: [f32; 2], v: [f32; 2], colour: u32| Piece {
+        tag: Tag::Hoarding,
+        part: Part { role: Role::Trim, min: [u[0], y[0], v[0]], max: [u[1], y[1], v[1]], colour },
+    };
+    let mut out = vec![
+        board([-hw + 0.1, -hw + 0.3], [-hd, hd]),
+        board([hw - 0.3, hw - 0.1], [-hd, hd]),
+        board([-hw, -DRIVE_HALF], [-hd + 0.1, -hd + 0.3]),
+        board([DRIVE_HALF, hw], [-hd + 0.1, -hd + 0.3]),
+        board([-hw, hw], [hd - 0.3, hd - 0.1]),
+        // The gate header beam and the sign on the front-left boards.
+        bit([-DRIVE_HALF, DRIVE_HALF], [HOARD_HIGH + 0.9, POST_HIGH], [-hd + 0.1, -hd + 0.3], POST_C),
+        bit([-hw + 0.5, -DRIVE_HALF - 0.3], [HOARD_HIGH + 0.2, HOARD_HIGH + 0.9], [-hd + 0.06, -hd + 0.1], SIGN_C),
+    ];
+    // Posts every 2.4 m along the three runs of boards, and at the gate.
+    let run = |from: f32, to: f32| -> Vec<f32> {
+        let n = (((to - from).abs() / POST_SPACING).ceil() as usize).max(1);
+        (0..=n).map(|i| from + (to - from) * i as f32 / n as f32).collect()
+    };
+    for z in run(-hd, hd) {
+        for x in [-hw + 0.2, hw - 0.2] {
+            out.push(post([x, z]));
+        }
+    }
+    for x in run(-hw, hw) {
+        out.push(post([x, hd - 0.2]));
+    }
+    for x in run(-hw, -DRIVE_HALF).into_iter().chain(run(DRIVE_HALF, hw)) {
+        out.push(post([x, -hd + 0.2]));
+    }
+    out
+}
+
+/// One post of the hoarding, standing at `at` (x, z) on the plot.
+fn post(at: [f32; 2]) -> Piece {
+    let r = POST_HALF;
+    Piece {
+        tag: Tag::Hoarding,
+        part: Part { role: Role::Trim, min: [at[0] - r, 0.0, at[1] - r], max: [at[0] + r, POST_HIGH, at[1] + r], colour: POST_C },
+    }
+}
+
+/// The cement mixer, on the front-left side of the plot, where a crew member stands beside it: a frame on four low wheels, a drum of
+/// two stepped boxes on top, and a motor box on the side. Each is a box, in the mixer's colour or the dark of its frame.
+pub fn mixer(plot: &Plot) -> Vec<Part> {
+    let hd = plot.deep / 2.0;
+    let (x0, x1, z0, z1) = (-DRIVE_HALF - 1.35, -DRIVE_HALF - 0.1, -hd + 0.5, -hd + 1.9);
+    let part = |min: [f32; 3], max: [f32; 3], colour: u32| Part { role: Role::Machine, min, max, colour };
+    let mut out = Vec::new();
+    for (u, v) in [(x0, z0), (x1 - 0.25, z0), (x0, z1 - 0.25), (x1 - 0.25, z1 - 0.25)] {
+        out.push(part([u, 0.0, v], [u + 0.25, 0.45, v + 0.25], TRIM_C));
+    }
+    out.push(part([x0 + 0.15, 0.4, z0 + 0.2], [x1 - 0.15, 0.9, z1 - 0.2], MIXER_C));
+    out.push(part([x0 + 0.3, 0.9, z0 + 0.35], [x1 - 0.3, MIXER_HIGH, z1 - 0.35], MIXER_C));
+    out.push(part([x1 - 0.5, 0.45, z0 + 0.1], [x1 - 0.1, 0.9, z0 + 0.4], TRIM_C));
+    out
+}
+
+/// The pile of bricks on the front-right side of the plot, on a wooden pallet, waiting for the masons.
+pub fn bricks(plot: &Plot) -> Vec<Part> {
+    let hd = plot.deep / 2.0;
+    let (u0, u1, v0, v1) = (DRIVE_HALF + 0.3, DRIVE_HALF + 1.5, -hd + 0.5, -hd + 1.3);
     vec![
-        panel([-hw + 0.1, -hw + 0.3], [-hd, hd]),
-        panel([hw - 0.3, hw - 0.1], [-hd, hd]),
-        panel([-hw, -DRIVE_HALF], [-hd + 0.1, -hd + 0.3]),
-        panel([DRIVE_HALF, hw], [-hd + 0.1, -hd + 0.3]),
-        panel([-hw, hw], [hd - 0.3, hd - 0.1]),
+        Part { role: Role::Machine, min: [u0, 0.0, v0], max: [u1, PALLET_HIGH, v1], colour: WOOD_C },
+        Part { role: Role::Machine, min: [u0 + 0.05, PALLET_HIGH, v0 + 0.05], max: [u1 - 0.05, BRICK_HIGH, v1 - 0.05], colour: BRICK_C },
     ]
 }
 
@@ -229,10 +296,17 @@ pub fn crane(plot: &Plot) -> Vec<Part> {
     ]
 }
 
-/// Where worker `i` stands: on the driveway strip, before the front of the house, so it is always open ground.
+/// Where worker `i` stands: two at the front wall being built, either side of the door, one in the opening with something to carry,
+/// and one on the driveway strip, so that from the gate the crew is in view and not behind the hoarding.
 pub fn spot(plot: &Plot, i: usize) -> [f32; 2] {
-    let u = if i.is_multiple_of(2) { -1.2 } else { 1.2 };
-    [u, -plot.deep / 2.0 + 0.6 + (i / 2) as f32 * 1.6]
+    let wall = front_v(plot) - 0.8;
+    let strip = -plot.deep / 2.0 + 0.9;
+    match i {
+        0 => [-1.2, wall],
+        1 => [1.2, wall],
+        2 => [0.0, strip],
+        _ => [-1.2, strip],
+    }
 }
 
 /// The boxes of a build on the plot, in the order they go up.
@@ -316,6 +390,8 @@ pub fn scene_at(plot: &Plot, plan: &Plan, minute: u32) -> Scene {
     let mut workers = Vec::new();
     if working {
         machines.push(van(plot));
+        machines.extend(mixer(plot));
+        machines.extend(bricks(plot));
         if matches!(stage, Some(Stage::Storey(_)) | Some(Stage::Stairs(_)) | Some(Stage::Roof)) {
             machines.extend(crane(plot));
         }
@@ -421,8 +497,8 @@ mod tests {
                 );
             }
             assert!(sc.machines.iter().any(|m| m.max[0] < -DRIVE_HALF && m.role == Role::Machine), "the van is parked beside the driveway");
-            // The van is the one machine; the crane is all the rest.
-            let crane_up = sc.machines.len() > 1;
+            // The crane is up only while lifting; the van and the crew's mixer and bricks stand on the plot all day.
+            let crane_up = sc.machines.iter().any(|m| m.colour == CRANE_C);
             assert_eq!(
                 crane_up,
                 matches!(stage, Stage::Storey(_) | Stage::Stairs(_) | Stage::Roof),
@@ -498,5 +574,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_hoarding_is_low_open_above_and_has_a_gate() {
+        let p = plot("cellar-street");
+        let fence = hoarding(&p);
+        let boards: Vec<&Part> = fence.iter().map(|x| &x.part).filter(|x| x.role == Role::Hoarding).collect();
+        assert!(!boards.is_empty());
+        assert!(boards.iter().all(|b| b.max[1] <= HOARD_HIGH + 1e-4), "boards must stay below the head");
+        // Nothing solid crosses the driveway gap, so somebody on the plot can walk out.
+        let (hd, gap) = (p.deep / 2.0, DRIVE_HALF);
+        let blocks_gate = boards.iter().any(|b| b.min[0] < gap && b.max[0] > -gap && b.min[2] < -hd + 0.5);
+        assert!(!blocks_gate, "a board stands across the gate");
+        // The gate has its header beam and posts at both sides.
+        let posts = fence.iter().filter(|x| x.part.colour == POST_C).count();
+        assert!(posts >= 6, "posts: {posts}");
+    }
+
+    #[test]
+    fn the_crew_has_a_mixer_and_bricks_while_it_works() {
+        let p = plot("cellar-street");
+        let plan = plan(&p, &Build::default(), &full());
+        let working = scene_at(&p, &plan, 0);
+        assert!(working.machines.iter().any(|m| m.colour == MIXER_C));
+        assert!(working.machines.iter().any(|m| m.colour == BRICK_C));
+        let done = scene_at(&p, &plan, plan.minutes + 1);
+        assert!(!done.machines.iter().any(|m| m.colour == MIXER_C));
     }
 }

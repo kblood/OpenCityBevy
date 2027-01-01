@@ -8,8 +8,9 @@ use crate::{
     stage::{Drawn, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
+use oc_build::{plugin::Yard, shape::Space, shells::Use};
 use oc_contract::{Body, Phase, Player, Town};
-use oc_interiors::{Piece, Room, Skin};
+use oc_interiors::{Kind, Piece, Room, Skin};
 use oc_sky::wants::Indoors;
 use oc_sound::wants as sound;
 
@@ -21,6 +22,40 @@ pub struct Rooms(pub Vec<Room>);
 impl Default for Rooms {
     fn default() -> Rooms {
         Rooms(oc_interiors::rooms())
+    }
+}
+
+/// The rooms of the houses that the players have built. They give light, rain and sound like the rooms of the city, but
+/// their walls and furniture are drawn by oc-build, so they are never built a second time here.
+#[derive(Resource, Default)]
+pub struct Houses(pub Vec<Room>);
+
+/// A room of a built house as a room of the city: the light and the sound of its use.
+fn room_of(space: &Space) -> Room {
+    let (name, kind) = match space.usage {
+        Use::Home if space.storey == 0 => ("built home", Kind::Garage),
+        Use::Home => ("built home upstairs", Kind::Apartment),
+        Use::Shop => ("built shop", Kind::Store),
+        Use::Club => ("built club", Kind::Diner),
+    };
+    Room { name, kind, low: space.low, high: space.high, out: 1.0, floor: space.floor, ceiling: space.ceiling, doors: Vec::new() }
+}
+
+/// The rooms of one plot's house, if it has one.
+pub fn rooms_of_build(plot: &oc_build::plots::Plot, build: &oc_build::shells::Build) -> Vec<Room> {
+    oc_build::shape::shape(plot, build).spaces.iter().map(room_of).collect()
+}
+
+/// Every room of every house that is standing, from the yard.
+pub fn houses_of(yard: &Yard) -> Vec<Room> {
+    oc_build::plots::PLOTS.iter().filter(|p| yard.save.owned(p)).flat_map(|plot| rooms_of_build(plot, &yard.save.build(plot))).collect()
+}
+
+/// Keeps the houses in step with the yard: a house that is torn down is gone the same frame.
+fn houses(yard: Option<Res<Yard>>, mut houses: ResMut<Houses>) {
+    let Some(yard) = yard else { return };
+    if yard.is_changed() {
+        houses.0 = houses_of(&yard);
     }
 }
 
@@ -64,12 +99,12 @@ fn build(pieces: &[Piece]) -> Builder {
     out
 }
 
-/// The rooms near the eye, nearest first.
-fn nearest(rooms: &[Room], eye: Vec3) -> Vec<usize> {
+/// The rooms near the eye, nearest first, as their places in the list.
+fn nearest<'a>(rooms: impl IntoIterator<Item = &'a Room>, eye: Vec3) -> Vec<usize> {
     // What is upstairs is not seen from the street.
     let level = |r: &Room| (eye.y - r.ceiling).max(if r.upstairs() { (r.floor - eye.y) * 2.0 } else { 0.0 }).max(0.0);
     let far = |r: &Room| r.distance(Vec2::new(eye.x, eye.z)).hypot(level(r));
-    let mut near: Vec<(f32, usize)> = rooms.iter().enumerate().map(|(i, r)| (far(r), i)).filter(|r| r.0 < NEAR).collect();
+    let mut near: Vec<(f32, usize)> = rooms.into_iter().enumerate().map(|(i, r)| (far(r), i)).filter(|r| r.0 < NEAR).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.into_iter().take(ROOMS).map(|r| r.1).collect()
 }
@@ -79,6 +114,7 @@ fn show(
     mut commands: Commands,
     game: Res<Game>,
     rooms: Res<Rooms>,
+    houses: Res<Houses>,
     stage: Res<Stage>,
     mut indoors: ResMut<Indoors>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -89,15 +125,21 @@ fn show(
     crafts: Query<&oc_air::plugin::Aircraft>,
 ) {
     let eye = game.eye_transform().translation;
-    let near = nearest(&rooms.0, eye);
-    if let Some(&i) = near.iter().find(|i| built.iter().all(|b| b.0 != **i)) {
+    // The city's rooms come first, then the houses: a house has no room of its own to build.
+    let all: Vec<&Room> = rooms.0.iter().chain(&houses.0).collect();
+    let near = nearest(all.iter().copied(), eye);
+    // A house that is torn down or built is seen at once: the places in the list have moved.
+    if houses.is_changed() {
+        shown.clear();
+    }
+    if let Some(&i) = near.iter().find(|i| **i < rooms.0.len() && built.iter().all(|b| b.0 != **i)) {
         let drawn: Drawn = dress(&stage, &mut meshes, build(&oc_interiors::pieces(&rooms.0[i])).finish());
         built.push((i, commands.spawn((drawn, MeshTag::new(TAG_ROOM), Transform::IDENTITY, Visibility::Visible)).id()));
     }
     // It does not rain in the car or the aircraft either that the player looks out of.
     let dry = cab::dry(&game)
         .or_else(|| cab::deck::dry(&game, &crafts))
-        .or_else(|| near.first().map(|i| &rooms.0[*i]).filter(|r| eye.y < r.ceiling + 1.0).map(|r| r.light()[0]));
+        .or_else(|| near.first().map(|i| all[*i]).filter(|r| eye.y < r.ceiling + 1.0).map(|r| r.light()[0]));
     indoors.set_if_neq(Indoors(dry.unwrap_or(Vec4::ZERO)));
     if near == *shown {
         return;
@@ -109,14 +151,14 @@ fn show(
     }
     let mut lights = [Vec4::ZERO; 3 * ROOMS];
     for (to, i) in lights.chunks_exact_mut(3).zip(&near) {
-        to.copy_from_slice(&rooms.0[*i].light());
+        to.copy_from_slice(&all[*i].light());
     }
     live.rooms = lights;
     *shown = near;
 }
 
 /// The room nearest to somebody's feet, for the ears: how it sounds and how far it reaches.
-fn around(rooms: &[Room], feet: Vec3) -> Option<sound::Inside> {
+fn around<'a>(rooms: impl IntoIterator<Item = &'a Room>, feet: Vec3) -> Option<sound::Inside> {
     let place = |r: &Room| sound::Inside {
         kind: sound::Room::of(&format!("{:?}", r.kind)),
         low: Vec3::new(r.low.x, r.floor, r.low.y),
@@ -127,13 +169,13 @@ fn around(rooms: &[Room], feet: Vec3) -> Option<sound::Inside> {
         let (low, high) = (Vec3::new(r.low.x, r.floor, r.low.y), Vec3::new(r.high.x, r.ceiling, r.high.y));
         head.distance_squared(head.clamp(low, high))
     };
-    rooms.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map(place)
+    rooms.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).map(place)
 }
 
 /// Tells the sound which room the player may be in. Works without a picture too.
-fn heard(rooms: Res<Rooms>, player: Query<&Body, With<Player>>, mut inside: ResMut<sound::Inside>) {
+fn heard(rooms: Res<Rooms>, houses: Res<Houses>, player: Query<&Body, With<Player>>, mut inside: ResMut<sound::Inside>) {
     let Ok(body) = player.single() else { return };
-    if let Some(now) = around(&rooms.0, body.at) {
+    if let Some(now) = around(rooms.0.iter().chain(&houses.0), body.at) {
         inside.set_if_neq(now);
     }
 }
@@ -143,7 +185,8 @@ pub struct RoomsPlugin;
 impl Plugin for RoomsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<sound::Inside>();
-        app.add_systems(Update, heard.in_set(Phase::React).run_if(resource_exists::<Rooms>));
+        app.init_resource::<Houses>();
+        app.add_systems(Update, (houses, heard).chain().in_set(Phase::React).run_if(resource_exists::<Rooms>));
         app.add_systems(Update, show.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Game>)));
     }
 }
@@ -198,6 +241,26 @@ mod tests {
         let inside = |p: Vec2| rooms.iter().find(|r| r.holds(p)).map(|r| r.name);
         let lost: Vec<String> = all.iter().filter_map(|(what, p)| inside(*p).map(|room| format!("{what} is in {room}, {p}"))).collect();
         assert!(lost.is_empty(), "{lost:#?}");
+    }
+
+    /// A finished house gives a room at the hall, on the ground and above; none before it is built and none once it is torn down.
+    #[test]
+    fn a_built_house_is_a_room_while_it_stands() {
+        use oc_build::{
+            plots::PLOTS,
+            shells::{Build, Shell},
+        };
+        let plot = &PLOTS[0];
+        assert!(rooms_of_build(plot, &Build::default()).is_empty(), "no house yet");
+        let house = Build { shell: Some(Shell::S), floors: 1, ..Build::default() };
+        let standing = rooms_of_build(plot, &house);
+        let hall = standing.iter().find(|r| r.name == "built home" && r.floor == 0.0 && r.kind == Kind::Garage).expect("the ground floor");
+        let middle = (hall.low + hall.high) / 2.0;
+        let eye = Vec3::new(middle.x, 1.6, middle.y);
+        assert!(standing.iter().any(|r| r.holds(middle) && r.floor > 0.0), "the storey above is a room too");
+        assert_eq!(standing[nearest(&standing, eye)[0]].floor, 0.0, "the ground floor is the nearest from the hall");
+        assert!(around(&standing, eye).is_some(), "the ears know the house");
+        assert!(rooms_of_build(plot, &Build::default()).is_empty(), "torn down: no room is left");
     }
 
     /// What a room may cost, and that only the nearest are drawn.
