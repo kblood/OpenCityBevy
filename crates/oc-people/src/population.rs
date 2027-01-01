@@ -17,6 +17,18 @@ use oc_contract::{spread, watchers};
 pub const FULL: f32 = 110.0;
 /// The same for the low, the middle and the high quality.
 pub const LEVELS: [f32; 3] = [60.0, FULL, 150.0];
+/// The most people in the street at Low, residents and strangers together: where the Low setting was measured.
+pub const LOW_CEILING: usize = 92;
+
+/// A resident who has gone in at their own door and cannot be seen from the street takes no place in it: they are at home.
+pub fn takes_no_place(gone_in: bool, unseen: bool) -> bool {
+    gone_in && unseen
+}
+
+/// How many more strangers the street can take: up to `want`, and never past `cap` with the ones counted already.
+pub fn shortfall(want: usize, cap: usize, counted: usize) -> usize {
+    want.min(cap).saturating_sub(counted)
+}
 /// People appear this far off, and go when they are farther than [`GONE`].
 const RING: (f32, f32) = (30.0, 95.0);
 pub(crate) const GONE: f32 = 110.0;
@@ -296,7 +308,14 @@ impl Population {
         // Who was left beside a friend far from here does not fill this street.
         let here = |m: &Mind| self.friends.is_empty() || self.away(centre, m.at) <= GONE;
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead() && here(m)).count();
-        let (walkers, robbers) = (alive(false) + self.theirs.len(), alive(true));
+        // A resident who has gone in at their own door and is out of sight is at home behind their walls: they take no place
+        // in the street. Outside, they count like anybody else. Only this cut is made, no stranger is added or taken away for it.
+        let at_home = |m: &Mind| {
+            let gone_in = self.visiting.iter().any(|v| v.id == m.id && !v.leaving && m.entry.as_ref().is_some_and(|e| e.done.is_some()));
+            takes_no_place(gone_in, eye.misses(s.solids, m.at, m.y))
+        };
+        let walkers = crowd.minds.iter().filter(|m| !m.criminal && !m.dead() && here(m) && !at_home(m)).count() + self.theirs.len();
+        let robbers = alive(true);
         if self.follows {
             return Vec::new();
         }
@@ -362,7 +381,10 @@ impl Population {
                 }
             }
         }
-        let short = want.saturating_sub(walkers + births.iter().filter(|b| b.visit.is_some()).count()).min(if filling { 14 } else { 4 });
+        // At Low the whole crowd, residents and strangers together, is held to the ceiling measured there.
+        let cap = if self.full <= LEVELS[0] { LOW_CEILING } else { usize::MAX };
+        let counted = walkers + births.iter().filter(|b| b.visit.is_some()).count();
+        let short = shortfall(want, cap, counted).min(if filling { 14 } else { 4 });
         let rogue = robbers < criminals(s.hour, usual.round() as usize);
         for i in 0..short + usize::from(rogue) {
             if let Some(b) = self.place(crowd, s, streets, eye, filling, &births) {
@@ -684,5 +706,29 @@ impl Piles {
             keep
         });
         (sum, gone)
+    }
+}
+
+#[cfg(test)]
+mod room_tests {
+    use super::{shortfall, takes_no_place};
+
+    /// Residents inside their own walls take no place; outside, in sight, they count like anybody.
+    #[test]
+    fn a_resident_at_home_takes_no_place_and_one_outside_counts() {
+        assert!(takes_no_place(true, true), "gone in and unseen: at home");
+        assert!(!takes_no_place(true, false), "gone in but seen: still in the street");
+        assert!(!takes_no_place(false, true), "not gone in: on the street, out of sight but counted");
+        assert!(!takes_no_place(false, false), "on the street in sight");
+    }
+
+    /// The ceiling holds at Low: strangers fill up to the cap, never past it, and nothing is added once the cap is reached.
+    #[test]
+    fn the_low_ceiling_holds_residents_and_strangers_together() {
+        assert_eq!(shortfall(100, 92, 50), 42, "92 is the cap, not want");
+        assert_eq!(shortfall(60, 92, 50), 10, "want is the cap here");
+        assert_eq!(shortfall(100, 92, 92), 0, "at the cap nobody more");
+        assert_eq!(shortfall(100, 92, 120), 0, "over the cap, nobody more");
+        assert_eq!(shortfall(110, usize::MAX, 50), 60, "above Low there is no ceiling");
     }
 }
