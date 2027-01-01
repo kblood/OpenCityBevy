@@ -52,7 +52,7 @@ pub struct Light {
     pub leaves: Vec4,
     /// The same for the grass out of doors. **Written by the sky.**
     pub grass: Vec4,
-    /// x: how many crown texels fall away in winter (0 to 1). **Written by the sky.**
+    /// x: winter, above 0 when the crowns are bare (their leaves are drawn as twigs); y: 1 minus the bloom; z: how much the grass is dried (desaturated); w: the blossom of spring, 0 to 1. **Written by the sky.**
     pub bare: Vec4,
 }
 

@@ -133,8 +133,47 @@ pub enum Layer {
     Poster,
     /// One big painting for a blank wall.
     Mural,
+    /// Bare branches for a crown in winter: alpha 1 on a twig, 0 in the gaps. See [`twigs`].
+    Twigs,
     Cars,
 }
+/// Bare branches for a winter crown, 128 texels a tile: a main branch in each 32-texel cell, with a side twig from its middle.
+/// Cells are drawn with their neighbours', and the hash wraps, so the pattern repeats without a seam. Alpha is 1 on a twig.
+fn twigs(x: usize, y: usize) -> [f32; 4] {
+    let p = [x as f32 + 0.5, y as f32 + 0.5];
+    let (gx, gy) = ((x / 32) as i32, (y / 32) as i32);
+    let mut near = f32::MAX;
+    let dist = |a: [f32; 2], b: [f32; 2]| {
+        let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+        let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1] + 1e-6)).clamp(0.0, 1.0);
+        let (dx, dy) = (ap[0] - ab[0] * t, ap[1] - ab[1] * t);
+        (dx * dx + dy * dy).sqrt()
+    };
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let (cx, cy) = (gx + dx, gy + dy);
+            let (wx, wy) = (cx.rem_euclid(4), cy.rem_euclid(4));
+            let origin = [cx as f32 * 32.0, cy as f32 * 32.0];
+            // Three branches in each cell, each with a side twig, so the crown reads as wood and not as loose bits.
+            for k in 0..3 {
+                let salt = 100 + 10 * k;
+                let a = [origin[0] + 32.0 * chance(wx, wy, salt + 1), origin[1] + 32.0 * chance(wx, wy, salt + 2)];
+                let turn = chance(wx, wy, salt + 3) * std::f32::consts::TAU;
+                let len = 20.0 + 20.0 * chance(wx, wy, salt + 4);
+                let b = [a[0] + turn.cos() * len, a[1] + turn.sin() * len];
+                near = near.min(dist(a, b));
+                let m = [a[0] + (b[0] - a[0]) * 0.55, a[1] + (b[1] - a[1]) * 0.55];
+                let side = turn + if chance(wx, wy, salt + 5) > 0.5 { 0.7 } else { -0.7 };
+                let c = [m[0] + side.cos() * len * 0.45, m[1] + side.sin() * len * 0.45];
+                near = near.min(dist(m, c));
+            }
+        }
+    }
+    let twig = near < 1.5;
+    let v = if twig { 0.30 + (chance(x as i32, y as i32, 106) - 0.5) * 0.06 } else { 0.0 };
+    [v, v * 0.84, v * 0.70, if twig { 1.0 } else { 0.0 }]
+}
+
 /// One texture tile covers this many metres.
 pub const TILE: f32 = 8.0;
 const N: usize = 128;
@@ -676,6 +715,7 @@ fn texel(layer: Layer, x: usize, y: usize) -> [f32; 4] {
         Layer::Decal => decal(x / 32 + y / 32 * 4, x % 32, y % 32),
         Layer::Poster => poster(xi / 32 + yi / 32 * 4, x % 32, y % 32),
         Layer::Mural => mural(x, y),
+        Layer::Twigs => twigs(x, y),
         Layer::Cars => grey(0.5),
     }
 }
@@ -990,6 +1030,7 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Decal,
     Layer::Poster,
     Layer::Mural,
+    Layer::Twigs,
 ];
 
 /// The code in the alpha of a vehicle's skin, without its three lowest bits: they say how much of a second colour the texel has, are taken
@@ -1451,6 +1492,7 @@ mod tests {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
         assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));
+        assert!(RETRO.contains(&format!("const TWIGS: u32 = {}u;", Layer::Twigs as u8)));
         // Eyes are drawn twice, here and for the menus: in the same colours.
         let eye = RETRO.split_once("fn eye_at(").unwrap().1.split_once("\n}").unwrap().0;
         for [r, g, b] in oc_figures::eyes::IRISES.map(rgb) {
@@ -1845,7 +1887,7 @@ mod tests {
             let turns = b.uvs[6][0] - b.uvs[0][0];
             assert!(at(0).abs_diff_eq(at(6), 1e-5) && turns > 0.99 && turns.fract().min(1.0 - turns.fract()) < 1e-5, "{turns}");
         }
-        for text in ["if (in.code == CROWN && rich > 0.5) {", "base *= 1.55 - 1.1 * tuft;"] {
+        for text in ["if (in.code == CROWN && rich > 0.5 && !twigs) {", "base *= 1.55 - 1.1 * tuft;"] {
             assert!(RETRO.contains(text), "{text}");
         }
     }

@@ -84,8 +84,38 @@ Numbers marked as "odds" are weights in the weather plan (`Rule.next`), not new 
 - Frame time (`frames-q0.txt`, `frames-q2.txt`, `q.py --alone`, same spot, night, A/B/A/B): Low median 4.87 / 4.92 / 5.40 / 4.89 ms (strings on, off, on, off, the two on runs 4.87 and 5.40); High median 5.18 / 5.19 / 5.23 / 5.26 ms. Low's on/off difference is within run-to-run noise (about 0.2 ms on average, limit 0.3 ms); High shows no difference.
 - Not yet: lit garlands over shop fronts (dropped).
 - Snow odds apply only when Settings `Snow` is on (`Rare` or `Winter`); with `Off` winter has no snow at all.
-- Hunting season is autumn only, days 15–21; the existing `GAME` list stays as it is.
-- Young animals are spring only, days 1–7.
+- Hunting season is autumn only (plan below); the existing `GAME` list stays as it is.
+- Young animals are spring only (plan below).
+
+## Plan: hunting season and young animals (not built)
+
+Day numbers in the code count from 0 (`season_of_day(0)` is spring). In this plan "day 15" means index 14, so the
+autumn days are indices 14 to 20, and spring is indices 0 to 6. The earlier "days 15–21" and "days 1–7" were the player's
+1-based numbers; the code will use the index.
+
+Hunting season (calendar):
+- Which animals: deer, boar and rabbit, the three kinds of `GAME` (`crates/oc-hunting/src/kinds.rs`) that have a bag limit
+  and are not owned. Alligator is left on its own law for now, because the city has little water for it; the owner decides.
+- Which days: autumn only, indices 14 to 20. Outside them `Hunt::season` (`crates/oc-hunting/src/hunt.rs:164`) returns nothing,
+  so a shot is refused as closed. Licence (`law.licensed`) stays as it is and is checked first.
+- Where the law lives: `hunt.rs` reads the day from `See::now()`. The calendar is one more input to `licensed` (the season
+  check), so the existing bag counts and the licence fee do not change.
+- What the player is told: the line "Open season: deer, boar, rabbit" (or "Closed") on the hunting board (`Hunt::board`,
+  `hunt.rs:472`), and one message on the first day of each season. A refused shot says "Closed season" in the same words.
+- Checks when built: a test for each day index (13, 14, 20, 21), a play on day 14 and day 21 with the board read out.
+
+Young animals (calendar, spring only):
+- Which animals: young deer, piglets (boar) and rabbits. Birds are left out of this plan: `oc-birds` already has birds with
+  young (`crates/oc-birds/src/water.rs:72`) and needs its own look.
+- Which days: spring only, indices 0 to 6. A young animal is spawned at about 0.5 scale, given a `young` flag, and is not
+  a target: `Hunt::season` never lists it, and a shot at one is refused with "Too young to shoot".
+- Where it lives: the spawn code in `oc-wildlife` (`plugin.rs`, around the `hunted` function at line 242) gets a
+  `young` flag from the calendar; `oc-animals`, `oc-beasts` and `oc-birds` only read the scale. Young animals are
+  removed at the start of summer (index 7), so nothing is left behind.
+- What the player is told: nothing on screen beyond the small size, plus the hunting board line "Young about: do not shoot"
+  in spring.
+- Frame time: a few extra small bodies in spring; to be measured on Low when built (the limit is 0.3 ms).
+- Checks when built: a test for the spring and summer boundary, and a play at day 0 and day 7 of the year.
 
 ## Order of work
 
@@ -111,27 +141,32 @@ seasons, looked at before the report.
 ## Status, 1 January (audit against the order of work and the rules)
 
 Pictures: `seasons-sheet` (four seasons, three places, 13:00, clear weather, all twelve looked at; the sheet is at
-`temp/seasons-sheet.png`). Settings picture: `seasons-settings` (Reading and comfort page, seasons on).
+`temp/seasons-sheet.png`, the old one at `temp/seasons-sheet-1.png`). The park in it is now `park -74 -78` (a 60 by 32 m lawn with
+ordinary trees and benches, `scripts/play/seasons-park.txt`), not the zoo. Street trees from 5 and 20 m, and the far trees along the street, in winter and spring:
+`scripts/play/seasons-twigs.txt`; the cold beach for longer: `scripts/play/seasons-beach.txt`. Settings picture: `seasons-settings` (Reading and comfort page, seasons on).
 
 Order of work:
 
 | Step | Done and seen | Done, not seen | Missing (size) |
 |---|---|---|---|
-| 1 `season()`, lock, daylight | function, lock, stretched sun; tests | daylight values (not in the pictures) | a switch-on or lock change jumps the sun, leaves and swell at once; blend only at day boundaries (small to medium) |
+| 1 `season()`, lock, daylight | function, lock, stretched sun; tests; a switch-on or lock change fades the sun, leaves, blossom, grass and swell over 8 s (`season::Ease`, tests in `season.rs`) | daylight values (not in the pictures) | the beach crowd (`BeachSeason`) and the Christmas strings still change at once on a lock change (small); the twig layer switches on winter's first frame of the fade (a crown is bare or not, no in-between) |
 | 2 weather and sea | | odds tests; sea swell in systems and water plugin | (snow-in-summer bug fixed, below) |
-| 3 leaves, grass | autumn orange, winter bare and greyer grass in the street; acacias in the park stay green | spring tint is subtle, spring and summer look alike | flowers in spring (not started, small) |
-| 4 beaches and clothes | spring and summer: umbrellas, towels, people; winter: nobody in swimwear | summer clothes | autumn beach came out empty in this run (share 0.25, so it is within the odds, but worth a second look) |
+| 3 leaves, grass | autumn orange; winter crowns are bare twig trees (twig layer `Layer::Twigs`, `src/look.rs`, no new mesh); spring crowns carry white and pink blossom, and the meadow has pink and white flowers within 30 m; winter grass is greyer (park) | spring and summer tints are close in the street; the winter twig crowns were looked at from 5 and 20 m only; no 60 m view (the planned spot was a building) | blossom is coarse (flecks, not flowers) |
+| 4 beaches and clothes | spring and summer: umbrellas, towels, people; autumn and winter: no umbrellas, no towels, no swimmers; the walkers wear a dark jacket and cap (`places::dressed`, `Wear::Work`), runners keep running | summer clothes | autumn and winter beach is thin: in 40 s of play one walker came into view (by design the cold beach has only the walkers; the walker share in autumn is 0.6, so 3 of 4 walking spots are used). Not fixed: a share of 1.0 in autumn would give more people; the owner decides |
 | 5 Christmas | strings and trees, reported earlier | | garlands dropped |
-| 6 young animals, hunting season | | | missing (large): hunting still uses its own law (`crates/oc-hunting/src/hunt.rs`), not the calendar; no young-animal code |
+| 6 young animals, hunting season | plan written (below, not built) | | missing (large): hunting still uses its own law (`crates/oc-hunting/src/hunt.rs`), not the calendar; no young-animal code |
 
 The nine rules:
 
 1. One function: done (`oc-sky/src/season.rs`).
 2. Co-op: missing, see the list below.
-3. Gradual: partly (see step 1).
+3. Gradual: done for the sky, leaves, grass, blossom, sun and swell (8 s fade on a switch-on or a lock change, `season::Ease`). Not yet for the beach crowd and the Christmas strings, which still change at once on a lock change.
 4. No new textures or meshes per tree: done.
 5. Low not slower: done. Street, Low, `q.py --alone`, A/B/A/B: on medians 6.47 and 5.94 ms, off 5.97 and 6.36 ms; mean of medians
    6.21 against 6.17 ms, difference within the run spread (about 0.5 ms), limit 0.3 ms.
+   After the twig, blossom and flower changes (same script, `scripts/play/seasons-frames-q0.txt`, 1 January, release build): on
+   medians 5.46 and 5.66 ms, off 5.98 and 5.40 ms; mean of medians 5.56 against 5.69 ms. The off-a run had spikes (worst 74 ms,
+   156 frames over 16.7 ms), so the spread is larger than the difference. Low is not measurably slower; limit 0.3 ms.
 6. Old saves open as before: done. `Settings` is `serde(default)`, so `season` is 0 (Automatic) and `snow` is kept. Test:
    `an_old_save_on_day_40_falls_into_summer_without_a_weather_jump_or_snow_change` (`crates/oc-sky/src/tests.rs`).
 7. Snow stays a setting: done, and snow is now winter-only with the seasons on (below).

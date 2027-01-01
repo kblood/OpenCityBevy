@@ -604,6 +604,10 @@ fn fill(
                     e.insert(Pastime::Jog);
                 }
                 Wear::Work(top, legs, cap) => {
+                    // A runner in cold clothes still runs.
+                    if matches!(spot.does, Does::Jog { .. }) {
+                        e.insert(Pastime::Jog);
+                    }
                     e.insert(Outfit(top, legs, cap));
                 }
             }

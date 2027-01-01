@@ -374,9 +374,15 @@ fn used_on_beach(s: usize, spot: &Spot, day: u32, shore: Shore, walking: &[usize
 }
 
 /// What a spot's people wear: on the beach in autumn and winter the walkers wear their own clothes, not the light ones.
+/// The cold-beach clothes of a walker: a dark jacket, dark trousers and a cap.
+const PLAIN_TOP: u32 = 0x46505c;
+const PLAIN_LEGS: u32 = 0x2c323c;
+const PLAIN_CAP: u32 = 0x46505c;
+
 pub fn dressed(venue: &Venue, spot: &Spot, shore: Shore) -> Wear {
     match spot.does {
-        Does::Jog { .. } | Does::Talk if venue.id == "beach" && shore.plain => Wear::Own,
+        // A cold beach: the walkers and talkers keep their jackets on (a hoodie and a beanie, the nearest the outfit allows).
+        Does::Jog { .. } | Does::Talk if venue.id == "beach" && shore.plain => Wear::Work(PLAIN_TOP, PLAIN_LEGS, PLAIN_CAP),
         _ => spot.wear,
     }
 }
