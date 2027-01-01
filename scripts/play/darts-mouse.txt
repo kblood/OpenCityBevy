@@ -1,0 +1,42 @@
+# Darts as the owner plays them, with the mouse alone after the walk: to the line, start, and throw. No key aims. The game's log
+# (RUST_LOG=warn,oc_leisure::plugin::darts=info) says where each dart was aimed and what it scored.
+#   RUST_LOG=warn,oc_leisure::plugin::darts=info node scripts/smoke.mjs --play scripts/play/darts-mouse.txt --out test-results/darts-mouse
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 99 66 -150
+wait 6
+walk 95.2 62.4
+wait 1
+reads 20 DARTS FOR
+shot darts-mouse-01-at-the-line
+tap e
+wait 1.5
+shot darts-mouse-02-started-no-mouse
+tap fire
+wait 0.12
+shot darts-mouse-03-first-flies
+wait 1
+shot darts-mouse-04-first-sticks
+tap fire
+wait 1
+tap fire
+wait 1.5
+shot darts-mouse-05-turn-done
+wait 6
+shot darts-mouse-06-rival-turn
+mouse -0.05 0 0.5
+wait 0.5
+shot darts-mouse-07-moved-left
+tap fire
+wait 0.9
+tap fire
+wait 0.9
+tap fire
+wait 2
+shot darts-mouse-08-turn-two
+state

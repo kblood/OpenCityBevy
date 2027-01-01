@@ -47,6 +47,13 @@ pub(crate) fn heir(person: Option<Role>, seat: Option<u8>, driven: Option<Keeper
     }
 }
 
+/// Whether a car taken over keeps the speed it had: only when somebody steers it from then on, which is the traffic or the
+/// player of this machine at its wheel. A car that rolls with nobody steering is worse than one that stands still. Every way of
+/// taking a car over asks here.
+pub(crate) fn steered(heir: &str, own_at_wheel: bool) -> bool {
+    own_at_wheel || heir == "traffic"
+}
+
 /// Which game entity stands for which [`NetId`] on this machine, for what it keeps and for puppets alike.
 #[derive(Resource, Default)]
 pub struct Known {

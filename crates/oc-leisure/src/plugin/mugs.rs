@@ -30,10 +30,12 @@ pub(crate) struct Bench {
     pushed: [f32; 2],
     /// Seconds since the player won their drink.
     drinks: Option<f32>,
+    /// Whose turn the camera has turned to: it turns when the turn changes, and otherwise stays put.
+    faced: Option<bool>,
 }
 impl Bench {
     pub(super) fn new(skill: f32) -> Bench {
-        Bench { mugs: Mugs::new(skill), aims: 0.0, late: 0.0, pushed: [9.0; 2], drinks: None }
+        Bench { mugs: Mugs::new(skill), aims: 0.0, late: 0.0, pushed: [9.0; 2], drinks: None, faced: None }
     }
 }
 
@@ -158,10 +160,16 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
         l.show(Prop::Guide, games::stretch(from, from + vec3(a.sin(), 0.0, -a.cos()) * 0.5));
     }
 
+    // The mouse aims the mug, so the camera stays where it is: it turns only when the turn changes.
+    show.still = true;
     if s.result.is_none() {
-        s.face = Some(view(!mine));
-        let (from, _) = eye(!mine);
-        show.camera = Some(Camera { anchor: top + from + now.view.forward.normalize_or(Vec3::NEG_Z) * 0.2, back: 0.2, fov: 62.0 });
+        if bench.faced != Some(mine) {
+            bench.faced = Some(mine);
+            s.face = Some(view(!mine));
+        }
+        let (from, to) = eye(!mine);
+        let way = (to - from).normalize();
+        show.camera = Some(Camera { anchor: top + from + way * 0.2, back: 0.2, fov: 62.0 });
     }
     let mut own = hands(now.body.yaw, if mine { power } else { -1.0 }, bench.pushed[0]);
     if let Some(t) = &mut bench.drinks {
