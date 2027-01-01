@@ -812,7 +812,7 @@ fn driver_out(
                 commands.entity(d.who).try_insert(Glance { at: Vec3::new(car.x, 0.8, car.y), lag: 0.2 });
                 glances.until.push((d.who, now + LOOKS_AT_ENGINE));
                 // The bonnet is up while the driver looks at the engine, and stays up until the driver is back at the wheel.
-                panels.write(OpenPanel { car: d.car, slot: BONNET, seconds: LOOKS_AT_ENGINE + GETS_IN });
+                panels.write(OpenPanel { car: d.car, slot: BONNET, seconds: (LOOKS_AT_ENGINE + GETS_IN) as f32 });
             }
         }
         Leave::Look => {
@@ -1131,6 +1131,7 @@ mod tests {
             .add_message::<Release>()
             .add_message::<GetOut>()
             .add_message::<GetIn>()
+            .add_message::<OpenPanel>()
             .init_resource::<Stopping>()
             .init_resource::<Clock>()
             .init_resource::<Glances>()
