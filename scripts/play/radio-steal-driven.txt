@@ -1,0 +1,18 @@
+# A car taken while it is driven (steal driven): then the radio keys and the ring of the car that is now ours.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-steal-driven.txt --draw --size 1920x1080 --limit 120 --out test-results/radio-steal-driven
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+stars 0
+steal driven
+wait 1
+shot 01-stolen-driven
+tap period
+wait 1.2
+shot 02-stolen-period
+ring 0 -25 2.0 stolen-03-ring-radio
+sound radio 6
+state

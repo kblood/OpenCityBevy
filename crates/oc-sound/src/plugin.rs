@@ -174,6 +174,8 @@ struct Studio {
     ride: Option<(Entity, Make)>,
     /// Whether that car has a radio.
     radio: bool,
+    /// The car has a radio but its engine is off, so the radio has no current.
+    cold: bool,
     /// The player's head is under water.
     under: bool,
     /// The room the player is or was in, and how much of its tone is heard.
@@ -205,6 +207,7 @@ impl Studio {
             player: None,
             ride: None,
             radio: false,
+            cold: false,
             under: false,
             room: (Room::Shop, 0.0),
             talk: 0.0,
@@ -367,6 +370,7 @@ fn listen(
     studio.ride = ride.map(|(e, (_, v, _))| (e, Make::of(&v.model)));
     // Without a key nothing at the wheel has any current.
     studio.radio = ride.is_some_and(|(_, (_, v, dead))| !dead && drive::has_radio(&v.model));
+    studio.cold = ride.is_some_and(|(_, (_, v, dead))| dead && drive::has_radio(&v.model));
     let body = ride.map(|(_, (b, ..))| b).or(me.map(|(_, b, _)| b));
     let ear = &mut studio.ear;
     // The player's place and the camera's direction: what is near the figure is near the ear, and left on the screen is left.

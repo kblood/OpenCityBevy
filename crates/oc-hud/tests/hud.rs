@@ -147,6 +147,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             hint: bindings.say(HINT, Side::Keys),
             tall: false,
             board: Vec::new(),
+            page: 0,
         },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         ring: None,

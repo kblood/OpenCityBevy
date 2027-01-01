@@ -59,7 +59,6 @@ missing or has another key.
 | Next weapon | Wheel down | Pad right | yes | |
 | Last weapon | Wheel up | Pad left | yes | |
 | Weapon wheel | Tab | hold the button for the next weapon | yes | point with the mouse or the right stick |
-| Everything in this vehicle | Tab | hold the button for the next weapon in a vehicle | yes | point with the mouse or the right stick; click or press the pad button to act |
 | Lamp on the gun | L | X+Pad left | yes | |
 | Bare hands | 1 | by the wheel | yes | |
 | Melee weapon | 2 | by the wheel | yes | |
@@ -92,6 +91,7 @@ missing or has another key.
 
 | What | Key | Gamepad | Pad before | |
 | --- | --- | --- | --- | --- |
+| Everything in this vehicle | Tab | hold the button for the next weapon in a vehicle | yes | point with the mouse or the right stick; click or press the pad button to act |
 | Throttle | the key for Forward | RT | yes | a boat's too; under sail Forward raises the sail and hauls it in, Back lets it out and takes it down |
 | Brake, reverse | the key for Backward | LT | yes | |
 | Handbrake, hop | Space | A | yes | |

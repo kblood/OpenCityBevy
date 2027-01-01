@@ -232,6 +232,8 @@ impl Hud {
 const SELDOM: f32 = 0.045;
 /// How long a hint may come after what it is about.
 const FRESH: f32 = 20.0;
+/// A long card of a vehicle turns its page every this many seconds; each page is whole.
+const CARD_PAGE: f64 = 5.0;
 
 fn flat(v: Vec3) -> Vec2 {
     Vec2::new(v.x, v.z)
@@ -1848,7 +1850,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
 
     // A game within the game has all the keys: no prompt of others counts meanwhile.
     let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty() || game.card.beside).map_or_else(String::new, |p| p.line());
-    let prompt = bindings.rekey(&hint, side, place);
+    // The ring of a vehicle has the keys on its plates: the line about the keys stays away while it is open.
+    let prompt = if hud.ring.open { String::new() } else { bindings.rekey(&hint, side, place) };
     let notice = hud.feed.first_notice();
     let line = hud.feed.first_line();
     let small = hint.to_lowercase();
@@ -1880,7 +1883,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     let card = &*game.card;
     let tip = if !card.text.is_empty() || !card.board.is_empty() {
         let say = |text: &str| bindings.say_in(text, side, place);
-        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside, board: card.board.clone() }
+        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside, board: card.board.clone(), page: 0 }
     } else {
         // The card of the vehicle lists what it has, as the ring does: the same fields, each with its key.
         let craft = game.fitted.craft;
@@ -1891,7 +1894,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         });
         let hint = || if bindings.label("hide-tip", side).is_empty() { String::new() } else { bindings.say(HINT, side) };
         if let Some((title, text)) = keys {
-            TipShown { title: title.into(), text, tall: true, board: Vec::new(), hint: hint() }
+            TipShown { title: title.into(), text, tall: true, board: Vec::new(), hint: hint(), page: (now / CARD_PAGE) as usize }
         } else {
             let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
             tip.map_or(TipShown::default(), |t| TipShown {
@@ -1900,6 +1903,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
                 tall: false,
                 board: Vec::new(),
                 hint: hint(),
+                page: 0,
             })
         }
     };
@@ -1985,29 +1989,40 @@ fn ring_shown(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, bindin
         return None;
     }
     let fields = ring::fields(game.fitted.craft, &game.fitted);
-    let state = |id: &str| -> String {
+    // What a field says of itself: its state in words, and whether it is on, which shows on its plate without pointing.
+    let fact = |id: &str| -> (String, bool) {
+        let radio = hud.radio.station.clone();
         match id {
-            "radio" | "last-radio" if game.fitted.cold => "no current".into(),
-            "radio" | "last-radio" if hud.radio.station.is_empty() => "off".into(),
-            "radio" | "last-radio" => hud.radio.station.clone(),
-            "lights" => car.map_or("", |v| if v.lights { "on" } else { "off" }).into(),
-            "signal-left" => car.map_or("", |v| if v.blinker == -1 { "on" } else { "off" }).into(),
-            "signal-right" => car.map_or("", |v| if v.blinker == 1 { "on" } else { "off" }).into(),
-            "hazards" => car.map_or("", |v| if v.blinker == 2 { "on" } else { "off" }).into(),
-            "boost" => game.boost.0.map_or(String::new(), |b| format!("{:.0}%", (b * 100.0).clamp(0.0, 100.0))),
-            "car-weapon" if gun.name.is_empty() => "hands".into(),
-            "car-weapon" => gun.name.clone(),
-            _ => String::new(),
+            "radio" | "last-radio" if game.fitted.cold => ("no current".into(), false),
+            "radio" | "last-radio" if radio.is_empty() => ("off".into(), false),
+            "radio" | "last-radio" => (radio, true),
+            "lights" => car.map_or((String::new(), false), |v| (if v.lights { "on" } else { "off" }.into(), v.lights)),
+            "signal-left" => car.map_or((String::new(), false), |v| (if v.blinker == -1 { "on" } else { "off" }.into(), v.blinker == -1)),
+            "signal-right" => car.map_or((String::new(), false), |v| (if v.blinker == 1 { "on" } else { "off" }.into(), v.blinker == 1)),
+            "hazards" => car.map_or((String::new(), false), |v| (if v.blinker == 2 { "on" } else { "off" }.into(), v.blinker == 2)),
+            "boost" => (game.boost.0.map_or(String::new(), |b| format!("{:.0}%", (b * 100.0).clamp(0.0, 100.0))), false),
+            "car-weapon" if gun.name.is_empty() => ("hands".into(), false),
+            "car-weapon" => (gun.name.clone(), false),
+            _ => (String::new(), false),
         }
     };
     let at = hud.ring.at.filter(|i| *i < fields.len());
-    let (name, state, key) = at
-        .map(|i| {
+    let (name, state, key) = match at {
+        Some(i) => {
             let f = fields[i];
-            (f.name.to_string(), state(f.id), bindings.label(f.id, side))
+            (f.name.to_string(), fact(f.id).0, bindings.label(f.id, side))
+        }
+        None => Default::default(),
+    };
+    let plates = fields
+        .iter()
+        .map(|f| {
+            let key = bindings.label(f.id, side);
+            let keyed = if key.is_empty() { f.short.to_string() } else { format!("{key} {}", f.short) };
+            view::RingPlate { keyed, name: f.short.to_string(), lit: fact(f.id).1 }
         })
-        .unwrap_or_default();
-    Some(view::RingShown { names: fields.iter().map(|f| f.short).collect(), at, name, state, key, acting: hud.ring.acting.is_some() })
+        .collect();
+    Some(view::RingShown { plates, at, name, state, key, acting: hud.ring.acting.is_some() })
 }
 
 fn gear_letter(gear: i8) -> char {

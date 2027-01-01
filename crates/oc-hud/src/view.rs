@@ -8,6 +8,9 @@ use crate::{
 use glam::Vec2;
 
 const MARGIN: i32 = 4;
+/// The dim backdrop behind the ring, and the edge of a plate that is not pointed at.
+const SHADE: Ink = [4, 5, 10, 150];
+const EDGE: Ink = [70, 74, 90, 255];
 
 /// Where everything stands on a picture of a given size.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -825,6 +828,8 @@ pub struct TipShown {
     pub tall: bool,
     /// Drawn instead of the text.
     pub board: Vec<Bit>,
+    /// Which page of a long text is shown: a long card turns a page every few seconds, each page whole.
+    pub page: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -854,11 +859,20 @@ pub struct WheelShown {
     pub hint: String,
 }
 
+/// One plate of the ring: its key and name as they are on the plate, and whether the field is on now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RingPlate {
+    /// The key and the name, such as `L Lights`; the name alone when that is too wide.
+    pub keyed: String,
+    pub name: String,
+    pub lit: bool,
+}
+
 /// The ring of a vehicle: each field on its plate round the middle, the one pointed at lit, and what it is told in the middle.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RingShown {
-    /// The short name on each plate, clockwise from the top.
-    pub names: Vec<&'static str>,
+    /// Each plate, clockwise from the top.
+    pub plates: Vec<RingPlate>,
     /// The field pointed at.
     pub at: Option<usize>,
     /// What the pointed field is called, what it is in now, and the key or button for it.
@@ -1154,7 +1168,7 @@ fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
 /// name. The middle says what the one pointed at is called, what it is in, and the key for it.
 fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
     const HIGH: i32 = 11;
-    let n = s.names.len().max(1);
+    let n = s.plates.len().max(1);
     let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
     // The plates take as much of the ring as their neighbours leave them, and no more than a third of its width.
     let wide = a.w * 3 / 10;
@@ -1162,28 +1176,41 @@ fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
     let chord = 2.0 * ((a.w - wide) / 2) as f32 * (std::f32::consts::PI / n as f32).sin();
     let plate = (wide as f32).min(chord * 0.92).max(40.0) as i32;
     let (rx, ry) = ((a.w - plate) / 2, ry);
-    for (i, name) in s.names.iter().enumerate() {
+    // A dim round backdrop behind the whole ring, so the plates read over the sky and over the road.
+    let (dx, dy) = (rx + plate / 2 + 4, ry + HIGH / 2 + 4);
+    for row in (y - dy).max(a.y)..(y + dy).min(a.y + a.h) {
+        let t = (row - y) as f32 / dy as f32;
+        let half = (dx as f32 * (1.0 - t * t).max(0.0).sqrt()) as i32;
+        c.rect(Area::new(x - half, row, 2 * half, 1), SHADE);
+    }
+    for (i, plate_of) in s.plates.iter().enumerate() {
         let (sin, cos) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos();
         let mid = (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32);
         let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
         let here = s.at == Some(i);
-        c.rect(p, PANEL);
-        c.frame(p, if here { AMBER } else { DARK });
-        let text = cut(name, plate - 4);
-        let ink = match (here, s.acting) {
-            (true, true) => WHITE,
-            (true, false) => AMBER,
-            _ => WHITE,
-        };
+        // Opaque plates; the one pointed at has an amber edge, a field that is on has an amber bar at its left.
+        c.rect(p, DARK);
+        c.frame(p, if here { AMBER } else { EDGE });
+        if plate_of.lit {
+            c.rect(Area::new(p.x, p.y, 2, HIGH), AMBER);
+        }
+        // The key and the name when they fit the plate, else the name alone.
+        let keyed = cut(&plate_of.keyed, plate - 6);
+        let text = if keyed == plate_of.keyed { keyed } else { cut(&plate_of.name, plate - 6) };
+        let ink = if here && !s.acting { AMBER } else { WHITE };
         c.text(p.x + (plate - width(&text)) / 2, p.y + 2, &text, 1, ink);
     }
     let room = (a.w - 2 * plate - 6).max(40);
     let told = if s.name.is_empty() { ("Point at what to use", DIM) } else { (s.name.as_str(), WHITE) };
     let lines = [told, (s.state.as_str(), AMBER), (s.key.as_str(), DIM)];
-    for (i, (text, ink)) in lines.into_iter().enumerate() {
-        if !text.is_empty() {
-            c.edged_mid(x, y - 14 + i as i32 * LINE, &cut(text, room), 1, ink);
-        }
+    let shown: Vec<(String, Ink)> = lines.into_iter().filter(|(t, _)| !t.is_empty()).map(|(t, ink)| (cut(t, room), ink)).collect();
+    // The middle text stands on its own dark panel, like the plates.
+    let widest = shown.iter().map(|(t, _)| width(t)).max().unwrap_or(0);
+    if !shown.is_empty() {
+        c.rect(Area::new(x - widest / 2 - 4, y - 16, widest + 8, shown.len() as i32 * LINE + 4), PANEL);
+    }
+    for (i, (text, ink)) in shown.iter().enumerate() {
+        c.edged_mid(x, y - 14 + i as i32 * LINE, text, 1, *ink);
     }
 }
 
@@ -1237,9 +1264,14 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
         return;
     }
     let body = wrap(&t.text, a.w - 7);
-    // On the smallest picture the hint goes into the heading's line, or is left out.
-    let own_line = !t.hint.is_empty() && 13 + (body.len() as i32 + 1) * LINE <= a.h;
-    let shown = ((a.h - 13) / LINE).min(body.len() as i32);
+    // The lines under the heading. With a hint of its own line, the hint stays on every page; a long text turns a page at a time,
+    // each page whole, so nothing is cut off in the middle.
+    let full = ((a.h - 13) / LINE).max(1) as usize;
+    let own_line = !t.hint.is_empty() && full >= 2;
+    let room = if own_line { full - 1 } else { full };
+    let pages: Vec<&[String]> = body.chunks(room.max(1)).collect();
+    let page = pages.get(t.page % pages.len().max(1)).copied().unwrap_or(&[]);
+    let shown = page.len() as i32;
     let h = 13 + (shown + own_line as i32) * LINE;
     c.rect(Area::new(a.x, a.y, a.w, h), PANEL);
     c.rect(Area::new(a.x, a.y, 1, h), AMBER);
@@ -1247,7 +1279,7 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
     if !own_line && width(&t.title) + width(&t.hint) + 14 <= a.w {
         c.text(a.x + a.w - 3 - width(&t.hint), a.y + 3, &t.hint, 1, DIM);
     }
-    for (i, line) in body.iter().take(shown as usize).enumerate() {
+    for (i, line) in page.iter().enumerate() {
         c.text(a.x + 4, a.y + 13 + i as i32 * LINE, line, 1, WHITE);
     }
     if own_line {

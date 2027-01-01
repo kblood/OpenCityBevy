@@ -1,0 +1,37 @@
+# One ring, then the things that take its place: the phone (T), the map (M), the pause (P), getting out (F) and death. While Tab is
+# held a key is pressed early in the hold (`with=`); the picture is taken later, and must show the screen of that thing with no ring.
+# After each, the screen is closed and a plain picture shows the view at rest.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/ring-close.txt --draw --size 1920x1080 --limit 150 --out test-results/ring-close
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 merrow_sedan parked
+wait 0.3
+board merrow_sedan 20
+stars 0
+ring 0 0 1.5 close-01-ring-open
+ring 0 0 2.0 close-02-ring-then-phone with=t
+tap escape 2
+wait 1
+shot close-03-after-phone
+ring 0 0 2.0 close-04-ring-then-map with=m
+tap escape 2
+wait 1
+shot close-05-after-map
+ring 0 0 2.0 close-06-ring-then-pause with=p
+tap escape 2
+wait 1
+shot close-07-after-pause
+ring 0 0 2.0 close-08-ring-then-out with=f
+wait 1
+shot close-09-after-out
+ring 0 0 2.0 close-10-ring-then-death with=die
+wait 2
+shot close-11-after-death
+state

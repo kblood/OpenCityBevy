@@ -4203,7 +4203,8 @@ fn act(
         "ring" => {
             // `ring <yaw> <pitch> <secs> [picture] [click]`: holds Tab for the seconds. The view is not turned, so the pointer of the
             // vehicle's ring goes the way given, from where one looks (degrees; pitch down is positive). The picture is taken while
-            // the ring is open, and `click` presses the mouse button once near the end, which acts on the field pointed at.
+            // the ring is open, and `click` presses the mouse button once near the end, which acts on the field pointed at. `with=<key>`
+            // presses that key once early in the hold, while Tab is still down: a phone, map or pause key then closes the ring.
             let yaw = w.game.eye.yaw + number(1, 0.0).to_radians();
             let pitch = number(2, 0.0).to_radians();
             let secs = number(3, 1.5);
@@ -4213,6 +4214,16 @@ fn act(
             let ends = t >= secs - 0.6 && t < secs - 0.48;
             if word(5) == "click" && ends {
                 hands.buttons.push(MouseButton::Left);
+            }
+            let with = word(5).strip_prefix("with=").and_then(key);
+            let early = t >= 0.3 * secs && t < 0.3 * secs + 0.12;
+            if let Some(k) = with.filter(|_| early) {
+                hands.keys.push(k);
+            }
+            // `with=die` takes the player's life as the ring is open, as the `die` step does.
+            if word(5) == "with=die" && early {
+                let at = w.me.at + Vec3::Y * 1.2;
+                send.hurt.write(Hurt { who: w.me.id, by: None, amount: 900.0, how: Harm::Fall, at, push: Vec3::ZERO });
             }
             // The picture is taken once, as the seconds are about three quarters gone.
             let at = 0.75 * secs;

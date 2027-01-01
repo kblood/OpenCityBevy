@@ -38,8 +38,8 @@ pub fn fields(craft: Craft, fitted: &Fitted) -> Vec<Field> {
     match craft {
         Craft::Road => {
             if fitted.radio {
-                out.push(field("radio", "Next station", "Station", false));
-                out.push(field("last-radio", "Last station", "Last", false));
+                out.push(field("radio", "Radio: next station", "Radio: next", false));
+                out.push(field("last-radio", "Radio: back to the last station", "Radio: back", false));
             }
             if driver {
                 out.push(field("lights", "Headlights", "Lights", false));
@@ -271,6 +271,14 @@ mod tests {
     fn all(craft: Craft, radio: bool, sail: bool) -> Vec<Field> {
         let fitted = Fitted { craft, driving: true, radio, sail, boost: true, cold: false };
         fields(craft, &fitted)
+    }
+
+    #[test]
+    fn the_radio_plates_say_what_the_key_does_and_fit_a_small_picture() {
+        let radio: Vec<Field> = all(Craft::Road, true, false).into_iter().filter(|f| f.id.contains("radio")).collect();
+        assert_eq!(radio.iter().map(|f| f.short).collect::<Vec<_>>(), ["Radio: next", "Radio: back"]);
+        // On a plate of a 320 x 180 picture a short name must stay short: the plate is about 50 dots wide.
+        assert!(radio.iter().all(|f| f.short.len() <= 12), "{radio:?}");
     }
 
     #[test]
