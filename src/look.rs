@@ -1596,11 +1596,11 @@ mod tests {
     #[test]
     fn every_painting_of_shapes_is_a_picture_of_its_own() {
         let mut seen = Vec::new();
-        for set in 0..4 {
+        for (set, sheet) in PICTURE_SETS.iter().enumerate() {
             for motif in 0..3 {
                 for variant in 0..2 {
                     let k = picture_index(set, motif, variant);
-                    assert_eq!(motif_shapes(k)[0].0, PICTURE_SETS[set][0]);
+                    assert_eq!(motif_shapes(k)[0].0, sheet[0]);
                     let texels = picture_texels(k);
                     let colours: std::collections::BTreeSet<[u32; 3]> =
                         texels.iter().map(|t| [t[0], t[1], t[2]].map(|v| (v * 1000.0) as u32)).collect();
