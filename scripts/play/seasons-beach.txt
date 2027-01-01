@@ -1,0 +1,14 @@
+# The beach for longer, for a cold season: the walkers should come in over the first half minute.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 13
+place 622 -262 90
+wait 20
+shot 01-beach-20s
+wait 20
+shot 02-beach-40s
+state

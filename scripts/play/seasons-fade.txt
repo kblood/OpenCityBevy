@@ -1,0 +1,18 @@
+# The crown fade: the street in Autumn, then the lock moves to Winter, and the picture is taken about 4 s into the 8 s fade, and again
+# when it is done. Run with OPENCITY_SEASON=Autumn and OPENCITY_EARLY=1, OPENCITY_MUTE=1. The leaf and bare crowns are both drawn
+# during the fade and dither into each other; at the end only the bare ones are.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 13
+place 250 256 270
+wait 3
+shot 01-autumn
+season Winter
+wait 4
+shot 02-fade-4s
+wait 8
+shot 03-winter-done

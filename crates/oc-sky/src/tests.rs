@@ -1197,7 +1197,8 @@ fn the_three_qualities_differ() {
     assert!(RETRO.contains("look.disc.w > 0.0 && rich > 0.5") && WATER.contains("look.disc.w > 0.0 && look.beam_dir.w > 0.5"));
     let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
     assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());
-    assert_eq!((RETRO.matches("textureSample(").count(), RETRO.matches("textureSampleGrad(").count()), (1, 1));
+    // Twig crowns look the twig layer up once more, in winter only, and the rest of the picture is looked up once as before.
+    assert_eq!((RETRO.matches("textureSample(").count(), RETRO.matches("textureSampleGrad(").count()), (2, 1));
     // By day no pixel asks for the noise by which the lamps go on.
     let lamps = RETRO.split_once("fn lamps_at(").unwrap().1.split_once("\n}").unwrap().0;
     assert!(lamps.find("if (look.lamps.x <= 0.0 || ").unwrap() < lamps.find("noise(").unwrap());

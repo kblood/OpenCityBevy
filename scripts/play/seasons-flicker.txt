@@ -1,0 +1,16 @@
+# Two frames one centimetre apart, 8 m from a street tree, at 13:00 in clear weather, High detail. If the twig cards or the cherry blossom flicker
+# as the player walks, the two pictures differ in many pixels where nothing moved. Run in Winter and in Spring with OPENCITY_EARLY=1 and OPENCITY_MUTE=1.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 13
+place 250 248 270
+wait 3
+shot f-a
+place 250.01 248 270
+wait 3
+shot f-b
+state
