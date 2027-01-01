@@ -8,13 +8,13 @@
 use crate::join::laundry_bag;
 use crate::join::laundry_road::{
     ENTER, STOP, Walked, Way, ahead, beside_car, car_box, door_of, drive_pedals, drive_pedals_held, flat, free_point, heading, held_by,
-    in_car, line, out_of_sight, unseen, walk_on_foot, walk_to,
+    in_car, line, unseen, walk_on_foot, walk_to,
 };
 use bevy::prelude::*;
 use oc_city::collide::Obb;
 use oc_contract::{
     Act, Alarm, AlarmKind, ArrestEnd, ArrestWish, BagAction, BagWhat, Body, Clock, Dead, GetIn, GetOut, Keeper, MakeCar, MakePerson,
-    Motion, Pedals, Person, Phase, Player, Role, Seated, Town, Vehicle, View, Walk, Wallet, Wanted,
+    Motion, Pedals, Person, Phase, Player, Role, Seated, TakeOver, Town, Vehicle, View, Walk, Wallet, Wanted,
 };
 use oc_economy::shops::SHOPS;
 use oc_figures::figure::{Carries, Duffel};
@@ -66,7 +66,6 @@ const RAID_SPOT_WAIT: f64 = 20.0;
 /// Two police cars come to a raid.
 const RAID_CARS: usize = 2;
 /// How far a leaving raid car must be before it is removed unseen: the distance police cars are taken back at when they leave.
-const LEAVE_FAR: f32 = 110.0;
 /// A given-up walker keeps walking, `OFF_WAY` m at a time, and is removed only once nobody sees him.
 const OFF_WAY: f32 = 15.0;
 /// A police car stops within this of the door, at a lane point; the stops are looked for every `STOP_STEP` m along the lanes.
@@ -867,7 +866,7 @@ fn raid(
     mut alarm: MessageWriter<Alarm>,
     mut made_count: Local<u32>,
     (mut wallet, player, wanted, dead): (ResMut<Wallet>, Query<Entity, With<Player>>, Res<Wanted>, Query<(), With<Dead>>),
-    (mut wishes, mut ends): (MessageWriter<ArrestWish>, MessageWriter<ArrestEnd>),
+    (mut wishes, mut ends, mut takes): (MessageWriter<ArrestWish>, MessageWriter<ArrestEnd>, MessageWriter<TakeOver>),
 ) {
     let now = clock.seconds;
     let me = me.single().ok().map(|b| flat(b.at));
@@ -1154,27 +1153,17 @@ fn raid(
                 CarPart::Leaving => {
                     vehicle.siren = true;
                     vehicle.lights = true;
-                    // The car waits until the crew is in it.
+                    // Once the crew is in, the car and its officers are the police's: oc-police drives them off and removes them unseen.
                     if all_in(&crew_at) {
-                        *pedals = drive_pedals_held(&p.line, &mut p.leg, car_at, car_yaw, speed, held_at);
-                        if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
-                            if out_of_sight(eye, car_at, LEAVE_FAR) {
-                                commands.entity(car).try_despawn();
-                                for who in crew {
-                                    commands.entity(who).try_despawn();
-                                }
-                                if p.duty.contains(&Duty::Gone) {
-                                    error!("raid {}: car {pi} leaves with an officer given up", raid.front);
-                                }
-                                info!("raid {}: car {pi} and its officers are away", raid.front);
-                                p.done = true;
-                                continue;
-                            }
-                            *pedals = Pedals { handbrake: true, ..default() };
+                        if p.duty.contains(&Duty::Gone) {
+                            error!("raid {}: car {pi} leaves with an officer given up", raid.front);
                         }
-                    } else {
-                        *pedals = Pedals { handbrake: true, ..default() };
+                        takes.write(TakeOver { car, crew: crew.to_vec() });
+                        info!("raid {}: car {pi} handed to the police with its officers", raid.front);
+                        p.done = true;
+                        continue;
                     }
+                    *pedals = Pedals { handbrake: true, ..default() };
                 }
             }
             let mut asked = false;

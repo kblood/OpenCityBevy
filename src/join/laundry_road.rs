@@ -225,11 +225,6 @@ pub fn held_by<T: Copy>(at: Vec2, yaw: f32, others: impl Iterator<Item = (T, Vec
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
-/// Whether a leaving car may be removed: out of sight by [`unseen`], or further off than `far` metres from the eye, even in front.
-pub fn out_of_sight(view: Option<(Vec3, Vec3)>, at: Vec2, far: f32) -> bool {
-    unseen(view, at) || view.is_some_and(|(eye, _)| at.distance(flat(eye)) > far)
-}
-
 /// The doors of the fronts, from the city's anchors (`shop-<id>-door`), read from the folder once; the game has one city per run.
 fn doors(folder: &Path) -> &'static HashMap<String, Vec2> {
     static DOORS: OnceLock<HashMap<String, Vec2>> = OnceLock::new();
@@ -1162,18 +1157,5 @@ mod city_tests {
         assert!(!one(-nose * 5.0), "behind: not in the way");
         assert!(!one(nose * 20.0), "in front but beyond reach: not yet");
         assert!(!one(nose * 5.0 + side * 4.0), "in front but in the next lane");
-    }
-
-    #[test]
-    fn a_leaving_car_is_kept_while_near_or_in_view_and_removed_when_far_or_out_of_sight() {
-        let view = Some((Vec3::ZERO, Vec3::Z));
-        // Near and in front, in view: kept.
-        assert!(!out_of_sight(view, Vec2::new(0.0, 30.0), 110.0), "near in front: kept");
-        // Near behind, within 12 m: kept even though it is not in view.
-        assert!(!out_of_sight(view, Vec2::new(0.0, -8.0), 110.0), "near behind: kept");
-        // Far in front, beyond the removal distance: removable even though it is in view.
-        assert!(out_of_sight(view, Vec2::new(0.0, 150.0), 110.0), "far in front: removable");
-        // Behind and out of view: removable.
-        assert!(out_of_sight(view, Vec2::new(0.0, -40.0), 110.0), "behind, out of view: removable");
     }
 }
