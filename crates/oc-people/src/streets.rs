@@ -245,15 +245,21 @@ impl Streets {
             let high = d.polygon.iter().fold(Vec2::NEG_INFINITY, |m, p| m.max(Vec2::from(*p)));
             streets.districts.push((d.id, low, high));
         }
+        let mut dropped = Vec::new();
         for p in city.tiles.iter().flat_map(|t| &t.props).filter(|p| p.kind == "bench") {
             let (at, front) = (Vec2::new(p.x, p.z), Vec2::new(p.yaw.sin(), p.yaw.cos()));
             // Sit towards the open side, where both seats and the places to sit down from are in nothing solid.
             let open = |way: Vec2| {
                 !streets.on_road(at + way * 0.75, 0.1) && !in_solid(solids, at + way * 0.75, p.y) && bench_seats_free(solids, at, way, p.y)
             };
-            if let Some(front) = [front, -front].into_iter().find(|way| open(*way)) {
-                streets.benches.push(Bench { at, y: p.y, front });
+            match [front, -front].into_iter().find(|way| open(*way)) {
+                Some(front) => streets.benches.push(Bench { at, y: p.y, front }),
+                None => dropped.push(at),
             }
+        }
+        if !dropped.is_empty() {
+            let listed = if dropped.len() > 5 { format!(": {dropped:?}") } else { String::new() };
+            eprintln!("streets: {} of {} benches dropped (no open side, or a seat in a wall){listed}", dropped.len(), streets.benches.len() + dropped.len());
         }
         // Every bus stop has the same roof, 1.91 m by 4.44 m; the road is to one of its long sides.
         let is = |a: f32, b: f32| (a - b).abs() < 0.02;
