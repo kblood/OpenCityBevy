@@ -326,7 +326,7 @@ fn nearby(
     let mut street = Vec::new();
     let mut found = Vec::new();
     // One car on the road is the one a stop is for: the nearest that is moving with its driver at the wheel.
-    let on_the_road = |(_, body, vehicle, motion, _, _): &(Entity, &Body, &Vehicle, &Motion, Option<&Guarded>, bool)| {
+    let on_the_road = |(_, _, vehicle, motion, _, _): &(Entity, &Body, &Vehicle, &Motion, Option<&Guarded>, bool)| {
         vehicle.keeper != Keeper::Player && **motion == Motion::Guided && vehicle.seats[0].is_some()
     };
     let distance = |body: &Body| here.distance(Vec2::new(body.at.x, body.at.z));
