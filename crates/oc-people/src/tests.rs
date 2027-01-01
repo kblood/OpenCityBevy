@@ -1981,3 +1981,47 @@ fn the_master_of_a_group_fills_for_all_of_it_and_a_follower_for_nobody() {
         }
     }
 }
+
+/// Offers the same visitor every time the street asks: a leaver who is refused is asked for again, as a resident still inside is.
+struct Again(crate::population::Visitor);
+impl crate::population::Feed for Again {
+    fn visitors(&mut self, _: &Streets, _: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        vec![self.0.clone()]
+    }
+}
+
+/// A leaver from a glass front (a lobby) in the view of a player 20 m away: nobody comes out while the player looks at the door,
+/// and somebody does as soon as they look away. Nothing in the building has another way out: the lobby's only exit is its door.
+#[test]
+fn a_leaver_from_a_glass_door_comes_out_when_the_player_looks_away() {
+    const SEED: u32 = 4242;
+    let mut s = town_sim();
+    // A point 20 m ahead of the eye along +X that is open ground, with the eye's own spot open too.
+    let eye_at = (30..120)
+        .map(|x| Vec2::new(x as f32, 8.5))
+        .find(|p| !in_solid(&s.solids, *p, 0.0) && !in_solid(&s.solids, *p + Vec2::X * 20.0, 0.0))
+        .expect("open ground 20 m ahead");
+    let door = eye_at + Vec2::X * 20.0;
+    let link = s.streets.nearest(eye_at).unwrap().0;
+    let visitor = crate::population::Visitor {
+        number: 7,
+        seed: SEED,
+        at: door,
+        route: vec![link],
+        door: Some((door - Vec2::X, door)),
+        yard: Vec::new(),
+        glass: true,
+        leaving: true,
+    };
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Again(visitor)));
+    let looking = Eye { at: Vec3::new(eye_at.x, 1.6, eye_at.y), forward: Vec3::X };
+    let (born, _) = live_with(&mut s, &mut population, &looking, 120.0, |_| {});
+    let in_view = born.iter().filter(|b| b.visit.is_some() && b.seed == SEED).count();
+    assert_eq!(in_view, 0, "somebody appeared in view of the glass door");
+    let away = Eye { forward: -Vec3::X, ..looking };
+    let (born, _) = live_with(&mut s, &mut population, &away, 20.0, |_| {});
+    let out = born.iter().filter(|b| b.visit.is_some() && b.seed == SEED).count();
+    assert!(out >= 1, "nobody came out of the glass door once the player looked away");
+}
