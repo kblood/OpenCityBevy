@@ -1,0 +1,22 @@
+# The park with a large lawn and ordinary trees (lot `park -74 -78`, 60 by 32 m, in lots.txt), at 13:00 in clear weather, High
+# detail for the grass. Run once per season with OPENCITY_EARLY=1 OPENCITY_SEASON=Spring|Summer|Autumn|Winter and OPENCITY_MUTE=1.
+# Three views: from the middle of the lawn, from the near side looking across the trees, and from 20 m back to see the trees
+# against the sky.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 13
+place -74 -78 0
+turn 90 0
+wait 3
+shot 01-lawn
+turn 90 0
+wait 2
+shot 02-trees
+place -74 -58 180
+wait 3
+shot 03-sky
+state

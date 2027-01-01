@@ -145,24 +145,50 @@ pub fn plain_walkers(on: bool, day: u32, lock: usize) -> bool {
 pub struct Dress {
     pub leaves: [f32; 4],
     pub grass: [f32; 4],
-    /// How many crown texels fall away, 0 to 1: bare trees in winter, so one sees through them.
+    /// Which crown is drawn, 0 to 1: 0 is the leaf crown, 1 the bare one (winter). The shader discards a leaf texel where its
+    /// dither threshold (0 to 0.97) is below this, and a wood texel where it is at or above, so only exactly 0 and 1 are clean.
     pub bare: f32,
     /// The share of the meadow's flowers that are out, 0 to 1: every flower is 1 (summer, and off), none is 0 (winter).
     pub bloom: f32,
     /// How much of the grass and ground turns to grey before the tint, 0 to 1: winter's earth and grass both come out straw.
     pub desat: f32,
+    /// How much blossom shows on some crowns and in the meadow, 0 to 1: spring is 1, and the rest is none.
+    pub blossom: f32,
+}
+
+impl Dress {
+    /// The dress `t` of the way from `a` to `b` (0 is `a`, 1 is `b`). At 1 it is `b` exactly, so a settled fade is never 0.9999.
+    pub fn lerp(a: Dress, b: Dress, t: f32) -> Dress {
+        let mix = |x: [f32; 4], y: [f32; 4]| std::array::from_fn(|i| if t >= 1.0 { y[i] } else { x[i] + (y[i] - x[i]) * t });
+        let one = |x: f32, y: f32| if t >= 1.0 { y } else { x + (y - x) * t };
+        Dress {
+            leaves: mix(a.leaves, b.leaves),
+            grass: mix(a.grass, b.grass),
+            bare: one(a.bare, b.bare),
+            bloom: one(a.bloom, b.bloom),
+            desat: one(a.desat, b.desat),
+            blossom: one(a.blossom, b.blossom),
+        }
+    }
 }
 
 /// Nothing changes: the picture of a season that is off, and of summer, which is the green the city was made in.
-pub const PLAIN: Dress = Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0, bloom: 1.0, desat: 0.0 };
+pub const PLAIN: Dress =
+    Dress { leaves: [1.0, 1.0, 1.0, 0.0], grass: [1.0, 1.0, 1.0, 0.0], bare: 0.0, bloom: 1.0, desat: 0.0, blossom: 0.0 };
 
 /// The dress of a season. Spring is light new green, autumn yellow and orange, winter thin brown crowns and dry tan grass.
 pub fn dress_of(season: Season) -> Dress {
     match season {
-        Season::Spring => Dress { leaves: [1.10, 1.16, 0.80, 0.7], grass: [1.05, 1.12, 0.85, 0.8], bare: 0.0, bloom: 1.0, desat: 0.0 },
+        Season::Spring => {
+            Dress { leaves: [1.18, 1.30, 0.84, 0.85], grass: [1.05, 1.14, 0.85, 0.8], bare: 0.0, bloom: 1.0, desat: 0.0, blossom: 1.0 }
+        }
         Season::Summer => PLAIN,
-        Season::Autumn => Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0, bloom: 0.2, desat: 0.0 },
-        Season::Winter => Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.05, 1.00, 1.00, 1.0], bare: 0.8, bloom: 0.0, desat: 0.6 },
+        Season::Autumn => {
+            Dress { leaves: [2.45, 1.02, 0.28, 1.0], grass: [1.16, 1.00, 1.20, 1.0], bare: 0.0, bloom: 0.2, desat: 0.0, blossom: 0.0 }
+        }
+        Season::Winter => {
+            Dress { leaves: [1.25, 0.80, 1.19, 1.0], grass: [1.05, 1.00, 1.00, 1.0], bare: 1.0, bloom: 0.0, desat: 0.6, blossom: 0.0 }
+        }
     }
 }
 
@@ -185,6 +211,75 @@ pub fn dress(on: bool, day: u32, hour: f32, lock: usize) -> Dress {
         bloom: before.bloom + (after.bloom - before.bloom) * t,
         desat: before.desat + (after.desat - before.desat) * t,
         bare: before.bare + (after.bare - before.bare) * t,
+        blossom: before.blossom + (after.blossom - before.blossom) * t,
+    }
+}
+
+/// How long a change of season, or of the lock, takes to show, in game seconds: the picture moves from what was shown to the new one.
+pub const FADE_SECONDS: f32 = 8.0;
+
+/// What the sky shows of the season at one moment: the dress of the trees and grass, the sun's hours and the sea's swell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shown {
+    pub dress: Dress,
+    pub window: (f32, f32),
+    pub swell: f32,
+}
+
+impl Shown {
+    /// The picture `t` of the way from `a` to `b`.
+    pub fn lerp(a: Shown, b: Shown, t: f32) -> Shown {
+        Shown {
+            dress: Dress::lerp(a.dress, b.dress, t),
+            window: (a.window.0 + (b.window.0 - a.window.0) * t, a.window.1 + (b.window.1 - a.window.1) * t),
+            swell: a.swell + (b.swell - a.swell) * t,
+        }
+    }
+}
+
+/// The season as it is shown. When the seasons switch on, or the lock changes, the picture fades from what was shown to the new one
+/// over [`FADE_SECONDS`]; a change that the calendar makes by itself is already blended over the day, and is left alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ease {
+    key: Option<(bool, usize)>,
+    from: Shown,
+    shown: Shown,
+    since: f32,
+}
+
+impl Default for Ease {
+    fn default() -> Self {
+        let plain = Shown { dress: PLAIN, window: daylight(None), swell: 1.0 };
+        Ease { key: None, from: plain, shown: plain, since: FADE_SECONDS }
+    }
+}
+
+impl Ease {
+    /// What is shown now.
+    pub fn shown(&self) -> Shown {
+        self.shown
+    }
+
+    /// One frame: `key` is (the seasons are on, the lock), `target` is what the calendar says now, `dt` the game seconds passed.
+    /// Returns what is shown after the frame.
+    pub fn step(&mut self, key: (bool, usize), dt: f32, target: Shown) -> Shown {
+        match self.key {
+            None => {
+                self.key = Some(key);
+                self.from = target;
+                self.since = FADE_SECONDS;
+            }
+            Some(old) if old != key => {
+                self.key = Some(key);
+                self.from = self.shown;
+                self.since = 0.0;
+            }
+            Some(_) => {}
+        }
+        self.since = (self.since + dt.max(0.0)).min(FADE_SECONDS);
+        let t = self.since / FADE_SECONDS;
+        self.shown = Shown::lerp(self.from, target, t * t * (3.0 - 2.0 * t));
+        self.shown
     }
 }
 
@@ -440,5 +535,102 @@ mod tests {
         assert!(!christmas(false, last, 22.0, 0), "off, never");
         assert!(christmas_hung(true, last, 0) && !christmas_hung(true, earlier, 0), "strung only in the last days");
         assert!(christmas_hung(true, last, 0) && !christmas(true, last, 12.0, 0), "strung all day, lit only in the dark");
+    }
+}
+
+#[cfg(test)]
+mod ease_tests {
+    use super::*;
+
+    fn summer() -> Shown {
+        Shown { dress: dress_of(Season::Summer), window: daylight(Some(Season::Summer)), swell: 0.5 }
+    }
+
+    fn winter() -> Shown {
+        Shown { dress: dress_of(Season::Winter), window: daylight(Some(Season::Winter)), swell: 1.5 }
+    }
+
+    fn plain() -> Shown {
+        Shown { dress: PLAIN, window: daylight(None), swell: 1.0 }
+    }
+
+    #[test]
+    fn the_first_frame_shows_the_target_at_once() {
+        let mut ease = Ease::default();
+        let shown = ease.step((true, 0), 0.016, summer());
+        assert_eq!(shown, summer(), "no fade when the picture starts");
+    }
+
+    #[test]
+    fn a_change_of_lock_fades_over_the_fade_time_without_a_jump() {
+        let mut ease = Ease::default();
+        ease.step((true, 0), 0.016, summer());
+        let start = ease.shown();
+        // The lock moves from Automatic to Winter: the picture starts from what was shown, and moves in small steps.
+        let mut last = ease.step((true, 4), 0.1, winter());
+        assert!((last.swell - start.swell).abs() < 0.2, "a small step, not a jump: {} to {}", start.swell, last.swell);
+        for _ in 0..200 {
+            let next = ease.step((true, 4), 0.1, winter());
+            assert!((next.swell - last.swell).abs() < 0.2, "no jump during the fade");
+            last = next;
+        }
+        assert_eq!(last, winter(), "the fade ends on the target");
+    }
+
+    #[test]
+    fn a_calendar_change_under_the_same_key_is_not_faded_here() {
+        let mut ease = Ease::default();
+        ease.step((true, 0), 0.016, summer());
+        // The calendar moved on: the blend over the day is already in the target, so the target is shown as it is.
+        assert_eq!(ease.step((true, 0), 0.0, winter()), winter());
+    }
+
+    /// The crown switch is a dither: a settled season must be exactly 0 (leaves) or 1 (bare), never in between.
+    #[test]
+    fn every_seasons_settled_bare_is_exactly_zero_or_one() {
+        for season in [Season::Spring, Season::Summer, Season::Autumn, Season::Winter] {
+            let bare = dress_of(season).bare;
+            assert!(bare == 0.0 || bare == 1.0, "{season:?}: {bare}");
+        }
+        assert_eq!(dress_of(Season::Winter).bare, 1.0);
+        assert_eq!(PLAIN.bare, 0.0);
+    }
+
+    /// The fade from a leaf crown to a bare one and back lands on exactly 1.0 and 0.0, also after overshooting the fade time.
+    #[test]
+    fn the_crown_fade_lands_on_exactly_zero_and_one_with_the_lock() {
+        let mut ease = Ease::default();
+        ease.step((true, 0), 0.0, summer());
+        ease.step((true, 4), 0.0, winter());
+        for _ in 0..50 {
+            ease.step((true, 4), 0.37, winter());
+        }
+        assert_eq!(ease.shown().dress.bare, 1.0, "winter lands on exactly 1");
+        ease.step((true, 0), 0.0, summer());
+        for _ in 0..50 {
+            ease.step((true, 0), 0.37, summer());
+        }
+        assert_eq!(ease.shown().dress.bare, 0.0, "summer lands on exactly 0");
+        // Turning the seasons off lands on plain (0), from winter as well.
+        ease.step((true, 4), 0.0, winter());
+        for _ in 0..50 {
+            ease.step((true, 4), 0.37, winter());
+        }
+        ease.step((false, 4), 0.0, plain());
+        for _ in 0..50 {
+            ease.step((false, 4), 0.37, plain());
+        }
+        assert_eq!(ease.shown().dress.bare, 0.0, "off lands on exactly 0");
+    }
+
+    #[test]
+    fn the_fade_takes_the_fade_time() {
+        let mut ease = Ease::default();
+        ease.step((false, 0), 0.0, summer());
+        ease.step((true, 0), 0.0, summer());
+        let half = ease.step((true, 0), FADE_SECONDS * 0.5, winter());
+        assert!(half.swell > 0.5 && half.swell < 1.5, "halfway after half the time: {}", half.swell);
+        let done = ease.step((true, 0), FADE_SECONDS, winter());
+        assert_eq!(done, winter());
     }
 }

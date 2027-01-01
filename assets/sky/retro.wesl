@@ -276,6 +276,8 @@ const EARTH: u32 = 14u;
 // `GROUND` in src/citymesh.rs: the land between and round the blocks. Fields, paths and pens have other colours.
 const WASTE: vec3<f32> = vec3<f32>(111.0, 112.0, 95.0) / 255.0;
 const LEAF: u32 = 11u;
+// The twig layer (`Layer::Twigs` in src/look.rs): bare branches for winter crowns, with alpha 0 in the gaps.
+const TWIGS: u32 = 26u;
 const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
@@ -289,6 +291,10 @@ const GLOW: u32 = 13u;
 const DECAL: u32 = 14u;
 const CABLE: u32 = 15u;
 const SIGNAL: u32 = 16u;
+const TWIG: u32 = 74u;
+const TWIG_FAR: u32 = 75u;
+const CHERRY: u32 = 76u;
+const WINTER: u32 = 77u;
 const CONE: u32 = 64u;
 const HALO: u32 = 65u;
 const LINING: u32 = 66u;
@@ -407,7 +413,7 @@ fn vertex(v: Vertex) -> Varying {
     let layer = u32(abs(v.normal.w) * 127.0 + 0.5) - select(0u, 1u, stuck);
     let to_eye = view.world_position.xyz - world.xyz;
     out.uv = v.uv;
-    if (code == TRUNK || code == CABLE) {
+    if (code == TRUNK || code == CABLE || code == WINTER) {
         // Far away a trunk is thinner than a pixel and would come and go: it grows to a bit more than one.
         let pixel = length(to_eye) * 2.0 / (view.clip_from_view[1][1] * look.grid.y);
         let more = pixel * 0.55 - select(0.1, 0.014, code == CABLE);
@@ -432,6 +438,12 @@ fn vertex(v: Vertex) -> Varying {
             // Blended, its thin rest is seen as well, so there is more of it.
             let half = (0.5 + 0.006 * far) * select(1.0, 1.6, BLENDED);
             world = vec4<f32>(world.xyz + (right * v.uv.x + cross(back, right) * v.uv.y) * half + back * 0.25, 1.0);
+        }
+    } else if (code == TWIG_FAR) {
+        // A crown under 40 pixels across has no room for its extra cards: they are put out of sight here. Two cards stay.
+        let pixels = 2.5 * view.clip_from_view[1][1] * look.grid.y / (2.0 * max(length(to_eye), 0.01));
+        if (pixels < 40.0) {
+            world = vec4<f32>(view.world_position.xyz - vec3<f32>(0.0, 500.0, 0.0), 1.0);
         }
     } else if (layer == LEAF && look.beam_dir.w > 0.5) {
         // Crowns lean before the wind and their leaves shake.
@@ -715,13 +727,17 @@ fn surfaced(c: vec3<f32>, kind: u32, gloss: f32, at: vec3<f32>, eye: vec3<f32>, 
 // The sun behind leaves and cloth: what comes through to the eye, as light on the thing itself, warmest for who looks towards it. Nothing
 // under the skin is reckoned; it is one light more, from the other side. The sun is the one in the sky, not that of the baked shadows, and
 // the roofs on the way to it are asked whether it gets there at all. `green` is how green the thing is.
+fn is_crown(code: u32) -> bool {
+    return code == CROWN || code == CHERRY;
+}
+
 fn lit_through(green: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u32) -> vec3<f32> {
     let sun = look.disc.xyz;
     let towards = max(dot(eye, sun), 0.0);
     var behind = 1.0 - smoothstep(-0.65, 0.25, dot(n, sun));
     // The bright leaves are the thin ones; between them it stays dark, or a crown would be one flat patch.
     var colour = vec3<f32>(2.2, 1.85, 0.7) * (0.45 + 1.5 * green);
-    if (code == CROWN) {
+    if (is_crown(code)) {
         // Thin at its edge, where one looks through few leaves.
         let edge = 1.0 - max(dot(n, -eye), 0.0);
         behind *= 0.22 + 0.85 * edge * edge;
@@ -783,6 +799,12 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
     let cell = floor(at * 2.6);
     if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && hash(cell + 21.0) < bloom && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
         c = select(vec3<f32>(0.93, 0.80, 0.28), vec3<f32>(0.95, 0.93, 0.85), hash(cell + 9.0) > 0.5);
+    }
+    // Spring: a few small white and yellow flowers in patches, about a quarter of the meadow's flowers. The pink is on the trees.
+    let spring = look.bare.w;
+    let blot = noise(at * 0.05 + 11.0);
+    if (distance < 30.0 && spring > 0.0 && blot > 0.5 && hash(cell + 41.0) > 1.0 - 0.1 * spring && length(at * 2.6 - cell - 0.5) < 0.14 + 0.008 * distance) {
+        c = select(vec3<f32>(0.93, 0.80, 0.28), vec3<f32>(0.95, 0.95, 0.90), hash(cell + 43.0) > 0.5);
     }
     return c;
 }
@@ -861,7 +883,7 @@ fn chamber(at: vec2<f32>, way: vec3<f32>, own: vec2<f32>) -> f32 {
 fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: f32, distance: f32) -> f32 {
     let car = code == CAR || code == COAT;
     let still = (tag & (TAG_TINT | TAG_ROOM)) == 0u && tag != TAG_FUR && (code == 0u || code == TRUNK || code == DECAL || code >= METAL);
-    if (code == CROWN) {
+    if (is_crown(code)) {
         let least = mix(1.4, -0.10, min(look.drift.w * 1.15, 1.0));
         return smoothstep(least, least + 0.42, n.y + 0.7 * (grain - 0.5)) * 0.92;
     }
@@ -1035,6 +1057,16 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     let smashed = (in.code == CAR || in.code == COAT) && in.uv.y > 1.5;
     let skin_uv = in.uv - vec2<f32>(0.0, select(0.0, 2.0, smashed));
     var texel = textureSample(skins, skins_sampler, skin_uv, in.layer);
+    // Winter: a crown is its leaves, which dither out as the winter comes, and its bare wood (twig cards and limbs), which dithers in.
+    // `threshold` is the same for both, so a pixel is one or the other and the fade is a pattern, not a blur.
+    let winter = look.bare.x;
+    let twigs = in.code == TWIG || in.code == TWIG_FAR;
+    if (is_crown(in.code) && threshold < winter) { discard; }
+    if ((twigs || in.code == WINTER) && threshold >= winter) { discard; }
+    if (twigs) {
+        texel = textureSample(skins, skins_sampler, skin_uv, TWIGS);
+        if (texel.a < 0.5) { discard; }
+    }
     let uv_right = dpdx(in.uv);
     let uv_down = dpdy(in.uv);
     if (in.code == CAR || in.code == COAT || in.code == PANE || in.code == INSIDE) {
@@ -1135,16 +1167,11 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
     // The bare walls lie on the room's edge and the windows a hand's breadth behind it; what looks into the room belongs to it.
     if (room > 8u) { room = room_of(in.world + n * 0.26); }
     let indoors = room < 9u;
-    var base = in.colour * texel.rgb * 2.0;
+    var base = select(in.colour * texel.rgb * 2.0, texel.rgb * 2.0, twigs);
     var glow = 0.0;
     var shine = select(0.0, 3.0, in.code == METAL);
 
-    if (in.code == CROWN && in.layer == LEAF && look.bare.x > 0.0) {
-        // Bare in winter: holes in the crown, by the world and by the dither in Low, so a bare crown is not a solid ball and one sees through it.
-        let hole = select(threshold, noise(in.world.xz * 2.3 + in.world.y * 3.1), rich > 0.5);
-        if (hole < look.bare.x * 0.5) { discard; }
-    }
-    if (in.code == CROWN && rich > 0.5) {
+    if (is_crown(in.code) && rich > 0.5) {
         // Tufts of two sizes stand out of the leaves. Where a crown turns away from the eye only some of them are there, which frays its
         // outline; far away both end, or it would glitter.
         let fade = 1.0 - smoothstep(70.0, 160.0, distance);
@@ -1329,9 +1356,19 @@ fn fragment(raw: Varying) -> @location(0) vec4<f32> {
 
     // ---- the season: crowns turn and the grass dries, out of doors only. Palms are not crowns, and with no season this is a no-op.
     if (!indoors && woods.a < 1.0) {
-        if (in.code == CROWN && in.layer == LEAF && look.leaves.w > 0.0) {
+        if (is_crown(in.code) && in.layer == LEAF && look.leaves.w > 0.0) {
             let mottle = 0.88 + 0.24 * noise(in.world.xz * 0.4 + in.world.y * 0.6);
             base *= mix(vec3<f32>(1.0), look.leaves.rgb * mottle, look.leaves.w * (1.0 - snowed));
+        }
+        // Spring: a cherry blossoms in clusters of single texels and pairs of them, white and pale pink, about a fifth of its crown. The
+        // other trees keep their fresh green. Cells are 14 cm, so a flower is a texel or two at the distance a crown is looked at.
+        if (in.code == CHERRY && in.layer == LEAF && look.bare.w > 0.0) {
+            let cluster = noise(in.world.xz * 0.7 + in.world.y * 0.5 + 4.0);
+            let cell = floor(in.world.xz * 7.0) + vec2<f32>(floor(in.world.y * 7.0) * 1.7, 9.0);
+            if (cluster > 0.58 && hash(cell) < 0.45 * look.bare.w) {
+                let pink = hash(cell + 5.0) > 0.5;
+                base = select(vec3<f32>(0.98, 0.72, 0.80), vec3<f32>(0.98, 0.97, 0.99), pink);
+            }
         }
         // Where the meadow is drawn, its tint is already in: the rich ground above. The rest of the grass (Low) gets it here.
         let meadowed = rich > 0.5 && snowed < 0.97 && n.y > 0.7;

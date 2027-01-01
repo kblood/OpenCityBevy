@@ -1,0 +1,20 @@
+# Three views of a street wall at 13:00 in clear weather, High detail: the paintings on the walls come from the texture layers that come after the
+# twig layer (see `Layer::Twigs` in src/look.rs). Run once per season with OPENCITY_EARLY=1 and OPENCITY_MUTE=1.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+hour 13
+place 250 256 270
+turn 90 0
+wait 3
+shot 01-wall-a
+turn 90 0
+wait 3
+shot 02-wall-b
+turn 90 0
+wait 3
+shot 03-wall-c
+state
