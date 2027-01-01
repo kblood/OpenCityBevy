@@ -93,7 +93,7 @@ pub fn fields(craft: Craft, fitted: &Fitted) -> Vec<Field> {
 /// The shortest name of a field, for a plate on a small picture, where the short one does not fit beside its key.
 pub fn tiny(field: &Field) -> &'static str {
     match field.id {
-        "radio" => "Radio",
+        "radio" => "Next",
         "last-radio" => "Back",
         "hazards" => "Hazard",
         "signal-left" => "Left",
@@ -121,29 +121,10 @@ pub fn place(craft: Craft) -> u8 {
     }
 }
 
-/// The keys the ring takes while it is open: what a field would do with the same key, and what a car does with the pointer and the
-/// buttons that the fields use. The driving keys and the weapons keep working.
-const BLOCKED: [&str; 19] = [
-    "radio",
-    "last-radio",
-    "lights",
-    "horn",
-    "handbrake",
-    "signal-left",
-    "signal-right",
-    "hazards",
-    "car-look-behind",
-    "camera",
-    "car-aim",
-    "car-fire",
-    "air-aim",
-    "air-fire",
-    "enter",
-    "boost",
-    "car-keys",
-    "air-interact",
-    "interact",
-];
+/// The keys the ring takes while it is open: the pointer and the click that act on the field pointed at. Every other key keeps its
+/// own doing, so that a plate's key does what it does without the ring (the lights stay on the lights key), and the driving keys and
+/// the weapons keep working too. A pad's weapon button is taken by the ring itself, as `weapon_held` shows.
+const BLOCKED: [&str; 6] = ["car-aim", "car-fire", "air-aim", "air-fire", "interact", "air-interact"];
 
 /// Which field a direction points at, of `n`, clockwise from the top; `None` near the middle.
 pub fn pointed(way: Vec2, n: usize) -> Option<usize> {
@@ -250,17 +231,27 @@ impl Ring {
         self.way = (self.way + frame.look * SHARP).clamp_length_max(1.0);
         self.at = pointed(self.way, frame.fields.len());
         let (press, held) = frame.act;
+        // A field's key may already be down for the same field: it is put in once, so that it acts once (the lights turn on once).
         if press && let Some(at) = self.at {
             let field = frame.fields[at];
             if field.hold {
                 self.acting = Some(at);
             } else {
-                did.just.push(field.id);
-                did.down.push(field.id);
+                if !did.just.contains(&field.id) {
+                    did.just.push(field.id);
+                }
+                if !did.down.contains(&field.id) {
+                    did.down.push(field.id);
+                }
             }
         }
         match self.acting {
-            Some(at) if held => did.down.push(frame.fields[at].id),
+            Some(at) if held => {
+                let id = frame.fields[at].id;
+                if !did.down.contains(&id) {
+                    did.down.push(id);
+                }
+            }
             _ => self.acting = None,
         }
         true
@@ -300,6 +291,8 @@ mod tests {
         assert_eq!(radio.iter().map(|f| f.short).collect::<Vec<_>>(), ["Radio: next", "Radio: back"]);
         // On a plate of a 320 x 180 picture a short name must stay short: the plate is about 50 dots wide.
         assert!(radio.iter().all(|f| f.short.len() <= 12), "{radio:?}");
+        // With its key, the plate says "Period Next" or "Comma Back"; without room for that, the word alone.
+        assert_eq!(radio.iter().map(tiny).collect::<Vec<_>>(), ["Next", "Back"]);
     }
 
     #[test]
@@ -407,13 +400,33 @@ mod tests {
     }
 
     #[test]
-    fn while_open_the_camera_and_the_lights_are_taken_but_the_driving_keys_stay() {
+    fn while_open_the_keys_of_the_fields_act_as_they_do_without_the_ring_and_the_pointer_and_click_are_taken() {
         let fields = all(Craft::Road, true, false);
         let mut ring = Ring { open: true, ..Ring::default() };
-        let mut did = Did { down: vec!["ring", "forward", "lights", "camera", "gas"], just: vec!["lights"] };
+        let mut did = Did { down: vec!["ring", "forward", "lights", "camera", "gas", "car-fire"], just: vec!["lights", "car-fire"] };
         assert!(ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO)));
-        assert_eq!(did.down, ["ring", "forward", "gas"]);
-        assert!(did.just.is_empty());
+        assert_eq!(did.down, ["ring", "forward", "lights", "camera", "gas"]);
+        assert_eq!(did.just, ["lights"]);
+    }
+
+    #[test]
+    fn l_with_the_ring_open_turns_the_lights_on_once_not_twice() {
+        let fields = all(Craft::Road, true, false);
+        let lights = fields.iter().position(|f| f.id == "lights").unwrap();
+        let mut ring = Ring { open: true, ..Ring::default() };
+        let mut did = Did { down: vec!["ring"], just: vec![] };
+        ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO));
+        // Pointed at the lights, with the click and the key L in the same frame: one press of the lights.
+        let angle = (lights as f32 / fields.len() as f32) * std::f32::consts::TAU;
+        ring.way = Vec2::new(angle.sin(), angle.cos());
+        let mut did = Did { down: vec!["ring", "lights", "car-fire"], just: vec!["lights", "car-fire"] };
+        ring.step(&mut did, frame(&fields, (true, true), Vec2::ZERO));
+        assert_eq!(did.just.iter().filter(|d| **d == "lights").count(), 1, "{did:?}");
+        assert_eq!(did.down.iter().filter(|d| **d == "lights").count(), 1, "{did:?}");
+        // L alone, with the ring open and the pointer elsewhere: still once.
+        let mut did = Did { down: vec!["ring", "lights"], just: vec!["lights"] };
+        ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO));
+        assert_eq!(did.just, ["lights"], "{did:?}");
     }
 
     #[test]
