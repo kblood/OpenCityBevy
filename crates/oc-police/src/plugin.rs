@@ -36,7 +36,7 @@ use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Cue, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hint, Hurt, Keeper,
     MakeCar, MakePerson, Motion, Notice, OffRoad, Pay, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines,
-    Spoken, Teleport, Town, Utter, Vehicle, Wanted,
+    Owner, Spoken, Teleport, Town, Utter, Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -99,7 +99,8 @@ impl Plugin for PolicePlugin {
             .add_message::<Hint>()
             .add_message::<oc_contract::ArrestWish>()
             .add_message::<oc_contract::ArrestEnd>()
-            .add_systems(Update, (arrest_wish, arrest_end).in_set(Phase::Think))
+            .add_message::<oc_contract::TakeOver>()
+            .add_systems(Update, (arrest_wish, arrest_end, take_over).in_set(Phase::Think))
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
@@ -638,6 +639,38 @@ fn line(solids: &Solids, from: Vec3, to: Vec3) -> bool {
 }
 
 /// Makes a police car with its whole crew.
+/// The unit a police car drives with: its crew, its duty, and where it stands (its goal is where it is until it is sent on).
+fn unit_for(number: u32, duty: Duty, crew: Vec<Entity>, at: Vec2, now: f64, out_now: bool) -> Unit {
+    Unit {
+        number,
+        duty,
+        crew,
+        go: drive::Follower::default(),
+        order: drive::Order::default(),
+        speed: 0.0,
+        out: out_now,
+        tipped: false,
+        since: now,
+        goal: at,
+        planned_at: 0.0,
+        park: None,
+        park_at: 0.0,
+        further: 0.0,
+        onset: units::Onset::default(),
+        left_at: 0.0,
+        search: None,
+        eye: Sighting::new(Eye::Car),
+        clear: false,
+        look_at: 0.0,
+        noise_at: 0.0,
+        held: 0.0,
+        free_since: f64::NEG_INFINITY,
+        stand: junction::Stand::default(),
+        earlier: 0.0,
+        onward: f64::NEG_INFINITY,
+    }
+}
+
 fn make_unit(
     commands: &mut Commands,
     out: &mut Out,
@@ -669,34 +702,7 @@ fn make_unit(
         commands.entity(who).try_insert(Cop::new(p.count, car, seat, post));
         people.push(who);
     }
-    commands.entity(car).try_insert(Unit {
-        number,
-        duty,
-        crew: people,
-        go: drive::Follower::default(),
-        order: drive::Order::default(),
-        speed: 0.0,
-        out: duty == Duty::Block,
-        tipped: false,
-        since: now,
-        goal: at,
-        planned_at: 0.0,
-        park: None,
-        park_at: 0.0,
-        further: 0.0,
-        onset: units::Onset::default(),
-        left_at: 0.0,
-        search: None,
-        eye: Sighting::new(Eye::Car),
-        clear: false,
-        look_at: 0.0,
-        noise_at: 0.0,
-        held: 0.0,
-        free_since: f64::NEG_INFINITY,
-        stand: junction::Stand::default(),
-        earlier: 0.0,
-        onward: f64::NEG_INFINITY,
-    });
+    commands.entity(car).try_insert(unit_for(number, duty, people, at, now, duty == Duty::Block));
     car
 }
 
@@ -904,6 +910,50 @@ fn arrest_end(mut commands: Commands, mut ends: MessageReader<oc_contract::Arres
     }
 }
 
+/// Laundry's raid hands its car and crew over once they are all seated: they are police from then on, and the car leaves as a police car
+/// does (`Duty::Leave`). A car that cannot go is refused, with a line in the log (see [`refused`]).
+fn take_over(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    mut takes: MessageReader<oc_contract::TakeOver>,
+    mut police: ResMut<Police>,
+    mut cars: Query<(&Body, &mut Vehicle)>,
+) {
+    for take in takes.read() {
+        let Ok((body, mut vehicle)) = cars.get_mut(take.car) else {
+            info!("police do not take over a car that is gone");
+            continue;
+        };
+        let at = flat(body.at);
+        if let Some(why) = refused(vehicle.shape, vehicle.on_fire, vehicle.seats[0].is_some()) {
+            info!("police do not take over the car at {:.0},{:.0}: {why}", at.x, at.y);
+            continue;
+        }
+        vehicle.keeper = Keeper::Police;
+        police.units += 1;
+        let unit = unit_for(police.units, Duty::Leave, take.crew.clone(), at, clock.seconds, false);
+        commands.entity(take.car).try_insert((Owner(POLICE), unit));
+        for (seat, &who) in take.crew.iter().enumerate() {
+            police.count += 1;
+            commands.entity(who).try_insert((Owner(POLICE), Cop::new(police.count, take.car, seat as u8, None)));
+        }
+        info!("police take over the car at {:.0},{:.0} with {} officers", at.x, at.y, take.crew.len());
+    }
+}
+
+/// Why the police cannot take a car over, if they cannot: it is wrecked, it is on fire, or nobody is at its wheel.
+pub fn refused(shape: f32, on_fire: bool, driver: bool) -> Option<&'static str> {
+    if shape <= 0.05 {
+        Some("it is wrecked")
+    } else if on_fire {
+        Some("it is on fire")
+    } else if !driver {
+        Some("nobody is at its wheel")
+    } else {
+        None
+    }
+}
+
 /// The stars an arrest wish gives: one, to a player who has none.
 pub fn wished_stars(asked: bool, stars: u8) -> Option<u8> {
     (asked && stars == 0).then_some(1)
@@ -940,6 +990,14 @@ mod wish_tests {
         app.world_mut().resource_mut::<Messages<oc_contract::ArrestEnd>>().write(oc_contract::ArrestEnd { officer });
         app.update();
         assert!(app.world().get::<Cop>(officer).is_none(), "ended: no longer a cop, the raid steers him again");
+    }
+
+    #[test]
+    fn a_car_is_refused_when_it_is_wrecked_burning_or_has_nobody_at_the_wheel() {
+        assert_eq!(refused(1.0, false, true), None, "a sound car with a driver is taken over");
+        assert!(refused(0.0, false, true).is_some(), "wrecked");
+        assert!(refused(1.0, true, true).is_some(), "on fire");
+        assert!(refused(1.0, false, false).is_some(), "nobody at the wheel");
     }
 
     #[test]

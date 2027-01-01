@@ -1622,6 +1622,15 @@ pub struct ArrestEnd {
     pub officer: Entity,
 }
 
+/// Laundry hands a police car and its crew to the police once they are all seated: oc-police makes them police, and the car drives away
+/// as a police car leaving (`Duty::Leave`). Refused, with a log line, when the car is wrecked, on fire, or nobody is at its wheel.
+/// **Laundry writes it**; **oc-police answers**.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct TakeOver {
+    pub car: Entity,
+    pub crew: Vec<Entity>,
+}
+
 #[cfg(test)]
 mod cleared_tests {
     use super::*;
