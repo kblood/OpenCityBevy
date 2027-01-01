@@ -155,7 +155,11 @@ impl Mirrors {
             // Half a frame early rather than a whole frame late.
             let early = 0.008;
             let urgent = sudden(told.place.velocity, place.velocity);
-            let due = if is_moving { urgent || now + early >= told.due } else { now - told.sent >= if nearest < NEAR.0 { STILL } else { 2.0 * STILL } };
+            let due = if is_moving {
+                urgent || now + early >= told.due
+            } else {
+                now - told.sent >= if nearest < NEAR.0 { STILL } else { 2.0 * STILL }
+            };
             if due {
                 told.place = place;
                 told.sent = now;

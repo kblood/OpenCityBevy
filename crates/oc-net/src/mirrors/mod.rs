@@ -366,8 +366,7 @@ fn mirror(
                 || was.off_road != off_road.copied()
                 || was.marks.as_deref() != marked.map(|m| &m.0);
             write_place(mine, &mut at, body, now, every, changed);
-            if changed
-            {
+            if changed {
                 *was = shown();
             }
         } else {
@@ -439,8 +438,7 @@ fn mirror(
                 || was.diver != diver
                 || was.lead != lead.copied();
             write_place(mine, &mut at, body, now, every, changed);
-            if changed
-            {
+            if changed {
                 *was = shown();
             }
         } else {
