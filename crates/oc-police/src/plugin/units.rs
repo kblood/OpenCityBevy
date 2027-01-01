@@ -188,11 +188,15 @@ pub fn dispatch(
             (unit.duty, unit.since, unit.search) = (Duty::Leave, now, None);
             unit.out = p.busted.is_some();
         }
-        if let Some(from) = unit.handed_at
-            && at.distance(from) >= 60.0
-        {
-            info!("{now:.1} police car {} has come 60 m from its hand-over at {:.0},{:.0}, now at {:.0},{:.0}", unit.number, from.x, from.y, at.x, at.y);
-            unit.handed_at = None;
+        if let Some(from) = unit.handed_at {
+            if !unit.handed_20 && now - unit.handed_since >= 20.0 {
+                unit.handed_20 = true;
+                info!("{now:.1} police car {} has gone {:.0} m in its first 20 s, from {:.0},{:.0}", unit.number, at.distance(from), from.x, from.y);
+            }
+            if at.distance(from) >= 60.0 {
+                info!("{now:.1} police car {} has come 60 m from its hand-over at {:.0},{:.0}, now at {:.0},{:.0}", unit.number, from.x, from.y, at.x, at.y);
+                unit.handed_at = None;
+            }
         }
         if unit.duty == Duty::Leave && stars == 0 && p.busted.is_none() {
             unit.out = false;

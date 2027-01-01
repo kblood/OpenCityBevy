@@ -25,7 +25,9 @@ export function raidVerdict(raw) {
     let what = 'stays';
     if (gone.length) what = `gone (${gone[0].replace(/^police car \d+ is taken back at /, 'taken back at ')})`;
     else if (moved.length) what = `moved 60 m (${moved[0].replace(/^.*now at /, 'now at ')})`;
-    return { n: u.n, away: gone.length > 0 || moved.length > 0, what, patrol: patrol.length > 0 };
+    // How far it drove in its first 20 s after the hand-over (oc-police logs it once, see units.rs).
+    const first = [...text.matchAll(new RegExp(`police car ${u.n} has gone (\\d+) m in its first 20 s`, 'g'))].map(m => Number(m[1]));
+    return { n: u.n, away: gone.length > 0 || moved.length > 0, what, patrol: patrol.length > 0, first: first[0] ?? null };
   });
   const away = cars_.filter(c => c.away).length;
   const checks = [
@@ -33,7 +35,7 @@ export function raidVerdict(raw) {
     { name: 'officers seated', ok: handed.length > 0 && seated > 0, detail: `${seated} officers seated at hand-over` },
     { name: 'officers dead', ok: true, detail: `${dead} officers dead at hand-over (not judged)` },
     { name: 'left behind', ok: handed.length === cars.size, detail: `${cars.size - handed.length} of ${cars.size} cars not handed to the police` },
-    ...cars_.map(c => ({ name: `police car ${c.n}`, ok: c.away, detail: `${c.what}${c.patrol ? ', back on patrol first' : ''}` })),
+    ...cars_.map(c => ({ name: `police car ${c.n}`, ok: c.away, detail: `${c.what}${c.patrol ? ', back on patrol first' : ''}; first 20 s: ${c.first === null ? 'not logged' : c.first + ' m'}` })),
     { name: 'away', ok: away >= cars.size && cars.size > 0, detail: `${away} of ${cars.size} cars away` },
   ];
   return { ok: checks.every(c => c.ok), checks };

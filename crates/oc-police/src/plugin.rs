@@ -461,6 +461,9 @@ struct Unit {
     onward: f64,
     /// Where the laundry raid handed it over to the police, until it has come 60 m from there (logged once).
     handed_at: Option<Vec2>,
+    /// When it was handed over, and whether its first 20 s were logged (how far it got).
+    handed_since: f64,
+    handed_20: bool,
 }
 
 /// Nobody is led further than this to a car that came for them.
@@ -671,6 +674,8 @@ fn unit_for(number: u32, duty: Duty, crew: Vec<Entity>, at: Vec2, now: f64, out_
         earlier: 0.0,
         onward: f64::NEG_INFINITY,
         handed_at: None,
+        handed_since: 0.0,
+        handed_20: false,
     }
 }
 
@@ -962,6 +967,7 @@ fn take_over(
         }
         let mut unit = unit_for(police.units, Duty::Leave, take.crew.clone(), at, clock.seconds, false);
         unit.handed_at = Some(at);
+        unit.handed_since = clock.seconds;
         commands.entity(take.car).try_insert((Owner(POLICE), unit));
         for (seat, &who) in take.crew.iter().enumerate() {
             police.count += 1;
