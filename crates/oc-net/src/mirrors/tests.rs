@@ -7,7 +7,7 @@ use crate::{
     seam::{HeardWord, Leave, SendWord},
 };
 use bevy::ecs::message::MessageCursor;
-use oc_contract::{Pedals, Stalled, Unstarted};
+use oc_contract::{Keeper, Pedals, Stalled, Unstarted};
 use std::{collections::BTreeMap, time::Duration};
 
 const FRAME: Duration = Duration::from_micros(16_667);
@@ -504,6 +504,31 @@ fn a_guest_who_leaves_hands_over_the_empty_cars_that_are_seen() {
     assert_eq!(of::<Owner>(net.app(1), unseen).0, "core");
     let puppet = net.puppet(0, driven_id);
     assert_eq!(of::<Owner>(net.app(0), puppet).0, NET);
+}
+
+#[test]
+fn a_car_on_the_move_keeps_its_speed_only_when_somebody_steers_it_after_the_hand_over() {
+    let speed = Vec3::new(0.0, 0.0, 9.0);
+    // Who it was made for, whether somebody of the city sits at the wheel, and whether it drives on.
+    let cases = [
+        ("mote_hatch", Keeper::Civilian, true, true),
+        ("police_saloon", Keeper::Police, true, false),
+        ("osprey_heli", Keeper::Civilian, false, false),
+    ];
+    for (model, keeper, driven, on) in cases {
+        let (mut net, parked, id, theirs) = two_and_a_car();
+        net.app(0).world_mut().get_mut::<Body>(parked).unwrap().velocity = speed;
+        net.run(2);
+        let driver = driven.then(|| person(net.app(1), x(8.0)));
+        let mut vehicle = net.app(1).world_mut().get_mut::<Vehicle>(theirs).unwrap();
+        (vehicle.model, vehicle.keeper, vehicle.seats[0]) = (model.into(), keeper, driver);
+        // As the puppet of one whose keeper sends nothing more.
+        net.app(1).world_mut().get_mut::<Body>(theirs).unwrap().velocity = Vec3::ZERO;
+        net.say(1, 0, Word::Want { what: id });
+        net.run(4);
+        assert_eq!(of::<Owner>(net.app(1), theirs).0, "core", "{model}");
+        assert_eq!(of::<Body>(net.app(1), theirs).velocity, if on { speed } else { Vec3::ZERO }, "{model}");
+    }
 }
 
 #[test]
