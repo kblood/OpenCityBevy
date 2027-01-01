@@ -17,7 +17,7 @@ use crate::{
         tuned,
     },
     look::*,
-    stream::{GroundLight, Stream, forget_cleared, light_ground, reach, stream},
+    stream::{CrownPart, GroundLight, Stream, forget_cleared, light_ground, reach, stream},
     warm::{Shaders, Warm, WarmPlugin},
     window_check::FreeMouse,
 };
@@ -464,14 +464,14 @@ fn show_world(
     (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
     broken: Res<Dark>,
     lamps: (Res<Lamps>, Res<oc_leisure::wants::Lamps>),
-    (settings, blur): (Res<Settings>, Res<Blur>),
+    (settings, blur, ease): (Res<Settings>, Res<Blur>, Option<Res<oc_sky::plugin::SeasonEase>>),
     mut picture: ResMut<sky::Picture>,
     mut live: ResMut<Live>,
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
     cars: Query<&Vehicle>,
     helicopters: Query<&Helicopter>,
     (player, boats, yard): (Query<&Seated, With<Player>>, Query<(&Craft, &Body, &Vehicle)>, Option<Res<Yard>>),
-    mut patches: Query<(&Patch, &mut Visibility)>,
+    mut patches: Query<(&Patch, Option<&CrownPart>, &mut Visibility)>,
     mut logged_snap: Local<Option<f32>>,
 ) {
     let eye = game.eye_transform();
@@ -536,10 +536,15 @@ fn show_world(
     live.look.rows = rows;
     live.dark = broken.nearest(at);
     live.bulbs = nearest(&lamps.0, &lamps.1, eye.translation, dark);
-    for (patch, mut visible) in &mut patches {
+    // The crowns: the leaves go as the winter comes in, and the bare ones come with it; the shader dithers one into the other.
+    let winter = ease.map_or(0.0, |e| e.0.shown().dress.bare);
+    for (patch, crown, mut visible) in &mut patches {
         let reach = reach(patch.detail, picture.detail(), to);
-        let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
-        visible.set_if_neq(want);
+        let mut want = !patch.gone && patch.centre.distance(at) < reach;
+        if let Some(crown) = crown {
+            want &= if crown.0 { winter > 0.0 } else { winter < 1.0 };
+        }
+        visible.set_if_neq(if want { Visibility::Visible } else { Visibility::Hidden });
     }
 }
 

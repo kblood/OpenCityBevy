@@ -78,6 +78,15 @@ pub const CLOTH: u8 = 72;
 /// A bulb of a Christmas string: lit like GLOW, but only while the street lamps of its block burn. Where a hacker has put them out it is
 /// dull, as the bulbs are by day. Codes 17 to 63 are SIGNAL.
 pub const STRING_BULB: u8 = 73;
+/// A card of twigs on a bare winter crown, see [`citymesh`]: drawn in winter only, with alpha cut. The shader dithers it in and out with the
+/// leaves, see `winter` in assets/sky/retro.wesl.
+pub const TWIG: u8 = 74;
+/// A twig card that is only there near the tree: beyond about 40 pixels across the crown the shader drops it (in the vertex stage).
+pub const TWIG_FAR: u8 = 75;
+/// Leaves of a cherry: the same as CROWN, and in spring some of the leaves are white and pink blossom.
+pub const CHERRY: u8 = 76;
+/// A limb of a bare winter crown: bark, drawn in winter only.
+pub const WINTER: u8 = 77;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -138,7 +147,7 @@ pub enum Layer {
     /// The first of the [`PICTURES`] paintings of shapes is `Twigs + 1`, see [`Paint::picture`]. The car skins come after them.
     Cars = 27 + PICTURES as u8,
 }
-/// Bare branches for a winter crown, 128 texels a tile: a main branch in each 32-texel cell, with a side twig from its middle.
+/// Bare branches for the twig cards of a winter crown, 128 texels a tile: a main branch in each 32-texel cell, with a side twig from its middle.
 /// Cells are drawn with their neighbours', and the hash wraps, so the pattern repeats without a seam. Alpha is 1 on a twig.
 fn twigs(x: usize, y: usize) -> [f32; 4] {
     let p = [x as f32 + 0.5, y as f32 + 0.5];
@@ -170,9 +179,10 @@ fn twigs(x: usize, y: usize) -> [f32; 4] {
             }
         }
     }
-    let twig = near < 1.5;
-    let v = if twig { 0.30 + (chance(x as i32, y as i32, 106) - 0.5) * 0.06 } else { 0.0 };
-    [v, v * 0.84, v * 0.70, if twig { 1.0 } else { 0.0 }]
+    // Lines one or two texels wide, so that a card of twigs is mostly sky, and dark grey-brown, not orange.
+    let twig = near < 0.9;
+    let v = if twig { 0.20 + (chance(x as i32, y as i32, 106) - 0.5) * 0.05 } else { 0.0 };
+    [v, v * 0.93, v * 0.88, if twig { 1.0 } else { 0.0 }]
 }
 
 /// One texture tile covers this many metres.
@@ -1344,6 +1354,24 @@ impl Builder {
     pub fn is_empty(&self) -> bool {
         self.positions.is_empty()
     }
+
+    /// Adds the faces of another builder to this one.
+    pub fn append(&mut self, other: Builder) {
+        if other.is_empty() {
+            return;
+        }
+        let base = self.positions.len() as u32;
+        if self.is_empty() {
+            (self.min, self.max) = (other.min, other.max);
+        } else {
+            (self.min, self.max) = (self.min.min(other.min), self.max.max(other.max));
+        }
+        self.positions.extend(other.positions);
+        self.normals.extend(other.normals);
+        self.uvs.extend(other.uvs);
+        self.colours.extend(other.colours);
+        self.indices.extend(other.indices.into_iter().map(|i| i + base));
+    }
     pub fn triangles(&self) -> usize {
         self.indices.len() / 3
     }
@@ -1528,6 +1556,27 @@ impl Builder {
         self.indices.extend((0..SIDES as u32).flat_map(|i| [top, top + 1 + i, top + 1 + (i + 1) % SIDES as u32]));
     }
 
+    /// A limb from `from` to `to`, a prism of `sides` sides that tapers from `r0` to `r1`, open at both ends. Its bark is the shader's
+    /// trunk, which grows to a pixel when it is thinner, so it does not come and go far away.
+    pub fn limb(&mut self, from: Vec3, to: Vec3, r0: f32, r1: f32, sides: usize, paint: Paint) {
+        let paint = paint.code(WINTER);
+        let axis = (to - from).normalize_or(Vec3::Y);
+        let across = if axis.y.abs() > 0.9 { Vec3::X } else { Vec3::Y };
+        let (u, v) = (axis.cross(across).normalize(), axis.cross(axis.cross(across)).normalize());
+        let first = self.positions.len() as u32;
+        for i in 0..=sides {
+            let a = i as f32 / sides as f32 * std::f32::consts::TAU;
+            let n = u * a.cos() + v * a.sin();
+            let (low, high) = (from + n * r0, to + n * r1);
+            self.vertex(low, n, Vec2::new(i as f32 * 0.09, 0.0), paint);
+            self.vertex(high, n, Vec2::new(i as f32 * 0.09, (to - from).length() / TILE), paint);
+        }
+        for i in 0..sides as u32 {
+            let (low, high) = (first + 2 * i, first + 2 * i + 1);
+            self.indices.extend([low, low + 2, high + 2, low, high + 2, high]);
+        }
+    }
+
     /// A round upright trunk, open at both ends, that the shader keeps a pixel wide.
     pub fn trunk(&mut self, foot: Vec3, r0: f32, r1: f32, height: f32, sides: usize, paint: Paint) {
         let paint = paint.code(TRUNK);
@@ -1592,6 +1641,10 @@ mod tests {
             ("LINING", LINING),
             ("INSIDE", INSIDE),
             ("CROWN", CROWN),
+            ("TWIG", TWIG),
+            ("TWIG_FAR", TWIG_FAR),
+            ("CHERRY", CHERRY),
+            ("WINTER", WINTER),
             ("EYE", EYE),
             ("SEARCH", SEARCH),
             ("DECAL", DECAL),
@@ -2041,7 +2094,7 @@ mod tests {
             let turns = b.uvs[6][0] - b.uvs[0][0];
             assert!(at(0).abs_diff_eq(at(6), 1e-5) && turns > 0.99 && turns.fract().min(1.0 - turns.fract()) < 1e-5, "{turns}");
         }
-        for text in ["if (in.code == CROWN && rich > 0.5 && !twigs) {", "base *= 1.55 - 1.1 * tuft;"] {
+        for text in ["if (is_crown(in.code) && rich > 0.5) {", "base *= 1.55 - 1.1 * tuft;"] {
             assert!(RETRO.contains(text), "{text}");
         }
     }
@@ -2050,11 +2103,11 @@ mod tests {
     #[test]
     fn a_crown_is_white_above_and_green_below() {
         let snow = RETRO.split_once("fn snow_on(").unwrap().1;
-        let crown = snow.split_once("if (code == CROWN) {").unwrap().1.split_once('}').unwrap().0;
+        let crown = snow.split_once("if (is_crown(code)) {").unwrap().1.split_once('}').unwrap().0;
         assert!(
             !crown.contains("noise")
                 && !crown.contains("texture")
-                && snow.find("CROWN").unwrap() < snow.find("textureSampleLevel").unwrap()
+                && snow.find("is_crown(code)").unwrap() < snow.find("textureSampleLevel").unwrap()
         );
         for text in [
             "let least = mix(1.4, -0.10, min(look.drift.w * 1.15, 1.0));",

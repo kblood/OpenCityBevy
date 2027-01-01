@@ -24,7 +24,8 @@ so a season lasts 5.6 real hours. Hidden behind `early()` until the owner has se
   - the game and the lifeguard: spring and summer, the four players all or none;
   - bathers: summer only;
   - walkers: a stable share per spot and day, 0.6 in spring and autumn, 0.35 in winter, all in summer; in autumn and winter they
-    wear their own clothes.
+    wear their own clothes. This share is for the beach only. The people on ordinary streets are not season-dependent (the
+    `oc-people` rules are as before), so the street crowd is the same all year.
   Those who leave walk off by the way they already take; the parasols come down only when nobody is on them, out of sight.
 - **Foliage.** The trees are `oc-city` `export::Tree` with colours from the city export; the tint shader is not found yet. Step 3 starts
   by finding where a tree's colour is set, and it must be a tint on what is there (no new textures or meshes per tree).
@@ -149,9 +150,9 @@ Order of work:
 
 | Step | Done and seen | Done, not seen | Missing (size) |
 |---|---|---|---|
-| 1 `season()`, lock, daylight | function, lock, stretched sun; tests; a switch-on or lock change fades the sun, leaves, blossom, grass and swell over 8 s (`season::Ease`, tests in `season.rs`) | daylight values (not in the pictures) | the beach crowd (`BeachSeason`) and the Christmas strings still change at once on a lock change (small); the twig layer switches on winter's first frame of the fade (a crown is bare or not, no in-between) |
+| 1 `season()`, lock, daylight | function, lock, stretched sun; tests; a switch-on or lock change fades the sun, leaves, blossom, grass and swell over 8 s (`season::Ease`, tests in `season.rs`) | daylight values (not in the pictures) | the beach crowd (`BeachSeason`) and the Christmas strings still change at once on a lock change (small); the leaf and bare crowns cross-fade by dither over the same 8 s (a dither, no blend) |
 | 2 weather and sea | | odds tests; sea swell in systems and water plugin | (snow-in-summer bug fixed, below) |
-| 3 leaves, grass | autumn orange; winter crowns are bare twig trees (twig layer `Layer::Twigs`, `src/look.rs`, no new mesh); spring crowns carry white and pink blossom, and the meadow has pink and white flowers within 30 m; winter grass is greyer (park) | spring and summer tints are close in the street; the winter twig crowns were looked at from 5 and 20 m only; no 60 m view (the planned spot was a building) | blossom is coarse (flecks, not flowers) |
+| 3 leaves, grass | autumn orange; winter crowns are bare trees: limbs (tapered prisms, 5 from the trunk, each with 2 branches) and crossed twig cards at the ends (`citymesh::bare_crown`, `look::Builder::limb`, codes `WINTER`, `TWIG`, `TWIG_FAR`); spring: about one tree in four carries pale pink and white blossom (`CHERRY`), in clusters of single texels and 2x2, about a fifth of the crown; the meadow has small yellow and white flowers in patches; winter grass is greyer (park) | spring and summer tints are close in the street; the winter crowns were looked at from 8, 25 and 60 m (and at the sky) and the whole street and park sheet; the flicker check of the twig cards (two frames 1 cm apart) shows only scattered speckles on the crowns, the walkers and the player move most | the far winter LOD keeps limbs and 2 cards; the winter pictures show a halftone on distant bare crowns (and on the player seen through a van's open boot, which also shows in spring, so it is the existing see-through fade); the summer street has no such halftone on its far crowns, so the winter far-crown halftone is not explained yet |
 | 4 beaches and clothes | spring and summer: umbrellas, towels, people; autumn and winter: no umbrellas, no towels, no swimmers; the walkers wear a dark jacket and cap (`places::dressed`, `Wear::Work`), runners keep running | summer clothes | autumn and winter beach is thin: in 40 s of play one walker came into view (by design the cold beach has only the walkers; the walker share in autumn is 0.6, so 3 of 4 walking spots are used). Not fixed: a share of 1.0 in autumn would give more people; the owner decides |
 | 5 Christmas | strings and trees, reported earlier | | garlands dropped |
 | 6 young animals, hunting season | plan written (below, not built) | | missing (large): hunting still uses its own law (`crates/oc-hunting/src/hunt.rs`), not the calendar; no young-animal code |
@@ -160,13 +161,18 @@ The nine rules:
 
 1. One function: done (`oc-sky/src/season.rs`).
 2. Co-op: missing, see the list below.
-3. Gradual: done for the sky, leaves, grass, blossom, sun and swell (8 s fade on a switch-on or a lock change, `season::Ease`). Not yet for the beach crowd and the Christmas strings, which still change at once on a lock change.
+3. Gradual: done for the sky, leaves, grass, blossom, sun, swell and the bare crowns (8 s fade on a switch-on or a lock change, `season::Ease`; the crowns cross-fade by dither). Not yet for the beach crowd and the Christmas strings, which still change at once on a lock change.
 4. No new textures or meshes per tree: done.
 5. Low not slower: done. Street, Low, `q.py --alone`, A/B/A/B: on medians 6.47 and 5.94 ms, off 5.97 and 6.36 ms; mean of medians
    6.21 against 6.17 ms, difference within the run spread (about 0.5 ms), limit 0.3 ms.
-   After the twig, blossom and flower changes (same script, `scripts/play/seasons-frames-q0.txt`, 1 January, release build): on
-   medians 5.46 and 5.66 ms, off 5.98 and 5.40 ms; mean of medians 5.56 against 5.69 ms. The off-a run had spikes (worst 74 ms,
-   156 frames over 16.7 ms), so the spread is larger than the difference. Low is not measurably slower; limit 0.3 ms.
+   After the bare-crown, cherry and flower changes (same script, `scripts/play/seasons-frames-q0.txt`, release build, `q.py --alone`,
+   A/B/A/B, street Low): on medians 5.48 and 5.51 ms, off 5.30 and 5.48 ms; mean of medians 5.50 against 5.39 ms. The difference
+   (about 0.1 ms) is inside the run spread (the worst frames vary from 0 to 30 ms between runs). Low is not measurably slower; limit 0.3 ms.
+   Triangles per tree shape (`citymesh::thin_tree`, `thin_bare`, tests in `citymesh.rs`): the leaf crown has 126 (round, three
+   lanterns of 3 bands of 12 plus a cap of 6) and 54 (slim, three steps of one band of 12 plus a cap of 6). The bare crown has 138
+   for both shapes (5 limbs of 6, 10 branches of 6, and 6 crossed cards of 8, each card drawn both ways because the material culls
+   back faces); the far winter level drops the four far cards and keeps 106. So round near is +12 triangles (+10%), far is under the
+   leaf crown, and the slim shape is 2.6 times its leaf crown (138 against 54) for the same 10 branch segments.
 6. Old saves open as before: done. `Settings` is `serde(default)`, so `season` is 0 (Automatic) and `snow` is kept. Test:
    `an_old_save_on_day_40_falls_into_summer_without_a_weather_jump_or_snow_change` (`crates/oc-sky/src/tests.rs`).
 7. Snow stays a setting: done, and snow is now winter-only with the seasons on (below).
