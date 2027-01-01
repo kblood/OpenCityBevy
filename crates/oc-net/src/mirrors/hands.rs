@@ -1,6 +1,6 @@
 //! Changing hands: the keeper's entity becomes a puppet, the other's puppet becomes kept, and the [`NetId`] stays.
 
-use super::{Going, Known, Mirrored, NET, flat, heir};
+use super::{Going, Known, Mirrored, NET, flat, heir, steered};
 use crate::{
     protocol::{Kept, NetId, SeenBy, Word},
     seam::{Friends, HeardWord, Leave, SendWord, Side},
@@ -166,7 +166,15 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
     if net(world, entity) {
         let to = heir_of(world, entity);
         world.entity_mut(entity).insert((Owner("core"), Motion::Free));
+        let was = world.get::<Body>(entity).map(|b| b.velocity);
         world.resource_scope(|world, baggage: Mut<Baggage>| baggage.unpack(world, entity, more));
+        let at_wheel = world.get::<Vehicle>(entity).map(|v| v.seats[0].is_some_and(|d| world.get::<Player>(d).is_some()));
+        if let (Some(at_wheel), Some(was)) = (at_wheel, was)
+            && !steered(to, at_wheel)
+            && let Some(mut body) = world.get_mut::<Body>(entity)
+        {
+            body.velocity = was;
+        }
         // Who is to look after it hears of it, and drives it or walks it on.
         world.write_message(Release { entity, to });
     }

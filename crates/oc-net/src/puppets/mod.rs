@@ -14,7 +14,7 @@ mod vehicles;
 pub use motion::{Play, Pose, Shift, Skew, Track};
 
 use crate::{
-    mirrors::{Known, heir},
+    mirrors::{Known, heir, steered},
     protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
     seam::{self, Friends, Numbered, Side},
 };
@@ -185,7 +185,7 @@ fn follow(mirror: Entity, keeper: u8, place: Place) -> Follow {
     Follow { mirror, keeper, track, play: Play::default(), shift: Shift::default(), drawn: None, fresh: true, gone: None }
 }
 
-/// A car that was taken over keeps the speed its keeper last told of; the puppet has stood still since.
+/// A car that was taken over and is steered on keeps the speed its keeper last told of; the puppet has stood still since.
 fn drive_on(commands: &mut Commands, car: Entity, velocity: Vec3) {
     commands.entity(car).entry::<Body>().and_modify(move |mut body| body.velocity = velocity);
 }
@@ -218,10 +218,11 @@ fn retire(
             if net {
                 let street = person.is_some_and(|p| matches!(p.role, Role::Civilian | Role::Criminal));
                 commands.entity(entity).try_insert(Motion::Free);
-                if vehicle.is_some() {
+                let to = if street { "people" } else { "core" };
+                if vehicle.is_some_and(|v| steered(to, v.seats[0].is_some_and(|d| players.contains(d)))) {
                     drive_on(&mut commands, entity, follow.track.last_velocity());
                 }
-                release.write(Release { entity, to: if street { "people" } else { "core" } });
+                release.write(Release { entity, to });
             }
             if !taken {
                 commands.entity(entity).try_remove::<Numbered>();
@@ -241,7 +242,7 @@ fn retire(
             if (left || !playing) && !friend && here.is_some_and(|h| h.0 < reach && nearest(h)) {
                 let seated = seats.get(entity).ok().filter(|_| person.is_some());
                 let car = seated.map_or(vehicle, |s| cars.get(s.car).ok());
-                // A friend at the wheel is no driver of the city's: with them gone the car has nobody, and rolls to a stop.
+                // A friend at the wheel is no driver of the city's: with them gone the car has nobody.
                 let driven =
                     car.filter(|v| v.seats[0].is_some_and(|d| !who.get(d).is_ok_and(|p| p.role == Role::Player))).map(|v| v.keeper);
                 commands.entity(entity).try_remove::<(Puppet, Follow, FriendName)>();
@@ -249,10 +250,11 @@ fn retire(
                 if seated.is_none() {
                     commands.entity(entity).try_insert(Motion::Free);
                 }
-                if person.is_none() {
+                let to = heir(person.map(|p| p.role), seated.map(|s| s.seat), driven);
+                if person.is_none() && steered(to, false) {
                     drive_on(&mut commands, entity, follow.track.last_velocity());
                 }
-                release.write(Release { entity, to: heir(person.map(|p| p.role), seated.map(|s| s.seat), driven) });
+                release.write(Release { entity, to });
                 if !playing {
                     commands.entity(entity).try_remove::<Numbered>();
                     known.forget(entity);
