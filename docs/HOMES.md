@@ -132,6 +132,7 @@ Checks (`crates/oc-people`, `tests.rs`):
 Leavers and the follow (Key Lime lobby, `scripts/play/lobby-follow.txt`, release exe, muted):
 - 07:30, `resident follow out`: three leavers followed from their door to 6 m outside, PASS 3 of 3, 13–14 pictures each (`C:/Devstuff/GameDev/temp/lane-doors-lobby`). Figure inside the glass, then coming out of the doors, then on the pavement.
 - 17:30, `resident follow in`, current code, one run (400 s, `C:/Devstuff/GameDev/temp/lane-doors-1730`): count 0. Nobody drawn at the Key Lime door in five minutes, so no one walked to it, reached it, or was left over. Both `follow in` steps failed.
+- Known limit (accepted by the coordinator): at 17:30 nobody walks back into the Key Lime lobby where the player can see it. The count of drawn residents at the door in five minutes is 0.
 - Side of the door (`street -160.2 33.1 6`, `C:/Devstuff/GameDev/temp/lane-doors-side`): the run still stood 6 m out in front of the glass ("standing 6 m out"), and nobody was drawn at the door in five minutes. No picture series from the side was made.
 - Knock at a house (`scripts/play/knock-probe.txt`, suburb b0_4.11): the prompt at 6.0 s, the answer "We're not buying anything." at 8.5 s on the first knock; the door stays shut (`C:/Devstuff/GameDev/temp/lane-doors-knock`).
 
