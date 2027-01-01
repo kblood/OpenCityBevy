@@ -55,6 +55,8 @@ wait 2
 until said:rooms 1500
 hour 18.5
 until nocrew 900
+# The van leaves in the frame the job ends; the build stands a frame later, so give it a moment before the checks.
+wait 2
 # A missing stage or a crew left on the plot fails here: the house is not finished.
 plot dining 1
 plot garage 1

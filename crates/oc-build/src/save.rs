@@ -65,6 +65,11 @@ impl Save {
         self.plots.get(plot.id).map(|p| p.build.clone()).unwrap_or_default()
     }
 
+    /// The build the plot is on its way to: the job's target while work is on, else the build that stands.
+    pub fn target(&self, plot: &Plot) -> Build {
+        self.plots.get(plot.id).and_then(|p| p.job.as_ref()).map(|j| j.to.clone()).unwrap_or_else(|| self.build(plot))
+    }
+
     /// Buys the plot. Returns `false` if it was already bought.
     pub fn buy(&mut self, plot: &Plot) -> bool {
         let entry = self.plots.entry(plot.id.to_string()).or_default();

@@ -317,13 +317,8 @@ fn close(yard: &mut Yard, menu: &mut Menu, pressed: &mut Pressed) {
 /// What stands on a plot now: the build, or the part of the work that is up at this minute. The van is left out, since it is
 /// a crew member, not part of the house.
 pub fn standing(save: &Save, plot: &Plot) -> Vec<Part> {
-    let build = save.build(plot);
-    let mut parts = standing_house(save, plot);
-    if let Some(shell) = build.shell {
-        parts.extend(frame::hedges(plot, [build.walls.left, build.walls.right]));
-        parts.extend(frame::garden(plot, shell, build.garages));
-    }
-    parts
+    // The garden is part of the house's work (`Tag::Garden`), so it stands only once its stage has been built.
+    standing_house(save, plot)
 }
 
 /// What stands on a plot: the scene while the work is on, else the build as it is.
@@ -435,6 +430,8 @@ pub struct Hand {
     /// The nearest they have got to their aim, and when they last got nearer: a walker that does not get nearer goes round.
     pub progress: f32,
     pub progress_at: f64,
+    /// Whether a walker on foot has reached the path inside the plot on the way out.
+    pub out: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -735,8 +732,10 @@ fn crew(
     mut hands: Query<(Entity, &mut Hand, &Body, &mut Walk, Has<Seated>), Without<Van>>,
     cars: Query<(&Body, &Motion, Option<&Vehicle>), Without<Van>>,
     mut since: Local<BTreeMap<usize, f64>>,
+    mut log_at: Local<f64>,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
+    let log = now >= *log_at;
     let working = (DAY_START..DAY_END).contains(&clock.hour);
     let town = town.as_deref();
     let view = view.as_deref();
@@ -886,6 +885,7 @@ fn crew(
                 detour: 0,
                 progress: f32::MAX,
                 progress_at: now,
+                out: false,
             });
             have.insert((i, k));
         }
@@ -923,6 +923,7 @@ fn crew(
                 detour: 0,
                 progress: f32::MAX,
                 progress_at: now,
+                out: false,
             });
             have.insert((i, k));
         }
@@ -937,7 +938,31 @@ fn crew(
             let leaving = !wanted.contains_key(&plot) || wanted.get(&plot).is_some_and(|n| hand.index >= *n);
             if leaving {
                 let park = van_spots(&PLOTS[plot]).0;
-                let gate = walk_in_point(town, view, &PLOTS[plot], park).unwrap_or(body.at);
+                // Once the garden is in, the way out is the path: to its inside end, which is past the hedge, and then to the pavement beyond
+                // the plot's front edge. Without a house the gate is the pavement point by the van, as before.
+                let gate = if yard.save.target(&PLOTS[plot]).shell.is_some() {
+                    let p = &PLOTS[plot];
+                    let inside = ground(p, [0.0, -p.deep / 2.0 + 0.9]);
+                    if body.at.distance(inside) < 0.6 {
+                        hand.out = true;
+                    }
+                    if hand.out { ground(p, [0.0, -p.deep / 2.0 - 0.5]) } else { inside }
+                } else {
+                    walk_in_point(town, view, &PLOTS[plot], park).unwrap_or(body.at)
+                };
+                if log {
+                    println!(
+                        "crew: {} hand {} at {:?} goal {:?} {:.1} m to go, {:?}, detour {}, no progress for {:.1} s",
+                        PLOTS[plot].id,
+                        hand.index,
+                        body.at,
+                        gate,
+                        body.at.distance(gate),
+                        hand.stance,
+                        hand.detour,
+                        now - hand.progress_at
+                    );
+                }
                 if route(&mut hand, &mut walk, body.at, gate, WALK_SPEED, now) < REACHED {
                     commands.entity(entity).try_despawn();
                 }
@@ -1015,6 +1040,9 @@ fn crew(
                 }
             }
         }
+    }
+    if log {
+        *log_at = now + 5.0;
     }
 }
 
@@ -1390,6 +1418,7 @@ mod tests {
             detour: 0,
             progress: f32::MAX,
             progress_at: 0.0,
+            out: false,
         };
         let mut walk = Walk::default();
         let gate = Vec3::new(0.0, 0.0, -20.0);
@@ -1416,6 +1445,7 @@ mod tests {
             detour: 0,
             progress: f32::MAX,
             progress_at: 0.0,
+            out: false,
         };
         let mut walk = Walk::default();
         let (from, to) = (Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0));

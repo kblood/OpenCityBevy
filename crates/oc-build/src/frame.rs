@@ -321,11 +321,16 @@ mod garden_tests {
                     let blocked = blocked(plot, shell, garages);
                     for p in &g {
                         for b in &blocked {
-                            assert!(!cross(rect(p), *b), "{} {shell:?} {garages} garages: a garden part is in the house or a garage", plot.id);
+                            assert!(
+                                !cross(rect(p), *b),
+                                "{} {shell:?} {garages} garages: a garden part is in the house or a garage",
+                                plot.id
+                            );
                         }
                     }
                     for (u0, u1, v0) in bays(plot, garages) {
-                        let drive = g.iter().find(|p| p.colour == DRIVE_C && p.min[0] <= u0 && p.max[0] >= u1 && (p.max[2] - v0).abs() < 1e-3);
+                        let drive =
+                            g.iter().find(|p| p.colour == DRIVE_C && p.min[0] <= u0 && p.max[0] >= u1 && (p.max[2] - v0).abs() < 1e-3);
                         assert!(drive.is_some(), "{} {shell:?} {garages}: no drive to a garage door at {u0}..{u1}", plot.id);
                         assert!(drive.unwrap().min[2] <= -hd + 0.01, "{}: the drive starts at the pavement", plot.id);
                     }
@@ -339,6 +344,88 @@ mod garden_tests {
                         for track in &tracks {
                             assert!(!cross(hedge, *track), "{} {shell:?} {garages}: a hedge crosses the drive or the path", plot.id);
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod walk_out_tests {
+    use super::*;
+    use crate::plots::PLOTS;
+    use crate::shape::{Role, shape};
+    use crate::shells::{Build, MAX_GARAGES, Shell, garage_places, shell_fits};
+    use crate::stages::spot;
+
+    /// A walker of the crew's width: half a metre across, kept this far from anything that stands at walking height.
+    const WALKER: f32 = 0.25;
+    const CELL: f32 = 0.2;
+
+    #[test]
+    fn a_walker_of_the_crew_gets_out_from_every_work_place_on_every_plot() {
+        for plot in PLOTS.iter() {
+            let (hw, hd) = (plot.wide / 2.0, plot.deep / 2.0);
+            // The grid reaches a little past the plot on every side: the pavement is where the walk out ends.
+            let (u0, v0) = (-hw - 2.0, -hd - 4.0);
+            let nu = ((plot.wide + 4.0) / CELL).ceil() as usize;
+            let nv = ((plot.deep + 6.0) / CELL).ceil() as usize;
+            let cell = |i: usize, j: usize| [u0 + (i as f32 + 0.5) * CELL, v0 + (j as f32 + 0.5) * CELL];
+            for shell in [Shell::S, Shell::M, Shell::L] {
+                if !shell_fits(plot, shell) {
+                    continue;
+                }
+                for garages in 0..=garage_places(plot).min(MAX_GARAGES) {
+                    let build = Build { shell: Some(shell), garages, ..Build::default() };
+                    // What stands at walking height keeps a walker out; a door opens for whoever comes, and a slab is walked on.
+                    let mut blocked = vec![false; nu * nv];
+                    for p in shape(plot, &build).parts().filter(|p| p.role != Role::Door && p.min[1] < 1.0 && p.max[1] > 0.3) {
+                        let (a, b) = ([p.min[0] - WALKER, p.min[2] - WALKER], [p.max[0] + WALKER, p.max[2] + WALKER]);
+                        let i0 = ((a[0] - u0) / CELL).floor().max(0.0) as usize;
+                        let i1 = (((b[0] - u0) / CELL).ceil().max(0.0) as usize).min(nu - 1);
+                        let j0 = ((a[1] - v0) / CELL).floor().max(0.0) as usize;
+                        let j1 = (((b[1] - v0) / CELL).ceil().max(0.0) as usize).min(nv - 1);
+                        for i in i0..=i1 {
+                            for j in j0..=j1 {
+                                let c = cell(i, j);
+                                if c[0] > a[0] && c[0] < b[0] && c[1] > a[1] && c[1] < b[1] {
+                                    blocked[i * nv + j] = true;
+                                }
+                            }
+                        }
+                    }
+                    let exit = |j: usize| cell(0, j)[1] <= -hd - 1.0;
+                    for index in 0..4 {
+                        let [u, v] = spot(plot, index);
+                        let (si, sj) = (((u - u0) / CELL) as usize, ((v - v0) / CELL) as usize);
+                        assert!(
+                            !blocked[si * nv + sj],
+                            "{} {shell:?} {garages} garages: work place {index} is inside a wall or a fitting",
+                            plot.id
+                        );
+                        let mut seen = vec![false; nu * nv];
+                        let mut queue = std::collections::VecDeque::from([(si, sj)]);
+                        seen[si * nv + sj] = true;
+                        let mut out = false;
+                        while let Some((i, j)) = queue.pop_front() {
+                            if exit(j) {
+                                out = true;
+                                break;
+                            }
+                            let next = [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)];
+                            for (a, b) in next {
+                                if a < nu && b < nv && !blocked[a * nv + b] && !seen[a * nv + b] {
+                                    seen[a * nv + b] = true;
+                                    queue.push_back((a, b));
+                                }
+                            }
+                        }
+                        assert!(
+                            out,
+                            "{} {shell:?} {garages} garages: a walker from work place {index} cannot get out to the pavement",
+                            plot.id
+                        );
                     }
                 }
             }

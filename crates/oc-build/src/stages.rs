@@ -53,6 +53,8 @@ pub enum Stage {
     Pool,
     Side(u8),
     Fittings,
+    /// The lawn, the path, the drive and the hedges: the last work, once the house is done.
+    Garden,
     /// The hoarding comes down again.
     Clear,
 }
@@ -71,6 +73,7 @@ impl Stage {
             Tag::Pool => Stage::Pool,
             Tag::Side(i) => Stage::Side(i),
             Tag::Fitting(_) => Stage::Fittings,
+            Tag::Garden => Stage::Garden,
         }
     }
 
@@ -87,6 +90,7 @@ impl Stage {
             Stage::Pool => 80,
             Stage::Side(i) => 90 + i as u32,
             Stage::Fittings => 100,
+            Stage::Garden => 150,
             Stage::Clear => 200,
         }
     }
@@ -107,6 +111,7 @@ impl Stage {
             Stage::Workshop => 360,
             Stage::Pool => 240,
             Stage::Side(_) => 60,
+            Stage::Garden => 120,
             Stage::Fittings => {
                 let fitting = match build.fitting {
                     Some(Use::Home) | Some(Use::Shop) => 4,
@@ -121,7 +126,7 @@ impl Stage {
     /// How many workers are on the stage at once: two to four.
     pub fn workers(self) -> usize {
         match self {
-            Stage::Hoarding | Stage::Clear | Stage::Stairs(_) | Stage::Side(_) | Stage::Fittings => 2,
+            Stage::Hoarding | Stage::Clear | Stage::Stairs(_) | Stage::Side(_) | Stage::Fittings | Stage::Garden => 2,
             Stage::Garage(_) | Stage::Workshop | Stage::Pool => 3,
             Stage::Ground | Stage::Storey(_) | Stage::Roof => 4,
         }
@@ -140,6 +145,7 @@ impl Stage {
             Stage::Pool => "digging and lining the pool",
             Stage::Side(_) => "building the stone wall",
             Stage::Fittings => "fitting out the rooms",
+            Stage::Garden => "laying the lawn and the hedges",
             Stage::Clear => "taking the hoarding down",
         }
     }
@@ -462,7 +468,8 @@ mod tests {
         let p = plot("cellar-street");
         let to = full();
         let work = plan(&p, &Build::default(), &to);
-        assert_eq!(work.minutes, (cost(&to).hours + 2) * 60);
+        // The fence and its clearing, the house's hours, and the garden made last.
+        assert_eq!(work.minutes, (cost(&to).hours + 2) * 60 + Stage::Garden.minutes(&to));
         assert_eq!(work.money, cost(&to).price);
     }
 
@@ -536,7 +543,9 @@ mod tests {
         let from = full();
         let work = plan(&p, &from, &Build::default());
         let built_down: Vec<Stage> = work.steps.iter().filter(|s| !s.add && s.stage != Stage::Clear).map(|s| s.stage).collect();
-        assert_eq!(built_down.first(), Some(&Stage::Fittings), "the rooms go first");
+        assert_eq!(built_down.first(), Some(&Stage::Garden), "the garden, built last, comes down first");
+        let rooms_first = built_down.iter().find(|s| **s != Stage::Garden);
+        assert_eq!(rooms_first, Some(&Stage::Fittings), "then the rooms");
         assert_eq!(built_down.last(), Some(&Stage::Ground), "the ground goes last");
         let roof_off = work.steps.iter().position(|s| !s.add && s.stage == Stage::Roof).unwrap();
         let storey_off = work.steps.iter().position(|s| !s.add && s.stage == Stage::Storey(1)).unwrap();
