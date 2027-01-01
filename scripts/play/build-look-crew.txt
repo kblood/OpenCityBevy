@@ -1,0 +1,103 @@
+# The crew and the van on Cellar Street: buy, build, then one working day in order (van arrives, unloads, blocks, stair, roof, fitting
+# out, van leaves) with the crew checked in the picture before each shot. Self-contained: it buys and builds the plot itself.
+# Pictures: 01-02 the plot before and cleared, 03a-03d the van and crew, 04-06 the stages. Nothing here is the finished house.
+#   node scripts/smoke.mjs --play scripts/play/build-look-crew.txt --out test-results/build-look-crew
+# Sign of Cellar Street at (54.8, 234.8); the plot's front door at (36, 228.6); the front edge is at z 236, the street lies on its +z side.
+title off
+tap backspace
+guard
+weather clear
+hour 7.5
+wait 2
+
+# ---- the plot before anything is bought, from the pavement
+place 36 246 0
+wait 2
+turn 180 0.1
+wait 2
+shot 01-the-plot-before
+
+# ---- buy the plot
+place 50 228 0
+wait 2
+walk 52 233
+turn 57 0.1
+reads 20 E  BUY CELLAR STREET PLOT
+cash 10000
+tap e
+wait 0.3
+choose Buy the plot
+reads 2 Yours: Cellar Street plot
+tap enter
+reads 3 Yours: Cellar Street plot
+tap backspace
+walk 61.5 231.5
+turn 90
+wait 2
+turn -90
+# The cleared plot from the street: the front edge with its posts and string, and the sign at the front-right corner (54.8, 234.8).
+place 50 250 170
+wait 2
+turn 165 0.1
+wait 2
+shot 02-the-plot-cleared
+
+# ---- build: a small shell, a second floor, a garage place, a pitched roof, used as a home
+place 50 228 0
+wait 2
+walk 52 233
+turn 57 0.1
+wait 2
+tap e
+wait 0.3
+choose A small shell
+wait 0.3
+choose Another floor
+wait 0.3
+choose Another floor
+wait 0.3
+choose A garage place
+wait 0.3
+choose A pitched roof
+wait 0.3
+choose Use it as a home
+wait 0.3
+choose Start the work
+reads 2 The work starts
+reads 3 The work starts on Cellar Street plot
+tap backspace
+
+# ---- the working day, in the order it happens. The van is only sent where nobody sees the road, so the camera looks away while the
+# clock passes seven. Each stage is waited for by its announcement, and the crew is checked before each shot.
+# The camera stands on the street side at (60, 250), in the open, where the van, the hoarding and the house are all in view: it faces
+# away (yaw 0) while the van comes, then turns to the house (yaw -136).
+place 60 250 0
+wait 2
+hour 6.9
+wait 2
+hour 7.05
+wait 3
+until crew:2 120
+turn -136 0.3
+wait 3
+shot 03a-van-with-crew
+wait 3
+shot 03b-van-unloaded
+until said:blocks 900
+crew 2
+wait 2
+shot 03c-work-laying-blocks
+until said:stair 900
+crew 2
+wait 2
+shot 04-work-stair-treads
+until said:roof 900
+wait 2
+shot 05-work-roof
+until said:fitting 900
+wait 2
+shot 06-work-fitting-out
+hour 18.5
+until nocrew 900
+wait 2
+shot 03d-van-leaves
