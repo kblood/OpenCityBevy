@@ -185,6 +185,6 @@ What is missing before it goes on, in order:
 2. A first-time note when the phone's `Hacking` app is first opened, saying what the gear costs and what each level unlocks.
 3. A prompt on a hackable car, light or camera when the player is in reach (a hint, not a label on every object).
 4. The gear shop to say what each hack needs, before the purchase.
-5. Fixes found in these plays: the city lamps play fails three gauge checks (the lamp bulb does not drop in the picture after 3 s, and does not come back at the end); the car stop's driver leaves the car again about 5 s after being seated, and the cause is not yet found.
+5. Fixed in these plays: the city lamps play now passes all six gauges. The first run measured a lit office window, not the lamp, so the gauge never moved; the lamp head (1020 160 1090 200) and the sidewalk under it (930 690 1040 750) drop to about 19 and 42 after the hack and come back at the end. The car stop's driver no longer leaves the car about 5 s after being seated: traffic cleared the driver when a release arrived before the stop was in force.
 
 Co-op: not checked yet. What a friend sees of a hacked car or light is still to be written down.
