@@ -1,0 +1,22 @@
+# The ring of a sailing boat at the helm (tern_sloop): sail, anchor, lights and the rest, as pictures while Tab is held.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/ring-boat.txt --draw --size 1920x1080 --limit 120 --out test-results/ring-boat
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place 644 55 0
+wait 1
+boat tern_sloop 658 80 0 empty
+wait 1
+board tern_sloop 25
+until car 8
+stars 0
+wait 1
+ring 0 0 1.5 boat-01-ring-centre
+ring 90 0 2.0 boat-02-ring-right
+ring 180 0 2.0 boat-03-ring-behind
+ring 0 -25 2.0 boat-04-ring-up
+state

@@ -1,0 +1,23 @@
+# The radio in a parked car, by the keys: the card is up as one gets in, and the tuner is turned at once, then again by the other key.
+#   node scripts/smoke.mjs --exe G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-parked.txt --limit 90 --out test-results/radio-parked
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 merrow_sedan parked
+wait 0.3
+board merrow_sedan 20
+stars 0
+tap period
+reads 4 .
+shot 01-parked-period
+tap comma
+reads 4 .
+shot 02-parked-comma
+sound radio 6
+state

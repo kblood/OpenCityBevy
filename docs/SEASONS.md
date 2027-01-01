@@ -68,12 +68,21 @@ Numbers marked as "odds" are weights in the weather plan (`Rule.next`), not new 
 - The lock's default is Automatic; a save with no season is Automatic.
 - Autumn has the high sea; summer is calm. The swell factors are multipliers on the value that exists now.
 - Christmas strings are up on the last three winter days (game days 25, 26 and 27 of each 28-day year, counted from 0), and their bulbs are lit only from sunset to sunrise. Only the calendar sets this: a locked winter has them just on those days.
-- Where the strings are: the tiles of the `downtown` district (the shopping streets, from `graph.json`) and the lamps inside the two squares. Across the street, each lamp joins the opposite lamp that faces it, 5 to 30 m away; the lamps without one join their nearest lamp on the same side, within 28 m. The strings are cut into chunks of about 32 m, by the midpoint of each pair. A bulb about every 1.25 m, five colours in turn (warm white, red, green, blue, amber); the wire is near-black so it reads against the day sky, and the unlit bulbs are about 55% of their colour so they still show by day.
+- Where the strings are: only the tiles of the `downtown` district (the shopping streets, from `graph.json`). The lamps of the other tiles stay plain, and the two squares are not strung (each is a whole town, not a plaza). A tile is the unit, so a downtown tile also strings the lamps of any midrise street inside it. Across the street, each lamp joins the opposite lamp that faces it, 5 to 30 m away; the lamps without one join their nearest lamp on the same side, within 28 m. The strings are cut into chunks of about 32 m, by the midpoint of each pair. A bulb about every 1.25 m, five colours in turn (warm white, red, green, blue, amber); the wire is near-black so it reads against the day sky, and the unlit bulbs are about 55% of their colour so they still show by day.
 - The strings hang all day on those days (dull bulbs). Each string has its own box. A chunk's wire goes up or down only while no string box in it touches the camera's real frustum (checked at the box corners and centre when the player stands inside a box), so a string in the picture never changes. The bulb of the nearest string is lit at dusk and at night, slightly larger than the dull bulbs so a lit string never looks dull beside a lit one. Its lit bulbs show only while their own chunk is hung, and only from sunset to sunrise, as the street lamps do.
 - Everything goes straight to the calendar when nobody can see the town: on the first frame, when the camera jumps more than 40 m (a teleport, a bed, a load), and when the strings were just made. A black screen that comes with no jump is not caught.
 - Strings cast no shadows and are not drawn past 150 m.
-- Two meshes per chunk: the strung wire with dull bulbs, and the lit bulbs in the glow paint. The whole city adds 852 meshes and 13,008 bulbs. Plays: `strings near` in `christmas-shops` and `christmas-square` asserts that the string nearest the player is hung (by day); `strings near lit` also asserts it is lit (at night). The day is set before the player is placed. The debug variable `OPENCITY_CHRISTMAS=0` leaves them out, for the comparison pictures and frame times.
-- Not yet: a Christmas tree on a square, and lit garlands over shop fronts.
+- Two meshes per chunk: the strung wire with dull bulbs, and the lit bulbs in the glow paint. The downtown tiles add 204 chunks, 408 meshes and 6,130 bulbs (log line `christmas strings:`). Before the change to downtown tiles only, the whole city added 852 meshes and 13,008 bulbs. Plays: `strings near` in `christmas-shops` and `christmas-square` asserts that the string nearest the player is hung (by day); `strings near lit` also asserts it is lit (at night). The day is set before the player is placed. The debug variable `OPENCITY_CHRISTMAS=0` leaves them out, for the comparison pictures and frame times.
+- Two Christmas trees stand on open places where people walk (`src/christmas_tree.rs`, `PLACES`): the Wren plaza of the main town at (72.97, 90.79), the `plaza-centre` walk anchor, and a corner of Harrow Point at (2606, 348) beside the pavement at its south-east end. Harrow Point has no park or plaza in the city data, so that corner is a choice: the only open ground it has that is within reach of the pavement. Each tree is nine metres, with 12 bulbs on each tier and a star; the star is full gold by day (it was a dull brown before) and lit at night. A place is accepted only by `refusal`: 3 m clear of every lane and parking bay, off the pavement and crossing lines, 10 m from any junction, 4 m from buildings and anything standing, and within 10 m of the pavement or on a walk anchor. Tests check both places, and that the two old square centres (0, 0) and (2304, 0) are refused as road junctions.
+- A tree does not go up while a person or a car (a `Body`) stands within 3 m of its footprint: it waits and is tried again each frame (`systems::christmas_lights`, `christmas_tree::crowded`). Its solids go into the town only while it is up.
+- Checked in plays (`OPENCITY_EARLY=1 OPENCITY_SEASON=Winter`, release build, all started by hand, see each script's first lines):
+  - `christmas-wait.txt` (day 24 not hung, day 25 and 28 while looking at the tree, then turned away and back): no tree while the player looks on day 24, the tree stays on day 25 and 28 while the player looks, and is gone after the season ends.
+  - `christmas-trunk-walk.txt`: the `bump` step walks straight at the trunk from 10 m; it passes when the walker has stopped within 2.5 m of the trunk centre and never came within half a metre. Result: stopped at 1.74 m, held.
+  - `car-tree.txt` (30 km/h) and `car-tree-60.txt` (60 km/h): a car set down on the paving 25 m north of the trunk (`bring 72.97 65.79 0`), driven straight at it by the `hit` step. The step fails if the car's middle passes the trunk centre or it never gets within 6 m, and passes when it has stopped there. Result at both speeds: the car stopped against the lower tier at 3.43 m from the centre, at rest, never passed the trunk. At 30 km/h it was at 8.4 m/s when it reached 5.6 m; at 60 km/h it was at only about 11.7 m/s at 13 m out, so the car never reached the target speed. The driver (the player) stayed at 100 health in both runs. The car was stolen (`steal parked`) and the police were kept away with `unseen` and `stars 0`; this is not an own car, so the "no police" part is a workaround, not a fix.
+  - `christmas-harrow.txt`: from the open side (west), 15 m off, looking east: the tree stands on open paving, the building edge is to its side, and nothing of the tree is inside the wall. Day and night pictures checked; the player is the camera, so the player stands 15 m away, not beside the tree.
+  - `christmas-tree.txt`: day 40 m and 10 m, dusk at hour 16 (a real dusk), night, and the gold star by day.
+- Frame time (`frames-q0.txt`, `frames-q2.txt`, `q.py --alone`, same spot, night, A/B/A/B): Low median 4.87 / 4.92 / 5.40 / 4.89 ms (strings on, off, on, off, the two on runs 4.87 and 5.40); High median 5.18 / 5.19 / 5.23 / 5.26 ms. Low's on/off difference is within run-to-run noise (about 0.2 ms on average, limit 0.3 ms); High shows no difference.
+- Not yet: lit garlands over shop fronts (dropped).
 - Snow odds apply only when Settings `Snow` is on (`Rare` or `Winter`); with `Off` winter has no snow at all.
 - Hunting season is autumn only, days 15–21; the existing `GAME` list stays as it is.
 - Young animals are spring only, days 1–7.
@@ -98,3 +107,64 @@ seasons, looked at before the report.
 - Leaves and grass: a shader tint per frame, with a measured cost on Low.
 - Beaches: crowd size changes people counts, which costs the same as the existing crowd setting.
 - Snow and lights: the existing snow system and lamps; the lights add lamp count only in winter.
+
+## Status, 1 January (audit against the order of work and the rules)
+
+Pictures: `seasons-sheet` (four seasons, three places, 13:00, clear weather, all twelve looked at; the sheet is at
+`temp/seasons-sheet.png`). Settings picture: `seasons-settings` (Reading and comfort page, seasons on).
+
+Order of work:
+
+| Step | Done and seen | Done, not seen | Missing (size) |
+|---|---|---|---|
+| 1 `season()`, lock, daylight | function, lock, stretched sun; tests | daylight values (not in the pictures) | a switch-on or lock change jumps the sun, leaves and swell at once; blend only at day boundaries (small to medium) |
+| 2 weather and sea | | odds tests; sea swell in systems and water plugin | (snow-in-summer bug fixed, below) |
+| 3 leaves, grass | autumn orange, winter bare and greyer grass in the street; acacias in the park stay green | spring tint is subtle, spring and summer look alike | flowers in spring (not started, small) |
+| 4 beaches and clothes | spring and summer: umbrellas, towels, people; winter: nobody in swimwear | summer clothes | autumn beach came out empty in this run (share 0.25, so it is within the odds, but worth a second look) |
+| 5 Christmas | strings and trees, reported earlier | | garlands dropped |
+| 6 young animals, hunting season | | | missing (large): hunting still uses its own law (`crates/oc-hunting/src/hunt.rs`), not the calendar; no young-animal code |
+
+The nine rules:
+
+1. One function: done (`oc-sky/src/season.rs`).
+2. Co-op: missing, see the list below.
+3. Gradual: partly (see step 1).
+4. No new textures or meshes per tree: done.
+5. Low not slower: done. Street, Low, `q.py --alone`, A/B/A/B: on medians 6.47 and 5.94 ms, off 5.97 and 6.36 ms; mean of medians
+   6.21 against 6.17 ms, difference within the run spread (about 0.5 ms), limit 0.3 ms.
+6. Old saves open as before: done. `Settings` is `serde(default)`, so `season` is 0 (Automatic) and `snow` is kept. Test:
+   `an_old_save_on_day_40_falls_into_summer_without_a_weather_jump_or_snow_change` (`crates/oc-sky/src/tests.rs`).
+7. Snow stays a setting: done, and snow is now winter-only with the seasons on (below).
+8. English text: done.
+9. Commercially safe assets: no new third-party assets.
+
+What the day-40 test shows: an old save on day 40 with the seasons off and the weather running (snow set to Rare) opens in summer.
+The running weather is not changed when the seasons come on, the Snow setting keeps its value (Rare), and the summer odds apply
+from the next pick. The test runs four seeds.
+
+Bug found by that test and fixed: with the seasons on, rain could turn to snow in summer (the freezing step `frozen` ran for every
+season, on luck and on snow that still lay on the ground). Now, with the seasons on, the freezing runs only in winter
+(`crates/oc-sky/src/weather.rs`, `tick`). With the seasons off nothing changes.
+
+New game: it starts on day 0, which is spring day 1 (`src/join/saves.rs`, `season_of_day(0) = Spring`).
+
+Settings page: Season and Snow now sit together on Reading and comfort (`crates/oc-hud/src/pages.rs`). Their help lines show
+only when the row is highlighted; the picture has Text size highlighted, so the Snow and Season help lines are not in it.
+
+### Co-op: what a guest gets from the host (read only, `oc-net` not changed)
+
+Carried (`crates/oc-net/src/protocol.rs`, `SharedState`, sent once a second and at once on a change; the guest takes it in
+`crates/oc-net/src/deeds/shared.rs`, `follow`, lines 125 to 152):
+- the clock: `clock` (`protocol.rs:243`), `day` (`:244`), `hour` (`:245`). The day gives the calendar season on the guest, so the
+  season follows the host's clock;
+- the weather numbers: `weather` (`:247`), nine values: rain, fog, cloud, wet, wind x and z, snow, cover, cold.
+
+Missing:
+- the host's season lock (`Settings.season`, `crates/oc-hud/src/settings.rs:126`): a guest on Automatic follows the calendar, but a
+  host who locked a season gets different sun, leaves and swell on the guest's screen. Needs one more field in `SharedState`
+  (as `docs/COOP.md` line 80 says);
+- the weather's kind and its seed (`Skies::new(seed)`, `crates/oc-sky/src/weather.rs`): the guest copies the numbers only and picks its
+  own next weather from its own lock and Snow setting. Snow setting is per player (`settings.rs`, `snow`);
+- the host's Snow setting, for the same reason.
+
+Not tested between two machines: this is from the code only. The full co-op suite runs on Lenovo.

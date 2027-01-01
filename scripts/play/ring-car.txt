@@ -1,0 +1,24 @@
+# The ring of a parked car, held on Tab: centre, then pointed right and up. A click on what is up is the radio's field: the first
+# goes to "Radio off" (the cycle ends in off), the second to the next station, and then the radio must make sound.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/ring-car.txt --draw --size 1920x1080 --limit 120 --out test-results/ring-car
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 merrow_sedan parked
+wait 0.3
+board merrow_sedan 20
+stars 0
+ring 0 0 1.5 car-01-ring-centre
+ring 90 0 2.0 car-02-ring-right
+ring 0 -25 2.0 car-03-ring-up
+ring 0 -25 2.0 car-04-ring-up-off click
+ring 0 -25 2.0 car-05-ring-up-station click
+sound radio 5
+ring 90 0 2.0 car-06-ring-right-again
+state

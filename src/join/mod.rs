@@ -174,7 +174,7 @@ impl Plugin for JoinPlugin {
                             den::laden,
                             den::armed,
                         ),
-                        (talk::radio, talk::news),
+                        (talk::radio, talk::news, talk::fitted),
                         talk::volumes,
                         talk::pad,
                     ),

@@ -16,7 +16,9 @@ use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Bulletin, Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Tank, Volumes, Wields};
+use crate::wants::{
+    Bulletin, Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Sounding, Tank, Volumes, Wields,
+};
 use bank::Bank;
 #[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
@@ -60,6 +62,7 @@ impl Plugin for SoundPlugin {
             .add_message::<Utter>()
             .insert_resource(Studio::new(quiet))
             .init_resource::<voices::Talk>()
+            .init_resource::<Sounding>()
             .init_resource::<radio::Gossips>()
             .add_systems(
                 Update,
@@ -171,6 +174,8 @@ struct Studio {
     ride: Option<(Entity, Make)>,
     /// Whether that car has a radio.
     radio: bool,
+    /// The car has a radio but its engine is off, so the radio has no current.
+    cold: bool,
     /// The player's head is under water.
     under: bool,
     /// The room the player is or was in, and how much of its tone is heard.
@@ -202,6 +207,7 @@ impl Studio {
             player: None,
             ride: None,
             radio: false,
+            cold: false,
             under: false,
             room: (Room::Shop, 0.0),
             talk: 0.0,
@@ -364,6 +370,7 @@ fn listen(
     studio.ride = ride.map(|(e, (_, v, _))| (e, Make::of(&v.model)));
     // Without a key nothing at the wheel has any current.
     studio.radio = ride.is_some_and(|(_, (_, v, dead))| !dead && drive::has_radio(&v.model));
+    studio.cold = ride.is_some_and(|(_, (_, v, dead))| dead && drive::has_radio(&v.model));
     let body = ride.map(|(_, (b, ..))| b).or(me.map(|(_, b, _)| b));
     let ear = &mut studio.ear;
     // The player's place and the camera's direction: what is near the figure is near the ear, and left on the screen is left.
@@ -1170,6 +1177,7 @@ fn send(
     output: Option<Res<Output>>,
     sinks: Query<(), With<AudioSink>>,
     mut batch: Local<Vec<Command>>,
+    mut sounding: ResMut<Sounding>,
 ) {
     let studio = &mut *studio;
     if output.is_some() && sinks.is_empty() && !cfg!(any(test, target_arch = "wasm32")) {
@@ -1189,6 +1197,8 @@ fn send(
     };
     let scene = Scene { ear, dt: studio.dt, paused: studio.paused, level: &level, hidden: &hidden };
     studio.stage.finish(&scene, &mut batch);
+    sounding.0.clear();
+    sounding.0.extend(studio.stage.names());
     if let Some(output) = output
         && let Ok(mut queue) = output.0.lock()
     {

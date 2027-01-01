@@ -1,0 +1,19 @@
+# The Christmas tree on Harrow Point (2606 348) from the open side, the west, 15 m away, looking east at it: by day and at night.
+# The player is the camera, so the player stands 15 m off, not beside the tree; the wall is east of the tree, behind it.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/christmas-harrow.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+day 26
+hour 12
+place 2591 348 0
+face 2606 2 348
+wait 3
+shot 01-harrow-day-15m-west
+hour 22
+wait 3
+shot 02-harrow-night-15m-west
+strings near lit

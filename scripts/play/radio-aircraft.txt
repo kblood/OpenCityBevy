@@ -1,0 +1,22 @@
+# The radio in a light aircraft on the runway: there is none. The card lists what it has.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-aircraft.txt --draw --size 1920x1080 --limit 90 --out test-results/radio-aircraft
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -880 0.5 -4
+wait 3
+air-visitor drift_ultralight parked
+wait 1
+place -880 0.5 -4
+board drift_ultralight 25
+stars 0
+tap period
+wait 1.5
+shot 01-air-period
+tap comma
+wait 1.5
+shot 02-air-comma
+state

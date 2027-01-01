@@ -1,0 +1,19 @@
+# The ring of a motorbike (basalt_roadster) at the bars: its lights, horn, camera and the way off, as pictures while Tab is held.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/ring-motorbike.txt --draw --size 1920x1080 --limit 90 --out test-results/ring-motorbike
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 basalt_roadster parked
+wait 0.3
+board basalt_roadster 20
+stars 0
+ring 0 0 1.5 bike-01-ring-centre
+ring 90 0 2.0 bike-02-ring-right
+ring 0 -25 2.0 bike-03-ring-up
+state
