@@ -102,6 +102,9 @@ tap e
 wait 1
 tap e
 wait 1
+# close any passer-by who took the key as a talk
+tap escape
+wait 1
 wait 8
 shot door-06
 wait 8

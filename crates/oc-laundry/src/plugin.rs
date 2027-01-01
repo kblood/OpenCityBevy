@@ -9,8 +9,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, Asked, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, PlaySound, Player,
-    Pressed, Prompt, Restored, Role, SaveParts, Saving, Town, Wallet, Wanted,
+    Action, Asked, BagAction, BagWhat, Blip, BlipIcon, Blips, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase,
+    PlaySound, Player, Pressed, Prompt, Restored, Role, SaveParts, Saving, Say, Spoken, Town, Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
@@ -110,22 +110,67 @@ impl Plugin for LaundryPlugin {
         app.add_systems(Update, (phone_row, the_books).chain().in_set(Phase::Think).run_if(town));
         app.add_systems(Update, saves.in_set(Phase::React).run_if(town));
         app.add_systems(Update, bribe_here.in_set(Phase::Think).run_if(town));
-        app.add_systems(Update, first_front_help.in_set(Phase::React).run_if(town));
+        app.add_systems(Update, first_dirty.in_set(Phase::React).run_if(town));
     }
 }
 
-/// The first time the player runs a business, the phone says how the money is washed: nothing else in the game says it.
-/// `seen` is not saved, so a game loaded with a front already owned is not told again.
-fn first_front_help(holdings: Res<Holdings>, mut notice: MessageWriter<Notice>, mut seen: Local<Option<bool>>) {
-    let owned = !fronts_of(&holdings).is_empty();
-    if *seen == Some(false) && owned {
-        notice.write(Notice {
-            text: "Dirty money cannot be spent as it is. Wash it at a business you own: The Books on your phone.".into(),
-            big: false,
-            answer: false,
-        });
+/// The dirty money that makes the first telling.
+pub const TELL_AT: i64 = 500;
+/// Who tells the player: a man they already know from the robbery calls.
+const TELLER: &str = "Bertrand Loom";
+/// The map mark of the nearest business for sale.
+const FOR_SALE: &str = "laundry/for-sale";
+
+/// The part of the city a business stands in, as the laundry names it.
+fn district(counter: Vec2) -> &'static str {
+    if counter.x >= LARKHAVEN { "Larkhaven" } else { "Port Wren" }
+}
+
+/// The businesses the player does not own yet, cheapest first, with their name and the door to walk to.
+fn for_sale(holdings: &Holdings) -> Vec<(&'static str, &'static str, Vec2)> {
+    oc_economy::estate::BUSINESSES
+        .iter()
+        .filter(|b| !holdings.0.tills.contains_key(b.shop))
+        .filter_map(|b| {
+            let shop = SHOPS.iter().find(|s| s.id == b.shop)?;
+            crate::ways::way(b.shop)?;
+            Some((shop.id, shop.name, shop.counter))
+        })
+        .collect()
+}
+
+/// The first time dirty money is carried, the phone tells the player how it is washed, once (saved in `told_first`). From then on
+/// the nearest business for sale has a $ on the map, until any front is bought.
+fn first_dirty(
+    mut laundering: ResMut<Laundering>,
+    wallet: Res<Wallet>,
+    holdings: Res<Holdings>,
+    mut blips: ResMut<Blips>,
+    desk: Option<ResMut<oc_missions::plugin::Desk>>,
+    player: Query<&Body, With<Player>>,
+) {
+    if !fronts_of(&holdings).is_empty() {
+        blips.0.remove(FOR_SALE);
+        return;
     }
-    *seen = Some(owned);
+    let l = &mut laundering.0;
+    let sale = for_sale(&holdings);
+    if !l.told_first && wallet.dirty >= TELL_AT {
+        if let (Some(mut desk), Some((_, name, at))) = (desk, sale.first()) {
+            desk.phone.inbox.add(TELLER, format!("That money smells. Buy a small business and wash it there. The {name} in {} is for sale.", district(*at)));
+            l.told_first = true;
+        }
+    }
+    if !l.told_first {
+        blips.0.remove(FOR_SALE);
+        return;
+    }
+    let me = player.single().map_or(sale.first().map_or(Vec2::ZERO, |s| s.2), |b| Vec2::new(b.at.x, b.at.z));
+    if let Some((_, _, at)) = sale.iter().min_by(|a, b| a.2.distance(me).total_cmp(&b.2.distance(me))) {
+        blips.0.insert(FOR_SALE.into(), Blip { at: Vec3::new(at.x, 0.0, at.y), icon: BlipIcon::Cash, far: false });
+    } else {
+        blips.0.remove(FOR_SALE);
+    }
 }
 
 /// A patrol officer close by, with reason to stop the player (one or two stars) and no gun held on anybody: E pays them on the spot,
@@ -142,6 +187,7 @@ fn bribe_here(
     mut asked: ResMut<Asked>,
     clock: Res<Clock>,
     mut notice: MessageWriter<Notice>,
+    mut say: MessageWriter<Say>,
     mut told: Local<bool>,
 ) {
     let Ok(me) = player.single() else { return };
@@ -187,6 +233,8 @@ fn bribe_here(
             if b.outcome == crate::Outcome::Paid {
                 wanted.stars = 0;
                 wanted.squared_at = Some(clock.seconds);
+                say.write(Say { who: "Officer".into(), text: "I never saw you.".into(), seconds: 2.0, kind: Spoken::Street });
+                notice.write(Notice { text: format!("-{}", dollars(price)), big: false, answer: true });
             }
             wallet.take(b.clean);
             wallet.dirty = l.dirty;
@@ -210,7 +258,7 @@ fn fronts_of(holdings: &Holdings) -> Vec<Business> {
             // A front with no way on foot to its door is not offered.
             crate::ways::way(id)?;
             let shop = SHOPS.iter().find(|s| s.id == id)?;
-            let place = if shop.counter.x >= LARKHAVEN { "Larkhaven" } else { "Port Wren" };
+            let place = district(shop.counter);
             Some(Business { id: id.clone(), name: shop.name.into(), place: place.into(), takings: b.takings })
         })
         .collect()
@@ -479,7 +527,7 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
                 .filter(|p| !p.owned)
                 .map(|p| {
                     let note = if !l.is_cleared(&p.id) {
-                        "Someone is still in the hideout. Clear it first.".to_string()
+                        "Somebody still holds it. Drive them out first: it is marked on the map.".to_string()
                     } else if there != Some(p.id.as_str()) {
                         "Cleared. Go there to take it over.".to_string()
                     } else {
@@ -544,14 +592,18 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
 
 /// The first page: the purse, the couriers, what can be done to each place and front, and the ways to go on.
 fn home(l: &Laundry) -> Vec<Row> {
-    let mut rows = vec![
+    let mut rows = Vec::new();
+    if l.fronts.is_empty() {
+        rows.push(text("No business yet.", "", "Businesses for sale have a $ on the map.", Act::Note));
+    }
+    rows.extend([
         text("Dirty purse", dollars(l.dirty), "Dirty money cannot go in the account. Wash it at a business you own.", Act::Note),
         text("Hire a courier", "$60 a day", "A courier runs a route from a place to a business, and is paid every day.", Act::Hire),
         text("Plan a route", "", "From a place you run to a business you own.", Act::Go(Screen::From)),
         text("Routes", format!("{}", l.routes.len()), "The routes you have planned.", Act::Go(Screen::Routes)),
         text("Take a place over", "", "Once its hideout is cleared, and you are there.", Act::Go(Screen::Places)),
         text("Pay an officer", "", "Pays the officer for the business with the most heat.", Act::Go(Screen::Officers)),
-    ];
+    ]);
     for c in &l.couriers {
         rows.push(text(format!("Let go of courier {}", c.id), "", "They stop at once.", Act::LetGo(c.id)));
     }
@@ -741,5 +793,67 @@ fn saves(
         // A run under way counts as delivered; a bag on the ground goes back to its place. The notices of that are not shown.
         laundering.0.restore_bags();
         clockwork.last = None;
+    }
+}
+
+#[cfg(test)]
+mod first_dirty_tests {
+    use super::*;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.init_resource::<Laundering>().init_resource::<Wallet>().init_resource::<Holdings>().init_resource::<Blips>();
+        app.init_resource::<oc_missions::plugin::Desk>();
+        app.add_systems(Update, first_dirty);
+        app.world_mut().spawn((Player, Body { at: Vec3::new(0.0, 0.0, 0.0), ..default() }));
+        app
+    }
+
+    fn told(app: &App) -> usize {
+        app.world().resource::<oc_missions::plugin::Desk>().phone.inbox.0.iter().filter(|m| m.from == TELLER).count()
+    }
+
+    #[test]
+    fn the_first_dirty_money_is_told_once_and_marks_a_business_for_sale() {
+        let mut app = app();
+        app.world_mut().resource_mut::<Wallet>().dirty = 499;
+        app.update();
+        assert_eq!((told(&app), app.world().resource::<Blips>().0.contains_key(FOR_SALE)), (0, false), "not yet");
+        app.world_mut().resource_mut::<Wallet>().dirty = 500;
+        app.update();
+        assert_eq!(told(&app), 1, "told at $500");
+        let message = app.world().resource::<oc_missions::plugin::Desk>().phone.inbox.0[0].text.clone();
+        assert_eq!(message, "That money smells. Buy a small business and wash it there. The Barber in Port Wren is for sale.");
+        assert!(app.world().resource::<Blips>().0.contains_key(FOR_SALE), "the nearest business for sale has a $");
+        // Spent and carried again: not told a second time.
+        app.world_mut().resource_mut::<Wallet>().dirty = 0;
+        app.update();
+        app.world_mut().resource_mut::<Wallet>().dirty = 900;
+        app.update();
+        assert_eq!(told(&app), 1, "once only");
+    }
+
+    #[test]
+    fn a_game_loaded_after_the_telling_is_not_told_again() {
+        let mut first = app();
+        first.world_mut().resource_mut::<Wallet>().dirty = 600;
+        first.update();
+        let saved = serde_json::to_string(&first.world().resource::<Laundering>().0).unwrap();
+        let mut loaded = app();
+        loaded.world_mut().insert_resource(Laundering(serde_json::from_str(&saved).unwrap()));
+        loaded.world_mut().resource_mut::<Wallet>().dirty = 900;
+        loaded.update();
+        assert_eq!(told(&loaded), 0, "the loaded game does not get the message again");
+        assert!(loaded.world().resource::<Blips>().0.contains_key(FOR_SALE), "but the $ is back on the map after a load");
+    }
+
+    #[test]
+    fn buying_a_front_takes_the_mark_away() {
+        let mut app = app();
+        app.world_mut().resource_mut::<Wallet>().dirty = 600;
+        app.update();
+        app.world_mut().resource_mut::<Holdings>().0.tills.insert("barber".into(), 300);
+        app.update();
+        assert!(!app.world().resource::<Blips>().0.contains_key(FOR_SALE));
     }
 }

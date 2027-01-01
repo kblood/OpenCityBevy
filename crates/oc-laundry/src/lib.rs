@@ -96,6 +96,8 @@ pub struct Laundry {
     pub bags: Vec<Bag>,
     /// The last bag number given.
     pub last_bag: u32,
+    /// Whether the player has been told how dirty money is washed: the first time it is carried. Saved, so it is told once.
+    pub told_first: bool,
 }
 
 impl Default for Laundry {
@@ -122,6 +124,7 @@ impl Laundry {
             barn_today: (0, 0),
             bags: Vec::new(),
             last_bag: 0,
+            told_first: false,
         }
     }
 
@@ -248,7 +251,7 @@ impl Refusal {
             Refusal::NoPlace(id) => format!("There is no place called {id}."),
             Refusal::NotOwned(name) => format!("{name} is not yours yet."),
             Refusal::AlreadyOwned => "You already run this place.".into(),
-            Refusal::NotCleared => "Someone is still in the hideout. Clear it first.".into(),
+            Refusal::NotCleared => "Somebody still holds it. Drive them out first: it is marked on the map.".into(),
             Refusal::NoKeyMoney { need, have } => {
                 format!("The key money is {}, all in dirty cash. You have {}.", dollars(*need), dollars(*have))
             }
