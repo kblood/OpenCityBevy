@@ -326,6 +326,13 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, table: Value, exit: &mut
         eprintln!("{}: {e}", path.display());
     }
     println!("{report:#}");
+    if !pass {
+        // Say on stderr which checks failed, so that the exit status is not the only word.
+        eprintln!(
+            "headless: failed: {}",
+            json!({ "problems": problems, "errors": report["errors"], "engineFaults": report["engineFaults"] })
+        );
+    }
     exit.write(if pass { AppExit::Success } else { AppExit::error() });
 }
 

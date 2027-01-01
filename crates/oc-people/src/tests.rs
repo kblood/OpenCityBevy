@@ -1768,12 +1768,10 @@ fn no_resident_appears_or_vanishes_in_sight() {
         // begins when it is over. Tracking runs from the first frame, so that nobody is taken for new then.
         let watch = s.now >= 1.5;
         for (id, at) in &prev {
-            if !now.contains_key(id) {
-                if watch {
-                    gone += 1;
-                    let y = s.solids.ground(*at, 1.0, 0.0);
-                    assert!(eye.misses(&s.solids, *at, y), "resident {id} vanished in sight at {at:?}");
-                }
+            if !now.contains_key(id) && watch {
+                gone += 1;
+                let y = s.solids.ground(*at, 1.0, 0.0);
+                assert!(eye.misses(&s.solids, *at, y), "resident {id} vanished in sight at {at:?}");
             }
         }
         for id in now.keys().filter(|id| !prev.contains_key(id)) {

@@ -26,10 +26,14 @@ use std::{
 struct Heard {
     crimes: Vec<Crime>,
     setbacks: usize,
+    /// Every line the game put on the screen for a player, in order: why a step was refused.
+    notices: Vec<String>,
 }
-fn hear(mut heard: ResMut<Heard>, mut crimes: MessageReader<Crime>, mut setbacks: MessageReader<Setback>) {
+fn hear(mut heard: ResMut<Heard>, mut crimes: MessageReader<Crime>, mut setbacks: MessageReader<Setback>, mut notices: MessageReader<Notice>) {
     heard.crimes.extend(crimes.read().copied());
     heard.setbacks += setbacks.read().count();
+    let said: Vec<String> = notices.read().map(|n| n.text.to_string()).collect();
+    heard.notices.extend(said);
 }
 
 /// One frame, and whatever it gave another thread to work out. In the game such a result arrives when it is ready; here always at
@@ -585,13 +589,25 @@ fn drivers(app: &mut App, me: Entity) {
     assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
 }
 
+/// What the game said and where the player stood when nobody came out of the car: the refusal, in the game's own words.
+fn why_nobody(app: &mut App, me: Entity, car: Entity) -> String {
+    let world = app.world_mut();
+    let people = world.query_filtered::<(), With<Person>>().iter(world).count();
+    let heard = &world.resource::<Heard>().notices;
+    let recent = heard[heard.len().saturating_sub(5)..].to_vec();
+    let entering = world.get::<opencity_bevy::doors::Entering>(me).copied();
+    let vehicle = world.get::<Vehicle>(car).map(|v| (v.keeper, v.seats.clone()));
+    format!("player entering {entering:?}, car {vehicle:?}, last notices {recent:?}, people {people}")
+}
+
 /// A car of the traffic whose driver nobody has seen yet: the player lets go of it once they are out, and they walk away.
 fn broken_off(app: &mut App, me: Entity) {
     let home = at(app, me);
     let car = app.world_mut().spawn_empty().id();
-    // The empty plaza, where no traffic comes by.
+    // The empty plaza, where no traffic comes by. A model without a lock: a bolted car (`oc_theft::locks::grade` above 0, and one in
+    // four by the car's own number) holds the player at the door until the lock is broken, so no driver comes out, as designed.
     let from = Vec3::new(73.0, 0.2, 66.0);
-    let (model, keeper, motion) = ("mote_hatch".into(), Keeper::Civilian, Motion::Guided);
+    let (model, keeper, motion) = ("wisp_scooter".into(), Keeper::Civilian, Motion::Guided);
     let owner = oc_traffic::wants::TRAFFIC;
     app.world_mut().write_message(MakeCar { entity: car, owner, model, paint: 0xffffff, keeper, at: from, yaw: 0.0, motion });
     // Beside the driver's door.
@@ -602,7 +618,7 @@ fn broken_off(app: &mut App, me: Entity) {
         step(app);
         app.world_mut().query_filtered::<Entity, With<Invented>>().iter(app.world()).next()
     });
-    let driver = driver.expect("nobody was pulled out");
+    let driver = driver.unwrap_or_else(|| panic!("nobody was pulled out: {}", why_nobody(app, me, car)));
     app.world_mut().write_message(Teleport { who: me, at: from + Vec3::X * 5.0, yaw: 0.0 });
     run(app, 1.0);
     let stood = at(app, driver);
