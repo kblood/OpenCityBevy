@@ -350,8 +350,10 @@ impl Troupe {
     }
 
     /// Takes them away this instant, all of them or one job. A car the player still sits in becomes core's, and one of their own stays.
+    /// What a friend may be looking at goes on as part of the city: their screen is not black.
     pub fn clear(&mut self, job: Option<Job>, st: &mut Stage) {
         let me = st.player.single().ok();
+        let ours: Vec<Entity> = self.list.iter().map(|e| e.entity).collect();
         self.list.retain(|e| {
             if job.is_some_and(|j| j != e.job) {
                 return true;
@@ -364,6 +366,17 @@ impl Troupe {
                 st.release.write(Release { entity: e.entity, to: CORE });
                 if e.job == Job::Story {
                     self.old.push((e.id.clone(), e.entity));
+                }
+            } else if let Some(seated) = e.friend_near(st) {
+                if e.car && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.iter().flatten().any(|p| !ours.contains(p))) {
+                    st.release.write(Release { entity: e.entity, to: CORE });
+                } else if e.car {
+                    e.stay_behind(st);
+                } else if seated.is_none_or(|s| !ours.contains(&s.car)) {
+                    if seated.is_some() {
+                        st.get_out.write(GetOut { who: e.entity, dive: false });
+                    }
+                    st.release.write(Release { entity: e.entity, to: PEOPLE });
                 }
             } else {
                 st.commands.entity(e.entity).try_despawn();
@@ -468,8 +481,7 @@ impl Troupe {
             let off = hero.off(at);
             let unseen = off > 14.0 && !st.sees(at);
             if unseen || off > 130.0 || (since > 45.0 && off > 25.0) {
-                let reach = if e.car { FRIEND_SEES_CAR } else { FRIEND_SEES };
-                if !Turf::friend_within(st.turf.as_deref(), at, reach) {
+                if e.friend_near(st).is_none() {
                     st.commands.entity(e.entity).try_despawn();
                     return false;
                 }
@@ -606,6 +618,13 @@ impl Extra {
         {
             st.release.write(Release { entity: self.entity, to });
         }
+    }
+
+    /// Is another player so near that they may be looking? Then where it sits, if it does.
+    fn friend_near(&self, st: &Stage) -> Option<Option<Seated>> {
+        let (_, body, _, seated, ..) = st.bodies.get(self.entity).ok()?;
+        let reach = if self.car { FRIEND_SEES_CAR } else { FRIEND_SEES };
+        Turf::friend_within(st.turf.as_deref(), flat(body.at), reach).then(|| seated.copied())
     }
 
     /// A car of ours that stays in the city: with a driver it joins the traffic with all who sit in it, without one it is left parked.

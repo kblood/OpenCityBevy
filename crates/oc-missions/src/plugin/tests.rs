@@ -470,6 +470,28 @@ fn nothing_of_a_mission_vanishes_beside_a_friend() {
     }
 }
 
+/// A second try clears the street at once, but not what a friend may be looking at.
+#[test]
+fn a_second_try_leaves_a_friend_what_they_are_looking_at() {
+    use bevy::ecs::system::RunSystemOnce;
+    for friend in [false, true] {
+        let mut game = Game::new();
+        game.start();
+        let cast: Vec<Entity> = game.res::<Desk>().troupe.list.iter().map(|e| e.entity).collect();
+        let here = game.app.world().get::<Body>(cast[0]).unwrap().at;
+        let others = if friend { vec![(here, 0.0)] } else { Vec::new() };
+        game.app.insert_resource(Turf { me: Vec3::new(1000.0, 0.0, 0.0), others });
+        let clear = |mut desk: ResMut<Desk>, mut st: Stage| desk.troupe.clear(Some(Job::Story), &mut st);
+        game.app.world_mut().run_system_once(clear).unwrap();
+        game.app.world_mut().flush();
+        game.wait(0.1);
+        for entity in cast {
+            let owner = game.app.world().get::<Owner>(entity).map(|o| o.0);
+            assert_eq!(owner.is_some_and(|o| o != MISSIONS), friend, "{entity}: {owner:?}");
+        }
+    }
+}
+
 /// A car with somebody at the wheel joins the traffic, and whoever sits in it stays there.
 #[test]
 fn a_driven_car_of_a_mission_joins_the_traffic_beside_a_friend() {

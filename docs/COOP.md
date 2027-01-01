@@ -130,7 +130,7 @@ that can be believed. Nobody is left standing for good.
 - A mission's cast and a story's cars stay with the host, also when the host goes far away: a guest who is near goes on being told of
   them, and sees them move. When the mission then lets go of them (failed, won, given up) with another player within 200 m of a person
   or 250 m of a car, nothing is removed: people join the passers-by, a driven car joins the traffic, an empty one is left parked.
-  Not covered: a second try of a mission clears the street at once, whoever looks.
+  The same holds for a second try, which clears the street at once behind the host's black screen: the guest's is not black.
 
 ### A raid that changes hands (not built)
 
