@@ -6,7 +6,7 @@
 use crate::join::laundry_road::{flat, walk_to};
 use crate::join::rooms::Rooms;
 use bevy::prelude::*;
-use oc_bodywork::{BOOT, wants::OpenPanel};
+use oc_bodywork::{BONNET, BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
 use oc_contract::{
     Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Hint, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release,
@@ -763,6 +763,7 @@ fn driver_out(
     mut releases: MessageWriter<Release>,
     mut get_out: MessageWriter<GetOut>,
     mut get_in: MessageWriter<GetIn>,
+    mut panels: MessageWriter<OpenPanel>,
     mut glances: ResMut<Glances>,
     mut commands: Commands,
     mut walks: Query<(&Body, &mut Walk)>,
@@ -810,6 +811,8 @@ fn driver_out(
                 d.until = now + LOOKS_AT_ENGINE;
                 commands.entity(d.who).try_insert(Glance { at: Vec3::new(car.x, 0.8, car.y), lag: 0.2 });
                 glances.until.push((d.who, now + LOOKS_AT_ENGINE));
+                // The bonnet is up while the driver looks at the engine, and stays up until the driver is back at the wheel.
+                panels.write(OpenPanel { car: d.car, slot: BONNET, seconds: LOOKS_AT_ENGINE + GETS_IN });
             }
         }
         Leave::Look => {
@@ -1214,6 +1217,7 @@ mod tests {
             .add_message::<oc_contract::Crime>()
             .add_message::<Alarm>()
             .add_message::<oc_contract::Notice>()
+            .add_message::<Hint>()
             .add_message::<oc_missions::wants::AppOpened>()
             .add_message::<SignalHold>()
             .add_message::<WaitThere>()

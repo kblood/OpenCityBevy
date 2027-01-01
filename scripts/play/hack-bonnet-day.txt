@@ -42,10 +42,11 @@ choose on the road
 until menu 3
 choose stop
 solve
-wait 8
+wait 16
 stopped-log
 beside front stopped 3 4
 wait 1
+stopped-log
 shot 01-bonnet-day-a
 wait 0.25
 shot 02-bonnet-day-b
