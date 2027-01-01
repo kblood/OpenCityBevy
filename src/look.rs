@@ -1614,8 +1614,6 @@ mod tests {
             assert_eq!(Paint::picture(k).layer as usize, DRAWN.len() + k);
             assert!((Paint::picture(k).layer as usize) < Layer::Cars as usize);
         }
-        // Layers are stored in a signed byte and read back times 127: all of them must fit.
-        assert!(Layer::Cars as usize + 40 < 128);
     }
 
     #[test]

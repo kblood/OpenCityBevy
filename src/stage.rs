@@ -271,6 +271,13 @@ fn blob_mesh() -> (Mesh, Aabb) {
 #[derive(Resource)]
 struct AssetsAt(PathBuf);
 
+/// The skins in the texture array after the paintings, in order of their layers: the fleet, the aircraft and the army's helicopter. Each
+/// one is a layer, so there are `Layer::Cars` plus this many layers, and they must stay under 128 (layers are kept in seven bits).
+pub fn skin_files(assets: &std::path::Path, models: &[crate::car::Model]) -> Vec<PathBuf> {
+    let cars = models.iter().map(|m| car_file(assets, &m.id, "png"));
+    cars.chain(AIRCRAFT.map(|id| assets.join(format!("aircraft/{id}.png")))).chain([assets.join("army/army_heli.png")]).collect()
+}
+
 fn setup(
     mut commands: Commands,
     at: Res<AssetsAt>,
@@ -282,9 +289,7 @@ fn setup(
     (mut materials, mut lines): (ResMut<Assets<Retro>>, ResMut<Assets<Lines>>),
     mut exit: MessageWriter<AppExit>,
 ) {
-    let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
-    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png")))).chain([at.0.join("army/army_heli.png")]);
-    let skin_data = match files.map(|f| read_skin(&f)).collect::<Result<Vec<_>, _>>() {
+    let skin_data = match skin_files(&at.0, &fleet.models).iter().map(|f| read_skin(f)).collect::<Result<Vec<_>, _>>() {
         Ok(all) => all,
         Err(e) => {
             error!("{e}");
@@ -885,6 +890,20 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use oc_hideouts::wants::Lamp;
+
+    /// Counted from the fleet as the game reads it, not from a number: every skin of the texture array must have a layer under 128, which
+    /// is what a vertex can hold (seven bits), and the last one of them must leave some room for what comes later.
+    #[test]
+    fn the_skins_after_the_paintings_all_fit_in_a_layer_of_seven_bits() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let fleet = crate::game::read_fleet(&assets).unwrap();
+        let skins = skin_files(&assets, &fleet);
+        assert_eq!(skins.len(), fleet.len() + AIRCRAFT.len() + 1);
+        let last = Layer::Cars as usize + skins.len() - 1;
+        assert!(last < 128, "the last skin is layer {last}");
+        assert!(127 - last >= 15, "only {} layers are free after the last skin", 127 - last);
+        assert!(skins.iter().all(|f| f.exists()), "a skin is missing");
+    }
 
     #[test]
     fn the_loading_screen_hides_the_first_long_frames_and_no_more() {
