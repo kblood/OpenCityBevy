@@ -185,6 +185,6 @@ What is missing before it goes on, in order:
 2. A first-time note when the phone's `Hacking` app is first opened, saying what the gear costs and what each level unlocks.
 3. A prompt on a hackable car, light or camera when the player is in reach (a hint, not a label on every object).
 4. The gear shop to say what each hack needs, before the purchase.
-5. Fixes found in these plays: the city lamps play fails three gauge checks (the lamp bulb does not drop in the picture after 3 s, and does not come back at the end); the car stop's driver leaves the car again about 5 s after being seated (see `docs/HACKING.md` status, and the report).
+5. Fixes found in these plays: the city lamps play fails three gauge checks (the lamp bulb does not drop in the picture after 3 s, and does not come back at the end); the car stop's driver leaves the car again about 5 s after being seated, and the cause is not yet found.
 
-Co-op: a friend does not see a hack of ours at all yet. Cars, lights and cameras are changed only on the host's side; see the co-op note in the report.
+Co-op: not checked yet. What a friend sees of a hacked car or light is still to be written down.
