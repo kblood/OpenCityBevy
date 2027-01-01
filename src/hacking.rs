@@ -863,6 +863,7 @@ mod tests {
             .init_resource::<HornPlay>()
             .init_resource::<Clock>()
             .init_resource::<Near>()
+            .init_resource::<LastStop>()
             .init_resource::<Hacks>()
             .init_resource::<Blackout>()
             .init_resource::<Seen>()
