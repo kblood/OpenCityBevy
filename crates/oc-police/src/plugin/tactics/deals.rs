@@ -8,7 +8,7 @@ use crate::{
     wants::{Lenient, PlayerHeld},
 };
 use bevy::prelude::*;
-use oc_contract::{Action, Body, Clock, Dead, Focus, GetOut, Pastime, Pay, Pressed, Prompt, Seated, Wallet};
+use oc_contract::{Action, Asked, Body, Clock, Dead, Focus, GetOut, Pastime, Pay, Pressed, Prompt, Seated, Wallet};
 
 /// Somebody who films this near would show it to everybody.
 const FILMED: f32 = 20.0;
@@ -41,7 +41,8 @@ pub fn deals(
     clock: Res<Clock>,
     pressed: Option<Res<Pressed>>,
     prompt: Option<ResMut<Prompt>>,
-    wallet: Option<Res<Wallet>>,
+    mut wallet: Option<ResMut<Wallet>>,
+    asked: Option<ResMut<Asked>>,
     mut police: ResMut<Police>,
     mut held: ResMut<PlayerHeld>,
     mut lenient: ResMut<Lenient>,
@@ -100,7 +101,12 @@ pub fn deals(
     let nearest = cops.iter().filter(sees).map(|c| (flat(c.1.at).distance(place), c)).filter(|c| c.0 < deals::TALKS);
     let Some((_, (who, body, cop))) = nearest.min_by(|a, b| a.0.total_cmp(&b.0)) else { return };
     let price = deals::price(cop.number);
-    if !deals::tired(cop.number, clock.hour) || wallet.is_none_or(|w| w.cash < price) {
+    let stars = u32::from(p.level.stars());
+    // One who has said no today is not asked again, by this way or the one on the spot.
+    if !deals::tired(cop.number, clock.hour) || asked.as_ref().is_some_and(|a| a.today(who.to_bits(), clock.day)) {
+        return;
+    }
+    if wallet.as_ref().is_none_or(|w| w.funds() + w.dirty.max(0) < price) {
         return;
     }
     let others = cops.iter().any(|c| c.2.unit != cop.unit && c.1.at.distance(body.at) < deals::SEEN);
@@ -124,8 +130,15 @@ pub fn deals(
     if !told || !playing.is_some_and(|k| k.now(Action::Reload)) {
         return;
     }
-    if deals::takes(p.dice.unit()) {
-        pay.write(Pay { amount: -price, why: "A quiet word".into() });
+    if deals::takes(p.dice.unit(), stars) {
+        // Dirty money pays first, as on the spot; the rest is paid from the pocket or the account.
+        let (dirty, clean) = oc_laundry::police::split(price, wallet.as_ref().map_or(0, |w| w.dirty));
+        if let Some(w) = wallet.as_mut() {
+            w.dirty -= dirty;
+        }
+        if clean > 0 {
+            pay.write(Pay { amount: -clean, why: "A quiet word".into() });
+        }
         out.shout("I never saw you. Go.");
         out.noise("coins", body.at + Vec3::Y);
         p.stand_down();
@@ -135,6 +148,9 @@ pub fn deals(
         out.shout("Are you trying to buy me?");
         let (at, suspect) = (mark.at, mark.suspect());
         p.tactics.deal.refused = true;
+        if let Some(mut a) = asked {
+            a.record(who.to_bits(), clock.day);
+        }
         let act = p.level.commit(Offence::Resisting, now);
         p.level.call(who.to_bits(), act, Offence::Resisting, at, now, OFFICER_CALL, true, &suspect);
     }

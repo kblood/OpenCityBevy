@@ -9,7 +9,7 @@ use crate::{
     limp::{Bumper, Limp},
     looks::{Diver, Looks},
     pastime::{self, HELD, LIPS, Meal, On, PLATE, TABLE, TASTED, Thing},
-    props::{Hold, Prop, parcel, prop, unknown},
+    props::{Hold, Prop, duffel_shape, parcel, prop, unknown},
     rig::*,
     sculpt::{Batch, Shape},
     swim::{Afloat, Swim, Way},
@@ -110,6 +110,10 @@ pub struct Carries {
     /// `0xrrggbb`
     pub colour: u32,
 }
+/// Beside [`Carries`]: what is carried in both arms is a duffel bag, a rounded body with two ends and straps, and not a box.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Duffel;
 impl Default for Carries {
     fn default() -> Carries {
         Carries { size: Vec3::new(0.7, 0.6, 0.6), colour: 0xb58a4f }
@@ -142,6 +146,8 @@ pub fn bears(doing: Doing) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Load {
     Box(Carries),
+    /// The same in both arms, but a duffel bag: see [`crate::wants::Duffel`].
+    Bag(Carries),
     /// Somebody limp who is pulled along: their middle, and their hands as [`Limp::hands`] gives them.
     Body {
         middle: Vec3,
@@ -858,8 +864,11 @@ impl Figure {
     fn take_tool(&mut self, n: &Now) {
         let load = self.load(n);
         match load {
-            Some(Load::Box(c)) if self.parcel.as_ref().is_none_or(|p| p.0 != c) => self.parcel = Some((c, parcel(c.size, c.colour))),
-            Some(Load::Box(_)) => {}
+            Some(Load::Box(c) | Load::Bag(c)) if self.parcel.as_ref().is_none_or(|p| p.0 != c) => {
+                let shape = if matches!(load, Some(Load::Bag(_))) { duffel_shape(c.size, c.colour) } else { parcel(c.size, c.colour) };
+                self.parcel = Some((c, shape));
+            }
+            Some(Load::Box(_) | Load::Bag(_)) => {}
             _ => self.parcel = None,
         }
         let busy = self.at_hand(n);
@@ -899,7 +908,7 @@ impl Figure {
         poses().get(match n.doing {
             _ if n.water.is_some() => "stand",
             _ if let Some(load) = self.load(n) => match load {
-                Load::Box(_) => "bear",
+                Load::Box(_) | Load::Bag(_) => "bear",
                 Load::Body { .. } => "haul",
                 Load::Thing(h) if h.bent => "putt",
                 Load::Thing(_) => "bear",
@@ -992,7 +1001,7 @@ impl Figure {
         let holds = self.hold().is_some();
         let two = matches!(self.hold(), Some(Hold::Long | Hold::Bat));
         let round = |fists: bool| matches!(load, Some(Load::Thing(h)) if h.fists == fists);
-        let flat = matches!(load, Some(Load::Box(_))) || round(false) || self.rising.is_some() || n.water.is_some();
+        let flat = matches!(load, Some(Load::Box(_) | Load::Bag(_))) || round(false) || self.rising.is_some() || n.water.is_some();
         let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Kneel | Doing::Lie | Doing::Cower | Doing::Talk);
         for (i, g) in self.grip.iter_mut().enumerate() {
             let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. })) || round(true);
@@ -1089,7 +1098,7 @@ impl Figure {
         } else if let Some(load) = load {
             let palms = match load {
                 // Flat against its sides, and over the knees of somebody who crouches.
-                Load::Box(Carries { size, .. }) => {
+                Load::Box(Carries { size, .. }) | Load::Bag(Carries { size, .. }) => {
                     let grip = Vec3::new(0.0, 1.08 + 0.14 * self.crouch, 0.21) + (box_grip(size) + Vec3::Z * size.z / 2.0) / f.size;
                     SIDE.map(|x| ride(grip.with_x(x * (size.x / 2.0 / f.size + 0.03))))
                 }
@@ -1103,7 +1112,7 @@ impl Figure {
             [0, 1].map(|i| {
                 // The hand lies along the side of a box or a ball, and in one line with the arm that pulls or holds on.
                 let (elbow, way) = match load {
-                    Load::Box(_) => (Vec3::new(1.0, -0.2, -0.3), Vec3::new(0.0, -0.3, 1.0)),
+                    Load::Box(_) | Load::Bag(_) => (Vec3::new(1.0, -0.2, -0.3), Vec3::new(0.0, -0.3, 1.0)),
                     Load::Body { .. } => (Vec3::new(0.6, -0.4, -1.0), palms[i] - shoulder(i)),
                     Load::Thing(h) if h.fists => (Vec3::new(0.5, -1.0, -0.2), palms[i] - shoulder(i)),
                     Load::Thing(_) => (Vec3::new(0.8, -1.0, -0.2), Vec3::new(0.0, 0.6, 1.0)),

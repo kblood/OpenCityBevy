@@ -6461,6 +6461,7 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "oc-laundry",
  "oc-platform",
  "serde",
  "serde_json",

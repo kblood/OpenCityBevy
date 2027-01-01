@@ -86,6 +86,14 @@ pub struct HideoutNews {
     pub what: What,
 }
 
+/// The people of a hideout are gone: they are put out of sight, the places they stood on are empty until the rules fill them again,
+/// and the hideout reports [`What::Cleared`] by its own state, not by a message beside it. Used by the play (`hideout clear <id>`)
+/// and by anything that clears a place without a fight. **This crate answers.**
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct ClearHideout {
+    pub hideout: String,
+}
+
 /// A visit goes from `Entered` to `Left`. In between everything else comes at most once, but for `Looted` and `ThingTaken`, which
 /// come once for each thing, and `GuardDown`.
 #[derive(Clone, Debug, PartialEq)]

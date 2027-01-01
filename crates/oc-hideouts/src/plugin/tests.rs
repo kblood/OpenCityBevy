@@ -815,3 +815,18 @@ fn the_cash_of_a_hideout_is_taken_only_by_whoever_has_read_of_it() {
         assert_eq!(game.heard().paid > 0, shown);
     }
 }
+
+#[test]
+fn clearing_a_hideout_takes_its_group_out_of_sight_and_the_news_follows_from_it() {
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    let gone: Vec<Entity> = game.gangs().sites[i].souls.iter().map(|s| s.entity).collect();
+    assert_eq!(gone.len(), 4, "the group is there before it is cleared");
+    game.send(ClearHideout { hideout: "lock-ups".into() });
+    game.run(0.2);
+    assert!(gone.iter().all(|e| game.app.world().get_entity(*e).is_err()), "nobody of the group is alive");
+    assert!(game.gangs().sites[i].souls.is_empty() && game.hideout(i).guards == 0);
+    assert_eq!(game.gangs().ledger.places["lock-ups"].empty.len(), l.guards.len(), "its posts stay empty");
+    assert_eq!(game.news().iter().filter(|w| **w == What::Cleared).count(), 1, "{:?}", game.news());
+}
