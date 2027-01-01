@@ -93,9 +93,14 @@ fn christmas_lights(
     made: Query<(), Added<crate::join::shapes::Christmas>>,
     mut count: ResMut<ChristmasCount>,
     mut last: Local<Option<Vec3>>,
-    mut strung: Query<(Entity, &crate::join::shapes::Christmas, &mut Visibility), Without<crate::join::shapes::ChristmasLit>>,
+    people: Query<&oc_contract::Body>,
+    mut strung: Query<
+        (Entity, &crate::join::shapes::Christmas, &mut Visibility, Has<crate::join::shapes::TreeSolids>),
+        Without<crate::join::shapes::ChristmasLit>,
+    >,
 ) {
     let hung = oc_sky::season::christmas_hung(on.0, clock.day, settings.season);
+    let folk: Vec<Vec2> = people.iter().map(|b| Vec2::new(b.at.x, b.at.z)).collect();
     let shown = if hung { Visibility::Visible } else { Visibility::Hidden };
     // The view of the game: the scene camera, which draws the town into the picture the window shows.
     let view = eyes.iter().next().map(|(at, frustum)| (at.translation(), frustum));
@@ -106,13 +111,17 @@ fn christmas_lights(
     *last = view.map(|(at, _)| at);
     let snap = jumped || !made.is_empty();
     let mut near = (f32::MAX, None, false);
-    for (entity, christmas, mut visibility) in &mut strung {
+    for (entity, christmas, mut visibility, is_tree) in &mut strung {
         if *visibility != shown {
             let unseen = match view {
                 Some((at, frustum)) => out_of_view(frustum, &christmas.strings, at),
                 None => true,
             };
-            if snap || unseen {
+            // A tree does not go up while a person or a car stands within 3 m of it: it waits, and is tried again every frame.
+            let waits = is_tree
+                && shown == Visibility::Visible
+                && christmas.strings.iter().any(|bounds| folk.iter().any(|p| crate::christmas_tree::crowded(*p, bounds)));
+            if (snap || unseen) && !waits {
                 *visibility = shown;
             }
         }
