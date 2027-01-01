@@ -7,8 +7,8 @@
 
 use crate::join::laundry_bag;
 use crate::join::laundry_road::{
-    ENTER, STOP, Walked, Way, ahead, beside_car, car_box, door_of, drive_pedals, flat, free_point, heading, in_car, line, unseen,
-    walk_on_foot, walk_to,
+    ENTER, STOP, Walked, Way, ahead, beside_car, car_box, door_of, drive_pedals, drive_pedals_held, flat, free_point, heading, held_by,
+    in_car, line, out_of_sight, unseen, walk_on_foot, walk_to,
 };
 use bevy::prelude::*;
 use oc_city::collide::Obb;
@@ -65,6 +65,8 @@ const BOARD_REACH: f32 = 3.0;
 const RAID_SPOT_WAIT: f64 = 20.0;
 /// Two police cars come to a raid.
 const RAID_CARS: usize = 2;
+/// How far a leaving raid car must be before it is removed unseen: the distance police cars are taken back at when they leave.
+const LEAVE_FAR: f32 = 110.0;
 /// A given-up walker keeps walking, `OFF_WAY` m at a time, and is removed only once nobody sees him.
 const OFF_WAY: f32 = 15.0;
 /// A police car stops within this of the door, at a lane point; the stops are looked for every `STOP_STEP` m along the lanes.
@@ -855,7 +857,7 @@ fn raid(
     view: Option<Res<View>>,
     (town, pavement, traffic, mut roads): (Res<Town>, Res<Pavement>, Res<Traffic>, Local<Option<Roads>>),
     mut runs: ResMut<Runs>,
-    me: Query<&Body, With<Player>>,
+    (me, things): (Query<&Body, With<Player>>, Query<(Entity, &Body, Has<Person>), Or<(With<Vehicle>, With<Person>)>>),
     mut walkers: Query<(&Body, &mut Walk, Has<Seated>, Option<&Act>), With<Person>>,
     mut cars: Query<(&Body, &mut Pedals, &mut Vehicle), (With<Vehicle>, Without<Person>)>,
     mut get_in: MessageWriter<GetIn>,
@@ -876,6 +878,8 @@ fn raid(
     }
     let mut gone_raids = vec![];
     let runs = &mut *runs;
+    // Everything standing on the street: cars and people, and whether each is a person.
+    let bodies: Vec<(Entity, Vec2, bool)> = things.iter().map(|(e, b, person)| (e, flat(b.at), person)).collect();
     for (ri, raid) in runs.raids.iter_mut().enumerate() {
         let nothing_made = raid.cars.iter().all(|p| p.made.is_none());
         if now - raid.since > RAID_GIVE_UP || (nothing_made && !near(me, raid.door)) {
@@ -927,6 +931,8 @@ fn raid(
             .filter(|(b, _, _)| b.velocity.length() < 0.5 && flat(b.at).distance(raid.door) < STAND_REACH)
             .map(|(b, _, _)| car_box(b.at, b.yaw, b.half))
             .collect();
+        // The raid's own cars and officers are not in the way of its cars.
+        let own: Vec<Entity> = raid.cars.iter().filter_map(|p| p.made).flat_map(|(c, crew)| [c, crew[0], crew[1]]).collect();
         for pi in 0..raid.cars.len() {
             if raid.cars[pi].done {
                 continue;
@@ -1020,6 +1026,9 @@ fn raid(
             };
             let Ok((vehicle_body, mut pedals, mut vehicle)) = cars.get_mut(car) else { continue };
             let (car_at, car_yaw) = (flat(vehicle_body.at), vehicle_body.yaw);
+            // What stands in the way ahead: the car brakes for it (see `drive_pedals_held`).
+            let held = held_by(car_at, car_yaw, bodies.iter().filter(|b| !own.contains(&b.0)).map(|b| ((b.0, b.2), b.1)), 8.0, 1.8);
+            let held_at = held.map(|h| h.0);
             let speed = flat(vehicle_body.velocity).dot(ahead(car_yaw));
             // Where each officer is, and whether they sit in the car. Nothing is done until all of them are made.
             let mut crew_at = [(Vec2::ZERO, false); 2];
@@ -1064,15 +1073,25 @@ fn raid(
                 *pedals = Pedals { handbrake: true, ..default() };
                 continue;
             }
-            if p.part == CarPart::Coming && now - p.said >= 5.0 {
+            if matches!(p.part, CarPart::Coming | CarPart::Leaving) && now - p.said >= 2.0 {
                 p.said = now;
+                let seen = if unseen(eye, car_at) { "unseen" } else { "seen" };
+                let blocker = match held {
+                    Some((d, (e, true))) => format!("person {e:?} {d:.1} m ahead"),
+                    Some((d, (e, false))) => format!("car {e:?} {d:.1} m ahead"),
+                    None => "nothing ahead".to_string(),
+                };
                 info!(
-                    "raid {}: car {pi} on its way, {:.1} m to its stop, speed {:.1} m/s, leg {} of {}",
+                    "raid {}: car {pi} ({:?}) {:?} at {:.1},{:.1}, {:.1} m/s, leg {} of {}, {:.1} m to the end, {seen}, {blocker}",
                     raid.front,
-                    car_at.distance(p.line[last]),
+                    p.made.map(|(c, _)| c),
+                    p.part,
+                    car_at.x,
+                    car_at.y,
                     speed,
                     p.leg,
-                    last
+                    last,
+                    car_at.distance(p.line[last])
                 );
             }
             match p.part {
@@ -1109,7 +1128,7 @@ fn raid(
                             }
                         }
                     }
-                    *pedals = coming_pedals(boarded, || drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed));
+                    *pedals = coming_pedals(boarded, || drive_pedals_held(&p.line, &mut p.leg, car_at, car_yaw, speed, held_at));
                     if boarded && p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
                         // Only once the crew is in, as checked above: each officer is by his car.
                         for &(at, _) in &crew_at {
@@ -1137,9 +1156,9 @@ fn raid(
                     vehicle.lights = true;
                     // The car waits until the crew is in it.
                     if all_in(&crew_at) {
-                        *pedals = drive_pedals(&p.line, &mut p.leg, car_at, car_yaw, speed);
+                        *pedals = drive_pedals_held(&p.line, &mut p.leg, car_at, car_yaw, speed, held_at);
                         if p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
-                            if unseen(eye, car_at) {
+                            if out_of_sight(eye, car_at, LEAVE_FAR) {
                                 commands.entity(car).try_despawn();
                                 for who in crew {
                                     commands.entity(who).try_despawn();

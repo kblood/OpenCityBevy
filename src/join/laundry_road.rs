@@ -197,8 +197,37 @@ pub fn keep_to(line: &[Vec2], leg: &mut usize, at: Vec2, yaw: f32) -> (f32, f32)
 
 /// The pedals for one frame of driving the line. Steer 1 is left.
 pub fn drive_pedals(line: &[Vec2], leg: &mut usize, at: Vec2, yaw: f32, speed: f32) -> Pedals {
+    drive_pedals_held(line, leg, at, yaw, speed, None)
+}
+
+/// How near a car may come to whatever stands in its way before it brakes, in metres.
+pub const BRAKE_GAP: f32 = 6.0;
+
+/// The pedals for one frame of driving the line, held back by what stands ahead (`held`, from [`held_by`]): it slows to a stop
+/// `BRAKE_GAP` short of it, and goes on once the way is clear again.
+pub fn drive_pedals_held(line: &[Vec2], leg: &mut usize, at: Vec2, yaw: f32, speed: f32, held: Option<f32>) -> Pedals {
     let (turn, may) = keep_to(line, leg, at, yaw);
+    let may = held.map_or(may, |d| may.min((d - BRAKE_GAP).max(0.0)));
     Pedals { drive: ((may - speed) * 0.45).clamp(-1.0, 1.0), steer: (turn * 1.6).clamp(-1.0, 1.0), handbrake: false }
+}
+
+/// The nearest of `others` standing in the way ahead of a car at `at` facing `yaw`: within `reach` metres in front and `half` metres
+/// to either side of its nose. Returns how far ahead it is, with what was given.
+pub fn held_by<T: Copy>(at: Vec2, yaw: f32, others: impl Iterator<Item = (T, Vec2)>, reach: f32, half: f32) -> Option<(f32, T)> {
+    let nose = ahead(yaw);
+    let side = Vec2::new(-nose.y, nose.x);
+    others
+        .filter_map(|(what, o)| {
+            let d = o - at;
+            let (fwd, lat) = (d.dot(nose), d.dot(side));
+            (fwd > 0.0 && fwd <= reach && lat.abs() <= half).then_some((fwd, what))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// Whether a leaving car may be removed: out of sight by [`unseen`], or further off than `far` metres from the eye, even in front.
+pub fn out_of_sight(view: Option<(Vec3, Vec3)>, at: Vec2, far: f32) -> bool {
+    unseen(view, at) || view.is_some_and(|(eye, _)| at.distance(flat(eye)) > far)
 }
 
 /// The doors of the fronts, from the city's anchors (`shop-<id>-door`), read from the folder once; the game has one city per run.
@@ -1107,5 +1136,44 @@ mod city_tests {
         let door = door_of(&c.folder, "barber", stop);
         let path = grid_way(&c.streets, &c.solids, &[], &mut Ground::default(), stop, door);
         assert!(path.is_ok(), "from the stop {stop:?} to the door {door:?}: {path:?}");
+    }
+
+    #[test]
+    fn a_car_that_is_held_brakes_and_goes_on_when_the_way_is_clear() {
+        let nose = ahead(0.0);
+        let line = vec![Vec2::ZERO, nose * 100.0];
+        let at = Vec2::ZERO;
+        let (mut leg, speed) = (1, 5.0);
+        // Something stands 4 m ahead: the car brakes.
+        let held = held_by(at, 0.0, [(1u8, nose * 4.0)].into_iter(), 8.0, 1.8).map(|(d, _)| d);
+        assert_eq!(held, Some(4.0));
+        assert!(drive_pedals_held(&line, &mut leg, at, 0.0, speed, held).drive < 0.0, "held: brakes");
+        // The way is clear again: it goes on.
+        assert!(drive_pedals_held(&line, &mut leg, at, 0.0, speed, None).drive > 0.0, "clear: goes on");
+    }
+
+    #[test]
+    fn what_is_in_the_way_holds_a_car_only_in_front_and_within_reach_and_lane() {
+        let nose = ahead(0.0);
+        let side = Vec2::new(-nose.y, nose.x);
+        let at = Vec2::ZERO;
+        let one = |p: Vec2| held_by(at, 0.0, [((), p)].into_iter(), 8.0, 1.8).is_some();
+        assert!(one(nose * 5.0), "in front, in reach, in the lane: kept");
+        assert!(!one(-nose * 5.0), "behind: not in the way");
+        assert!(!one(nose * 20.0), "in front but beyond reach: not yet");
+        assert!(!one(nose * 5.0 + side * 4.0), "in front but in the next lane");
+    }
+
+    #[test]
+    fn a_leaving_car_is_kept_while_near_or_in_view_and_removed_when_far_or_out_of_sight() {
+        let view = Some((Vec3::ZERO, Vec3::Z));
+        // Near and in front, in view: kept.
+        assert!(!out_of_sight(view, Vec2::new(0.0, 30.0), 110.0), "near in front: kept");
+        // Near behind, within 12 m: kept even though it is not in view.
+        assert!(!out_of_sight(view, Vec2::new(0.0, -8.0), 110.0), "near behind: kept");
+        // Far in front, beyond the removal distance: removable even though it is in view.
+        assert!(out_of_sight(view, Vec2::new(0.0, 150.0), 110.0), "far in front: removable");
+        // Behind and out of view: removable.
+        assert!(out_of_sight(view, Vec2::new(0.0, -40.0), 110.0), "behind, out of view: removable");
     }
 }

@@ -150,9 +150,9 @@ shot leave-15
 wait 6
 shot leave-16
 expect stars same 0
-walk 200 128 90
-wait 30
+walk 88.97 100.0 120
+wait 40
 shot away
-wait 30
+wait 40
 shot away-2
 shot end
