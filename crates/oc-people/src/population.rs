@@ -199,6 +199,12 @@ pub struct Population {
 const LEAVE_DEEP: f32 = 0.8;
 /// Residents who come out of their door this near the player are what the player can notice.
 const NEAR: f32 = 60.0;
+/// Might a mate's camera see somebody appear or go there?
+fn mate_sees(mates: &[Vec3], looks: &[f32], solids: &World, at: Vec2, y: f32) -> bool {
+    let head = Vec3::new(at.x, y + 1.4, at.y);
+    watchers(mates, looks, at).any(|eye| solids.is_clear(eye, head, |_| false))
+}
+
 impl Population {
     pub fn new(seed: u64) -> Population {
         Population {
@@ -266,11 +272,6 @@ impl Population {
         self.mates.iter().fold(me.distance(at), |d, m| d.min(Vec2::new(m.x, m.z).distance(at)))
     }
 
-    /// Might a mate's camera see somebody appear or go there?
-    fn a_mate_sees(&self, solids: &World, at: Vec2, y: f32) -> bool {
-        let head = Vec3::new(at.x, y + 1.4, at.y);
-        watchers(&self.mates, &self.looks, at).any(|eye| solids.is_clear(eye, head, |_| false))
-    }
 
     /// Takes the far ones out (as [`Deed::Leaves`]) and names newcomers. The host makes them and adds their minds.
     pub fn step(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye) -> Vec<Birth> {
@@ -403,7 +404,9 @@ impl Population {
         // A friend has no camera here: they see whoever is near them with nothing in between.
         let friends = &self.friends;
         // A mate's camera sees round and past what their body cannot: near them nobody goes at all.
-        let beside_a_mate = |m: &Mind| self.mates.iter().any(|f| Vec2::new(f.x, f.z).distance(m.at) < GONE);
+        let mates = &self.mates;
+        let looks = &self.looks;
+        let beside_a_mate = |m: &Mind| mates.iter().any(|f| Vec2::new(f.x, f.z).distance(m.at) < GONE);
         let watched = |m: &Mind| {
             let head = Vec3::new(m.at.x, m.y + 1.4, m.at.y);
             let near = |f: &&Vec3| Vec2::new(f.x, f.z).distance(m.at) < GONE;
@@ -412,7 +415,7 @@ impl Population {
                 .filter(near)
                 .any(|f| Vec2::new(f.x, f.z).distance(m.at) < BY_A_FRIEND || s.solids.is_clear(*f + Vec3::Y * 1.6, head, |_| false))
         };
-        let watched = |m: &Mind| watched(m) || beside_a_mate(m) || self.a_mate_sees(s.solids, m.at, m.y);
+        let watched = |m: &Mind| watched(m) || beside_a_mate(m) || mate_sees(mates, looks, s.solids, m.at, m.y);
         let hidden = |m: &Mind| eye.misses(s.solids, m.at, m.y) && !watched(m);
         // Visitors: the dead stay dead; at their door they go in when nobody sees, and a frightened one goes on from where it is.
         let mut kept = Vec::new();
@@ -630,7 +633,7 @@ impl Population {
             }
             let y = s.solids.ground(at, 1.0, 0.0);
             // Not even when filling may somebody spring up before a mate, who has not jumped anywhere.
-            if in_solid(s.solids, at, y) || !filling && !eye.misses(s.solids, at, y) || self.a_mate_sees(s.solids, at, y) {
+            if in_solid(s.solids, at, y) || !filling && !eye.misses(s.solids, at, y) || mate_sees(&self.mates, &self.looks, s.solids, at, y) {
                 continue;
             }
             let district = streets.district(at);
