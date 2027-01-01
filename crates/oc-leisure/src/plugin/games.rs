@@ -37,6 +37,8 @@ pub(super) struct Now<'a> {
     pub keys: Keys,
     /// Sideways and up with the keys, the mouse or a stick, as parts of full speed.
     pub stick: Vec2,
+    /// The look this frame, in radians (the mouse and the right stick): what a pointer on a table follows.
+    pub look: Vec2,
     me: Entity,
     pub body: &'a Body,
     pub view: &'a View,
@@ -237,8 +239,19 @@ pub(super) fn play(
         aim: yaw_of(flat(view.forward)),
     };
     let stick = pressed.step + pressed.look * Vec2::new(0.4, -0.4) / dt.max(0.001);
-    let mut now =
-        Now { keys, stick, me, body, view: &view, clock: &clock, town: &town, hips: hips.0, aim_now: pressed.now(Action::Aim), dt };
+    let mut now = Now {
+        keys,
+        stick,
+        look: pressed.look,
+        me,
+        body,
+        view: &view,
+        clock: &clock,
+        town: &town,
+        hips: hips.0,
+        aim_now: pressed.now(Action::Aim),
+        dt,
+    };
 
     let mut show = Playing { on: true, hint: LEAVE.into(), ..default() };
     if let Some((to, up, left)) = &mut s.face {

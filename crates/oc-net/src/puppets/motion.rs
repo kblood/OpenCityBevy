@@ -20,6 +20,14 @@ pub const JUMP: f32 = 8.0;
 const PAUSE: f64 = 0.4;
 const KEPT: usize = 32;
 
+/// Faster than this no vehicle goes, in metres a second.
+const FASTEST: f32 = 100.0;
+
+/// A speed that came from another machine, as far as a vehicle can have it.
+pub fn possible(velocity: Vec3) -> Vec3 {
+    if velocity.is_finite() { velocity.clamp_length_max(FASTEST) } else { Vec3::ZERO }
+}
+
 pub fn wrap(angle: f32) -> f32 {
     (angle + PI).rem_euclid(TAU) - PI
 }
@@ -68,6 +76,11 @@ impl Track {
         }
         gaps[..n].sort_by(f64::total_cmp);
         gaps[n / 2].min(0.25)
+    }
+
+    /// How fast it was when last heard of.
+    pub fn last_velocity(&self) -> Vec3 {
+        self.places.back().map_or(Vec3::ZERO, |p| possible(p.velocity))
     }
 
     /// Where it was at `when` of the keeper's clock.

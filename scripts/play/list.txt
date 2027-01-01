@@ -298,6 +298,11 @@ play/burglary-night.txt 180
 play/locks.txt 300
 play/pool.txt 200
 play/darts.txt 200
+play/darts-mouse.txt 120
+play/darts-game.txt 300
+play/darts-win.txt 120
+play/cards-mouse.txt 120
+play/cards-high-four.txt 120
 play/tables.txt 250
 play/yard.txt 200
 play/pots.txt 400

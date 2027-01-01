@@ -243,6 +243,23 @@ impl Table {
         };
         (0..self.places()).filter(|i| self.can(*i)).min_by(|a, b| far(a).total_cmp(&far(b)))
     }
+    /// Where a place lies on the table, as the pointer sees it: right, and towards the player.
+    pub fn spot(&self, i: usize) -> Vec2 {
+        let at = self.at(i);
+        Vec2::new(at.x, at.z)
+    }
+    /// The place that can still be chosen and lies next in direction `dir` (right, left, away or towards the player) from place
+    /// `from`: straight on counts most, and a place off to the side only when nothing lies straight that way.
+    pub fn beside(&self, from: usize, dir: Vec2) -> Option<usize> {
+        let dir = dir.normalize_or_zero();
+        let start = self.spot(from);
+        let score = |i: usize| {
+            let d = self.spot(i) - start;
+            let along = d.dot(dir);
+            (along, along + 2.0 * (d - dir * along).length())
+        };
+        (0..self.places()).filter(|i| *i != from && self.can(*i) && score(*i).0 > 1e-3).min_by(|a, b| score(*a).1.total_cmp(&score(*b).1))
+    }
 
     /// Whoever's turn it is chooses a column or a card.
     pub fn choose(&mut self, i: usize, chance: &mut Chance, news: &mut Vec<News>) -> bool {
@@ -365,6 +382,30 @@ mod tests {
     use super::*;
 
     const DT: f32 = 1.0 / 30.0;
+
+    /// The keys only ever move the pointer from place to place: every place must be reachable from every other.
+    #[test]
+    fn every_place_is_reached_from_any_other_by_the_keys() {
+        let mut chance = Chance(7);
+        for kind in KINDS {
+            let table = Table::new(kind, 0.5, &mut chance);
+            let n = table.places();
+            for start in 0..n {
+                let mut seen = vec![false; n];
+                seen[start] = true;
+                let mut queue = vec![start];
+                while let Some(from) = queue.pop() {
+                    for dir in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+                        if let Some(next) = table.beside(from, dir).filter(|next| !seen[*next]) {
+                            seen[next] = true;
+                            queue.push(next);
+                        }
+                    }
+                }
+                assert!(seen.iter().all(|s| *s), "{kind:?}: from {start} the keys reach only {seen:?}");
+            }
+        }
+    }
 
     #[test]
     fn four_beside_each_other_are_seen_every_way() {
