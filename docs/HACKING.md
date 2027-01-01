@@ -179,12 +179,18 @@ How does a player learn that it exists? Only through the phone:
 - **No:** no prompt on the street says that a car, a light or a camera can be hacked. The only on-screen words are the prompts of each act once the connection is open (for example `STEAL THE MOTE HATCH`, `CASH MACHINE`).
 - **No:** the gear (software, field handset, ruggedised rig) is bought in the phone's shop, and the shop does not say which gear a given hack needs before the player has bought it. A player meets "Level 3 needs the rig" only after a failed try.
 
-What is missing before it goes on, in order:
+Done since (a783cb9b, f8c97244):
 
-1. A Help entry: the phone key, the `Hacking` app, and that a connection is an arrow puzzle.
-2. A first-time note when the phone's `Hacking` app is first opened, saying what the gear costs and what each level unlocks.
-3. A prompt on a hackable car, light or camera when the player is in reach (a hint, not a label on every object).
-4. The gear shop to say what each hack needs, before the purchase.
+1. Help lines: every kind of hack has one (`guide` in `src/hacking.rs`, checked by a test). Each is sent when a hack of that kind lands and is kept under Help. The Hacking app's first opening sends a `Hacking` line that says where the gear is bought (Quayle's Radio & Repairs, Port Wren).
+2. A prompt, once per save: holding the cars software and standing within 8 m of a car of somebody else sends the parked-car line.
+3. A remote stop is no crime: `Breach::CarJacking` is gone, so no Carjacking report and no witness call come from a stop. The patrol is still told.
+4. The bonnet is opened while the driver looks at the engine (`OpenPanel`, held for the look and the walk back).
+
+Still missing before it goes on:
+
+- The gear shop to say what each hack needs, before the purchase.
+- The bonnet pictures: in the plays the car is still rolling about 16 s after `solve`, so the driver has not yet reached the bonnet when the camera is set. `stopped-log` shows it.
+
 5. Fixed in these plays: the city lamps play now passes all six gauges. The first run measured a lit office window, not the lamp, so the gauge never moved; the lamp head (1020 160 1090 200) and the sidewalk under it (930 690 1040 750) drop to about 19 and 42 after the hack and come back at the end. The car stop's driver no longer leaves the car about 5 s after being seated: traffic cleared the driver when a release arrived before the stop was in force.
 
 Co-op: not checked yet. What a friend sees of a hacked car or light is still to be written down.
