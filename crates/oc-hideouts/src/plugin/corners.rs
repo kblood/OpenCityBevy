@@ -236,7 +236,7 @@ pub(crate) fn corners(
     if turf.stale != 0 || grounds.0.is_empty() {
         for (i, c) in CORNERS.iter().enumerate().filter(|(i, _)| turf.stale >> i & 1 == 1) {
             let shown = turf.covered.filter(|x| x.0 == i).map(|x| x.1).or(streets.holder(i));
-            out.blocks.write(Blocks { key: format!("hideouts/turf/{}/paint", c.id), blocks: c.paint(shown) });
+            out.mural.write(Mural { key: format!("hideouts/turf/{}/paint", c.id), holder: shown, corners: c.face() });
         }
         turf.stale = 0;
         grounds.0 = (0..CORNERS.len()).map(|i| ground(i, streets.holder(i))).collect();

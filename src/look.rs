@@ -133,8 +133,8 @@ pub enum Layer {
     Poster,
     /// One big painting for a blank wall.
     Mural,
-    /// The first of the [`PICTURES`] paintings of shapes, see [`Paint::picture`]. The car skins come after them.
-    Cars = 26 + PICTURES as u8,
+    /// The first of the [`PICTURES`] paintings of shapes, see [`Paint::picture`]. The gang murals come after them, then the car skins.
+    Cars = 26 + PICTURES as u8 + GANGS as u8,
 }
 /// One texture tile covers this many metres.
 pub const TILE: f32 = 8.0;
@@ -142,6 +142,8 @@ const N: usize = 128;
 /// The paintings of shapes for blank walls: 4 sets of colours, 3 motifs and 2 variants of their rolls, see [`picture_index`]. Each is one
 /// texture layer, drawn at start-up, so that a painting is one flat face and not a stack of shapes 2 mm apart.
 pub const PICTURES: usize = 24;
+/// The gang murals, each one texture layer: the three groups' pictures and a wall painted over. See [`gang_layer`].
+pub const GANGS: usize = 4;
 const _: () = assert!(N == oc_bodywork::underside::TEXELS);
 
 // ---- material -----------------------------------------------------------------------------------------------------------
@@ -1188,7 +1190,14 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     out
 }
 
-/// The texture array with hand-made mips: the drawn layers, the paintings of shapes, then one skin per car.
+/// The texture layer of a gang's mural, or of a wall painted over (`None`): they sit just before the car skins.
+pub fn gang_layer(holder: Option<usize>) -> u8 {
+    let k = holder.unwrap_or(GANGS - 1);
+    debug_assert!(k < GANGS);
+    (Layer::Cars as usize - GANGS + k) as u8
+}
+
+/// The texture array with hand-made mips: the drawn layers, the paintings of shapes, the gang murals, then one skin per car.
 pub fn skins(cars: &[Vec<u8>]) -> Image {
     let mips = N.ilog2() + 1;
     let mut data = Vec::new();
@@ -1216,11 +1225,15 @@ pub fn skins(cars: &[Vec<u8>]) -> Image {
         let first = picture_texels(k).iter().flat_map(|v| v.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
         add(first, false);
     }
+    for holder in [Some(0), Some(1), Some(2), None] {
+        let first = oc_hideouts::turf::mural_pixels(holder, N).iter().flat_map(|[r, g, b]| [*r, *g, *b, 255]).collect();
+        add(first, false);
+    }
     for skin in cars {
         assert_eq!(skin.len(), N * N * 4, "a car skin has the wrong size");
         add(made_of(skin.clone()), true);
     }
-    assert_eq!(DRAWN.len() + PICTURES, Layer::Cars as usize, "the car skins come after the paintings");
+    assert_eq!(DRAWN.len() + PICTURES + GANGS, Layer::Cars as usize, "the car skins come after the paintings and the murals");
     let size = Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: (Layer::Cars as usize + cars.len()) as u32 };
     let mut image = Image::new_uninit(size, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
     image.texture_descriptor.mip_level_count = mips;
@@ -1623,11 +1636,17 @@ mod tests {
     #[test]
     fn paintings_sit_between_the_drawn_layers_and_the_car_skins() {
         assert_eq!(Layer::Mural as usize + 1, DRAWN.len());
-        assert_eq!(Layer::Cars as usize, DRAWN.len() + PICTURES);
+        assert_eq!(Layer::Cars as usize, DRAWN.len() + PICTURES + GANGS);
         for k in 0..PICTURES {
             assert_eq!(Paint::picture(k).layer as usize, DRAWN.len() + k);
             assert!((Paint::picture(k).layer as usize) < Layer::Cars as usize);
         }
+        // The murals sit after the paintings, one layer each, and the last of them is just before the car skins.
+        for holder in [Some(0), Some(1), Some(2), None] {
+            let layer = gang_layer(holder) as usize;
+            assert!(layer >= DRAWN.len() + PICTURES && layer < Layer::Cars as usize, "{holder:?}: layer {layer}");
+        }
+        assert_eq!(gang_layer(None) as usize + 1, Layer::Cars as usize);
     }
 
     #[test]

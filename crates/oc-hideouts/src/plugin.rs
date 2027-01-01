@@ -41,7 +41,7 @@ pub struct HideoutsPlugin;
 impl Plugin for HideoutsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>().add_message::<PlaceThing>();
-        app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Sleep>();
+        app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Mural>().add_message::<Sleep>();
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
         app.add_message::<Utter>().add_message::<Haul>().init_resource::<Boxes>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
@@ -239,6 +239,7 @@ pub(crate) struct Out<'w, 's> {
     utter: MessageWriter<'w, Utter>,
     sound: MessageWriter<'w, PlaySound>,
     blocks: MessageWriter<'w, Blocks>,
+    mural: MessageWriter<'w, Mural>,
     rumour: MessageWriter<'w, Rumour>,
     boat: MessageWriter<'w, LayBoat>,
     hint: MessageWriter<'w, Hint>,

@@ -103,6 +103,7 @@ fn hear(
     mut weapons: MessageReader<GiveWeapon>,
     mut attacks: MessageReader<Attack>,
     mut blocks: MessageReader<Blocks>,
+    mut murals: MessageReader<Mural>,
     mut rumours: MessageReader<Rumour>,
     mut sounds: MessageReader<PlaySound>,
     (mut said, mut read, mut released): (MessageReader<Say>, MessageReader<Notice>, MessageReader<Release>),
@@ -118,6 +119,8 @@ fn hear(
     h.weapons += weapons.read().count();
     h.attacks += attacks.read().count();
     h.blocks.extend(blocks.read().map(|b| b.key.clone()));
+    // The murals of the corners are heard under their keys too, as they were when they were boxes.
+    h.blocks.extend(murals.read().map(|m| m.key.clone()));
     h.rumours += rumours.read().count();
 }
 

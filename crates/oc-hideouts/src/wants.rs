@@ -184,6 +184,15 @@ pub struct Blocks {
     pub blocks: Vec<Block>,
 }
 
+/// The picture on the wall of a corner, as one face: whose it is (`Some` of the group's index, or `None` for a wall painted over)
+/// and its four corners in the world, bottom left first. `key` names it, as for [`Blocks`], and a new one replaces the old.
+#[derive(Message, Clone, Debug)]
+pub struct Mural {
+    pub key: String,
+    pub holder: Option<usize>,
+    pub corners: [Vec3; 4],
+}
+
 /// The lamps of the hideouts that are lit now: where the bulb hangs and how far it lights the ground. **Core or sky** draws a
 /// spot of light, as for a street lamp. Guards see better in them, so what is dark on the screen must be dark for them. Written by
 /// this crate; it changes when a fuse box is switched off, and with day and night.
