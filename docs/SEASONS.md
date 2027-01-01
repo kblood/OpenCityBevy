@@ -232,3 +232,6 @@ Not tested between two machines: this is from the code only. The full co-op suit
 - **Co-op.** The day is the host's, so both players see the same calendar season when Season is Automatic. A locked season is each
   player's own setting, so a guest with a locked season does not see the host's season. Following the host's lock needs a change in
   `oc-net` (not yet made).
+- **Checked as released (0.5.90, no `OPENCITY_EARLY`).** Sheets for all four seasons at street, park and beach all passed their plays.
+  Frame time on Low, street, release build, medians: winter 5.27 and 5.22 ms, summer 5.16 and 5.47 ms. Winter is not slower than
+  summer (limit 0.3 ms).
