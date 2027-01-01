@@ -58,10 +58,10 @@ pub fn purse(usual: f32, chance: f32) -> i64 {
     ((usual * (0.6 + 0.8 * chance)).round() as i64).max(1)
 }
 
-/// Beside the body, not on top of what lies there already.
+/// Beside the body, not on top of what lies there already, and so far off that a body that falls that way does not cover it all.
 pub fn beside(feet: Vec3, n: usize) -> Vec3 {
     let (sin, cos) = (n as f32 * 2.4).sin_cos();
-    feet + Vec3::new(sin, 0.0, cos) * 0.55
+    feet + Vec3::new(sin, 0.0, cos) * 0.9
 }
 
 /// Where a thing that leaves the body lies: beside the feet, out of any wall or car in the way, and on the floor under it: the road,
