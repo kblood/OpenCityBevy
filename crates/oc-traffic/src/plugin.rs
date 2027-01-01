@@ -1558,7 +1558,8 @@ fn hear(
             }
             continue;
         }
-        if let Some(a) = t.autos.iter_mut().find(|a| a.driver == Some(r.entity)) {
+        // A driver who gets out of a car that waits for them on the road (with its hazards on) is still its driver.
+        if let Some(a) = t.autos.iter_mut().find(|a| a.driver == Some(r.entity) && now >= a.hazards_until) {
             a.driver = None;
         }
         if let Some(a) = forget(t, r.entity)
