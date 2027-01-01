@@ -415,3 +415,4 @@ play/radio-cold.txt 90
 play/ring-close.txt 150
 play/radio-steal-driven.txt 120
 play/card-small.txt 60
+play/ring-lights-key.txt 120

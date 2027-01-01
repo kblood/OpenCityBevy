@@ -2021,8 +2021,8 @@ fn ring_shown(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, bindin
         }
         None => Default::default(),
     };
-    // Each plate has its labels, the longest first: the key and the short name, the short name, the key and the tiny name, the tiny
-    // name. The picture takes the first that fits its plate, so a small picture shows a whole word rather than a cut one.
+    // Each plate has its labels in the order the picture takes them: the key with the short name, the key with the tiny name, the short
+    // name, the tiny name. So a plate shows its key whenever the key and a word fit it, and the word without the key when they do not.
     let plates = fields
         .iter()
         .map(|f| {
@@ -2031,16 +2031,10 @@ fn ring_shown(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, bindin
             let mut labels = Vec::new();
             if !key.is_empty() {
                 labels.push(format!("{key} {}", f.short));
-            }
-            labels.push(f.short.to_string());
-            if !key.is_empty() {
                 labels.push(format!("{key} {tiny}"));
             }
+            labels.push(f.short.to_string());
             labels.push(tiny.to_string());
-            // The bare key last: a plate too small for any word still shows the key whole.
-            if !key.is_empty() {
-                labels.push(key.to_string());
-            }
             view::RingPlate { labels, lit: fact(f.id).1 }
         })
         .collect();

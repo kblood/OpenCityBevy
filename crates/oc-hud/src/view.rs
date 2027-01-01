@@ -33,6 +33,9 @@ pub struct Places {
     pub sought: Area,
     /// Lies over the aim, the tip, the notice and the bar: none of them is shown while the wheel is.
     pub wheel: Area,
+    /// Where the ring of a vehicle stands: the wheel's place, except on a small picture, where it takes the width and the height under
+    /// the notice, so that its plates have room to be whole and not to lie over one another.
+    pub ring: Area,
 }
 
 impl Places {
@@ -61,6 +64,12 @@ impl Places {
         let (top, wide) = (notice.y, (w / 2 - side - 2 * m).min(w / 2 - 70).min(220));
         let deep = (prompt.y - 1 - top).min(240);
         let wheel = Area::new(w / 2 - wide, top, 2 * wide, deep);
+        let ring = if h < 240 {
+            let half = w / 2 - m;
+            Area::new(w / 2 - half, top, 2 * half, h - m - top)
+        } else {
+            wheel
+        };
         let flight = Area::new(dash.x, dash.y - 50, dash.w, 48);
         let under = notice.y + notice.h + 1;
         Places {
@@ -80,6 +89,7 @@ impl Places {
             flight,
             sought: Area::new(right, under, column, (flight.y - 1 - under).min(6 * LINE + 4)),
             wheel,
+            ring,
         }
     }
 
@@ -1164,38 +1174,59 @@ fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
     }
 }
 
-/// The fields of a vehicle on plates round the middle, as the weapon wheel has its fields: as many as the vehicle has, each one short
-/// name. The middle says what the one pointed at is called, what it is in, and the key for it.
-fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
+/// Where the plates of a ring stand in `a`: the half widths and heights of the ring they stand on, the width of a plate, and the centre
+/// of each, clockwise from the top. A plate is never narrower than `need`, so that its shortest word fits it.
+fn ring_plates(a: Area, n: usize, need: i32) -> (i32, i32, i32, i32, Vec<(i32, i32)>) {
     const HIGH: i32 = 11;
-    let n = s.plates.len().max(1);
+    let n = n.max(1);
     let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
     // The plates take as much of the ring as their neighbours leave them, and no more than a third of its width.
     let wide = a.w * 3 / 10;
     let ry = (a.h - HIGH) / 2;
     let chord = 2.0 * ((a.w - wide) / 2) as f32 * (std::f32::consts::PI / n as f32).sin();
-    let plate = (wide as f32).min(chord * 0.92).max(40.0) as i32;
-    let (rx, ry) = ((a.w - plate) / 2, ry);
+    let plate = (wide as f32).min(chord * 0.92).max(need as f32) as i32;
+    let rx = (a.w - plate) / 2;
+    let centres = (0..n)
+        .map(|i| {
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos();
+            (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32)
+        })
+        .collect();
+    (plate, rx, ry, HIGH, centres)
+}
+
+/// The shortest word a plate may have to hold: every name the fields have, in the words the plates take, and its margin.
+fn plate_need() -> i32 {
+    ["Next", "Back", "Hazard", "Weapon", "Sail dn", "Anchor", "Look", "Brake", "Right", "Left", "Off", "Out"]
+        .iter()
+        .map(|w| width(w) + 6)
+        .max()
+        .unwrap_or(40)
+}
+
+/// The fields of a vehicle on plates round the middle, as the weapon wheel has its fields: as many as the vehicle has, each one short
+/// name. The middle says what the one pointed at is called, what it is in, and the key for it.
+fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
+    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
+    let (plate, rx, ry, high, centres) = ring_plates(a, s.plates.len(), plate_need());
     // A dim round backdrop behind the whole ring, so the plates read over the sky and over the road.
-    let (dx, dy) = (rx + plate / 2 + 4, ry + HIGH / 2 + 4);
+    let (dx, dy) = (rx + plate / 2 + 4, ry + high / 2 + 4);
     for row in (y - dy).max(a.y)..(y + dy).min(a.y + a.h) {
         let t = (row - y) as f32 / dy as f32;
         let half = (dx as f32 * (1.0 - t * t).max(0.0).sqrt()) as i32;
         c.rect(Area::new(x - half, row, 2 * half, 1), SHADE);
     }
-    for (i, plate_of) in s.plates.iter().enumerate() {
-        let (sin, cos) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos();
-        let mid = (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32);
-        let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
+    for (i, (plate_of, mid)) in s.plates.iter().zip(centres).enumerate() {
+        let p = Area::new(mid.0 - plate / 2, mid.1 - high / 2, plate, high);
         let here = s.at == Some(i);
         // Opaque plates; the one pointed at has an amber edge, a field that is on has an amber bar at its left.
         c.rect(p, DARK);
         c.frame(p, if here { AMBER } else { EDGE });
         if plate_of.lit {
-            c.rect(Area::new(p.x, p.y, 2, HIGH), AMBER);
+            c.rect(Area::new(p.x, p.y, 2, high), AMBER);
         }
-        // The key and the name when they fit the plate, else the name alone.
-        // The first label that fits the plate; none is cut mid-word, so a plate too small for any label stays blank.
+        // The first label that fits the plate: the key with its name when both fit, else the name alone. Every plate is at least as wide
+        // as the shortest name, so one always fits.
         let text = plate_of.labels.iter().find(|l| width(l) <= plate - 6).cloned().unwrap_or_default();
         let ink = if here && !s.acting { AMBER } else { WHITE };
         c.text(p.x + (plate - width(&text)) / 2, p.y + 2, &text, 1, ink);
@@ -1597,8 +1628,8 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
         });
     }
     if now.ring.is_some() {
-        part!(ring, p.wheel, |v| if let Some(v) = v {
-            draw_ring(c, p.wheel, v)
+        part!(ring, p.ring, |v| if let Some(v) = v {
+            draw_ring(c, p.ring, v)
         });
     }
     drawn
@@ -1621,4 +1652,36 @@ pub fn dollars(amount: i64) -> String {
 pub fn clock(seconds: f32) -> String {
     let s = seconds.max(0.0).ceil() as u32;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+
+    #[test]
+    fn the_plates_of_a_ring_never_overlap_and_each_holds_its_shortest_word_at_every_picture_size() {
+        let need = plate_need();
+        for (w, h) in [(320, 180), (480, 270), (640, 360)] {
+            let a = Places::of(w, h).ring;
+            for n in 1..=14 {
+                let (plate, _, _, high, centres) = ring_plates(a, n, need);
+                assert!(plate >= need, "{w}x{h} {n} plates: {plate} < {need}");
+                for (i, p) in centres.iter().enumerate() {
+                    for q in &centres[i + 1..] {
+                        let (dx, dy) = ((p.0 - q.0).abs(), (p.1 - q.1).abs());
+                        assert!(dx >= plate || dy >= high, "{w}x{h} {n} plates: {p:?} and {q:?} overlap at {plate} wide");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_picture_gives_the_ring_the_width_under_the_notice() {
+        let small = Places::of(320, 180);
+        assert!(small.ring.w > small.wheel.w, "{:?} {:?}", small.ring, small.wheel);
+        // A larger picture keeps the wheel's place, which the pictures were approved with.
+        let big = Places::of(640, 360);
+        assert_eq!(big.ring, big.wheel);
+    }
 }
