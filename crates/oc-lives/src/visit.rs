@@ -331,11 +331,11 @@ impl Residents {
     }
 
     /// Whether a place's door is glass: a flat's or a lobby's, not a house's wood door (the same rule as the knock).
-pub fn is_glass(archetype: &str) -> bool {
-    archetype.contains("apartment") || archetype.contains("flat")
-}
+    pub fn is_glass(archetype: &str) -> bool {
+        archetype.contains("apartment") || archetype.contains("flat")
+    }
 
-/// The visitor for a walker, if their walk is on the game's streets.
+    /// The visitor for a walker, if their walk is on the game's streets.
     fn visitor(&self, streets: &Streets, town: usize, n: u32, at: Vec2, from: u32, to: u32, along: f32) -> Option<Visitor> {
         let dest = self.lives.place(to);
         // Nobody is brought up to a watched door: a walk home there waits until it is not seen (the crowd then takes them in unseen).
@@ -349,7 +349,16 @@ pub fn is_glass(archetype: &str) -> bool {
             if along <= OUT && origin.town == town {
                 let route = self.lives.town(from).links(origin.node, dest.node).filter(|r| !r.is_empty())?;
                 let door = self.door(from);
-                return Some(Visitor { number: n, seed, at: inside, route, door, yard: origin.yard.clone(), glass: Self::is_glass(&origin.archetype), leaving: true });
+                return Some(Visitor {
+                    number: n,
+                    seed,
+                    at: inside,
+                    route,
+                    door,
+                    yard: origin.yard.clone(),
+                    glass: Self::is_glass(&origin.archetype),
+                    leaving: true,
+                });
             }
         }
         let route = route(&self.lives, streets, at, dest)?;

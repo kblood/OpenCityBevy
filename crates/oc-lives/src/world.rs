@@ -464,7 +464,8 @@ impl Lives {
                 p.street = Some(i as u32);
             }
         }
-        let mut lives = Lives { seed, towns, places, known_doors, units, unit_start, lists: Vec::new(), dropped, doors, knockable, street_shown };
+        let mut lives =
+            Lives { seed, towns, places, known_doors, units, unit_start, lists: Vec::new(), dropped, doors, knockable, street_shown };
         lives.lists = (0..lives.places.len()).map(|i| lives.lists_for(i)).collect();
         Ok(lives)
     }
