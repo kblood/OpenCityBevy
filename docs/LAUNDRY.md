@@ -165,20 +165,28 @@ raids, warrants, bribes, planning refusals, return and guard, burning, search, c
 Still open. Nothing here is a rules bug: these are picture, wording and discovery faults seen on the eleven plays (`scripts/play/list.txt`,
 release build of origin/try/090, `OPENCITY_EARLY=1`).
 
-- **Raid, in.** Still open. The raid camera stands on the street at (70, 128), so the door is small at the edge of the frame and
-  the officers going in are not clearly seen. The obvious spot, the pavement opposite the door at (88.97, 150), is inside the
-  neighbouring building, not on the pavement, so it cannot be used. A spot that is outdoors and faces the door is still to be found.
-- **Bribe, paid.** Partly done: the officer says "I never saw you.", the notice shows "-$<price>", and the stars go. Still open: the
-  officer does not yet walk back to the car and drive off, and "F STEAL THE PATROL SALOON" can show while the officer is still
-  beside the player.
-- **Nobody to pay.** Not re-checked since the passer-by fix (`tap escape`) in `laundry-bag-4-nobody`.
+- **Raid, in.** Moved. The raid is at Cask & Crown Liquor (the barber had no outdoor spot that sees the door). The camera is on
+  the pavement opposite, 12 m out at (78.97, 126.5), found by `find_the_raid_camera` in `src/join/laundry_road.rs`. Pictures
+  `laundry-bag-5-raid-caught` show the police on their way, police cars arriving at the door, the "E PAY THE OFFICER $200" prompt
+  and the books carried out. Still open: the drive-off is not visible in the leave pictures (the police car is still parked at
+  leave-30).
+- **Bribe, paid.** Done in code: the paid officer's car gets `Duty::Leave` and the officer walks back to it through the existing
+  board path, then the car drives off. A paid officer is not chased again for the same crime; a new star clears the mark. Gaps:
+  a blocked car is not handled specifically (the officer walks away on foot through the lost path); bribable officers not yet paid
+  are not in the steal guard (the bribe prompt at priority 40 covers them while the player has 1-2 stars); the drive-off is not
+  yet seen in a picture.
+- **Steal prompt.** Hidden while a paid officer is within 3 m of the player or sits in the car being stolen (`guarded_by_paid` in
+  `src/doors.rs`).
+- **Nobody to pay.** Not re-checked since the passer-by fix (`tap escape`) in `laundry-bag-4-nobody`. The picture there shows the
+  barber "Closed while you're wanted", not the nobody-to-pay case.
 - **Where to buy a front.** Partly done: once the player carries $500 of dirty money, a phone message from Bertrand Loom says the
   small business to buy is for sale, a $ mark goes on the map at the nearest one, and The Books say "No business yet." with a
   pointer to the $ marks while no front is owned. The message names the district, not a street: the data has no street names.
 - **Clearing a hideout.** Done: the refusal now says "Somebody still holds it. Drive them out first: it is marked on the map."
 - **Removals after a hand-over.** The 260 m, 110 m and stars rules are pinned by three App tests in oc-police
   (`plugin::tests::a_patrol_car_*`, `a_leaving_car_*`). The first-front message is pinned by three tests in oc-laundry
-  (`plugin::first_dirty_tests`). The eleven plays have not been run again since these changes.
+  (`plugin::first_dirty_tests`). The eleven plays passed on the release build before the last clippy-only edits; they have not
+  been re-run since those edits.
 
-Would I switch it on? **Not yet.** The raid is not yet seen from a place the player can stand, the bribe does not yet send the
-officer away, and the eleven plays have not been re-run. Switch it on after these are done and the raid pictures are looked at again.
+Would I switch it on? **Not yet.** The bribe drive-off is not yet seen in a picture, the blocked-car case is not handled, and the
+eleven plays have not been re-run after the final edits. Switch it on after these are done and the pictures are looked at again.

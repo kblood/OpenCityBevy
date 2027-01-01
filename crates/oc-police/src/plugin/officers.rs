@@ -1061,23 +1061,6 @@ pub fn reach_distance(planar: f32, up: f32) -> f32 {
     if up.abs() > 3.0 { planar.hypot(up) } else { planar }
 }
 
-#[cfg(test)]
-mod reach_tests {
-    use super::reach_distance;
-
-    #[test]
-    fn a_deck_above_the_road_is_out_of_reach_from_below_and_the_road_beside_it_is_not() {
-        // On the bridge deck six metres up: planar 0, still far out of a grab's 1.25 m.
-        assert!(reach_distance(0.0, 6.0) > 5.9);
-        // Beneath it, on the road: the same plan point, no height apart.
-        assert_eq!(reach_distance(0.0, 0.0), 0.0);
-        // Just under the deck, on a ramp of two metres: the plan distance counts as before.
-        assert_eq!(reach_distance(1.0, 2.0), 1.0);
-        // From above, on the deck, to the road beside the bridge: the same rule works the other way.
-        assert!((reach_distance(1.0, -6.0) - 6.08).abs() < 0.01);
-    }
-}
-
 /// A paid officer goes back to their car: it is taken out of the chase, so its crew get in and it drives off (see `act`).
 /// Once the player has a star again, the officer is no longer paid off and goes on as any other.
 pub fn paid_off(
@@ -1104,3 +1087,21 @@ pub fn paid_off(
         }
     }
 }
+
+#[cfg(test)]
+mod reach_tests {
+    use super::reach_distance;
+
+    #[test]
+    fn a_deck_above_the_road_is_out_of_reach_from_below_and_the_road_beside_it_is_not() {
+        // On the bridge deck six metres up: planar 0, still far out of a grab's 1.25 m.
+        assert!(reach_distance(0.0, 6.0) > 5.9);
+        // Beneath it, on the road: the same plan point, no height apart.
+        assert_eq!(reach_distance(0.0, 0.0), 0.0);
+        // Just under the deck, on a ramp of two metres: the plan distance counts as before.
+        assert_eq!(reach_distance(1.0, 2.0), 1.0);
+        // From above, on the deck, to the road beside the bridge: the same rule works the other way.
+        assert!((reach_distance(1.0, -6.0) - 6.08).abs() < 0.01);
+    }
+}
+

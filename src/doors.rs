@@ -1372,6 +1372,11 @@ pub(crate) fn player_at_door(
     }
 }
 
+/// Whether a paid officer stands within talking distance, or is in the car: the F prompt to steal it waits for them.
+fn guarded_by_paid(seats: &[Option<Entity>], paid: &[(Entity, Vec3)], at: Vec3) -> bool {
+    paid.iter().any(|(e, p)| p.distance(at) < 3.0 || seats.contains(&Some(*e)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1525,7 +1530,3 @@ mod tests {
     }
 }
 
-/// Whether a paid officer stands within talking distance, or is in the car: the F prompt to steal it waits for them.
-fn guarded_by_paid(seats: &[Option<Entity>], paid: &[(Entity, Vec3)], at: Vec3) -> bool {
-    paid.iter().any(|(e, p)| p.distance(at) < 3.0 || seats.contains(&Some(*e)))
-}
