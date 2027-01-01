@@ -351,7 +351,7 @@ pub fn strings(lamps: &[(Vec3, Vec2)]) -> Vec<Strings> {
                     if step < steps {
                         let colour = BULB_COLOURS[(bulbs + step) % BULB_COLOURS.len()];
                         let dull = Paint::new(dulled(colour), Layer::Plain);
-                        let glow = Paint::new(colour, Layer::Plain).code(GLOW);
+                        let glow = Paint::new(colour, Layer::Plain).code(STRING_BULB);
                         hung.cuboid(next, Vec3::splat(0.11), Mat3::IDENTITY, 0x3f, dull, dull);
                         // A little larger than the dull bulb, so that the lit one covers it.
                         lit.cuboid(next, Vec3::splat(0.125), Mat3::IDENTITY, 0x3f, glow, glow);

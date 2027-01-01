@@ -1,0 +1,18 @@
+# On foot: walk straight at the tree trunk (72.97 90.79) from 10 m to the south. `bump` PASSES when the walker has stopped within
+# 2.5 m of the trunk centre and never came within half a metre of it; it FAILS when they get through (within half a metre) or do not stop.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/christmas-trunk-walk.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+day 26
+hour 12
+place 72.97 80.79 0
+face 72.97 1 90.79
+wait 3
+shot 01-trunk-before
+bump 72.97 90.79 2.5 20
+state
+shot 02-trunk-after
