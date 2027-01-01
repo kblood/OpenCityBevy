@@ -90,11 +90,32 @@ pub fn fields(craft: Craft, fitted: &Fitted) -> Vec<Field> {
     out
 }
 
+/// The shortest name of a field, for a plate on a small picture, where the short one does not fit beside its key.
+pub fn tiny(field: &Field) -> &'static str {
+    match field.id {
+        "radio" => "Radio",
+        "last-radio" => "Back",
+        "hazards" => "Hazard",
+        "signal-left" => "Left",
+        "signal-right" => "Right",
+        "car-look-behind" => "Look",
+        "handbrake" if field.name == "Anchor" => "Anchor",
+        "handbrake" => "Brake",
+        "forward" => "Sail up",
+        "back" => "Sail dn",
+        "enter" if field.name == "Get off" => "Off",
+        "enter" => "Out",
+        "car-weapon" => "Weapon",
+        _ => field.short,
+    }
+}
+
 /// The place a craft's ring works in, for the bindings.
 pub fn place(craft: Craft) -> u8 {
     match craft {
         Craft::Road | Craft::Boat => CAR,
-        Craft::Bike => RIDE,
+        // A motor bike is driven as a car is (its place is CAR); a pedal bike and a horse are ridden (RIDE).
+        Craft::Bike => RIDE | CAR,
         Craft::Air => AIR,
         Craft::Nothing => 0,
     }
@@ -279,6 +300,24 @@ mod tests {
         assert_eq!(radio.iter().map(|f| f.short).collect::<Vec<_>>(), ["Radio: next", "Radio: back"]);
         // On a plate of a 320 x 180 picture a short name must stay short: the plate is about 50 dots wide.
         assert!(radio.iter().all(|f| f.short.len() <= 12), "{radio:?}");
+    }
+
+    #[test]
+    fn every_tiny_name_is_a_whole_word_short_enough_for_a_small_plate() {
+        for craft in [Craft::Road, Craft::Boat, Craft::Bike, Craft::Air] {
+            for boost in [false, true] {
+                let fitted = Fitted { craft, driving: true, radio: true, sail: true, boost, cold: false };
+                for f in fields(craft, &fitted) {
+                    assert!(tiny(&f).len() <= 8, "{f:?} has {:?}", tiny(&f));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_motor_bike_opens_its_ring_where_the_keys_are_the_car_s() {
+        // Ways gives CAR to a motor bike and RIDE to a pedal bike or a horse: the ring must open in both.
+        assert!(place(Craft::Bike) & CAR != 0 && place(Craft::Bike) & RIDE != 0);
     }
 
     #[test]

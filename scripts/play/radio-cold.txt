@@ -1,5 +1,7 @@
-# The radio of a car with its engine off (a guarded car, not hot-wired): the radio keys say why it is quiet, and the ring shows "no current".
-#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-cold.txt --draw --size 1920x1080 --limit 90 --out test-results/radio-cold
+# The radio of a car with its engine off: the player sits in a parked car that is then locked and left unstarted (a car taken and not
+# yet hot-wired). The radio keys say why it is quiet, and the ring shows "no current". The lock is put on after boarding, because a
+# locked door cannot be boarded by this script.
+#   G:/opencity-build/lane-car-ring/release/OpenCityBevy.exe --play scripts/play/radio-cold.txt --draw --size 1920x1080 --limit 90 --out test-results/radio-cold
 title off
 wait 2
 tap backspace 3
@@ -11,10 +13,10 @@ wait 3
 place -738.6 -8 90
 set car -734.4 -8 90 merrow_sedan parked
 wait 0.3
-theft lock merrow_sedan 1
-wait 0.3
 board merrow_sedan 20
 stars 0
+theft lock merrow_sedan 1
+wait 0.5
 tap period
 wait 1.2
 shot 01-cold-period

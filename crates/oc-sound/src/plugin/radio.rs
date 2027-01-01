@@ -114,8 +114,9 @@ pub(super) fn play(
     let entered = car.is_some() && car != set.car;
     set.car = car;
     let Some(car) = car else {
-        // A radio key in a car with its engine off says why it is quiet, rather than doing nothing.
-        if studio.cold && (next || last) && pressed.focus == Focus::Game {
+        // A radio key in a car with its engine off says why it is quiet, rather than doing nothing. Starting the engine is a game
+        // within the game, which has the keys (Focus::Play), so the key counts there too.
+        if studio.cold && (next || last) && matches!(pressed.focus, Focus::Game | Focus::Play) {
             notices.write(Notice { text: "The radio needs the engine on.".into(), big: false, answer: true });
         }
         off(studio, set, &mut shown);

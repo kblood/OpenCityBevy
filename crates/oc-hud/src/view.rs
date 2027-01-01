@@ -859,12 +859,10 @@ pub struct WheelShown {
     pub hint: String,
 }
 
-/// One plate of the ring: its key and name as they are on the plate, and whether the field is on now.
+/// One plate of the ring: the labels it may show, longest first (such as `L Lights`, then `Lights`), and whether the field is on now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RingPlate {
-    /// The key and the name, such as `L Lights`; the name alone when that is too wide.
-    pub keyed: String,
-    pub name: String,
+    pub labels: Vec<String>,
     pub lit: bool,
 }
 
@@ -877,6 +875,8 @@ pub struct RingShown {
     pub at: Option<usize>,
     /// What the pointed field is called, what it is in now, and the key or button for it.
     pub name: String,
+    /// The short name of the pointed field, for the middle when the whole name does not fit.
+    pub name_short: String,
     pub state: String,
     pub key: String,
     /// It acts while its button is held.
@@ -1195,13 +1195,15 @@ fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
             c.rect(Area::new(p.x, p.y, 2, HIGH), AMBER);
         }
         // The key and the name when they fit the plate, else the name alone.
-        let keyed = cut(&plate_of.keyed, plate - 6);
-        let text = if keyed == plate_of.keyed { keyed } else { cut(&plate_of.name, plate - 6) };
+        // The first label that fits the plate; none is cut mid-word, so a plate too small for any label stays blank.
+        let text = plate_of.labels.iter().find(|l| width(l) <= plate - 6).cloned().unwrap_or_default();
         let ink = if here && !s.acting { AMBER } else { WHITE };
         c.text(p.x + (plate - width(&text)) / 2, p.y + 2, &text, 1, ink);
     }
     let room = (a.w - 2 * plate - 6).max(40);
-    let told = if s.name.is_empty() { ("Point at what to use", DIM) } else { (s.name.as_str(), WHITE) };
+    // The name of the field in the middle, or its short name when the whole one does not fit.
+    let name = if width(&s.name) <= room { s.name.as_str() } else { s.name_short.as_str() };
+    let told = if s.name.is_empty() { ("Point at what to use", DIM) } else { (name, WHITE) };
     let lines = [told, (s.state.as_str(), AMBER), (s.key.as_str(), DIM)];
     let shown: Vec<(String, Ink)> = lines.into_iter().filter(|(t, _)| !t.is_empty()).map(|(t, ink)| (cut(t, room), ink)).collect();
     // The middle text stands on its own dark panel, like the plates.
