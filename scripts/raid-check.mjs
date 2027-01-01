@@ -11,19 +11,30 @@ export function raidVerdict(raw) {
   // The game's console colours are not part of what it says.
   const text = raw.replace(/\x1b\[[0-9;]*m/g, '');
   const cars = new Set([...text.matchAll(/raid \S+: car (\d+) comes from/g)].map(m => m[1]));
-  // Each hand-over: "car N handed to the police with its officers (seated S, dead D)".
+  // The laundry hand-over: "car N handed to the police with its officers (seated S, dead D)".
   const handed = [...text.matchAll(/car (?:\d+ )?handed to the police with its officers \(seated (\d+), dead (\d+)\)/g)];
   const seated = handed.reduce((n, m) => n + Number(m[1]), 0);
   const dead = handed.reduce((n, m) => n + Number(m[2]), 0);
-  const left = cars.size - handed.length;
-  // oc-police takes a handed-over car back once it is gone (see units.rs): "a police car is taken back ... Leave".
-  const away = [...text.matchAll(/a police car is taken back at [^\n]*: Leave/g)].length;
+  // oc-police's unit for each hand-over: "police take over the car U at x,y with 2 officers".
+  const units = [...text.matchAll(/police take over the car (\d+) at ([-\d.]+),([-\d.]+) with/g)].map(m => ({ n: m[1], at: `${m[2]},${m[3]}` }));
+  // What became of each unit: gone ("taken back"), or 60 m from its hand-over with its crew seated.
+  const cars_ = units.map(u => {
+    const gone = [...text.matchAll(new RegExp(`police car ${u.n} is taken back at [^\\n]*`, 'g'))].map(m => m[0]);
+    const moved = [...text.matchAll(new RegExp(`police car ${u.n} has come 60 m from its hand-over at [^\\n]*`, 'g'))].map(m => m[0]);
+    const patrol = [...text.matchAll(new RegExp(`police car ${u.n} goes back on patrol[^\\n]*`, 'g'))].map(m => m[0]);
+    let what = 'stays';
+    if (gone.length) what = `gone (${gone[0].replace(/^police car \d+ is taken back at /, 'taken back at ')})`;
+    else if (moved.length) what = `moved 60 m (${moved[0].replace(/^.*now at /, 'now at ')})`;
+    return { n: u.n, away: gone.length > 0 || moved.length > 0, what, patrol: patrol.length > 0 };
+  });
+  const away = cars_.filter(c => c.away).length;
   const checks = [
     { name: 'cars sent', ok: cars.size >= 2, detail: `${cars.size} car${cars.size === 1 ? '' : 's'} came from the street` },
     { name: 'officers seated', ok: handed.length > 0 && seated > 0, detail: `${seated} officers seated at hand-over` },
     { name: 'officers dead', ok: true, detail: `${dead} officers dead at hand-over (not judged)` },
-    { name: 'left behind', ok: left === 0, detail: `${left} of ${cars.size} cars not handed to the police` },
-    { name: 'away', ok: away >= cars.size, detail: `${away} of ${cars.size} handed-over cars taken back (gone)` },
+    { name: 'left behind', ok: handed.length === cars.size, detail: `${cars.size - handed.length} of ${cars.size} cars not handed to the police` },
+    ...cars_.map(c => ({ name: `police car ${c.n}`, ok: c.away, detail: `${c.what}${c.patrol ? ', back on patrol first' : ''}` })),
+    { name: 'away', ok: away >= cars.size && cars.size > 0, detail: `${away} of ${cars.size} cars away` },
   ];
   return { ok: checks.every(c => c.ok), checks };
 }

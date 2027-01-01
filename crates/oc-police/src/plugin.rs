@@ -459,6 +459,8 @@ struct Unit {
     earlier: f32,
     /// There was no room to turn round in the street: until then it looks for a way that goes on.
     onward: f64,
+    /// Where the laundry raid handed it over to the police, until it has come 60 m from there (logged once).
+    handed_at: Option<Vec2>,
 }
 
 /// Nobody is led further than this to a car that came for them.
@@ -668,6 +670,7 @@ fn unit_for(number: u32, duty: Duty, crew: Vec<Entity>, at: Vec2, now: f64, out_
         stand: junction::Stand::default(),
         earlier: 0.0,
         onward: f64::NEG_INFINITY,
+        handed_at: None,
     }
 }
 
@@ -918,6 +921,7 @@ fn take_over(
     mut takes: MessageReader<oc_contract::TakeOver>,
     mut police: ResMut<Police>,
     mut cars: Query<(&Body, &mut Vehicle)>,
+    dead: Query<(), With<Dead>>,
 ) {
     for take in takes.read() {
         let Ok((body, mut vehicle)) = cars.get_mut(take.car) else {
@@ -925,19 +929,22 @@ fn take_over(
             continue;
         };
         let at = flat(body.at);
-        if let Some(why) = refused(vehicle.shape, vehicle.on_fire, vehicle.seats[0].is_some()) {
+        // A dead driver is no driver: the car is refused, and stays as it is (a walk round to the wheel is not built yet).
+        let driver = vehicle.seats[0].is_some_and(|d| dead.get(d).is_err());
+        if let Some(why) = refused(vehicle.shape, vehicle.on_fire, driver) {
             info!("police do not take over the car at {:.0},{:.0}: {why}", at.x, at.y);
             continue;
         }
         vehicle.keeper = Keeper::Police;
         police.units += 1;
-        let unit = unit_for(police.units, Duty::Leave, take.crew.clone(), at, clock.seconds, false);
+        let mut unit = unit_for(police.units, Duty::Leave, take.crew.clone(), at, clock.seconds, false);
+        unit.handed_at = Some(at);
         commands.entity(take.car).try_insert((Owner(POLICE), unit));
         for (seat, &who) in take.crew.iter().enumerate() {
             police.count += 1;
             commands.entity(who).try_insert((Owner(POLICE), Cop::new(police.count, take.car, seat as u8, None)));
         }
-        info!("police take over the car at {:.0},{:.0} with {} officers", at.x, at.y, take.crew.len());
+        info!("police take over the car {} at {:.0},{:.0} with {} officers", police.units, at.x, at.y, take.crew.len());
     }
 }
 

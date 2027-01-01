@@ -70,6 +70,9 @@ const RAID_CARS: usize = 2;
 const OFF_WAY: f32 = 15.0;
 /// A police car stops within this of the door, at a lane point; the stops are looked for every `STOP_STEP` m along the lanes.
 const STOP_REACH: f32 = 40.0;
+/// A car held this long within `ARRIVAL_NEAR` metres of the door does not wait for the way to clear: the officers get out where it stands.
+const ARRIVAL_HELD: f64 = 20.0;
+const ARRIVAL_NEAR: f32 = 40.0;
 const STOP_STEP: f32 = 2.0;
 /// Two candidate stops closer than this are the same one.
 const STOP_SAME: f32 = 3.0;
@@ -288,6 +291,8 @@ struct Patrol {
     stuck_since: [Option<f64>; 2],
     /// The siren has gone out: it goes out only once the crew is in.
     siren_sounded: bool,
+    /// When the car first stood held within `ARRIVAL_NEAR` of the door, and has stood so since.
+    held_since: Option<f64>,
 }
 
 /// A raid on a front. Its stage is the one the rules have reached.
@@ -492,6 +497,7 @@ fn start(
                         boarding: None,
                         given_up: false,
                         siren_sounded: false,
+                        held_since: None,
                         spot: door,
                         yaw: 0.0,
                         line: vec![],
@@ -1128,7 +1134,18 @@ fn raid(
                         }
                     }
                     *pedals = coming_pedals(boarded, || drive_pedals_held(&p.line, &mut p.leg, car_at, car_yaw, speed, held_at));
-                    if boarded && p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
+                    // Held near the door for too long: the officers get out here, and walk (see `ARRIVAL_HELD`).
+                    if boarded && held_at.is_some() && car_at.distance(raid.door) < ARRIVAL_NEAR {
+                        let since = *p.held_since.get_or_insert(now);
+                        if now - since >= ARRIVAL_HELD {
+                            info!("raid {}: car {pi} held {:.0} s near the door: the officers get out at {:.0},{:.0}", raid.front, now - since, car_at.x, car_at.y);
+                            p.part = CarPart::Parked;
+                            *pedals = Pedals { handbrake: true, ..default() };
+                        }
+                    } else {
+                        p.held_since = None;
+                    }
+                    if p.part == CarPart::Coming && boarded && p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
                         // Only once the crew is in, as checked above: each officer is by his car.
                         for &(at, _) in &crew_at {
                             if at.distance(car_at) > BOARD_REACH {

@@ -33,10 +33,10 @@ turn 0 0.1
 shot 02-outside-test
 wait 1
 
-# The arrival: the player walks to the street spot west of the stops (70,128), outdoors, and turns east down the road to the two cars.
+# The arrival: the player stands on the pavement across the road, about 15 m from the cars, and turns to face them.
 # The walk is a real walk from the pavement by the door; the camera is never placed inside a room.
-walk 70 128 200
-turn 90 0.1
+walk 91 113 200
+turn 180 0.1
 shot car-spot-before
 mark
 heat 100
@@ -118,42 +118,43 @@ shot door-11
 wait 8
 shot door-12
 # The way back to the cars: the officers come out and get in; the cars leave once all four are in.
-walk 70 128 240
-turn 90 0.1
+# The camera stands on the pavement across the road, about 15 m from the cars, facing them (yaw 180 looks along +z).
+walk 91 113 240
+turn 180 0.1
 hour 15
-wait 6
+wait 2
 shot leave-01
-wait 6
+wait 2
 shot leave-02
-wait 6
+wait 2
 shot leave-03
-wait 6
+wait 2
 shot leave-04
-wait 6
+wait 2
 shot leave-05
-wait 6
+wait 2
 shot leave-06
-wait 6
+wait 2
 shot leave-07
-wait 6
+wait 2
 shot leave-08
-hour 16
-wait 6
+wait 2
 shot leave-09
-wait 6
+wait 2
 shot leave-10
-wait 6
+wait 2
 shot leave-11
-wait 6
+wait 2
 shot leave-12
-wait 6
+wait 2
 shot leave-13
-wait 6
+wait 2
 shot leave-14
-wait 6
+wait 2
 shot leave-15
-wait 6
+wait 2
 shot leave-16
+wait 2
 expect dirty down 5000 240
 walk 88.97 100.0 120
 wait 40
