@@ -573,8 +573,10 @@ fn think(
         match cars.get(a.car) {
             Ok((body, _, motion, ..)) => {
                 a.made = true;
+                // While a car waits for its driver with its hazards on, the driver's leaving has set its motion free: that is no crash.
                 if let State::Lane(id) = a.state
                     && *motion != Motion::Guided
+                    && now >= a.hazards_until
                 {
                     t.street.take(id);
                     a.state = State::Loose(Rest::default());
@@ -739,6 +741,10 @@ fn think(
                     leave = Some("was taken away");
                 }
                 blinker = street.car(id).map_or(0, |c| c.blinker);
+                // Once the stop is over and the driver is back at the wheel, the car is driven again.
+                if seated && !stopped && *motion != Motion::Guided {
+                    *motion = Motion::Guided;
+                }
                 if limp {
                     street.halt(id, 0.5);
                 } else if gives_up {
