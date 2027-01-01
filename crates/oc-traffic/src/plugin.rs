@@ -123,7 +123,7 @@ impl Plugin for TrafficPlugin {
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
             .add_systems(Update, (holds, see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
             .add_systems(Update, place.in_set(Phase::Move).run_if(resource_exists::<Traffic>))
-            .add_systems(Update, (hear, waits, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>))
+            .add_systems(Update, (waits, hear, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>))
             .add_systems(Update, judge.in_set(Phase::React).run_if(resource_exists::<Traffic>.and_then(resource_exists::<Town>)));
     }
 }
