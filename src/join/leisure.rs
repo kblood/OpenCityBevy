@@ -522,6 +522,15 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
                 }
             }
         }
+        Prop::Mark => {
+            // Four bars lying flat, just outside a card (0.11 by 0.155 m): bright, so that the pointed card is never in doubt.
+            let (hex, bar, reach) = (0xf2d04a, 0.011, Vec3::new(0.055 + 0.0055, 0.0, 0.0775 + 0.0055));
+            for (sx, sz) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                let (x, z) = (sx * reach.x, sz * reach.z);
+                let size = if sx == 0.0 { Vec3::new(0.11 + 2.0 * bar, 0.002, bar) } else { Vec3::new(bar, 0.002, 0.155 + 2.0 * bar) };
+                out.block(Vec3::new(x, 0.003, z), size, plain(hex));
+            }
+        }
         Prop::Card(n) => {
             use oc_leisure::{
                 font,

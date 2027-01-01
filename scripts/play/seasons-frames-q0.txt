@@ -1,0 +1,13 @@
+# Frame time for the seasons' work on Low: the street with the most trees, at 13:00, clear weather, quality 0. Run on (OPENCITY_EARLY=1)
+# and off (unset), in turn, A/B/A/B with q.py --alone. Limit: the seasons add at most 0.3 ms.
+#   on:  OPENCITY_EARLY=1 OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/seasons-frames-q0.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 0
+hour 13
+place 250 256 270
+wait 4
+frames 60 street-q0

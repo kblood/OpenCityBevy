@@ -298,6 +298,11 @@ play/burglary-night.txt 180
 play/locks.txt 300
 play/pool.txt 200
 play/darts.txt 200
+play/darts-mouse.txt 120
+play/darts-game.txt 300
+play/darts-win.txt 120
+play/cards-mouse.txt 120
+play/cards-high-four.txt 120
 play/tables.txt 250
 play/yard.txt 200
 play/pots.txt 400
@@ -400,3 +405,13 @@ play/hack-city-cash.txt 200
 play/hack-job-1.txt 300
 play/hack-job-2.txt 300
 play/hack-job-3.txt 300
+play/ring-car.txt 120
+play/ring-boat.txt 120
+play/ring-aircraft.txt 120
+play/radio-parked.txt 90
+play/radio-bought.txt 90
+play/ring-motorbike.txt 90
+play/radio-cold.txt 90
+play/ring-close.txt 150
+play/radio-steal-driven.txt 120
+play/card-small.txt 60

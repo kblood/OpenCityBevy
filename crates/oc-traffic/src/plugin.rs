@@ -2515,6 +2515,29 @@ mod tests {
         assert!(a.fright.is_some_and(|f| f.1 == now) || t.street.flees(id));
     }
 
+    #[test]
+    fn a_car_handed_over_on_an_open_road_keeps_its_speed() {
+        let mut app = game();
+        run(&mut app, 0.1);
+        let graph = &app.world().resource::<Traffic>().street.graph;
+        let (at, way) = graph.edges.iter().find(|e| e.id == "lane:1,1>1,2:0").unwrap().path.sample(10.0);
+        let half = MODELS[0].half;
+        let (car, driver) = (app.world_mut().spawn_empty().id(), app.world_mut().spawn_empty().id());
+        let velocity = Vec3::new(way.x, 0.0, way.y) * 9.0;
+        let body = Body { at: Vec3::new(at.x, 0.0, at.y), yaw: way.x.atan2(way.y), velocity, half: Vec3::new(half.0, 0.7, half.1) };
+        let seats = [Some(driver), None, None, None];
+        let vehicle = Vehicle { model: MODELS[0].id.into(), keeper: Keeper::Civilian, shape: 1.0, seats, ..Vehicle::default() };
+        app.world_mut().entity_mut(car).insert((body, vehicle, Motion::Free, Pedals::default(), Owner("core")));
+        let person = (Person { role: Role::Civilian, seed: 1 }, Act::Sit, Walk::default(), Owner(TRAFFIC), Seated { car, seat: 0 });
+        app.world_mut().entity_mut(driver).insert((Body { half: Vec3::new(0.3, 0.9, 0.3), ..body }, person));
+        app.world_mut().write_message(Release { entity: car, to: TRAFFIC });
+        for step in 0..20 {
+            run(&mut app, 0.05);
+            let speed = app.world().get::<Body>(car).unwrap().velocity.length();
+            assert!((speed - 9.0).abs() <= 0.9, "{speed:.2} m/s after {} frames", step + 1);
+        }
+    }
+
     /// Somebody has just got into a parked car in the street, and rolls.
     fn steal(app: &mut App) -> (Entity, Entity) {
         let graph = &app.world().resource::<Traffic>().street.graph;

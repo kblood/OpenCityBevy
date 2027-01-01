@@ -1,0 +1,36 @@
+# The three card games at the tables, with the mouse alone (no key aims): the pointer goes over the table, a click picks a card, and the
+# camera must stay where it is while the mouse moves. Pictures: the pointer on a card, the first pick, a second pick, and the
+# view after large mouse moves (to compare with the first picture: the table must not move).
+#   node scripts/smoke.mjs --play scripts/play/cards-mouse.txt --out test-results/cards-mouse
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 90 73 180
+wait 6
+walk 90.2 68.5
+wait 1
+turn 180 0
+reads 20 PAIRS
+tap e
+wait 4
+shot cards-01-pairs-begin
+mouse -0.3 0 0.6
+wait 0.5
+shot cards-02-pairs-pointer-on-a-card
+tap fire
+wait 0.8
+shot cards-03-pairs-first-card-turned
+mouse 0.45 0 0.6
+wait 0.5
+shot cards-04-pairs-pointer-moved-right
+tap fire
+wait 2
+shot cards-05-pairs-second-card
+mouse 0.8 0.3 1.0
+wait 0.5
+shot cards-06-pairs-mouse-moved-camera-still
+state

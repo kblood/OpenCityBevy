@@ -59,6 +59,8 @@ pub enum Prop {
     /// origin with its face up, read from +z.
     Disc(u8),
     Card(u8),
+    /// A yellow frame lying flat round a card on a table: what the pointer has chosen. 0.15 by 0.2 m.
+    Mark,
     /// A mug standing on its origin, its handle to +x: the player's is 0.
     Mug(u8),
     /// What marks a pot in the water, a metre of stick and flag over the waterline; and a pot, 0.7 m wide, standing on its origin.
@@ -178,6 +180,9 @@ pub struct Playing {
     pub camera: Option<Camera>,
     /// Turn the view by this much this frame, in radians: to the left, and up. **Core** passes it on as a `TurnView`.
     pub turn: Vec2,
+    /// The mouse and the right stick do not turn the view this frame: a game that points with them (a pointer on a table) keeps
+    /// the camera steady. **Core** leaves the player's look alone then.
+    pub still: bool,
     /// A box of help at the edge of the picture. **The HUD** shows it in place of its tips; `{fire}` and so on are the player's keys.
     pub title: String,
     pub text: String,

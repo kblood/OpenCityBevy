@@ -19,8 +19,11 @@ const THINKS: f32 = 1.0;
 const REACHES: f32 = 0.7;
 /// So many wins make them as good as they get.
 const MASTER: f32 = 6.0;
-/// How fast the hand goes with the keys, in metres a second.
-const KEYS: f32 = 0.5;
+/// How far the pointer goes over the table for each radian the mouse or the right stick turns: about as far as the eye does.
+pub(super) const POINT: f32 = 0.6;
+/// The keys (or the left stick) push the pointer on to the next card; each push needs the stick back to rest first.
+const PUSH: f32 = 0.6;
+const REST: f32 = 0.3;
 
 /// Under these the book knows them, and so they are called.
 pub(super) const GAMES: [(&str, &str); 3] = [("four", "FOUR IN A ROW"), ("pairs", "PAIRS"), ("cards", "HIGHEST CARD")];
@@ -28,12 +31,16 @@ pub(super) const GAMES: [(&str, &str); 3] = [("four", "FOUR IN A ROW"), ("pairs"
 pub(crate) struct Seat {
     pub which: usize,
     pub table: Table,
-    /// Where the player points, from the middle of the table.
+    /// Where the player's pointer is, from the middle of the table.
     pub hand: Vec2,
     since: f32,
     late: f32,
     /// What each hand last reached for, and how long ago.
     reached: [(Vec3, f32); 2],
+    /// The keys are held past a push: no second card until they rest.
+    pushing: bool,
+    /// Whether the camera has turned to the table yet; it turns once, then stays put.
+    faced: bool,
 }
 /// How good the regular is after so many wins of the player.
 pub(super) fn skill(wins: u32) -> f32 {
@@ -48,6 +55,8 @@ impl Seat {
             since: 0.0,
             late: 0.0,
             reached: [(Vec3::ZERO, 9.0); 2],
+            pushing: false,
+            faced: false,
         }
     }
 }
@@ -94,12 +103,24 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
 
     let mut news = Vec::new();
     seat.table.step(dt, &mut l.chance, &mut news);
-    let mouse = now.stick - now.keys.step;
-    let moves = now.keys.step * KEYS + mouse * 1.1;
-    let most = if seat.table.kind == Kind::High { Vec2::new(0.33, 0.1) } else { Vec2::new(0.37, 0.2) };
-    seat.hand = (seat.hand + Vec2::new(moves.x, -moves.y) * dt).clamp(-most, most);
     let mine = seat.table.turn == Side::Me;
     let ready = stands && s.result.is_none() && seat.table.ready();
+    // The mouse (and the right stick) moves the pointer over the table, as far as the table goes: right is right, up is away.
+    let most = if seat.table.kind == Kind::High { Vec2::new(0.33, 0.1) } else { Vec2::new(0.37, 0.2) };
+    seat.hand = (seat.hand + Vec2::new(now.look.x, -now.look.y) * POINT).clamp(-most, most);
+    // The keys and the left stick push the pointer on to the next card in that way, once per push.
+    let push = now.keys.step;
+    let strong = push.x.abs().max(push.y.abs());
+    if strong < REST {
+        seat.pushing = false;
+    } else if strong > PUSH && !seat.pushing && ready && mine {
+        seat.pushing = true;
+        let dir = if push.x.abs() >= push.y.abs() { Vec2::new(push.x.signum(), 0.0) } else { Vec2::new(0.0, -push.y.signum()) };
+        if let Some(j) = seat.table.nearest(seat.hand).and_then(|from| seat.table.beside(from, dir)) {
+            seat.hand = seat.table.spot(j);
+        }
+    }
+    // What the pointer is on: that card is chosen by the click.
     let points = seat.table.nearest(seat.hand).filter(|_| ready && mine);
     if let Some(i) = points.filter(|_| now.keys.main_now) {
         seat.table.choose(i, &mut l.chance, &mut news);
@@ -165,19 +186,31 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
     show.text = match table.kind {
         _ if s.word.left > 0.4 => s.word.text.clone(),
         _ if !mine => "They think.".into(),
-        Kind::Four => "Yours are the yellow ones. Choose a column. {fire}: drop it.".into(),
-        Kind::Pairs => "Find two alike. {fire}: turn the card.".into(),
-        Kind::High => "Two rounds win. {fire}: take a card.".into(),
+        Kind::Four => "Yours are the yellow ones. Point at a column with the mouse, or A and D. {fire}: drop it.".into(),
+        Kind::Pairs => "Find two alike. Point at a card with the mouse, or A and D. {fire}: turn the card.".into(),
+        Kind::High => "Two rounds win. Point at a card with the mouse, or A and D. {fire}: take a card.".into(),
     };
-    s.face = Some(view(which));
-    let (from, _, fov) = eye(table.kind);
-    // So short that nothing on the table comes between: the camera stops before whatever does.
-    show.camera = Some(Camera { anchor: top + from + now.view.forward.normalize_or(Vec3::NEG_Z) * 0.2, back: 0.2, fov });
+    // The camera turns to the table once, and then stays: the mouse moves the pointer, not the view.
+    if !seat.faced {
+        seat.faced = true;
+        s.face = Some(view(which));
+    }
+    show.still = true;
+    let (from, to, fov) = eye(table.kind);
+    let way = (to - from).normalize();
+    // Fixed: the eye stands where it stands, with nothing on the table between it and the cards.
+    show.camera = Some(Camera { anchor: top + from + way * 0.2, back: 0.2, fov });
     let grips = [(now.body, 0), (rival, 1)].map(|(body, i)| hands(body, top, seat.reached[i]));
     show.hands = Some(grips[0]);
 
     let table = seat.table.clone();
     scene(l, &table, top, points);
+    // The pointer: a small gold disc lying on the table where the mouse has it.
+    if table.kind != Kind::Four {
+        let flat = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        let at = top + vec3(seat.hand.x, 0.02, seat.hand.y);
+        l.show(Prop::Disc(0), Transform::from_translation(at).with_rotation(flat).with_scale(Vec3::splat(0.7)));
+    }
     // Whoever holds a disc has it in the hand until the arm goes out.
     if table.kind == Kind::Four && ready && !mine {
         let p = before(rival.at, rival.yaw, grips[1].at[1]) + Vec3::Y * 0.05;
@@ -210,9 +243,13 @@ fn scene(l: &mut Leisure, t: &Table, top: Vec3, points: Option<usize>) {
             at = vec3(0.52 * s, 0.003 * piles[k] as f32, 0.2 * s);
             piles[k] += 1;
         }
-        let lift = 0.06 * (std::f32::consts::PI * c.turned).sin() + if points == Some(i) { 0.025 } else { 0.0 };
+        let lift = 0.06 * (std::f32::consts::PI * c.turned).sin();
         let turned = Quat::from_rotation_z(std::f32::consts::PI * (1.0 - c.turned));
         l.show(Prop::Card(c.face), Transform::from_translation(top + at + Vec3::Y * (0.004 + lift)).with_rotation(turned));
+    }
+    // The frame round the card the pointer is on: the card stays flat, so that the mark can be read from the eye.
+    if let Some(i) = points.filter(|_| t.kind != Kind::Four) {
+        l.show(Prop::Mark, Transform::from_translation(top + t.at(i)));
     }
 }
 
