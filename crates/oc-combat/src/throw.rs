@@ -179,6 +179,21 @@ pub fn seek(at: Vec3, velocity: Vec3, aircraft: &[(Vec3, Vec3)], dt: f32) -> Vec
     (Quat::from_axis_angle(axis.normalize(), turn) * dir) * speed
 }
 
+/// Where the stretch `a` to `b` first meets one of the spheres (middle and radius), if it does: a rocket goes off there.
+pub fn meet(a: Vec3, b: Vec3, spheres: &[(Vec3, f32)]) -> Option<Vec3> {
+    let way = b - a;
+    let len2 = way.length_squared().max(1e-6);
+    let mut first: Option<(f32, Vec3)> = None;
+    for &(middle, radius) in spheres {
+        let t = ((middle - a).dot(way) / len2).clamp(0.0, 1.0);
+        let at = a + way * t;
+        if at.distance(middle) < radius && first.is_none_or(|(near, _)| t < near) {
+            first = Some((t, at));
+        }
+    }
+    first.map(|(_, at)| at)
+}
+
 /// Where a throw goes for somebody who looks along `ahead`: a little over it, less so when they look down at their feet.
 pub fn toss(ahead: Vec3, speed: f32) -> Vec3 {
     (ahead + Vec3::Y * 0.24 * (1.0 + ahead.y.min(0.0))).normalize_or(Vec3::Z) * speed
@@ -287,6 +302,18 @@ pub fn arc(world: &World, from: Vec3, velocity: Vec3, ways: &Ways) -> Arc {
 mod tests {
     use super::*;
     use oc_city::collide::{Kind, Obb};
+
+    #[test]
+    fn a_rocket_goes_off_where_it_meets_the_hull() {
+        let hull = [(Vec3::new(5.0, 0.5, 0.3), 1.0), (Vec3::new(20.0, 0.0, 0.0), 0.5)];
+        // Where the stretch comes closest to the middle of the first sphere: x = 5, inside its radius.
+        let met = meet(Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0), &hull).expect("it meets the hull");
+        assert!((met.x - 5.0).abs() < 1e-4 && met.distance(hull[0].0) < hull[0].1, "{met:?}");
+        // Short of it, or wide of it, there is no meeting; the far sphere counts only when the stretch reaches it.
+        assert!(meet(Vec3::ZERO, Vec3::new(3.0, 0.0, 0.0), &hull).is_none());
+        assert!(meet(Vec3::ZERO, Vec3::new(10.0, 0.0, 9.0), &hull).is_none());
+        assert_eq!(meet(Vec3::ZERO, Vec3::new(30.0, 0.0, 0.0), &[]), None);
+    }
 
     #[test]
     fn a_rocket_steers_for_the_helicopter_and_leads_it() {

@@ -14,7 +14,7 @@ use crate::{
     yaw_of,
 };
 use bevy::prelude::*;
-use oc_contract::{Aircraft, Alarm, AlarmKind, Body, Clock, Fired, Fx, Harm, Held, Hurt, Owner, Rocket, Role, Town, View};
+use oc_contract::{Aircraft, Alarm, AlarmKind, Body, Clock, Fired, Fx, Harm, Held, Hurt, Owner, Rocket, Role, Rotorcraft, Town, View};
 
 /// Seconds between two calls over the loudspeaker, and between two reports to the cars.
 const HAIL: f64 = 12.0;
@@ -322,7 +322,11 @@ pub fn hits(
     let blasts: Vec<Alarm> = news.p1().read().filter(|a| a.kind == AlarmKind::Blast).copied().collect();
     let rockets: Vec<Rocket> = news.p3().read().copied().collect();
     // What the rockets in the air may steer for: the helicopters that still fly.
-    aircraft.0 = helis.iter().filter(|(_, p)| matches!(p.heli.state, State::Flying)).map(|(_, p)| (p.heli.at, p.heli.velocity)).collect();
+    aircraft.0 = helis
+        .iter()
+        .filter(|(_, p)| matches!(p.heli.state, State::Flying))
+        .map(|(_, p)| Rotorcraft { at: p.heli.at, velocity: p.heli.velocity, hull: p.heli.hull() })
+        .collect();
     let Some(mark) = p.mark.clone() else { return };
     let mut out = news.p2();
     for (it, mut pilot) in &mut helis {

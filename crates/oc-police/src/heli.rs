@@ -277,6 +277,13 @@ impl Heli {
         }
     }
 
+    /// The hull as spheres in the world: the middle and the radius of each. What [`Heli::touched`] tests against.
+    pub fn hull(&self) -> Vec<(Vec3, f32)> {
+        let nose = ahead(self.yaw);
+        let nose = Vec3::new(nose.x, 0.0, nose.y);
+        HULL.iter().map(|(along, up, radius)| (self.at + nose * *along + Vec3::Y * *up, *radius)).collect()
+    }
+
     /// Whether a bullet from `a` to `b` goes through the hull.
     pub fn touched(&self, a: Vec3, b: Vec3) -> bool {
         let nose = ahead(self.yaw);

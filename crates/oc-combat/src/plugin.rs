@@ -193,6 +193,8 @@ pub struct Combatant {
     /// Sits in a car; the weapon that waits until there is room or a hand for it; what the road does to the aim.
     sits: bool,
     stowed: Option<&'static str>,
+    /// Lost the gun in a knock-out and has it no more: until a weapon is in the hand again, an officer or a criminal does not aim or fire.
+    pub disarmed: bool,
     /// What was in the hand at death, and the rounds in it.
     fell_with: Option<(&'static str, u32)>,
     shake: Shake,

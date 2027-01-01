@@ -177,6 +177,7 @@ pub fn let_go(mut commands: Commands, clock: Res<Clock>, town: Res<Town>, mut fo
         let Some(held) = p.fight.arms.held() else { continue };
         let (id, loaded) = (held.weapon.id, held.rounds.loaded);
         p.fight.arms.lose(id);
+        p.fight.disarmed = true;
         let at = pickups::lying(&town.solids, p.body.at, 0);
         commands.spawn((
             Pickup { loot: Loot::Weapon(id.into(), loaded), until: Some(now + pickups::WEAPON_SECONDS) },

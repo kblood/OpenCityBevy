@@ -396,7 +396,8 @@ pub fn fly(
             && !m.flight.rests
             && let Some(craft) = aircraft.as_deref()
         {
-            m.flight.velocity = rules::seek(m.flight.at, m.flight.velocity, &craft.0, dt);
+            let pairs: Vec<(Vec3, Vec3)> = craft.0.iter().map(|c| (c.at, c.velocity)).collect();
+            m.flight.velocity = rules::seek(m.flight.at, m.flight.velocity, &pairs, dt);
         }
         let (was, speed) = (m.flight.at, m.flight.velocity.length());
         // Where it goes off, if it does so in this frame.
@@ -447,6 +448,15 @@ pub fn fly(
         // A rocket in the air says the stretch it flew this frame: a helicopter on that stretch is brought down.
         if m.thing == Thing::Shell && !m.flight.rests && m.flight.at != was {
             rockets.write(Rocket { by: m.by, from: was, to: m.flight.at });
+        }
+        // A rocket that meets a helicopter goes off where they meet, and not on past it.
+        if off.is_none()
+            && m.thing == Thing::Shell
+            && !m.flight.rests
+            && let Some(craft) = aircraft.as_deref()
+        {
+            let spheres: Vec<(Vec3, f32)> = craft.0.iter().flat_map(|c| c.hull.iter().copied()).collect();
+            off = rules::meet(was, m.flight.at, &spheres);
         }
         let at = off.unwrap_or(m.flight.at);
         if at.y < WATER || now >= m.until {

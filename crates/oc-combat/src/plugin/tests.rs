@@ -245,15 +245,31 @@ fn an_officer_who_lost_the_gun_in_a_knock_out_does_not_aim_empty_handed() {
     s.app.world_mut().get_mut::<Combatant>(cop).unwrap().sleep_until(now + 2.0);
     s.run(0.1);
     assert!(s.app.world().get::<Combatant>(cop).unwrap().arms.held().is_none(), "the gun was let go");
-    // Still told to aim by the police's plan, as it is after a knock-out: it does not.
+    // Still down, with the police's plan saying aim: it lies limp.
     s.app.world_mut().entity_mut(cop).insert(Act::Aim(0.0));
     s.run(0.1);
-    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Move)), "empty hands do not aim: {:?} {:?}", s.app.world().get::<Act>(cop), s.app.world().get::<Combatant>(cop).map(|c| c.arms.held().is_some()));
-    // Awake again, with no gun: the same.
+    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Limp)), "down, it lies limp: {:?}", s.app.world().get::<Act>(cop));
+    // Awake again with no gun: it neither aims nor fires.
     s.run(2.5);
     s.app.world_mut().entity_mut(cop).insert(Act::Fire(0.0));
     s.run(0.1);
-    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Move)), "awake with empty hands it does not fire");
+    let act = s.app.world().get::<Act>(cop);
+    assert!(!matches!(act, Some(Act::Aim(_) | Act::Fire(_))), "awake with empty hands it does not aim or fire: {act:?}");
+}
+
+/// Someone else's to draw: an officer with nothing in the hand who was never knocked out keeps the aim another plan gives them.
+#[test]
+fn an_officer_with_nothing_drawn_who_was_never_knocked_out_keeps_the_aim() {
+    let mut s = Street::new(vec![]);
+    let cop = s.person(Role::Officer, 12.0, std::f32::consts::PI);
+    assert!(!s.app.world().get::<Combatant>(cop).unwrap().disarmed);
+    s.app.world_mut().entity_mut(cop).insert(Act::Aim(0.0));
+    s.run(0.1);
+    assert!(
+        matches!(s.app.world().get::<Act>(cop), Some(Act::Aim(_))),
+        "nothing drawn and never disarmed: {:?}",
+        s.app.world().get::<Act>(cop)
+    );
 }
 
 /// Or every fight after it would go another way.

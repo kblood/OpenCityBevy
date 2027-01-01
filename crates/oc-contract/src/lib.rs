@@ -1107,7 +1107,14 @@ pub struct Rocket {
 /// The police helicopters in the air this frame: where each is and how fast it goes. A rocket steers for one of them and leads it,
 /// as a helicopter 45 m off moves some metres in the second and a rocket takes about one to get there.
 #[derive(Resource, Default, Clone, Debug)]
-pub struct Aircraft(pub Vec<(Vec3, Vec3)>);
+pub struct Aircraft(pub Vec<Rotorcraft>);
+/// One of them: where it is, how fast it goes, and its hull as spheres (middle and radius) in the world.
+#[derive(Clone, Debug)]
+pub struct Rotorcraft {
+    pub at: Vec3,
+    pub velocity: Vec3,
+    pub hull: Vec<(Vec3, f32)>,
+}
 /// From health.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Died {
