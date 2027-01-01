@@ -547,20 +547,22 @@ impl Turf {
 /// makes the passers-by, the traffic and the parked cars for all of it. Written by the net. With no `mates` (alone, or apart) each
 /// machine fills for itself, by [`Turf`].
 #[derive(Resource, Clone, Debug, Default)]
-pub struct Together {
+pub struct PlayGroup {
     /// Where the others of this group are.
     pub mates: Vec<Vec3>,
     /// Another of the group is its master: this machine makes nobody, and takes nobody away for being one too many.
     pub follows: bool,
+    /// Which way the camera of each of the `mates` looks, as a yaw. One that is missing may be looking any way.
+    pub looks: Vec<f32>,
 }
-impl Together {
+impl PlayGroup {
     /// The group this machine is in, when it is not on its own.
-    pub fn grouped(together: Option<&Together>) -> Option<&Together> {
+    pub fn grouped(together: Option<&PlayGroup>) -> Option<&PlayGroup> {
         together.filter(|t| !t.mates.is_empty())
     }
 
     /// Does this machine make passers-by, traffic and parked cars at `at`?
-    pub fn fills(together: Option<&Together>, turf: Option<&Turf>, at: Vec3) -> bool {
+    pub fn fills(together: Option<&PlayGroup>, turf: Option<&Turf>, at: Vec3) -> bool {
         let Some(group) = Self::grouped(together) else { return Turf::fills(turf, at) };
         !group.follows
             && turf.is_none_or(|turf| {
@@ -571,15 +573,56 @@ impl Together {
             })
     }
     /// The same for a place on the ground.
-    pub fn fills_flat(together: Option<&Together>, turf: Option<&Turf>, at: Vec2) -> bool {
+    pub fn fills_flat(together: Option<&PlayGroup>, turf: Option<&Turf>, at: Vec2) -> bool {
         Self::fills(together, turf, Vec3::new(at.x, 0.0, at.y))
     }
 
+    /// See [`watchers`].
+    pub fn watchers(together: Option<&PlayGroup>, at: Vec2) -> impl Iterator<Item = Vec3> + '_ {
+        together.into_iter().flat_map(move |t| watchers(&t.mates, &t.looks, at))
+    }
+
     /// Metres on the ground from `at` to the nearest of the group: this machine's own player at `me`, or a mate.
-    pub fn away(together: Option<&Together>, me: Vec2, at: Vec2) -> f32 {
+    pub fn away(together: Option<&PlayGroup>, me: Vec2, at: Vec2) -> f32 {
         let mates = together.into_iter().flat_map(|t| &t.mates);
         mates.fold(me.distance(at), |d, m| d.min(Vec2::new(m.x, m.z).distance(at)))
     }
+}
+
+/// So far off a camera may still make somebody or something out with nothing in between.
+pub const SEEN_BY_A_MATE: f32 = 140.0;
+
+/// Where the cameras of those `mates` are whose picture `at` might be in, going by where they look and how far it is: whether
+/// something solid stands between is for the caller to find out. The word about a camera is half a second old, so the picture
+/// is taken wider than it is.
+pub fn watchers<'a>(mates: &'a [Vec3], looks: &'a [f32], at: Vec2) -> impl Iterator<Item = Vec3> + 'a {
+    mates.iter().enumerate().filter_map(move |(i, &m)| {
+        let forward = looks.get(i).map(|yaw| Vec2::new(yaw.sin(), yaw.cos()));
+        // The camera hangs behind the body.
+        let eye = Vec2::new(m.x, m.z) - forward.unwrap_or_default() * 4.0;
+        let to = at - eye;
+        let far = to.length();
+        let ahead = forward.is_none_or(|f| far < 12.0 || to.dot(f) > 0.2 * far);
+        (far < SEEN_BY_A_MATE && ahead).then(|| Vec3::new(eye.x, m.y + 1.8, eye.y))
+    })
+}
+
+/// How many times the surroundings of one player a group covers, each a circle of `radius`: 1 alone or all in one place, 2 for
+/// two whose circles do not meet. Each further one adds what of theirs nobody before them covers.
+pub fn spread(me: Vec2, mates: &[Vec3], radius: f32) -> f32 {
+    // The share of two such circles that lies in both.
+    let overlap = |apart: f32| {
+        let half = (apart / (2.0 * radius)).min(1.0);
+        (2.0 / std::f32::consts::PI) * (half.acos() - half * (1.0 - half * half).sqrt())
+    };
+    let mut seen = vec![me];
+    let mut all = 1.0;
+    for m in mates {
+        let m = Vec2::new(m.x, m.z);
+        all += seen.iter().map(|&p| 1.0 - overlap(p.distance(m))).fold(1.0, f32::min);
+        seen.push(m);
+    }
+    all
 }
 
 /// On somebody at a fixed post (a shopkeeper, a ranger) whom every machine makes for itself, so that its own counter and jobs work
@@ -1670,15 +1713,23 @@ mod together_tests {
     fn apart_the_turf_decides_and_in_a_group_only_its_master_fills() {
         let x = |x: f32| Vec3::new(x, 0.0, 0.0);
         let turf = Turf { me: x(0.0), others: vec![(x(100.0), 0.0), (x(1000.0), 0.0)] };
-        let mates = |follows| Together { mates: vec![x(100.0)], follows };
+        let mates = |follows| PlayGroup { mates: vec![x(100.0)], follows, looks: Vec::new() };
         for (place, apart, master) in [(10.0, true, true), (90.0, false, true), (400.0, false, true), (900.0, false, false)] {
-            assert_eq!(Together::fills(None, Some(&turf), x(place)), apart, "{place}");
-            assert_eq!(Together::fills(Some(&Together::default()), Some(&turf), x(place)), apart, "{place}");
-            assert_eq!(Together::fills(Some(&mates(false)), Some(&turf), x(place)), master, "{place}");
-            assert!(!Together::fills(Some(&mates(true)), Some(&turf), x(place)), "{place}");
+            assert_eq!(PlayGroup::fills(None, Some(&turf), x(place)), apart, "{place}");
+            assert_eq!(PlayGroup::fills(Some(&PlayGroup::default()), Some(&turf), x(place)), apart, "{place}");
+            assert_eq!(PlayGroup::fills(Some(&mates(false)), Some(&turf), x(place)), master, "{place}");
+            assert!(!PlayGroup::fills(Some(&mates(true)), Some(&turf), x(place)), "{place}");
         }
-        assert!(Together::fills(None, None, x(5.0)));
-        assert_eq!(Together::away(Some(&mates(false)), Vec2::ZERO, Vec2::new(130.0, 0.0)), 30.0);
-        assert_eq!(Together::away(None, Vec2::ZERO, Vec2::new(130.0, 0.0)), 130.0);
+        assert!((spread(Vec2::ZERO, &[], 100.0) - 1.0).abs() < 1e-6);
+        assert!((spread(Vec2::ZERO, &[x(0.0)], 100.0) - 1.0).abs() < 1e-6);
+        assert!((spread(Vec2::ZERO, &[x(200.0), x(400.0)], 100.0) - 3.0).abs() < 1e-6);
+        assert!((1.3..1.9).contains(&spread(Vec2::ZERO, &[x(100.0)], 100.0)));
+        let sees = |looks: &[f32], to: f32| watchers(&[x(0.0)], looks, Vec2::new(to, 0.0)).count() == 1;
+        let (east, west) = (std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2);
+        assert!(sees(&[east], 60.0) && !sees(&[west], 60.0) && sees(&[], 60.0) && sees(&[west], 2.0));
+        assert!(!sees(&[east], SEEN_BY_A_MATE + 10.0));
+        assert!(PlayGroup::fills(None, None, x(5.0)));
+        assert_eq!(PlayGroup::away(Some(&mates(false)), Vec2::ZERO, Vec2::new(130.0, 0.0)), 30.0);
+        assert_eq!(PlayGroup::away(None, Vec2::ZERO, Vec2::new(130.0, 0.0)), 130.0);
     }
 }

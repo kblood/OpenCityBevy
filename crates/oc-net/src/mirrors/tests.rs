@@ -75,7 +75,7 @@ impl Net {
             .enumerate()
             .map(|(n, m)| {
                 let at = m.app.world().get::<Body>(m.me).unwrap().at;
-                Friend { number: n as u8, name: String::new(), ping: 0, at, yaw: 0.0, group: n as u8 }
+                Friend { number: n as u8, name: String::new(), ping: 0, at, yaw: 0.0, group: n as u8, look: 0.0 }
             })
             .collect();
         for m in &mut self.0 {
@@ -574,8 +574,9 @@ fn two_hundred_people_and_a_hundred_and_fifty_cars_cost_little() {
         let at = |n: usize| Vec3::new((n % 20) as f32 * 7.0, 0.0, (n / 20) as f32 * 7.0);
         let mut all: Vec<Entity> = (0..200).map(|n| person(&mut app, at(n))).collect();
         all.extend((0..150).map(|n| car(&mut app, at(n) + x(2.0))));
-        app.world_mut().resource_mut::<Friends>().0 =
-            (1..4).map(|n| Friend { number: n, name: String::new(), ping: 0, at: x(f32::from(n) * 30.0), yaw: 0.0, group: n }).collect();
+        app.world_mut().resource_mut::<Friends>().0 = (1..4)
+            .map(|n| Friend { number: n, name: String::new(), ping: 0, at: x(f32::from(n) * 30.0), yaw: 0.0, group: n, look: 0.0 })
+            .collect();
         let mut times = Vec::new();
         for frame in 0..400 {
             for &e in &all {

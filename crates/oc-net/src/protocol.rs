@@ -271,4 +271,6 @@ pub struct Friend {
     pub yaw: f32,
     /// The number of the master of this player's group, as the host has it; one's own number when apart from everybody.
     pub group: u8,
+    /// Which way their camera looks, as a yaw.
+    pub look: f32,
 }

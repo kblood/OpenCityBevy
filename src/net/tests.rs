@@ -1,4 +1,5 @@
 use super::*;
+use oc_contract::PlayGroup;
 use oc_net::protocol::Friend;
 
 fn app() -> App {
@@ -13,7 +14,7 @@ fn app() -> App {
 }
 
 fn friend(number: u8, name: &str, x: f32) -> Friend {
-    Friend { number, name: name.into(), ping: 30, at: Vec3::new(x, 0.0, 0.0), yaw: 0.0, group: number }
+    Friend { number, name: name.into(), ping: 30, at: Vec3::new(x, 0.0, 0.0), yaw: 0.0, group: number, look: 0.0 }
 }
 
 fn player(app: &mut App, x: f32) {
@@ -78,6 +79,23 @@ fn every_place_belongs_to_exactly_one_of_two_players() {
         assert!(host.mine(at) != guest.mine(at), "{at}");
     }
     assert!(host.mine(Vec3::ZERO) && guest.mine(Vec3::new(100.0, 0.0, 0.0)));
+}
+
+#[test]
+fn in_one_group_one_machine_is_the_master() {
+    let together_of = |side: Side, group: u8| {
+        let mut app = app();
+        player(&mut app, 0.0);
+        let both = [friend(0, "Ann", 0.0), Friend { group, look: 1.5, ..friend(1, "Ben", 50.0) }];
+        app.insert_resource(side).insert_resource(Friends(both.to_vec()));
+        app.update();
+        app.world().resource::<PlayGroup>().clone()
+    };
+    let (host, guest) = (together_of(Side::Host, 0), together_of(Side::Guest(1), 0));
+    assert_eq!((host.mates.len(), host.follows, host.looks[0]), (1, false, 1.5));
+    assert_eq!((guest.mates.len(), guest.follows), (1, true));
+    let apart = together_of(Side::Guest(1), 1);
+    assert!(apart.mates.is_empty() && !apart.follows);
 }
 
 #[test]
