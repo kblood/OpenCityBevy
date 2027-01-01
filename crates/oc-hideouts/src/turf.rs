@@ -87,45 +87,34 @@ impl Corner {
         ]
     }
 
-    /// The face of the mural, its four corners in the world, bottom left first: the wall's length less a margin, and its height
-    /// less a margin, a hair in front of the lettering.
-    pub fn face(&self) -> [Vec3; 4] {
-        let (w, h) = (WALL.x * 2.0 - 0.06, WALL.y - 0.08);
-        let at = |right: f32, up: f32| self.place(right, WALL.z / 2.0 + 0.04).with_y(KERB + WALL.y / 2.0 + up);
-        [at(-w / 2.0, -h / 2.0), at(w / 2.0, -h / 2.0), at(w / 2.0, h / 2.0), at(-w / 2.0, h / 2.0)]
-    }
-}
-
-/// The colours of the mural of `holder`, or of a wall painted over (`None`), `n` texels to a side, the top row first. The texels
-/// lie on [`Corner::face`]: each takes the colour of the dot it is in, and the ground where there is no dot.
-pub fn mural_pixels(holder: Option<usize>, n: usize) -> Vec<[u8; 3]> {
-    let look = holder.map_or(&PAINTED_OVER, |h| &MURALS[h]);
-    let mut dots = [[0u8; WIDE]; HIGH];
-    write(&mut dots, look.word);
-    for (row, line) in look.picture.iter().enumerate() {
-        dots[HIGH - look.picture.len() - 1 + row].copy_from_slice(line.as_bytes());
-    }
-    let (w, h) = (WALL.x * 2.0 - 0.06, WALL.y - 0.08);
-    (0..n * n)
-        .map(|t| {
-            // Right and up from the middle of the wall, in metres, at the middle of the texel.
-            let right = ((t % n) as f32 + 0.5) / n as f32 * w - w / 2.0;
-            let up = h / 2.0 - ((t / n) as f32 + 0.5) / n as f32 * h;
-            let col = (right / DOT + WIDE as f32 / 2.0).floor();
-            let row = (HIGH as f32 / 2.0 - up / DOT).floor();
-            let ink =
-                if col < 0.0 || row < 0.0 || col >= WIDE as f32 || row >= HIGH as f32 { b'.' } else { dots[row as usize][col as usize] };
-            match ink {
+    /// The picture of whoever holds it, or a wall painted over.
+    pub fn paint(&self, holder: Option<usize>) -> Vec<Block> {
+        let look = holder.map_or(&PAINTED_OVER, |h| &MURALS[h]);
+        let face = |right: f32, y: f32, size: Vec2, deep: f32, colour: u32| Block {
+            centre: self.place(right, WALL.z / 2.0 + deep / 2.0).with_y(KERB + y),
+            size: size.extend(deep),
+            yaw: self.yaw,
+            colour,
+            solid: false,
+        };
+        let mut all = vec![face(0.0, WALL.y / 2.0, Vec2::new(WALL.x * 2.0 - 0.06, WALL.y - 0.08), 0.02, look.ground)];
+        let mut dots = [[0u8; WIDE]; HIGH];
+        write(&mut dots, look.word);
+        for (row, line) in look.picture.iter().enumerate() {
+            dots[HIGH - look.picture.len() - 1 + row].copy_from_slice(line.as_bytes());
+        }
+        for (ink, x, y, w, h) in plates(dots) {
+            let colour = match ink {
                 b'a' => look.inks[0],
                 b'b' => look.inks[1],
-                b'x' => look.letters,
-                _ => look.ground,
-            }
-            .to_be_bytes()[1..]
-                .try_into()
-                .unwrap()
-        })
-        .collect()
+                _ => look.letters,
+            };
+            let right = (x as f32 + w as f32 / 2.0 - WIDE as f32 / 2.0) * DOT;
+            let up = WALL.y / 2.0 + (HIGH as f32 / 2.0 - y as f32 - h as f32 / 2.0) * DOT;
+            all.push(face(right, up, Vec2::new(w as f32, h as f32) * DOT, 0.04, colour));
+        }
+        all
+    }
 }
 
 // ---- the pictures -------------------------------------------------------------------------------------------------------
@@ -242,6 +231,24 @@ fn write(dots: &mut [[u8; WIDE]; HIGH], word: &str) {
         }
     }
 }
+/// The dots as few rectangles: ink, left, top, width and height.
+fn plates(mut dots: [[u8; WIDE]; HIGH]) -> Vec<(u8, usize, usize, usize, usize)> {
+    let mut all = Vec::new();
+    for y in 0..HIGH {
+        for x in 0..WIDE {
+            let ink = dots[y][x];
+            if !ink.is_ascii_alphabetic() {
+                continue;
+            }
+            let wide = dots[y][x..].iter().take_while(|d| **d == ink).count();
+            let high = dots[y..].iter().take_while(|row| row[x..x + wide].iter().all(|d| *d == ink)).count();
+            dots[y..y + high].iter_mut().for_each(|row| row[x..x + wide].fill(0));
+            all.push((ink, x, y, wide, high));
+        }
+    }
+    all
+}
+
 // ---- who holds what, and what they think of the player ------------------------------------------------------------------
 
 /// What a group makes of the player.

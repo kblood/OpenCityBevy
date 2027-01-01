@@ -196,27 +196,6 @@ fn blocks(
     }
 }
 
-/// The gang murals: one face on a corner's wall, stuck to it like a painting, its picture in a texture layer of its own. A new one
-/// for the same key replaces the old, so a wall that changes hands is painted again.
-fn murals(
-    mut commands: Commands,
-    stage: Res<Stage>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut new: MessageReader<oc_hideouts::wants::Mural>,
-    mut built: Local<HashMap<String, Entity>>,
-) {
-    for m in new.read() {
-        let mut out = Builder::default();
-        let paint = Paint { colour: [255; 3], code: PLAIN, layer: gang_layer(m.holder), stuck: false }.stuck();
-        let uvs = [Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.0)];
-        out.quad(m.corners, uvs, paint);
-        let middle = m.corners.iter().sum::<Vec3>() / 4.0;
-        let entity = *built.entry(m.key.clone()).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
-        let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
-        commands.entity(entity).try_insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
-    }
-}
-
 /// The paint of one box of a build, from the build's own palette and the city's materials: a house wall is the city's plaster or
 /// brick, its glass is the city's glass, lit warm in seven windows in ten so that a house shows light at night, and its lamps glow.
 fn build_paint(colour: u32, size: Vec3, at: Vec3) -> (Paint, Paint) {
@@ -404,7 +383,6 @@ impl Plugin for ShapesPlugin {
                 street,
                 break_things.run_if(resource_exists_and_changed::<Hidden>),
                 blocks,
-                murals,
                 debris,
                 police,
                 (copter::pad, (copter::draw, copter::shine).chain()),

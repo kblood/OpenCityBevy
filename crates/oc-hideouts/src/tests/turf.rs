@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     dice::Dice,
     sense::clear,
-    turf::{self, CORNERS, Deed, FRIENDS, Look, Mood, Regard, SPOTS, Streets, TALK, Task, Temper, Why, Word, mural_pixels},
+    turf::{self, CORNERS, Deed, FRIENDS, Look, Mood, Regard, SPOTS, Streets, TALK, Task, Temper, Why, Word},
 };
 
 #[test]
@@ -33,19 +33,22 @@ fn corners_stand_free_on_the_pavement_and_everybody_has_room_there() {
 fn pictures_stay_on_their_wall_and_every_group_has_its_own() {
     let c = &CORNERS[1];
     let wall = c.wall_blocks()[0];
-    let pictures: Vec<_> = [Some(0), Some(1), Some(2), None].map(|h| mural_pixels(h, 32)).into_iter().collect();
-    // The face is one quad in front of the wall, over its length and height.
-    for p in c.face() {
-        let off = p - wall.centre;
-        let along = off.x * c.yaw.cos() - off.z * c.yaw.sin();
-        let out = off.x * c.yaw.sin() + off.z * c.yaw.cos();
-        assert!(along.abs() < 1.8 && off.y.abs() < 1.15, "{p}: not on the wall");
-        assert!((out - 0.16).abs() < 0.001, "not in front of the lettering: {out}");
+    let all: Vec<_> = [Some(0), Some(1), Some(2), None].map(|h| c.paint(h)).into_iter().collect();
+    for (i, paint) in all.iter().enumerate() {
+        assert!((3..140).contains(&paint.len()) && paint.iter().all(|b| !b.solid), "{i}: {}", paint.len());
+        for b in paint {
+            let off = b.centre - wall.centre;
+            let along = off.x * c.yaw.cos() - off.z * c.yaw.sin();
+            let out = off.x * c.yaw.sin() + off.z * c.yaw.cos();
+            assert!(along.abs() + b.size.x / 2.0 < 1.8 && off.y.abs() + b.size.y / 2.0 < 1.15, "{i}: {b:?}");
+            assert!((out - 0.12 - b.size.z / 2.0).abs() < 0.001, "{i}: not on the face of the wall: {out}");
+        }
+        assert!(all[..i].iter().all(|other| other != paint));
     }
-    for (i, picture) in pictures.iter().enumerate() {
-        assert!(picture.iter().any(|t| *t != picture[0]), "{i}: a blank picture");
-        assert!(pictures[..i].iter().all(|other| other != picture), "{i}: the same picture as another group");
-    }
+    // One looks at it from the front: the first letter is on the left.
+    let first = all[1].iter().skip(1).min_by(|a, b| b.centre.y.total_cmp(&a.centre.y)).unwrap();
+    let left = c.place(-1.0, 0.0);
+    assert!(first.centre.distance(left) < first.centre.distance(c.place(1.0, 0.0)));
 }
 
 #[test]

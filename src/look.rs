@@ -133,8 +133,8 @@ pub enum Layer {
     Poster,
     /// One big painting for a blank wall.
     Mural,
-    /// The first of the [`PICTURES`] paintings of shapes, see [`Paint::picture`]. The gang murals come after them, then the car skins.
-    Cars = 26 + PICTURES as u8 + GANGS as u8,
+    /// The first of the [`PICTURES`] paintings of shapes, see [`Paint::picture`]. The car skins come after them.
+    Cars = 26 + PICTURES as u8,
 }
 /// One texture tile covers this many metres.
 pub const TILE: f32 = 8.0;
@@ -142,8 +142,6 @@ const N: usize = 128;
 /// The paintings of shapes for blank walls: 4 sets of colours, 3 motifs and 2 variants of their rolls, see [`picture_index`]. Each is one
 /// texture layer, drawn at start-up, so that a painting is one flat face and not a stack of shapes 2 mm apart.
 pub const PICTURES: usize = 24;
-/// The gang murals, each one texture layer: the three groups' pictures and a wall painted over. See [`gang_layer`].
-pub const GANGS: usize = 4;
 const _: () = assert!(N == oc_bodywork::underside::TEXELS);
 
 // ---- material -----------------------------------------------------------------------------------------------------------
@@ -1190,21 +1188,7 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     out
 }
 
-/// A mural colour as its texel. The shader doubles a texel (`base = in.colour * texel.rgb * 2.0`), so a texel holds half the
-/// colour's brightness, the same as [`ink`] for the paintings; a texel of the full byte would shine twice as bright.
-fn mural_texel(c: [u8; 3]) -> [u8; 4] {
-    let [r, g, b] = c.map(|v| (v as f32 / 2.0 + 0.5) as u8);
-    [r, g, b, 255]
-}
-
-/// The texture layer of a gang's mural, or of a wall painted over (`None`): they sit just before the car skins.
-pub fn gang_layer(holder: Option<usize>) -> u8 {
-    let k = holder.unwrap_or(GANGS - 1);
-    debug_assert!(k < GANGS);
-    (Layer::Cars as usize - GANGS + k) as u8
-}
-
-/// The texture array with hand-made mips: the drawn layers, the paintings of shapes, the gang murals, then one skin per car.
+/// The texture array with hand-made mips: the drawn layers, the paintings of shapes, then one skin per car.
 pub fn skins(cars: &[Vec<u8>]) -> Image {
     let mips = N.ilog2() + 1;
     let mut data = Vec::new();
@@ -1232,15 +1216,11 @@ pub fn skins(cars: &[Vec<u8>]) -> Image {
         let first = picture_texels(k).iter().flat_map(|v| v.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
         add(first, false);
     }
-    for holder in [Some(0), Some(1), Some(2), None] {
-        let first = oc_hideouts::turf::mural_pixels(holder, N).iter().flat_map(|c| mural_texel(*c)).collect();
-        add(first, false);
-    }
     for skin in cars {
         assert_eq!(skin.len(), N * N * 4, "a car skin has the wrong size");
         add(made_of(skin.clone()), true);
     }
-    assert_eq!(DRAWN.len() + PICTURES + GANGS, Layer::Cars as usize, "the car skins come after the paintings and the murals");
+    assert_eq!(DRAWN.len() + PICTURES, Layer::Cars as usize, "the car skins come after the paintings");
     let size = Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: (Layer::Cars as usize + cars.len()) as u32 };
     let mut image = Image::new_uninit(size, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
     image.texture_descriptor.mip_level_count = mips;
@@ -1639,40 +1619,15 @@ mod tests {
         assert_eq!(seen.len(), PICTURES);
     }
 
-    /// A mural and a painting shine as bright as their paint: the shader multiplies a texel by 2, so the texel holds half of it.
-    /// Decoded the way the shader does (`2 * texel`), each channel comes back within a step of the colour.
-    #[test]
-    fn a_mural_and_a_painting_shine_as_bright_as_their_paint() {
-        let paint = [200u8, 120, 40];
-        let mural = mural_texel(paint);
-        for (k, want) in paint.iter().enumerate() {
-            let decoded = 2.0 * mural[k] as f32 / 255.0 * 255.0;
-            assert!((decoded - *want as f32).abs() <= 2.0, "mural channel {k}: {decoded} against {want}");
-        }
-        assert_eq!(mural[3], 255, "a mural is opaque");
-        let hex = 0xc87828;
-        let painting = ink(hex, 1.0);
-        for (k, want) in [200.0f32, 120.0, 40.0].iter().enumerate() {
-            let decoded = 2.0 * painting[k] * 255.0;
-            assert!((decoded - want).abs() <= 1.0, "painting channel {k}: {decoded} against {want}");
-        }
-    }
-
     /// The paintings come after the drawn layers and before the car skins, and each is a layer of its own in the texture array.
     #[test]
     fn paintings_sit_between_the_drawn_layers_and_the_car_skins() {
         assert_eq!(Layer::Mural as usize + 1, DRAWN.len());
-        assert_eq!(Layer::Cars as usize, DRAWN.len() + PICTURES + GANGS);
+        assert_eq!(Layer::Cars as usize, DRAWN.len() + PICTURES);
         for k in 0..PICTURES {
             assert_eq!(Paint::picture(k).layer as usize, DRAWN.len() + k);
             assert!((Paint::picture(k).layer as usize) < Layer::Cars as usize);
         }
-        // The murals sit after the paintings, one layer each, and the last of them is just before the car skins.
-        for holder in [Some(0), Some(1), Some(2), None] {
-            let layer = gang_layer(holder) as usize;
-            assert!(layer >= DRAWN.len() + PICTURES && layer < Layer::Cars as usize, "{holder:?}: layer {layer}");
-        }
-        assert_eq!(gang_layer(None) as usize + 1, Layer::Cars as usize);
     }
 
     #[test]
