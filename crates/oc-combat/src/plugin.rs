@@ -37,6 +37,7 @@ pub struct CombatPlugin;
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ShotCar>()
+            .add_message::<oc_contract::Rocket>()
             .add_message::<oc_contract::TakeWeapon>()
             .add_message::<Cuffed>()
             .add_message::<crate::wants::OpenBoot>()
@@ -92,6 +93,7 @@ impl Plugin for CombatPlugin {
                 throw::flee,
                 throw::offer,
                 aboard::show,
+                orders::empty_hands,
             )
                 .chain()
                 .after(Phase::Think)

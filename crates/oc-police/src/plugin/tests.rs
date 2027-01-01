@@ -125,7 +125,13 @@ impl Game {
         app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
         app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<GetIn>().add_message::<GetOut>().add_message::<GiveWeapon>();
         app.add_message::<Attack>().add_message::<Say>().add_message::<PlaySound>().add_message::<Notice>().add_message::<Alarm>();
-        app.add_message::<Teleport>().add_message::<Setback>().add_message::<Restored>().add_message::<Crime>().add_message::<Fired>();
+        app.add_message::<Teleport>()
+            .add_message::<Setback>()
+            .add_message::<Restored>()
+            .add_message::<Crime>()
+            .add_message::<Fired>()
+            .add_message::<oc_contract::Rocket>()
+            .init_resource::<oc_contract::Aircraft>();
         app.add_message::<Died>().add_message::<Crash>().add_message::<GotIn>().add_message::<GotOut>().add_message::<Release>();
         app.add_message::<Effect>().add_message::<Hurt>();
         app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).init_resource::<Weather>().init_resource::<Pressed>();

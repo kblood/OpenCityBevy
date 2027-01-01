@@ -8,7 +8,7 @@ use crate::{
     trace::{CHEST, Scene, Struck, flat, forward},
     wants::{Burns, Flies, GasCloud, SmokeCloud},
 };
-use oc_contract::{Action, Owner};
+use oc_contract::{Action, Aircraft, Owner, Rocket};
 use std::{collections::VecDeque, f32::consts::TAU};
 
 /// From the press to letting go.
@@ -357,6 +357,8 @@ pub fn fly(
     mut burning: ResMut<Burning>,
     mut luck: ResMut<Luck>,
     mut blasts: MessageWriter<Blast>,
+    mut rockets: MessageWriter<Rocket>,
+    aircraft: Option<Res<Aircraft>>,
     mut out: Out,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
@@ -388,6 +390,13 @@ pub fn fly(
                     Flight::new(m.flight.at, Vec3::NEG_Y * 0.1)
                 }
             };
+        }
+        // A rocket steers for the nearest helicopter ahead of it, leading it.
+        if m.thing == Thing::Shell
+            && !m.flight.rests
+            && let Some(craft) = aircraft.as_deref()
+        {
+            m.flight.velocity = rules::seek(m.flight.at, m.flight.velocity, &craft.0, dt);
         }
         let (was, speed) = (m.flight.at, m.flight.velocity.length());
         // Where it goes off, if it does so in this frame.
@@ -434,6 +443,10 @@ pub fn fly(
                 off = None;
                 m.flight = Flight::new(at, (m.flight.velocity * -0.12).with_y(0.5));
             }
+        }
+        // A rocket in the air says the stretch it flew this frame: a helicopter on that stretch is brought down.
+        if m.thing == Thing::Shell && !m.flight.rests && m.flight.at != was {
+            rockets.write(Rocket { by: m.by, from: was, to: m.flight.at });
         }
         let at = off.unwrap_or(m.flight.at);
         if at.y < WATER || now >= m.until {

@@ -543,10 +543,8 @@ impl Eye {
         if self.own.is_some_and(|o| o.seat.is_none()) { OWN_FOOT.1 } else { 0.95 }
     }
     /// Takes up the phone's camera or puts it away, and then nobody looks up more than usual.
+    /// Putting the phone away leaves the look where it is: it does not pull it back down.
     pub fn hold_phone(&mut self, up: bool) {
-        if self.phone && !up {
-            self.pitch = self.pitch.max(-PHONE_UP);
-        }
         self.phone = up;
     }
     pub fn has_phone(&self) -> bool {
@@ -1070,7 +1068,7 @@ mod tests {
         turned(&mut eye, 9.0, false, false);
         assert_eq!(eye.behind_pitch(), -PHONE_UP);
         eye.hold_phone(false);
-        assert_eq!((eye.pitch, turned(&mut eye, 9.0, false, false)), (-PHONE_UP, -SKY));
+        assert_eq!((eye.pitch, turned(&mut eye, 9.0, false, false)), (-oc_camera::pose::STEEPEST, -SKY));
     }
 
     #[test]

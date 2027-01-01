@@ -1,6 +1,6 @@
 //! Things that fly: how they are thrown, bounce and come to rest, and the arc shown while the arm is back.
 
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use oc_city::collide::World;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -47,7 +47,8 @@ impl Thing {
             Thing::Gas => Ways { speed: 18.0, gravity: 13.0, radius: 0.07, bounce: 0.2, fuse: Some(2.4) },
             Thing::Flare => Ways { speed: 16.0, gravity: 13.0, radius: 0.05, bounce: 0.25, fuse: Some(0.4) },
             Thing::Ball => Ways { speed: 46.0, gravity: 5.0, radius: 0.06, bounce: 0.2, fuse: None },
-            Thing::Shell => Ways { speed: 40.0, gravity: 4.0, radius: 0.09, bounce: 0.0, fuse: None },
+            // A rocket with its own motor, not a shell: at a helicopter 45 m up it still drops within the hull (about 0.6 m at 1.1 s).
+            Thing::Shell => Ways { speed: 40.0, gravity: 1.0, radius: 0.09, bounce: 0.0, fuse: None },
         }
     }
     /// The size of its blast, where 1 is a burning car.
@@ -139,6 +140,43 @@ pub fn lob(world: &World, from: Vec3, to: Vec3, steep: f32, ways: &Ways, close: 
         aim -= Vec3::new(off.x, 0.0, off.y);
     }
     None
+}
+
+/// How far a rocket looks for an aircraft, and how far off its way that may be.
+pub const SEEK_RANGE: f32 = 150.0;
+pub const SEEK_CONE: f32 = 0.45;
+/// How fast a rocket may turn towards what it seeks, in radians a second.
+pub const SEEK_TURN: f32 = 2.5;
+
+/// The velocity a rocket at `at` with `velocity` has after `dt` seconds of seeking. It looks for the nearest of the aircraft
+/// `(at, velocity)` within a cone ahead of it, and steers for where that one will be when it gets there: a helicopter 45 m off
+/// moves some metres in the second a rocket takes to arrive. Otherwise the velocity stays as it is.
+pub fn seek(at: Vec3, velocity: Vec3, aircraft: &[(Vec3, Vec3)], dt: f32) -> Vec3 {
+    let speed = velocity.length();
+    if speed < 1e-3 || dt <= 0.0 {
+        return velocity;
+    }
+    let dir = velocity / speed;
+    let mut best: Option<(f32, Vec3)> = None;
+    for &(craft, craft_velocity) in aircraft {
+        let to = craft - at;
+        let far = to.length();
+        if !(1.0..=SEEK_RANGE).contains(&far) || (to / far).dot(dir) < SEEK_CONE.cos() {
+            continue;
+        }
+        if best.is_none_or(|(near, _)| far < near) {
+            best = Some((far, craft + craft_velocity * (far / speed)));
+        }
+    }
+    let Some((_, lead)) = best else { return velocity };
+    let want = (lead - at).normalize_or(dir);
+    let axis = dir.cross(want);
+    let angle = dir.dot(want).clamp(-1.0, 1.0).acos();
+    if axis.length_squared() < 1e-10 || angle < 1e-5 {
+        return velocity;
+    }
+    let turn = (SEEK_TURN * dt).min(angle);
+    (Quat::from_axis_angle(axis.normalize(), turn) * dir) * speed
 }
 
 /// Where a throw goes for somebody who looks along `ahead`: a little over it, less so when they look down at their feet.
@@ -249,6 +287,31 @@ pub fn arc(world: &World, from: Vec3, velocity: Vec3, ways: &Ways) -> Arc {
 mod tests {
     use super::*;
     use oc_city::collide::{Kind, Obb};
+
+    #[test]
+    fn a_rocket_steers_for_the_helicopter_and_leads_it() {
+        // A helicopter 45 m off, crossing sideways at 4 m a second; the rocket is fired straight at where it is.
+        let (mut at, mut velocity) = (Vec3::ZERO, Vec3::new(40.0, 0.0, 0.0));
+        let (mut craft, craft_velocity) = (Vec3::new(45.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 4.0));
+        let dt = 1.0 / 60.0;
+        let mut closest = f32::INFINITY;
+        // Two seconds: a rocket at 40 m a second is at the helicopter 45 m off after about one.
+        for _ in 0..120 {
+            velocity = seek(at, velocity, &[(craft, craft_velocity)], dt);
+            at += velocity * dt;
+            craft += craft_velocity * dt;
+            closest = closest.min(at.distance(craft));
+        }
+        assert!(closest < 1.0, "the rocket passed {closest} m from the helicopter");
+        // Nothing behind it, nothing well off to the side, and nothing when there is no aircraft: it keeps its way.
+        let still = Vec3::new(40.0, 0.0, 0.0);
+        assert_eq!(seek(Vec3::ZERO, still, &[(Vec3::new(-45.0, 0.0, 0.0), Vec3::ZERO)], dt), still);
+        assert_eq!(seek(Vec3::ZERO, still, &[(Vec3::new(45.0, 40.0, 0.0), Vec3::ZERO)], dt), still);
+        assert_eq!(seek(Vec3::ZERO, still, &[], dt), still);
+        // A turn is no faster than it may be.
+        let turned = seek(Vec3::ZERO, still, &[(Vec3::new(45.0, 0.0, 10.0), Vec3::ZERO)], dt);
+        assert!(turned != still && turned.normalize().angle_between(still.normalize()) <= SEEK_TURN * dt + 1e-4);
+    }
 
     fn wall(z: f32) -> World {
         World::from_boxes(vec![Obb::new(Vec3::new(0.0, 2.0, z), Vec3::new(20.0, 4.0, 0.4), 0.0, 0.0, Kind::Solid)])

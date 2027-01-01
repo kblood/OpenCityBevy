@@ -25,7 +25,12 @@ impl Street {
         app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
         app.add_message::<Attack>().add_message::<Hurt>().add_message::<Struck>().add_message::<Crash>().add_message::<GetOut>();
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Notice>().add_message::<PlaySound>();
-        app.add_message::<Effect>().add_message::<Fired>().add_message::<Died>().add_message::<Alarm>().add_message::<Crime>();
+        app.add_message::<Effect>()
+            .add_message::<Fired>()
+            .add_message::<oc_contract::Rocket>()
+            .add_message::<Died>()
+            .add_message::<Alarm>()
+            .add_message::<Crime>();
         app.add_message::<Setback>().add_message::<Saving>().add_message::<Restored>();
         app.init_resource::<Pressed>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 50, ..default() });
         app.insert_resource(Clock { seconds: 100.0, dt: 0.02, ..default() });
@@ -218,6 +223,37 @@ fn the_dead_drop_the_weapon_in_their_hand_with_the_rounds_in_it() {
     for role in [Role::Story, Role::Medic, Role::Firefighter] {
         assert!(Street::new(vec![]).falls(role, 12.0, Some(("pistol", 12))).is_empty(), "{role:?}");
     }
+}
+
+/// An officer who lost the gun in a knock-out and wakes up still meaning to shoot does not aim empty hands.
+#[test]
+fn an_officer_who_lost_the_gun_in_a_knock_out_does_not_aim_empty_handed() {
+    let mut s = Street::new(vec![]);
+    let cop = s.person(Role::Officer, 12.0, std::f32::consts::PI);
+    let now = s.app.world().resource::<Clock>().seconds;
+    {
+        let mut fight = s.app.world_mut().get_mut::<Combatant>(cop).unwrap();
+        fight.arms.give(crate::weapons::find("pistol").unwrap(), 12);
+        fight.arms.draw(Some("pistol"), now);
+    }
+    // With the gun in hand, aiming stays.
+    s.app.world_mut().entity_mut(cop).insert(Act::Aim(0.0));
+    s.run(0.1);
+    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Aim(_))), "armed officers aim");
+    // Knocked out: the gun lies on the floor and the hands are empty.
+    let now = s.app.world().resource::<Clock>().seconds;
+    s.app.world_mut().get_mut::<Combatant>(cop).unwrap().sleep_until(now + 2.0);
+    s.run(0.1);
+    assert!(s.app.world().get::<Combatant>(cop).unwrap().arms.held().is_none(), "the gun was let go");
+    // Still told to aim by the police's plan, as it is after a knock-out: it does not.
+    s.app.world_mut().entity_mut(cop).insert(Act::Aim(0.0));
+    s.run(0.1);
+    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Move)), "empty hands do not aim: {:?} {:?}", s.app.world().get::<Act>(cop), s.app.world().get::<Combatant>(cop).map(|c| c.arms.held().is_some()));
+    // Awake again, with no gun: the same.
+    s.run(2.5);
+    s.app.world_mut().entity_mut(cop).insert(Act::Fire(0.0));
+    s.run(0.1);
+    assert!(matches!(s.app.world().get::<Act>(cop), Some(Act::Move)), "awake with empty hands it does not fire");
 }
 
 /// Or every fight after it would go another way.

@@ -107,6 +107,7 @@ pub fn lay_out(
     mut done: Local<bool>,
     mut died: MessageReader<Died>,
     folk: Folk,
+    cars: Cars,
     old: Query<(Entity, &Pickup, &Transform)>,
     view: Option<Res<View>>,
     mut luck: ResMut<Luck>,
@@ -132,17 +133,23 @@ pub fn lay_out(
             Role::Officer => (30.0, true),
             Role::Player | Role::Story | Role::Medic | Role::Firefighter | Role::Builder => continue,
         };
-        if p.seated.is_some() {
-            continue;
-        }
-        put(pickups::lying(&town.solids, p.body.at, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
+        // Nothing lies inside a car: who dies at its wheel or in a seat has it all lie on the ground beside the car, on its right.
+        let feet = match p.seated.and_then(|s| cars.get(s.car).ok()) {
+            Some((_, car, _, _)) => {
+                let fwd = Vec2::new(car.yaw.sin(), car.yaw.cos());
+                let right = Vec2::new(-fwd.y, fwd.x) * (car.half.x + 0.9);
+                Vec3::new(car.at.x + right.x, car.at.y, car.at.z + right.y)
+            }
+            None => p.body.at,
+        };
+        put(pickups::lying(&town.solids, feet, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
         dropped += 1;
         let (thing, until) = match p.fight.fell_with {
             Some((id, loaded)) => (Loot::Weapon(id.into(), loaded), longer),
             None if rounds => (Loot::Rounds(0), until),
             None => continue,
         };
-        put(pickups::lying(&town.solids, p.body.at, dropped), thing, until);
+        put(pickups::lying(&town.solids, feet, dropped), thing, until);
         dropped += 1;
     }
     let seen = |at: Vec3| view.as_ref().is_some_and(|v| pickups::watched(v.eye, v.forward, at));
