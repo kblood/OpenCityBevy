@@ -174,6 +174,34 @@ pub struct FuelGauge(pub Option<f32>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct BoostGauge(pub Option<f32>);
 
+/// What the vehicle the player sits in is, for the ring that Tab opens. **Core** writes it each frame.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fitted {
+    pub craft: Craft,
+    /// Whether the player sits at the wheel (seat 0): only the driver works the lights, the horn and the brake.
+    pub driving: bool,
+    /// A car with a radio, whatever its engine does. A boat, a bike or an aircraft has none.
+    pub radio: bool,
+    /// A boat with a sail to hoist.
+    pub sail: bool,
+    /// A car with a boost, once fitted (`BoostGauge`).
+    pub boost: bool,
+    /// A car whose engine nobody has started yet: its radio is silent.
+    pub cold: bool,
+}
+
+/// What the player sits in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Craft {
+    /// Nothing the ring knows, such as a horse.
+    #[default]
+    Nothing,
+    Road,
+    Bike,
+    Boat,
+    Air,
+}
+
 /// The gear a car is in: -1 reverse, 0 neutral. **Core** may put it on the player's car; without it the HUD guesses by the speed.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Gear(pub i8);

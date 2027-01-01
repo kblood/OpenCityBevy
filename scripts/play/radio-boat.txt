@@ -1,0 +1,21 @@
+# The radio on a speedboat: there is none. The boat's card is the one that lists the radio, and that is wrong.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-boat.txt --draw --size 1920x1080 --limit 90 --out test-results/radio-boat
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place 626.4 55.4 0
+wait 2
+board skerry_speedboat 25
+until car 8
+stars 0
+tap period
+wait 1.5
+shot 01-boat-period
+tap comma
+wait 1.5
+shot 02-boat-comma
+state

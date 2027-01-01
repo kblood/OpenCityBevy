@@ -1,0 +1,38 @@
+# The radio in a car that the player has bought from the lot: tune it once it is theirs, and again the next time they get in.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-bought.txt --draw --size 1920x1080 --limit 150 --out test-results/radio-bought
+title off
+guard
+hour 13
+weather clear
+cash 1000
+place 208.3 286.4 90
+wait 3
+reads 5 E  TRY THE VIREO
+tap e
+until car 12
+wait 1
+park 250 260 90
+wait 1
+park 214 272 0
+wait 0.5
+out
+until foot 10
+wait 1
+beside left vireo_coupe
+reads 5 E  BUY THE VIREO
+tap e
+reads 3 is yours
+wait 1
+out
+until foot 10
+wait 1
+board vireo_coupe 20
+stars 0
+tap period
+wait 1.5
+shot 01-bought-period
+tap comma
+wait 1.5
+shot 02-bought-comma
+sound radio 6
+state
