@@ -13,8 +13,9 @@ use crate::{
     latch::{Latches, Long, Way},
     pages::{Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, Track, draw_down, draw_loading, kind_at},
     party::{Party, PartyOrder},
+    ring,
     settings::{self, Settings},
-    tips::{BOAT_KEYS, CAR_KEYS, HINT, Moment, Tips},
+    tips::{HINT, Moment, Tips},
     view::{
         self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, ICONS, Icon, LineShown, Mark, PartyShown, Places, ROUTE_GOAL, ROUTE_MARKER,
         Search, Shown, SmallMap, SmallMapInput, SoughtShown, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
@@ -73,6 +74,7 @@ impl Plugin for HudPlugin {
             .init_resource::<BoostGauge>()
             .init_resource::<Curtain>()
             .init_resource::<OnAir>()
+            .init_resource::<Fitted>()
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Marker>()
@@ -186,6 +188,8 @@ struct Hud {
     latches: Latches,
     /// How long the pad's button for "Down to the street" is held.
     long: Long,
+    /// The ring of the vehicle that Tab opens.
+    ring: crate::ring::Ring,
     repeat: Repeat,
     cursor: Option<(i32, i32)>,
     /// A pause page holds the player among friends, with the city going on.
@@ -228,6 +232,8 @@ impl Hud {
 const SELDOM: f32 = 0.045;
 /// How long a hint may come after what it is about.
 const FRESH: f32 = 20.0;
+/// A long card of a vehicle turns its page every this many seconds; each page is whole.
+const CARD_PAGE: f64 = 5.0;
 
 fn flat(v: Vec3) -> Vec2 {
     Vec2::new(v.x, v.z)
@@ -378,6 +384,7 @@ fn input(
     mut bindings: ResMut<Bindings>,
     mut pressed: ResMut<Pressed>,
     mut hud: ResMut<Hud>,
+    fitted: Res<Fitted>,
 ) {
     let hud = &mut *hud;
     // The game's own time stands still in a pause, and held keys must not.
@@ -403,6 +410,7 @@ fn input(
     }
     let ready = loading.0 >= 1.0;
     if orders.film.on && ready && (orders.title.0 || hud.pages.open().is_none()) {
+        hud.ring.close();
         // Without a pad nobody could skip it, and the game after it would find the player with empty hands.
         if hud.devices.lost && pad.0 && !orders.title.0 {
             hud.pages.lost_pad();
@@ -427,6 +435,7 @@ fn input(
         hud.pages.close_all();
     }
     if orders.photo.on && ready && !orders.title.0 {
+        hud.ring.close();
         let photo = aim_photo(hud, &hands, &settings, dt);
         pressed.focus = Focus::Paused;
         if !photo.on {
@@ -479,9 +488,10 @@ fn input(
 
     if own || theirs {
         hud.devices.stick_as_keys();
+        hud.ring.close();
     }
     hud.devices.without(&mut hud.held);
-    let (body, dead) = player.single().map_or((Body::default(), false), |(b, _, d)| (*b, d));
+    let (body, seated, dead) = player.single().map_or((Body::default(), false, false), |(b, s, d)| (*b, s, d));
     let place = if own || theirs { MENU } else { orders.ways.place() };
     let before = std::mem::replace(&mut hud.place, place);
     if before != place && (before | place) & MENU == 0 {
@@ -641,6 +651,18 @@ fn input(
     // In the air a thumb that slips must not end the flight. The key is out of the way and works at once.
     let key = bindings.get("air-unstick", Side::Keys).control;
     hud.long.step(&mut hud.did, "air-unstick", !hud.devices.keys.down.contains(&key), dt);
+    // The ring of the vehicle. Its pointer is the look, and the camera stands still while it is open.
+    let look_now = look(&hands, hud.devices.turn, &settings, dt);
+    let riding = seated && !dead && ring::place(fitted.craft) & place != 0 && pressed.focus == Focus::Game;
+    let pad_side = pad.0;
+    let pad_south =
+        |down: bool| if down { hud.devices.pad.down.contains(&"Pad.South") } else { hud.devices.pad.just.contains(&"Pad.South") };
+    let act = (hud.did.now("car-fire") || pad_south(false), hud.did.is("car-fire") || pad_south(true));
+    let wanted = riding && (hud.ring.open || hud.did.is("ring") || hud.ring.pad_held > 0.0 || pad_side && hud.did.is("car-weapon"));
+    let fields = if wanted { ring::fields(fitted.craft, &fitted) } else { Vec::new() };
+    let frame = ring::Frame { able: riding && !fields.is_empty(), pad: pad_side, dt, look: look_now, fields: &fields, act };
+    hud.ring.step(&mut hud.did, frame);
+
     let did = &hud.did;
     for (id, action) in ACTIONS {
         if did.is(id) && !pressed.down.contains(&action) {
@@ -678,7 +700,8 @@ fn input(
     }
     pressed.step = go;
 
-    pressed.look = look(&hands, hud.devices.turn, &settings, dt);
+    // While the ring is open the look points at it, and the camera stands still.
+    pressed.look = if hud.ring.open { Vec2::ZERO } else { look_now };
     // Pointing at the wheel is not looking.
     if settings.invert && hands.wheel.0.is_some() {
         pressed.look.y = -pressed.look.y;
@@ -1339,6 +1362,7 @@ struct Around<'w, 's> {
     film: Res<'w, Film>,
     veil: Res<'w, Veil>,
     card: Res<'w, GameCard>,
+    fitted: Res<'w, Fitted>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
     cars: Query<'w, 's, (&'static Body, &'static Vehicle, Option<&'static Gear>, Has<OffRoad>)>,
 }
@@ -1826,7 +1850,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
 
     // A game within the game has all the keys: no prompt of others counts meanwhile.
     let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty() || game.card.beside).map_or_else(String::new, |p| p.line());
-    let prompt = bindings.rekey(&hint, side, place);
+    // The ring of a vehicle has the keys on its plates: the line about the keys stays away while it is open.
+    let prompt = if hud.ring.open { String::new() } else { bindings.rekey(&hint, side, place) };
     let notice = hud.feed.first_notice();
     let line = hud.feed.first_line();
     let small = hint.to_lowercase();
@@ -1858,19 +1883,36 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     let card = &*game.card;
     let tip = if !card.text.is_empty() || !card.board.is_empty() {
         let say = |text: &str| bindings.say_in(text, side, place);
-        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside, board: card.board.clone() }
+        TipShown {
+            title: card.title.clone(),
+            text: say(&card.text),
+            hint: say(&card.hint),
+            tall: card.beside,
+            board: card.board.clone(),
+            page: 0,
+        }
     } else {
-        let wheel = place == CAR && car.is_some_and(|c| c.1 == 0);
-        let keys =
-            hud.tips.card(dt, wheel, settings.tips, moment.quiet).then_some(if car.is_some_and(|c| c.0.3) { BOAT_KEYS } else { CAR_KEYS });
-        let tip = keys.or_else(|| if settings.tips { hud.tips.step(dt, &moment) } else { None });
-        tip.map_or(TipShown::default(), |t| TipShown {
-            title: t.title.into(),
-            text: bindings.say_in(t.text, side, place),
-            tall: keys.is_some(),
-            board: Vec::new(),
-            hint: if bindings.label("hide-tip", side).is_empty() { String::new() } else { bindings.say(HINT, side) },
-        })
+        // The card of the vehicle lists what it has, as the ring does: the same fields, each with its key.
+        let craft = game.fitted.craft;
+        let driving = car.is_some() && game.fitted.driving && craft != Craft::Nothing;
+        let keys = hud.tips.card(dt, driving, settings.tips, moment.quiet).then(|| {
+            let (title, lines) = ring::card(craft, &ring::fields(craft, &game.fitted));
+            (title, bindings.say_in(&lines, side, place))
+        });
+        let hint = || if bindings.label("hide-tip", side).is_empty() { String::new() } else { bindings.say(HINT, side) };
+        if let Some((title, text)) = keys {
+            TipShown { title: title.into(), text, tall: true, board: Vec::new(), hint: hint(), page: (now / CARD_PAGE) as usize }
+        } else {
+            let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
+            tip.map_or(TipShown::default(), |t| TipShown {
+                title: t.title.into(),
+                text: bindings.say_in(t.text, side, place),
+                tall: false,
+                board: Vec::new(),
+                hint: hint(),
+                page: 0,
+            })
+        }
     };
 
     let shown = Shown {
@@ -1918,7 +1960,15 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             radio: hud.radio.station.clone(),
         }),
         wheel: None,
+        ring: None,
         veil: (game.veil.0.clamp(0.0, 1.0) * 5.0).round() as u8,
+    };
+    // The ring of the vehicle lies over the tip and the notices, as the weapon wheel does.
+    let shown = match ring_shown(hud, game, car.map(|(c, _)| c.1), &shown.gun, bindings, side) {
+        Some(ring) => {
+            Shown { ring: Some(ring), notice: Default::default(), aim: Default::default(), tip: Default::default(), bar: None, ..shown }
+        }
+        None => shown,
     };
     // What lies under the wheel waits.
     match &game.wheel.0 {
@@ -1937,6 +1987,59 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         },
         None => shown,
     }
+}
+
+/// The ring of the vehicle while it is open: its fields round the middle, and what the one pointed at is called, what it is in, and
+/// the key for it.
+fn ring_shown(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, bindings: &Bindings, side: Side) -> Option<view::RingShown> {
+    if !hud.ring.open {
+        return None;
+    }
+    let fields = ring::fields(game.fitted.craft, &game.fitted);
+    // What a field says of itself: its state in words, and whether it is on, which shows on its plate without pointing.
+    let fact = |id: &str| -> (String, bool) {
+        let radio = hud.radio.station.clone();
+        match id {
+            "radio" | "last-radio" if game.fitted.cold => ("no current".into(), false),
+            "radio" | "last-radio" if radio.is_empty() => ("off".into(), false),
+            "radio" | "last-radio" => (radio, true),
+            "lights" => car.map_or((String::new(), false), |v| (if v.lights { "on" } else { "off" }.into(), v.lights)),
+            "signal-left" => car.map_or((String::new(), false), |v| (if v.blinker == -1 { "on" } else { "off" }.into(), v.blinker == -1)),
+            "signal-right" => car.map_or((String::new(), false), |v| (if v.blinker == 1 { "on" } else { "off" }.into(), v.blinker == 1)),
+            "hazards" => car.map_or((String::new(), false), |v| (if v.blinker == 2 { "on" } else { "off" }.into(), v.blinker == 2)),
+            "boost" => (game.boost.0.map_or(String::new(), |b| format!("{:.0}%", (b * 100.0).clamp(0.0, 100.0))), false),
+            "car-weapon" if gun.name.is_empty() => ("hands".into(), false),
+            "car-weapon" => (gun.name.clone(), false),
+            _ => (String::new(), false),
+        }
+    };
+    let at = hud.ring.at.filter(|i| *i < fields.len());
+    let (name, state, key) = match at {
+        Some(i) => {
+            let f = fields[i];
+            (f.name.to_string(), fact(f.id).0, bindings.label(f.id, side))
+        }
+        None => Default::default(),
+    };
+    // Each plate has its labels in the order the picture takes them: the key with the short name, the key with the tiny name, the short
+    // name, the tiny name. So a plate shows its key whenever the key and a word fit it, and the word without the key when they do not.
+    let plates = fields
+        .iter()
+        .map(|f| {
+            let key = bindings.label(f.id, side);
+            let tiny = ring::tiny(f);
+            let mut labels = Vec::new();
+            if !key.is_empty() {
+                labels.push(format!("{key} {}", f.short));
+                labels.push(format!("{key} {tiny}"));
+            }
+            labels.push(f.short.to_string());
+            labels.push(tiny.to_string());
+            view::RingPlate { labels, lit: fact(f.id).1 }
+        })
+        .collect();
+    let name_short = at.map(|i| fields[i].short.to_string()).unwrap_or_default();
+    Some(view::RingShown { plates, at, name, name_short, state, key, acting: hud.ring.acting.is_some() })
 }
 
 fn gear_letter(gear: i8) -> char {

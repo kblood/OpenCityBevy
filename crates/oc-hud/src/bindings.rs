@@ -39,7 +39,7 @@ const CONTROLS: &[(&str, &str)] = &[
     ("F1", "F1"), ("F2", "F2"), ("F3", "F3"), ("F4", "F4"), ("F5", "F5"), ("F6", "F6"), ("F7", "F7"), ("F8", "F8"),
     ("F9", "F9"), ("F10", "F10"), ("F11", "F11"), ("F12", "F12"),
     ("Shift", "Shift"), ("Ctrl", "Ctrl"), ("Alt", "Alt"), ("CapsLock", "Caps"), ("Space", "Space"), ("Enter", "Enter"),
-    ("Escape", "Esc"), ("Backspace", "Bksp"), ("Tab", "Tab"), ("Comma", ","), ("Period", "."), ("Slash", "/"),
+    ("Escape", "Esc"), ("Backspace", "Bksp"), ("Tab", "Tab"), ("Comma", "Comma"), ("Period", "Period"), ("Slash", "/"),
     ("Backslash", "\\"), ("Semicolon", ";"), ("Quote", "'"), ("LeftBracket", "["), ("RightBracket", "]"), ("Minus", "-"),
     ("Equals", "="), ("Backquote", "`"), ("Up", "Up"), ("Down", "Down"), ("Left", "Left"), ("Right", "Right"),
     ("PageUp", "PgUp"), ("PageDown", "PgDn"), ("Home", "Home"), ("End", "End"), ("Insert", "Ins"), ("Delete", "Del"),
@@ -189,7 +189,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 85] = [
+pub const DOINGS: [Doing; 86] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -210,7 +210,7 @@ pub const DOINGS: [Doing; 85] = [
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", HANDS, "Wheel.Down", "", "Pad.Right"),
     act("last-weapon", "Last weapon", HANDS, "Wheel.Up", "", "Pad.Left"),
-    act("wheel", "Weapon wheel", PLAY, "Tab", "", ""),
+    act("wheel", "Weapon wheel", FOOT | SWIM, "Tab", "", ""),
     // In the order of the wheel's fields. A pad has the wheel.
     act("weapon-1", "Bare hands", PLAY, "1", "", ""),
     act("weapon-2", "Melee weapon", PLAY, "2", "", ""),
@@ -222,6 +222,8 @@ pub const DOINGS: [Doing; 85] = [
     act("weapon-8", "Thrown weapon", PLAY, "8", "", ""),
     act("weapon-9", "The weapon before", PLAY, "9", "", ""),
     with_x(act("gun-lamp", "Lamp on the gun", FOOT | SWIM, "L", "", ""), "Pad.Left"),
+    // In a vehicle the same key opens its ring: what it has, and the keys for each. It comes first of the vehicle's rows.
+    act("ring", "Everything in this vehicle", CAR | RIDE | AIR, "Tab", "", ""),
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
     act("handbrake", "Handbrake, hop", CAR | RIDE, "Space", "", "Pad.South"),

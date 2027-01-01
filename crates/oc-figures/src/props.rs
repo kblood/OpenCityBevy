@@ -413,8 +413,16 @@ pub fn prop(id: &str) -> Option<Prop> {
         }
         _ if id.contains("gun") || id.contains("rifle") => return prop("corvid"),
         _ if id.contains("sword") || id.contains("club") || id.contains("axe") => return prop("pipe"),
-        _ => return prop("pistol"),
+        // No shape of its own: the caller shows [`unknown`] and says so, rather than a pistol that is not there.
+        _ => return None,
     })
+}
+
+/// What stands in for a thing with no shape of its own: a small grey box, so that it is seen and not lost.
+pub fn unknown() -> Prop {
+    let mut s = Smith(Sculpt::default());
+    s.0.cube(Vec3::new(0.0, 0.05, 0.0), Vec3::new(0.12, 0.1, 0.3), Skin::on(HIPS), 0x6a6e74);
+    s.done(Hold::Bar, Vec3::ZERO, 0.0, Vec3::new(0.0, 0.0, 0.15))
 }
 
 #[cfg(test)]

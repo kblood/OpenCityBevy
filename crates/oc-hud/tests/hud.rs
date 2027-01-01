@@ -149,8 +149,10 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             hint: bindings.say(HINT, Side::Keys),
             tall: false,
             board: Vec::new(),
+            page: 0,
         },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
+        ring: None,
         prompt: "F  STEAL THE MOTE HATCH".into(),
         line: LineShown {
             who: "Mrs. Østergård".into(),
@@ -741,12 +743,13 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
 }
 
 /// What a pad has no button for, and how its player gets there all the same.
-const NO_BUTTON: [(&str, &str); 18] = [
+const NO_BUTTON: [(&str, &str); 19] = [
     ("forward", "stick"),
     ("back", "stick"),
     ("left", "stick"),
     ("right", "stick"),
     ("wheel", "the button for the next weapon, held"),
+    ("ring", "the button for the next weapon in a vehicle, held"),
     ("weapon-1", "wheel"),
     ("weapon-2", "wheel"),
     ("weapon-3", "wheel"),

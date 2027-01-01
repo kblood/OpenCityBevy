@@ -34,6 +34,8 @@ pub enum Parcel {
     Here {
         at: Vec3,
         yaw: f32,
+        /// Which way their camera looks, as a yaw.
+        look: f32,
         echo: f64,
         held: f32,
     },

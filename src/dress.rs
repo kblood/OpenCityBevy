@@ -236,7 +236,7 @@ impl<'a> Plan<'a> {
     fn stick(&mut self, w: &Wall, [s0, s1, y0, y1]: Spot, off: f32, uvs: [Vec2; 4], paint: Paint, far: bool) {
         let corners = [(s0, y0), (s1, y0), (s1, y1), (s0, y1)].map(|(s, y)| w.at(s, y, off));
         if let Some(m) = self.mesh(corners[0], far, 1) {
-            m.quad(corners, uvs, paint);
+            m.quad(corners, uvs, paint.stuck());
         }
     }
 
@@ -254,8 +254,10 @@ impl<'a> Plan<'a> {
         let tall = (w.high - 1.3).min(6.5);
         let wide = (tall * 2.0).min(w.long * 0.6);
         if street && w.long > 11.0 && w.high > 3.8 && w.roll(0) < if back { 0.5 } else { 0.34 } {
-            let spot = [-wide / 2.0, wide / 2.0, 0.9, 0.9 + tall];
             let own = back && w.roll(5) < 0.7;
+            // A painting of shapes is twice as wide as high, as its texture is.
+            let tall = if own { wide / 2.0 } else { tall };
+            let spot = [-wide / 2.0, wide / 2.0, 0.9, 0.9 + tall];
             if take(spot) {
                 if own {
                     self.motif(w, spot);
@@ -535,60 +537,13 @@ impl<'a> Plan<'a> {
         }
     }
 
-    /// A painting of a few plain shapes, all our own: bands, a sun behind hills, or fish.
-    fn motif(&mut self, w: &Wall, [s0, s1, y0, y1]: Spot) {
-        const SETS: [[u32; 5]; 4] = [
-            [0xe8d9b4, 0xd9764a, 0x3f7f86, 0x2f4f6a, 0xe9b84c],
-            [0xcfe0dc, 0x5a8f6a, 0x2f5f56, 0xd9a441, 0xc85a4a],
-            [0x33405f, 0x6a5a8f, 0xc46a8a, 0xf0b070, 0xf2e6c8],
-            [0xf0e6d0, 0x7fa8c0, 0x4a6f94, 0xb84f46, 0x3a3f4a],
-        ];
-        let hues = SETS[(w.roll(40) * 3.99) as usize];
-        let (wide, high) = (s1 - s0, y1 - y0);
-        let mut layer = 0.012;
-        // Corners as shares of the picture, from its lower left one, against the clock.
-        let mut shape = |plan: &mut Plan, hue: u32, p: &[[f32; 2]]| {
-            layer += 0.002;
-            let at = |[a, b]: [f32; 2]| w.at(s0 + a.clamp(0.0, 1.0) * wide, y0 + b.clamp(0.0, 1.0) * high, layer);
-            let uv = |[a, b]: [f32; 2]| Vec2::new(a * wide, -b * high) / TILE;
-            if let Some(m) = plan.mesh(w.foot, true, p.len() - 2) {
-                for k in 1..p.len() - 1 {
-                    let t = [p[0], p[k], p[k + 1]];
-                    m.triangle(t.map(at), t.map(uv), Paint::new(hue, Layer::Stucco));
-                }
-            }
-        };
-        let round = |c: [f32; 2], r: f32| -> Vec<[f32; 2]> {
-            (0..10).map(|k| (k as f32 * PI / 5.0).sin_cos()).map(|(s, x)| [c[0] + x * r * high / wide, c[1] + s * r]).collect()
-        };
-        shape(self, hues[0], &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
-        match (w.roll(41) * 3.0) as u32 {
-            0 => {
-                for k in 0..4 {
-                    let (a, b) = (0.08 + k as f32 * 0.17, 0.28);
-                    shape(self, hues[k + 1], &[[a, 0.0], [a + 0.11, 0.0], [a + b + 0.11, 1.0], [a + b, 1.0]]);
-                }
-                shape(self, hues[4], &round([0.16, 0.74], 0.17));
-            }
-            1 => {
-                let x = 0.3 + 0.4 * w.roll(42);
-                for (k, r) in [(3, 0.44), (4, 0.33), (1, 0.22)] {
-                    shape(self, hues[k], &round([x, 0.52], r));
-                }
-                shape(self, hues[2], &[[0.0, 0.0], [0.62, 0.0], [0.27, 0.56], [0.0, 0.3]]);
-                shape(self, hues[3], &[[0.35, 0.0], [1.0, 0.0], [1.0, 0.38], [0.72, 0.62]]);
-                shape(self, hues[1], &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.12], [0.0, 0.17]]);
-            }
-            _ => {
-                for k in 0..5 {
-                    let (x, y, r) = (0.14 + 0.18 * k as f32, 0.3 + 0.4 * ((k * 2 % 5) as f32 / 4.0), 0.13 + 0.05 * w.roll(43 + k as i32));
-                    let (long, hue) = (r * 1.5 * high / wide, hues[1 + k % 4]);
-                    shape(self, hue, &[[x - long, y], [x, y - r * 0.7], [x + long, y], [x, y + r * 0.7]]);
-                    shape(self, hue, &[[x + long * 0.8, y], [x + long * 1.5, y - r * 0.6], [x + long * 1.5, y + r * 0.6]]);
-                    shape(self, hues[0], &round([x - long * 0.55, y + r * 0.12], r * 0.12));
-                }
-            }
-        }
+    /// A painting of a few plain shapes, all our own: bands, a sun behind hills, or fish. They are drawn once at start-up into a texture
+    /// layer ([`look::motif_shapes`]), so that a painting is one flat face: stacked shapes 2 mm apart flickered as the camera moved.
+    fn motif(&mut self, w: &Wall, spot: Spot) {
+        let set = (w.roll(40) * 3.99) as usize;
+        let (motif, variant) = ((w.roll(41) * 3.0) as usize, (w.roll(42) * 2.0) as usize);
+        let uvs = [Vec2::new(0.0, 1.0), Vec2::ONE, Vec2::new(1.0, 0.0), Vec2::ZERO];
+        self.stick(w, spot, 0.02, uvs, Paint::picture(picture_index(set, motif, variant)), true);
     }
 
     /// Lines across alleys, some with bulbs.
@@ -1091,6 +1046,22 @@ mod tests {
             props: Vec::new(),
             lamps: vec![Lamp { x: 2.0, z: 38.0, bulb: [2.0, 5.34, 39.0] }],
             signal_poles: Vec::new(),
+        }
+    }
+
+    /// A painting of shapes on a wall is one flat face, in a texture layer of its own, and it stands off the wall by the same as a mural.
+    #[test]
+    fn a_painting_of_shapes_is_one_flat_face() {
+        let tile = tile();
+        let mut parts = Parts::default();
+        let w = Plan::new(&tile, None).walls()[0];
+        let mut plan = Plan::new(&tile, Some(&mut parts));
+        plan.motif(&w, [-4.0, 4.0, 1.0, 3.0]);
+        let faces: Vec<_> = parts.values().flatten().flat_map(|b| b.faces().collect::<Vec<_>>()).collect();
+        assert_eq!(faces.len(), 2, "one quad of two triangles");
+        for (corners, _, layer) in &faces {
+            assert!((Layer::Mural as usize + 1..Layer::Cars as usize).contains(&(*layer as usize)), "layer {layer}");
+            assert!(corners.iter().all(|c| (c.z - w.foot.z - 0.02).abs() < 0.01), "{corners:?}");
         }
     }
 

@@ -353,6 +353,22 @@ pub fn targets(scene: &Scene<Entity>, own: &[Entity], eye: Vec3, range: f32) -> 
     scene.people.iter().filter(near).filter(|s| scene.clear(own, eye, s.chest(), Some(s.id))).map(Someone::chest).collect()
 }
 
+/// An officer or a criminal who lost the gun in a knock-out (`disarmed`) does not aim or fire with empty hands: it wakes and goes on
+/// with them, or, once the gun lies in reach, picks it up again. Only those who lost it; the others are someone else's to draw.
+/// Runs after every plan has set `Act`.
+pub fn empty_hands(mut folk: Folk) {
+    for mut p in &mut folk {
+        if p.fight.arms.held().is_some() {
+            p.fight.disarmed = false;
+        } else if p.fight.disarmed
+            && matches!(p.person.role, Role::Officer | Role::Criminal)
+            && matches!(*p.act, Act::Aim(_) | Act::Fire(_) | Act::Reload)
+        {
+            *p.act = Act::Move;
+        }
+    }
+}
+
 /// The last word on how everybody stands and walks.
 pub fn steer(clock: Res<Clock>, away: Res<trip::Away>, mut folk: Folk, cars: Cars, mut manners: ResMut<Manners>) {
     let now = clock.seconds;

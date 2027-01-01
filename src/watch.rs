@@ -400,8 +400,8 @@ mod tests {
                 let at = Vec3::new(0.0, high, off);
                 assert!(off >= far && looks_up(most, head, at) && (high - 1.6) / off < (-eye.pitch).tan(), "{high} m up from {off} m");
             }
-            // Only the phone looks up at what sits so high and so near.
-            assert_eq!(looks_up(most, head, Vec3::new(0.0, 8.5, 8.5)), phone);
+            // One looks up at what sits so high and so near, with the phone or without it.
+            assert!(looks_up(most, head, Vec3::new(0.0, 8.5, 8.5)), "phone {phone}");
         }
     }
     #[test]

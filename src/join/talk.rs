@@ -412,6 +412,38 @@ pub fn thunder(mut flash: MessageReader<sky::Lightning>, mut tell: MessageWriter
     }
 }
 
+/// What the vehicle the player sits in has, for the ring that Tab opens. Nothing on foot.
+pub fn fitted(
+    player: Query<&Seated, With<Player>>,
+    cars: Query<(&Vehicle, Option<&OffRoad>, Has<Unstarted>, Has<super::boost::Boost>, Option<&oc_water::plugin::Craft>)>,
+    yard: Option<Res<oc_water::plugin::Yard>>,
+    mut shown: ResMut<hud::Fitted>,
+) {
+    let now = match player.single().ok().and_then(|seat| Some((seat, cars.get(seat.car).ok()?))) {
+        None => hud::Fitted::default(),
+        Some((seat, (v, _, cold, boost, boat))) => {
+            let craft = match oc_sound::drive::Make::of(&v.model) {
+                oc_sound::drive::Make::Car => hud::Craft::Road,
+                oc_sound::drive::Make::Motorcycle | oc_sound::drive::Make::Bicycle => hud::Craft::Bike,
+                oc_sound::drive::Make::Boat => hud::Craft::Boat,
+                oc_sound::drive::Make::Aircraft => hud::Craft::Air,
+                oc_sound::drive::Make::Horse => hud::Craft::Nothing,
+            };
+            let sail = boat
+                .is_some_and(|b| yard.as_ref().and_then(|y| y.0.get(b.kind)).is_some_and(|k| k.model.drive == oc_water::boat::Drive::Sail));
+            hud::Fitted {
+                craft,
+                driving: seat.seat == 0,
+                radio: oc_sound::drive::has_radio(&v.model),
+                sail,
+                boost: boost && seat.seat == 0,
+                cold,
+            }
+        }
+    };
+    shown.set_if_neq(now);
+}
+
 pub fn radio(now: Res<sound::RadioNow>, mut shown: ResMut<hud::OnAir>) {
     if now.is_changed() {
         shown.set_if_neq(hud::OnAir { station: now.station.clone(), title: now.title.clone() });
@@ -510,6 +542,18 @@ pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>
 mod tests {
     use super::*;
     use bevy::ecs::system::{RunSystemOnce, SystemState};
+
+    /// Every weapon that can be dropped, picked up or carried has a shape of its own: one that is not drawn would be picked up
+    /// from where nothing shows.
+    #[test]
+    fn every_weapon_that_can_lie_on_the_ground_has_a_shape_of_its_own() {
+        for w in &oc_combat::weapons::WEAPONS {
+            assert!(oc_figures::props::prop(w.id).is_some(), "no shape for the weapon {}", w.id);
+            assert!(oc_figures::props::prop(&format!("{}{}", w.id, oc_figures::props::LAMP)).is_some(), "{}", w.id);
+        }
+        assert!(oc_figures::props::prop("").is_none() && oc_figures::props::prop("nonesuch").is_none());
+        assert!(!oc_figures::props::unknown().shape.verts.is_empty());
+    }
 
     #[test]
     fn the_chosen_views_are_kept_and_come_back() {

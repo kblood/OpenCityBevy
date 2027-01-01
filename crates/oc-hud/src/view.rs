@@ -8,6 +8,9 @@ use crate::{
 use glam::Vec2;
 
 const MARGIN: i32 = 4;
+/// The dim backdrop behind the ring, and the edge of a plate that is not pointed at.
+const SHADE: Ink = [4, 5, 10, 150];
+const EDGE: Ink = [70, 74, 90, 255];
 
 /// Where everything stands on a picture of a given size.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +33,9 @@ pub struct Places {
     pub sought: Area,
     /// Lies over the aim, the tip, the notice and the bar: none of them is shown while the wheel is.
     pub wheel: Area,
+    /// Where the ring of a vehicle stands: the wheel's place, except on a small picture, where it takes the width and the height under
+    /// the notice, so that its plates have room to be whole and not to lie over one another.
+    pub ring: Area,
 }
 
 impl Places {
@@ -58,6 +64,12 @@ impl Places {
         let (top, wide) = (notice.y, (w / 2 - side - 2 * m).min(w / 2 - 70).min(220));
         let deep = (prompt.y - 1 - top).min(240);
         let wheel = Area::new(w / 2 - wide, top, 2 * wide, deep);
+        let ring = if h < 240 {
+            let half = w / 2 - m;
+            Area::new(w / 2 - half, top, 2 * half, h - m - top)
+        } else {
+            wheel
+        };
         let flight = Area::new(dash.x, dash.y - 50, dash.w, 48);
         let under = notice.y + notice.h + 1;
         Places {
@@ -77,6 +89,7 @@ impl Places {
             flight,
             sought: Area::new(right, under, column, (flight.y - 1 - under).min(6 * LINE + 4)),
             wheel,
+            ring,
         }
     }
 
@@ -833,6 +846,8 @@ pub struct TipShown {
     pub tall: bool,
     /// Drawn instead of the text.
     pub board: Vec<Bit>,
+    /// Which page of a long text is shown: a long card turns a page every few seconds, each page whole.
+    pub page: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -862,6 +877,30 @@ pub struct WheelShown {
     pub hint: String,
 }
 
+/// One plate of the ring: the labels it may show, longest first (such as `L Lights`, then `Lights`), and whether the field is on now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RingPlate {
+    pub labels: Vec<String>,
+    pub lit: bool,
+}
+
+/// The ring of a vehicle: each field on its plate round the middle, the one pointed at lit, and what it is told in the middle.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RingShown {
+    /// Each plate, clockwise from the top.
+    pub plates: Vec<RingPlate>,
+    /// The field pointed at.
+    pub at: Option<usize>,
+    /// What the pointed field is called, what it is in now, and the key or button for it.
+    pub name: String,
+    /// The short name of the pointed field, for the middle when the whole name does not fit.
+    pub name_short: String,
+    pub state: String,
+    pub key: String,
+    /// It acts while its button is held.
+    pub acting: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
     pub map: Option<SmallMap>,
@@ -882,15 +921,17 @@ pub struct Shown {
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
     pub wheel: Option<WheelShown>,
+    /// The ring of the vehicle, while it is open.
+    pub ring: Option<RingShown>,
     /// Gas in the eyes, 0 to 5. It lies under everything.
     pub veil: u8,
     /// Names over friends and the score. They lie under everything else too.
     pub party: PartyShown,
 }
 impl Shown {
-    /// The wheel lies over the places at the sides, and over the dials too.
+    /// The wheel, or the ring, lies over the places at the sides, and over the dials too.
     fn aside(&self) -> bool {
-        self.dials && self.wheel.is_none()
+        self.dials && self.wheel.is_none() && self.ring.is_none()
     }
     /// The words, or the bar, are where the tip is otherwise, which waits.
     pub fn over_the_tip(&self, places: &Places) -> bool {
@@ -1141,6 +1182,79 @@ fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
     }
 }
 
+/// Where the plates of a ring stand in `a`: the half widths and heights of the ring they stand on, the width of a plate, and the centre
+/// of each, clockwise from the top. A plate is never narrower than `need`, so that its shortest word fits it.
+fn ring_plates(a: Area, n: usize, need: i32) -> (i32, i32, i32, i32, Vec<(i32, i32)>) {
+    const HIGH: i32 = 11;
+    let n = n.max(1);
+    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
+    // The plates take as much of the ring as their neighbours leave them, and no more than a third of its width.
+    let wide = a.w * 3 / 10;
+    let ry = (a.h - HIGH) / 2;
+    let chord = 2.0 * ((a.w - wide) / 2) as f32 * (std::f32::consts::PI / n as f32).sin();
+    let plate = (wide as f32).min(chord * 0.92).max(need as f32) as i32;
+    let rx = (a.w - plate) / 2;
+    let centres = (0..n)
+        .map(|i| {
+            let (sin, cos) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos();
+            (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32)
+        })
+        .collect();
+    (plate, rx, ry, HIGH, centres)
+}
+
+/// The shortest word a plate may have to hold: every name the fields have, in the words the plates take, and its margin.
+fn plate_need() -> i32 {
+    ["Next", "Back", "Hazard", "Weapon", "Sail dn", "Anchor", "Look", "Brake", "Right", "Left", "Off", "Out"]
+        .iter()
+        .map(|w| width(w) + 6)
+        .max()
+        .unwrap_or(40)
+}
+
+/// The fields of a vehicle on plates round the middle, as the weapon wheel has its fields: as many as the vehicle has, each one short
+/// name. The middle says what the one pointed at is called, what it is in, and the key for it.
+fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
+    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
+    let (plate, rx, ry, high, centres) = ring_plates(a, s.plates.len(), plate_need());
+    // A dim round backdrop behind the whole ring, so the plates read over the sky and over the road.
+    let (dx, dy) = (rx + plate / 2 + 4, ry + high / 2 + 4);
+    for row in (y - dy).max(a.y)..(y + dy).min(a.y + a.h) {
+        let t = (row - y) as f32 / dy as f32;
+        let half = (dx as f32 * (1.0 - t * t).max(0.0).sqrt()) as i32;
+        c.rect(Area::new(x - half, row, 2 * half, 1), SHADE);
+    }
+    for (i, (plate_of, mid)) in s.plates.iter().zip(centres).enumerate() {
+        let p = Area::new(mid.0 - plate / 2, mid.1 - high / 2, plate, high);
+        let here = s.at == Some(i);
+        // Opaque plates; the one pointed at has an amber edge, a field that is on has an amber bar at its left.
+        c.rect(p, DARK);
+        c.frame(p, if here { AMBER } else { EDGE });
+        if plate_of.lit {
+            c.rect(Area::new(p.x, p.y, 2, high), AMBER);
+        }
+        // The first label that fits the plate: the key with its name when both fit, else the name alone. Every plate is at least as wide
+        // as the shortest name, so one always fits.
+        let text = plate_of.labels.iter().find(|l| width(l) <= plate - 6).cloned().unwrap_or_default();
+        let ink = if here && !s.acting { AMBER } else { WHITE };
+        c.text(p.x + (plate - width(&text)) / 2, p.y + 2, &text, 1, ink);
+    }
+    let room = (a.w - 2 * plate - 6).max(40);
+    // The name of the field in the middle, or its short name when the whole one does not fit.
+    let name = if width(&s.name) <= room { s.name.as_str() } else { s.name_short.as_str() };
+    let told = if s.name.is_empty() { ("Point at what to use", DIM) } else { (name, WHITE) };
+    let lines = [told, (s.state.as_str(), AMBER), (s.key.as_str(), DIM)];
+    let shown: Vec<(String, Ink)> = lines.into_iter().filter(|(t, _)| !t.is_empty()).map(|(t, ink)| (cut(t, room), ink)).collect();
+    // The middle text stands on its own dark panel, like the plates.
+    let widest = shown.iter().map(|(t, _)| width(t)).max().unwrap_or(0);
+    if !shown.is_empty() {
+        c.rect(Area::new(x - widest / 2 - 4, y - 16, widest + 8, shown.len() as i32 * LINE + 4), PANEL);
+    }
+    for (i, (text, ink)) in shown.iter().enumerate() {
+        c.edged_mid(x, y - 14 + i as i32 * LINE, text, 1, *ink);
+    }
+}
+
 const ARROWS: [[&str; 5]; 4] = [
     ["..#..", ".###.", "#.#.#", "..#..", "..#.."],
     ["..#..", "...#.", "#####", "...#.", "..#.."],
@@ -1191,9 +1305,14 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
         return;
     }
     let body = wrap(&t.text, a.w - 7);
-    // On the smallest picture the hint goes into the heading's line, or is left out.
-    let own_line = !t.hint.is_empty() && 13 + (body.len() as i32 + 1) * LINE <= a.h;
-    let shown = ((a.h - 13) / LINE).min(body.len() as i32);
+    // The lines under the heading. With a hint of its own line, the hint stays on every page; a long text turns a page at a time,
+    // each page whole, so nothing is cut off in the middle.
+    let full = ((a.h - 13) / LINE).max(1) as usize;
+    let own_line = !t.hint.is_empty() && full >= 2;
+    let room = if own_line { full - 1 } else { full };
+    let pages: Vec<&[String]> = body.chunks(room.max(1)).collect();
+    let page = pages.get(t.page % pages.len().max(1)).copied().unwrap_or(&[]);
+    let shown = page.len() as i32;
     let h = 13 + (shown + own_line as i32) * LINE;
     c.rect(Area::new(a.x, a.y, a.w, h), PANEL);
     c.rect(Area::new(a.x, a.y, 1, h), AMBER);
@@ -1201,7 +1320,7 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
     if !own_line && width(&t.title) + width(&t.hint) + 14 <= a.w {
         c.text(a.x + a.w - 3 - width(&t.hint), a.y + 3, &t.hint, 1, DIM);
     }
-    for (i, line) in body.iter().take(shown as usize).enumerate() {
+    for (i, line) in page.iter().enumerate() {
         c.text(a.x + 4, a.y + 13 + i as i32 * LINE, line, 1, WHITE);
     }
     if own_line {
@@ -1434,8 +1553,17 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     let p = Places::of(c.width as i32, c.height as i32);
     // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
     // the player sits down at some dials or gets up. There the words take the place of the tip.
-    let under =
-        |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), (s.flight.is_some(), s.tip.tall, p.sought_at(s)));
+    let under = |s: &Shown| {
+        (
+            s.wheel.is_some(),
+            s.ring.is_some(),
+            s.aim.scope,
+            s.veil,
+            s.dials,
+            s.over_the_tip(&p),
+            (s.flight.is_some(), s.tip.tall, p.sought_at(s)),
+        )
+    };
     let last = last.filter(|l| under(l) == under(now) && l.party == now.party);
     if last.is_none() {
         c.wipe(c.whole());
@@ -1507,6 +1635,11 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
             draw_wheel(c, p.wheel, v)
         });
     }
+    if now.ring.is_some() {
+        part!(ring, p.ring, |v| if let Some(v) = v {
+            draw_ring(c, p.ring, v)
+        });
+    }
     drawn
 }
 
@@ -1527,4 +1660,36 @@ pub fn dollars(amount: i64) -> String {
 pub fn clock(seconds: f32) -> String {
     let s = seconds.max(0.0).ceil() as u32;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+
+    #[test]
+    fn the_plates_of_a_ring_never_overlap_and_each_holds_its_shortest_word_at_every_picture_size() {
+        let need = plate_need();
+        for (w, h) in [(320, 180), (480, 270), (640, 360)] {
+            let a = Places::of(w, h).ring;
+            for n in 1..=14 {
+                let (plate, _, _, high, centres) = ring_plates(a, n, need);
+                assert!(plate >= need, "{w}x{h} {n} plates: {plate} < {need}");
+                for (i, p) in centres.iter().enumerate() {
+                    for q in &centres[i + 1..] {
+                        let (dx, dy) = ((p.0 - q.0).abs(), (p.1 - q.1).abs());
+                        assert!(dx >= plate || dy >= high, "{w}x{h} {n} plates: {p:?} and {q:?} overlap at {plate} wide");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_picture_gives_the_ring_the_width_under_the_notice() {
+        let small = Places::of(320, 180);
+        assert!(small.ring.w > small.wheel.w, "{:?} {:?}", small.ring, small.wheel);
+        // A larger picture keeps the wheel's place, which the pictures were approved with.
+        let big = Places::of(640, 360);
+        assert_eq!(big.ring, big.wheel);
+    }
 }

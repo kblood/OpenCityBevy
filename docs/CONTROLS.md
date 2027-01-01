@@ -91,6 +91,7 @@ missing or has another key.
 
 | What | Key | Gamepad | Pad before | |
 | --- | --- | --- | --- | --- |
+| Everything in this vehicle | Tab | hold the button for the next weapon in a vehicle | yes | point with the mouse or the right stick; click or press the pad button to act |
 | Throttle | the key for Forward | RT | yes | a boat's too; under sail Forward raises the sail and hauls it in, Back lets it out and takes it down |
 | Brake, reverse | the key for Backward | LT | yes | |
 | Handbrake, hop | Space | A | yes | |
@@ -100,8 +101,8 @@ missing or has another key.
 | Indicate left | Q | X+Pad left | yes | |
 | Indicate right | C | X+Pad right | yes | |
 | Hazard lights | V | X+Pad down | yes | |
-| Next station | . | Pad right | yes | |
-| Last station | , | X+L3 | yes | |
+| Next station | Period | Pad right | yes | |
+| Last station | Comma | X+L3 | yes | |
 | Aim from car | Right mouse | LB | yes | |
 | Fire from car | Left mouse | RB | yes | |
 | Next weapon in car | Wheel down | Pad left | yes | held, it opens the wheel |
@@ -164,8 +165,8 @@ These are the same for everybody and cannot be changed. The left stick does what
 | A page down | PgDn | RB | yes | |
 | Zoom in | E, PgUp, Wheel up | RT | yes | |
 | Zoom out | Q, PgDn, Wheel down | LT | yes | |
-| Nearer mark | , | LB | yes | |
-| Further mark | . | RB | yes | |
+| Nearer mark | Comma | LB | yes | |
+| Further mark | Period | RB | yes | |
 | Clear | Del | X | yes | takes the mark or the key away |
 | List of marks | Tab | Y | yes | |
 | Click | Left mouse | A | yes | |
