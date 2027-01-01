@@ -84,6 +84,25 @@ pub struct Clearing {
     cleared: BTreeMap<usize, Taken>,
     /// Game seconds to wait before the next look.
     wait: f32,
+    /// Plots whose lot is taken out at the next look without waiting for it to be out of sight: a loaded save, and a play's `plot-built`.
+    now: Vec<usize>,
+}
+
+impl Clearing {
+    /// Whether the work on a plot may begin: its lot is taken out, or the city has nothing there to take out.
+    pub fn ready(&self, plot: usize) -> bool {
+        PLOTS[plot].clears.is_empty() || self.cleared.contains_key(&plot)
+    }
+
+    /// Takes the plot's lot out at the next look, without waiting for it to be out of sight (a loaded save, or a play's `plot-built`).
+    pub fn clear_now(&mut self, plot: usize) {
+        if !self.now.contains(&plot) {
+            self.now.push(plot);
+        }
+        if !self.pending.contains(&plot) {
+            self.pending.push(plot);
+        }
+    }
 }
 
 /// Metres a second for the van and for a person on foot.
@@ -346,7 +365,7 @@ fn standing_house(save: &Save, plot: &Plot) -> Vec<Part> {
 }
 
 /// Counts the work on the plots while the crew is on the clock. Only the game's day counts.
-fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
+fn work(mut yard: ResMut<Yard>, clock: Res<Clock>, clearing: Res<Clearing>) {
     let now = f64::from(clock.day) * 24.0 + f64::from(clock.hour);
     if let Some(last) = yard.seen {
         // The clock jumped while they slept, or lay in a ward or a cell: the working hours in between are worked.
@@ -356,7 +375,7 @@ fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
     }
     yard.seen = Some(now);
     let hour = clock.hour;
-    let staying = PLOTS.iter().any(|p| on_site(hour, yard.save.remaining(p)));
+    let staying = PLOTS.iter().enumerate().any(|(i, p)| clearing.ready(i) && on_site(hour, yard.save.remaining(p)));
     if staying && clock.dt > 0.0 {
         yard.carry += clock.dt * WORK_PER_SECOND;
     }
@@ -367,16 +386,27 @@ fn work(mut yard: ResMut<Yard>, clock: Res<Clock>) {
     yard.carry -= whole;
     let minutes = whole as u32;
     // Each plot's crew works only while it is on site; the rest of the minutes are not spent on a plot whose crew has gone home.
-    for plot in PLOTS.iter() {
-        if on_site(hour, yard.save.remaining(plot)) {
+    for (i, plot) in PLOTS.iter().enumerate() {
+        if clearing.ready(i) && on_site(hour, yard.save.remaining(plot)) {
             yard.save.work(plot, minutes);
         }
     }
 }
 
 /// Tells the player, once, when a plot's work reaches a new stage: a short line through the notice path.
-fn stage_notes(mut yard: ResMut<Yard>, mut notice: MessageWriter<Notice>) {
+fn stage_notes(mut yard: ResMut<Yard>, clearing: Res<Clearing>, mut told_clear: Local<Vec<usize>>, mut notice: MessageWriter<Notice>) {
     for (i, plot) in PLOTS.iter().enumerate() {
+        if yard.save.owned(plot) && !clearing.ready(i) && !told_clear.contains(&i) {
+            told_clear.push(i);
+            notice.write(Notice {
+                text: format!(
+                    "The old works on {} are being taken away. The crew comes once nobody is on the lot and it is out of sight.",
+                    plot.name
+                ),
+                big: false,
+                answer: false,
+            });
+        }
         let Some(stage) = yard.save.scene(plot).and_then(|s| s.stage) else { continue };
         if yard.told.get(&i) == Some(&stage) {
             continue;
@@ -580,6 +610,13 @@ fn plan_clears(yard: Res<Yard>, town: Option<Res<Town>>, mut clearing: ResMut<Cl
     if town.is_added() {
         clearing.cleared.clear();
         clearing.pending.clear();
+        // A loaded save's owned plots are cleared at once, before the first picture: nobody has to be out of sight for that.
+        clearing.now.clear();
+        for (k, plot) in PLOTS.iter().enumerate() {
+            if yard.save.owned(plot) {
+                clearing.now.push(k);
+            }
+        }
     }
     if !(yard.is_changed() || town.is_changed()) {
         return;
@@ -603,7 +640,7 @@ fn clear_plots(
     town: Option<ResMut<Town>>,
     mut held: ResMut<Cleared>,
     view: Option<Res<View>>,
-    bodies: Query<&Body>,
+    bodies: Query<&Body, With<Player>>,
     mut changed: MessageWriter<wants::Changed>,
 ) {
     if clearing.pending.is_empty() {
@@ -620,14 +657,19 @@ fn clear_plots(
         let plot = &PLOTS[k];
         let ground = clearing_ground(plot);
         let owned = yard.save.owned(plot);
+        let now = clearing.now.contains(&k);
+        clearing.now.retain(|x| *x != k);
         if clearing.cleared.contains_key(&k) == owned {
             // Already as the yard says now.
             continue;
         }
-        if !out_of_sight(ground, view.as_deref(), bodies.iter().map(|b| b.at)) {
+        // Only the player counts: passers-by on a large lot must not hold it up for ever.
+        if !now && !out_of_sight(ground, view.as_deref(), bodies.iter().map(|b| b.at)) {
+            eprintln!("clear: {} waits: the player stands on the lot or can see it", plot.name);
             clearing.pending.push(k);
             continue;
         }
+        eprintln!("clear: {} {} (at once: {now})", plot.name, if owned { "cleared" } else { "put back" });
         // Some systems keep their own copy of the city from when they started; they keep it. The town's copy is changed, and copied
         // first if it is shared: once, and only now, when nobody is looking.
         if owned {
@@ -754,6 +796,7 @@ fn crew(
     mut commands: Commands,
     clock: Res<Clock>,
     yard: Res<Yard>,
+    clearing: Res<Clearing>,
     town: Option<Res<Town>>,
     view: Option<Res<View>>,
     mut make_car: MessageWriter<MakeCar>,
@@ -773,7 +816,7 @@ fn crew(
     // How many people the plots want, and which plots have a van on them.
     let mut wanted: BTreeMap<usize, usize> = BTreeMap::new();
     for (i, plot) in PLOTS.iter().enumerate() {
-        if let Some(scene) = yard.save.scene(plot).filter(|_| on_site(clock.hour, yard.save.remaining(plot))) {
+        if let Some(scene) = yard.save.scene(plot).filter(|_| clearing.ready(i) && on_site(clock.hour, yard.save.remaining(plot))) {
             wanted.insert(i, scene.workers.len());
         }
     }
@@ -1084,6 +1127,7 @@ fn saves(
     mut parts: ResMut<SaveParts>,
     mut saving: MessageReader<Saving>,
     mut restored: MessageReader<Restored>,
+    mut clearing: ResMut<Clearing>,
     crew_members: Query<Entity, Or<(With<Van>, With<Hand>)>>,
 ) {
     if saving.read().count() > 0 {
@@ -1095,6 +1139,9 @@ fn saves(
     }
     if restored.read().count() > 0 {
         yard.save = parts.0.get(KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        // A loaded save's owned plots are cleared at once, before the first picture: nobody has to be out of sight for that.
+        clearing.now.clear();
+        clearing.now.extend(PLOTS.iter().enumerate().filter(|(_, p)| yard.save.owned(p)).map(|(k, _)| k));
         yard.open = None;
         yard.drawn.clear();
         yard.outline = None;
@@ -1123,6 +1170,11 @@ mod tests {
 
     fn cellar() -> usize {
         PLOTS.iter().position(|p| p.id == "cellar-street").unwrap()
+    }
+
+    /// A test world with no town to clear: the lot counts as taken out, as it does once the town has cleared it.
+    fn lot_taken_out(app: &mut App) {
+        app.world_mut().resource_mut::<Clearing>().cleared.insert(cellar(), Taken { gap: Default::default(), lifted: Vec::new() });
     }
 
     /// The plugin in a small app, with a player standing at the sign of Cellar Street and the contract's resources as the game has them.
@@ -1216,6 +1268,7 @@ mod tests {
         // Eight o'clock, standing still, before anything else: the clock's first step is no jump.
         run_clock(&mut app, 8.0, 0.0, 1);
         app.world_mut().resource_mut::<Yard>().save.buy(&plot);
+        lot_taken_out(&mut app);
         app.world_mut().resource_mut::<Wallet>().cash = 10_000;
         let candidate = Build { shell: Some(Shell::S), roof: Some(Roof::Flat), ..Build::default() };
         let start = yard::picks(&candidate).iter().position(|p| *p == Pick::Start).unwrap();
@@ -1269,6 +1322,7 @@ mod tests {
         let plot = PLOTS[cellar()];
         run_clock(&mut app, 8.0, 0.0, 1);
         app.world_mut().resource_mut::<Yard>().save.buy(&plot);
+        lot_taken_out(&mut app);
         app.world_mut().resource_mut::<Wallet>().cash = 10_000;
         let candidate = Build { shell: Some(Shell::S), roof: Some(Roof::Flat), ..Build::default() };
         let start = yard::picks(&candidate).iter().position(|p| *p == Pick::Start).unwrap();
@@ -1375,6 +1429,7 @@ mod tests {
         let mut yard = app.world_mut().resource_mut::<Yard>();
         yard.save.buy(&plot);
         yard.save.start(&plot, candidate()).expect("the work starts");
+        lot_taken_out(app);
     }
 
     /// What the game's core has done with the messages of the crew.
@@ -1804,6 +1859,7 @@ mod tests {
         let mut yard = app.world_mut().resource_mut::<Yard>();
         yard.save.buy(&plot);
         yard.save.start(&plot, candidate()).expect("the work starts");
+        lot_taken_out(app);
     }
 
     fn town_in_the_test() -> Option<Town> {
@@ -2036,6 +2092,8 @@ mod tests {
             body.at = Vec3::new(eye.x, 0.0, eye.z);
         }
         app.insert_resource(View { eye, forward: Vec3::NEG_Z });
+        // The town is added in the first frame; a plot bought after that is bought, not loaded.
+        app.update();
         app.world_mut().resource_mut::<Yard>().save.buy(plot);
     }
 
@@ -2140,13 +2198,59 @@ mod tests {
         let ground = plot_ground(&plot);
         let mut app = world();
         buying_in_town(&mut app, &plot);
-        let person = app.world_mut().spawn(Body { at: Vec3::new(plot.x, 0.0, plot.z), ..default() }).id();
+        let person = app.world_mut().spawn((Player, Body { at: Vec3::new(plot.x, 0.0, plot.z), ..default() })).id();
         app.world_mut().resource_mut::<Clearing>().wait = 0.0;
         app.update();
-        assert!(app.world().resource::<Cut>().0.is_empty(), "not while somebody stands on it");
+        assert!(app.world().resource::<Cut>().0.is_empty(), "not while the player stands on it");
+        assert!(!app.world().resource::<Clearing>().ready(cellar()), "and the work does not begin");
         app.world_mut().despawn(person);
         app.world_mut().resource_mut::<Clearing>().wait = 0.0;
         app.update();
         assert_eq!(app.world().resource::<Cut>().0, vec![ground]);
+        assert!(app.world().resource::<Clearing>().ready(cellar()), "once cleared, the work begins");
+    }
+
+    #[test]
+    fn passers_by_on_the_lot_do_not_hold_its_clearing_back() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        app.world_mut().spawn(Body { at: Vec3::new(plot.x, 0.0, plot.z), ..default() });
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground], "only the player counts");
+    }
+
+    #[test]
+    fn a_play_that_builds_takes_the_lot_out_at_once_even_with_the_player_on_it() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        let eye = app.world().resource::<View>().eye;
+        app.insert_resource(View { eye, forward: Vec3::Z });
+        app.world_mut().spawn((Player, Body { at: Vec3::new(plot.x, 0.0, plot.z), ..default() }));
+        app.world_mut().resource_mut::<Clearing>().clear_now(cellar());
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground], "cleared at once, with the player on the lot");
+        assert!(app.world().resource::<Clearing>().ready(cellar()));
+    }
+
+    #[test]
+    fn a_loaded_save_with_an_owned_plot_is_cleared_in_the_first_frame() {
+        let plot = PLOTS[cellar()];
+        let ground = plot_ground(&plot);
+        let mut app = world();
+        buying_in_town(&mut app, &plot);
+        let saved = serde_json::to_value(&app.world().resource::<Yard>().save).unwrap();
+        app.world_mut().resource_mut::<SaveParts>().0.insert(KEY.into(), saved);
+        app.world_mut().resource_mut::<Yard>().save = Default::default();
+        app.world_mut().spawn((Player, Body { at: Vec3::new(plot.x, 0.0, plot.z), ..default() }));
+        app.world_mut().write_message(Restored);
+        app.world_mut().resource_mut::<Clearing>().wait = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Cut>().0, vec![ground], "the first frame takes it out, with the player on the lot");
     }
 }

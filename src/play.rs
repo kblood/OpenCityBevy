@@ -1761,6 +1761,7 @@ struct Look<'w, 's> {
     loader: Option<Res<'w, Loader>>,
     doors: Option<Res<'w, crate::join::doors::Doors>>,
     built: Option<ResMut<'w, oc_build::plugin::Yard>>,
+    clearing: Option<ResMut<'w, oc_build::plugin::Clearing>>,
     sitting: Option<Res<'w, crate::join::sitting::Sitting>>,
     partner: Option<Res<'w, crate::join::partner::Partner>>,
     shaders: Option<Res<'w, crate::warm::Shaders>>,
@@ -1907,6 +1908,39 @@ fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<
     } else {
         yaw
     };
+    // A table's place is seen from a free point 2 to 3.5 m from the table, with nothing between, looking at its middle.
+    if name.starts_with("table") || name.starts_with("dining") {
+        use oc_build::shape::{Fit, Tag};
+        let tops =
+            shape.pieces.iter().filter(|p| matches!(p.tag, Tag::Fitting(Fit::Table))).map(|p| oc_build::frame::placed(plot, &p.part));
+        let anchor = tops.filter(|b| b.centre[1] > floor + 0.5 && b.centre[1] < floor + 1.0).min_by(|a, b| {
+            let da = Vec2::new(a.centre[0], a.centre[2]).distance_squared(at);
+            let db = Vec2::new(b.centre[0], b.centre[2]).distance_squared(at);
+            da.total_cmp(&db)
+        });
+        if let Some(anchor) = anchor {
+            let middle = Vec3::new(anchor.centre[0], floor + 0.72, anchor.centre[2]);
+            let eye_at = |feet: Vec2| Vec3::new(feet.x, floor + 1.2, feet.y);
+            for radius in [2.5f32, 2.0, 3.0, 3.5] {
+                for step in 0..24 {
+                    let angle = step as f32 * std::f32::consts::PI / 12.0;
+                    let feet = Vec2::new(middle.x + radius * angle.sin(), middle.z + radius * angle.cos());
+                    let eye = eye_at(feet);
+                    let to = Vec3::new(middle.x - eye.x, 0.0, middle.z - eye.z);
+                    let dist = to.length();
+                    let dir = to / dist;
+                    let in_room = shape.spaces.iter().any(|sp| {
+                        sp.storey == place.storey && feet.x >= sp.low.x && feet.x <= sp.high.x && feet.y >= sp.low.y && feet.y <= sp.high.y
+                    });
+                    let clear = town.solids.sweep(eye, dir, dist - 0.4, 0.0) >= dist - 0.4 - 0.01;
+                    if in_room && clear {
+                        let yaw = dir.x.atan2(dir.z);
+                        return Ok((Vec3::new(feet.x, floor + 0.5, feet.y), yaw));
+                    }
+                }
+            }
+        }
+    }
     Ok((Vec3::new(at.x, floor + 0.5, at.y), yaw))
 }
 
@@ -2448,13 +2482,20 @@ fn act(
                 ..Default::default()
             };
             let plot = oc_build::plots::PLOTS.iter().find(|p| p.id == "cellar-street");
+            let index = plot.and_then(|p| oc_build::plots::PLOTS.iter().position(|q| q.id == p.id));
             done = Some(match (look.built.as_deref_mut(), plot) {
                 (Some(yard), Some(p)) => {
                     if !yard.save.owned(p) {
                         yard.save.buy(p);
                     }
                     match yard.save.finish_at_once(p, house) {
-                        Ok(()) => true,
+                        Ok(()) => {
+                            // The play does not wait for the lot to be out of sight: it is taken out at once.
+                            if let (Some(clearing), Some(k)) = (look.clearing.as_deref_mut(), index) {
+                                clearing.clear_now(k);
+                            }
+                            true
+                        }
                         Err(e) => {
                             println!("play: plot-built refused: {e:?}");
                             false
@@ -3477,7 +3518,14 @@ fn act(
                     if what == "crew" { here >= usize::from(n) } else { here == 0 }
                 }
                 // The house on the plot stands, and no job is left on it: the build is committed, not only the crew gone.
-                "built" => look.built.as_deref().is_some_and(cellar_built),
+                "built" => {
+                    let lot = oc_build::plots::PLOTS.iter().position(|p| p.id == "cellar-street");
+                    look.built.as_deref().is_some_and(cellar_built)
+                        && match (look.clearing.as_deref(), lot) {
+                            (Some(c), Some(k)) => c.ready(k),
+                            _ => true,
+                        }
+                }
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.
@@ -4447,6 +4495,12 @@ fn act(
             // `no calls`: the phone does not ring for the rest of the play (a picture of a house is not a call).
             if let Some(phone) = look.phone.as_deref_mut().filter(|_| word(1) == "calls") {
                 phone.quiet = true;
+            }
+            // `no tips`: no tip card for the rest of the play. Change detection is bypassed, so the player's saved settings are not written.
+            if word(1) == "tips" {
+                commands.queue(|world: &mut bevy::prelude::World| {
+                    world.resource_mut::<oc_hud::wants::Settings>().bypass_change_detection().tips = false;
+                });
             }
             done = Some(true);
         }

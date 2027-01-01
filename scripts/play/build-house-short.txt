@@ -5,6 +5,7 @@ title off
 tap backspace
 guard
 no calls
+no tips
 weather clear
 hour 12.5
 wait 2
