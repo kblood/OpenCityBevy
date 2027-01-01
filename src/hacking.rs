@@ -279,6 +279,8 @@ pub struct HackDone {
 pub struct Near {
     added: usize,
     cars: Vec<(u32, Entity)>,
+    /// The phone was open or a connection ran last frame.
+    busy: bool,
 }
 
 /// The car the last car stop landed on, so that the play scripts can watch that one and no other.
@@ -289,7 +291,8 @@ pub struct LastStop(pub Option<Entity>);
 fn landed(mut hacked: MessageReader<Hacked>, installed: Res<Installed>, mut done: MessageWriter<HackDone>) {
     for h in hacked.read() {
         let Some(inst) = installed.0.iter().find(|i| i.target.id == h.target) else {
-            warn!("a hack on target {} went in, but no installation has it: it is lost", h.target);
+            let listed: Vec<u32> = installed.0.iter().map(|i| i.target.id).collect();
+            warn!("a hack on target {} went in, but no installation has it: it is lost (installed: {listed:?})", h.target);
             continue;
         };
         let Some(act) = inst.target.kind.acts().iter().copied().find(|a| act_name(*a) == h.act) else {
@@ -314,6 +317,16 @@ fn nearby(
     town: Option<Res<Town>>,
 ) {
     let opened = opens.read().count() > 0;
+    let busy = opened || hacks.open || hacks.session.is_some() || hacks.watching.is_some();
+    // The frame the phone shuts, the list stays: a hack that went in is read by `landed` a frame after the phone is shut, and
+    // needs its installation and its car still here. The list is cleared on the frame after.
+    let shut_now = near.busy && !busy;
+    near.busy = busy;
+    // While a connection runs its target is kept as it was chosen: a car stop takes the car off the road, and the offer that
+    // made it would go with it before the hack lands.
+    if shut_now || hacks.session.is_some() {
+        return;
+    }
     // What was added last time is taken out first: the list is made anew while the phone is open, and is empty when it is shut.
     let keep = installed.0.len().saturating_sub(near.added);
     installed.0.truncate(keep);
@@ -472,7 +485,10 @@ fn effects(
                 panels.write(OpenPanel { car, slot: BOOT, seconds: BOOT_OPEN });
             }
             (Kind::CarStop, Act::Stop) => {
-                let Some(car) = car else { continue };
+                let Some(car) = car else {
+                    info!("car stop lost: target {} is not among the {} near cars", d.target, near.cars.len());
+                    continue;
+                };
                 waits.write(WaitThere { car, seconds: STOP_WAIT, hazards: true });
                 stops.write(CarStopped { car });
                 let (place, speed, driver) =

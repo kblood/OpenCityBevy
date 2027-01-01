@@ -4538,6 +4538,26 @@ fn act(
                     .filter(|c| c.at.distance(w.me.at) < 8.0)
                     .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))),
             };
+            // Every change of what the watch sees is written to play.log, with no car too, so that a failed watch says why.
+            let seen = near.map_or((-1, false), |c| (c.vehicle.blinker, c.vehicle.seats[0].is_some()));
+            if play.hazards_last != Some(seen) {
+                play.hazards_last = Some(seen);
+                // Printed as well as recorded: the smoke script writes play.log from what the game prints.
+                let line = match near {
+                    Some(c) => format!(
+                        "play: hazards watch at {t:.1} s: car {:?} blinker {}, driver {}, at {:.1}, {:.1}, {:.1} m from the player, landed {landed:?}",
+                        c.id,
+                        c.vehicle.blinker,
+                        if c.vehicle.seats[0].is_some() { "in the car" } else { "out" },
+                        c.at.x,
+                        c.at.z,
+                        c.at.distance(w.me.at)
+                    ),
+                    None => format!("play: hazards watch at {t:.1} s: no car within 8 m, landed {landed:?}"),
+                };
+                println!("{line}");
+                record(&line);
+            }
             match near {
                 None => done = (t > 60.0).then_some(false),
                 // Off means nothing before a car has been seen with its hazards on.
@@ -4550,18 +4570,6 @@ fn act(
                 Some(c) => {
                     let (lights, driver_in) = (c.vehicle.blinker, c.vehicle.seats[0].is_some());
                     let ok = if want_on { lights == 2 && !driver_in } else { lights == 0 && driver_in };
-                    // While it waits, each change of what the car shows is printed, so that the log says how it went.
-                    if play.hazards_last != Some((lights, driver_in)) {
-                        play.hazards_last = Some((lights, driver_in));
-                        let driver = if driver_in { "in the car" } else { "out" };
-                        record(&format!(
-                            "play: hazards watch at {t:.1} s: car {:?} blinker {lights}, driver {driver}, at {:.1}, {:.1}, {:.1} m from the player",
-                            c.id,
-                            c.at.x,
-                            c.at.z,
-                            c.at.distance(w.me.at)
-                        ));
-                    }
                     if ok || t > 60.0 {
                         let verdict = if ok { "as expected" } else { "NOT as expected" };
                         let driver = if driver_in { "in the car" } else { "out" };
