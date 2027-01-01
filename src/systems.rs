@@ -8,13 +8,8 @@ use oc_economy::save::Store;
 use std::path::PathBuf;
 
 /// The sea's swell for the season, every frame: 1 while the seasons are off (see `early()`).
-fn season_swell(
-    clock: Res<oc_contract::Clock>,
-    on: Res<oc_hud::settings::SeasonsOn>,
-    settings: Res<oc_hud::settings::Settings>,
-    mut swell: ResMut<oc_water::plugin::SeaSwell>,
-) {
-    let value = oc_sky::season::swell(on.0, clock.day, clock.hour, settings.season);
+fn season_swell(ease: Option<Res<oc_sky::plugin::SeasonEase>>, mut swell: ResMut<oc_water::plugin::SeaSwell>) {
+    let value = ease.map_or(1.0, |e| e.0.shown().swell);
     if swell.0 != value {
         swell.0 = value;
     }

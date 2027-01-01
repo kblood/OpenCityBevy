@@ -46,6 +46,9 @@ pub struct Chunk {
     pub bounds: Aabb,
     /// Small things that are only drawn close by.
     pub detail: bool,
+    /// Crowns only: `Some(false)` are the leaves, drawn in every season but the winter; `Some(true)` the bare crowns, drawn in winter only.
+    /// In between the two are dithered into each other, see `winter` in assets/sky/retro.wesl.
+    pub winter: Option<bool>,
     pub triangles: usize,
 }
 
@@ -147,24 +150,29 @@ fn add_box(out: &mut Builder, b: &BoxRow, tile: &Tile) {
     out.cuboid(c, half, axes, faces, side, top);
 }
 
-fn add_tree(big: &mut Builder, t: &Tree) {
+/// A tree in three parts: its trunk in `big`, its leaves of summer in `summer`, and its bare crown of winter in `winter` (limbs and twig
+/// cards). Palms are all in `big`. Deterministic from the tree's place, so a tree looks the same each time it is built.
+fn add_tree(big: &mut Builder, summer: &mut Builder, winter: &mut Builder, t: &Tree) {
     let height = 4.5 * t.scale;
     let foot = Vec3::new(t.x, 0.1, t.z);
     let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, k);
     let bark = Paint::new(0x5c4a3a, Layer::Bark);
-    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf).code(CROWN) };
+    // One tree in four is a cherry: its leaves turn white and pink in spring, see the shader.
+    let code = if r(31) < 0.25 { CHERRY } else { CROWN };
+    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf).code(code) };
     let trunk = 0.09 + 0.05 * t.scale;
     if is_palm(t) {
         return add_palm(big, t, foot, height, bark);
     }
     big.trunk(foot, trunk * 1.25, trunk * 0.8, height * 0.45, 5, bark);
+    bare_crown(winter, t, foot, height, trunk);
     if t.species == 1 {
         // A slim, stepped crown.
         for (k, (y, w)) in [(0.24, 0.17), (0.46, 0.14), (0.68, 0.10)].into_iter().enumerate() {
             let at = foot + Vec3::Y * height * y;
             let bright = 0.86 + 0.12 * k as f32;
             let rings = [[0.0, height * w, 0.72 * bright], [height * 0.32, height * w * 0.35, 1.12 * bright]];
-            big.leaves(at, t.yaw + k as f32, None, &rings, leaf);
+            summer.leaves(at, t.yaw + k as f32, None, &rings, leaf);
         }
         return;
     }
@@ -178,7 +186,71 @@ fn add_tree(big: &mut Builder, t: &Tree) {
         let low = mid - Vec3::Y * w * 0.85;
         // Dark below, where no light comes through the leaves.
         let rings = [[0.0, 0.45, 0.62], [0.6, 1.0, 0.86], [1.2, 0.82, 1.04], [1.7, 0.25, 1.14]].map(|[y, r, k]| [y * w, r * w, k * shade]);
-        big.leaves(low, a, Some(w * 0.85), &rings, leaf);
+        summer.leaves(low, a, Some(w * 0.85), &rings, leaf);
+    }
+}
+
+/// The bare crown of a tree in winter: five limbs that rise from the trunk and lean out, each with two thinner ones, and six crossed cards of
+/// twigs at their ends. The tips stay inside the summer crown's outline. Limbs are three-sided prisms, so a crown costs 90 triangles of
+/// wood, and each crossed card 8 (both sides, as the material culls the back). Four of the cards are drawn only near the tree, see
+/// `TWIG_FAR` in look.rs: far away a crown is the limbs and two cards, 106 triangles.
+fn bare_crown(winter: &mut Builder, t: &Tree, foot: Vec3, height: f32, trunk: f32) {
+    const LIMBS: usize = 5;
+    const CARDS: [usize; 6] = [1, 4, 5, 8, 10, 13];
+    let slim = t.species == 1;
+    let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 300 + k);
+    let wood = Paint::new(0x4a4440, Layer::Bark).code(WINTER);
+    let centre = foot + Vec3::Y * height * if slim { 0.56 } else { 0.66 };
+    let reach = height * if slim { 0.16 } else { 0.24 };
+    let inside = |p: Vec3| {
+        let off = p - centre;
+        if off.length() > reach { centre + off.normalize() * reach } else { p }
+    };
+    let root = foot + Vec3::Y * height * 0.40;
+    let base = trunk * 0.75;
+    // The tips in order: a limb's own, then its two branches, so the ones that are not a limb's own are the branches. Each is
+    // kept with the point it grows from, so a card can sit on its own wood.
+    let mut tips = Vec::new();
+    for i in 0..LIMBS {
+        let k = i as i32;
+        let a = t.yaw + (i as f32 + 0.5 * r(k)) / LIMBS as f32 * std::f32::consts::TAU;
+        let lean = (25.0 + 15.0 * r(10 + k)).to_radians();
+        let dir = Vec3::new(lean.sin() * a.sin(), lean.cos(), lean.sin() * a.cos());
+        let length = height * (0.30 + 0.04 * r(20 + k)) * if slim { 0.85 } else { 1.0 };
+        let tip = inside(root + dir * length);
+        winter.limb(root, tip, base, base * 0.45, 3, wood);
+        tips.push((root, tip));
+        let branch = root + dir * length * 0.55;
+        let side = dir.cross(Vec3::Y).normalize_or(Vec3::X);
+        for (j, sign) in [1.0, -1.0].into_iter().enumerate() {
+            let turn = sign * (30.0 + 10.0 * r(30 + 2 * k + j as i32)).to_radians();
+            let way = dir * turn.cos() + side * turn.sin();
+            let end = inside(branch + way * length * 0.45);
+            winter.limb(branch, end, base * 0.5, base * 0.2, 3, wood);
+            tips.push((branch, end));
+        }
+    }
+    // A card is 0.20 of the tree's height across, about the length of the last limb: centred 60% of the way out along its
+    // own limb, it lies on the wood instead of hanging off the tip in the air.
+    let cards = CARDS.map(|k| {
+        let (from, to) = tips[k];
+        from.lerp(to, 0.6)
+    });
+    let size = height * 0.20;
+    for (k, at) in cards.into_iter().enumerate() {
+        // The two planes cross, and each is drawn from both sides.
+        let turn = r(40 + k as i32) * std::f32::consts::TAU;
+        let paint = Paint::new(0xffffff, Layer::Twigs).code(if k < 2 { TWIG } else { TWIG_FAR });
+        let offset = r(50 + k as i32) * 0.7;
+        for plane in [turn, turn + std::f32::consts::FRAC_PI_2] {
+            let across = Vec3::new(plane.sin(), 0.0, plane.cos()) * size / 2.0;
+            let (down, up) = (-Vec3::Y * size / 2.0, Vec3::Y * size / 2.0);
+            let corners = [at - across + down, at + across + down, at + across + up, at - across + up];
+            let uvs = [Vec2::new(offset, 0.0), Vec2::new(offset + 0.3, 0.0), Vec2::new(offset + 0.3, 0.3), Vec2::new(offset, 0.3)];
+            winter.quad(corners, uvs, paint);
+            let [c0, c1, c2, c3] = corners;
+            winter.quad([c3, c2, c1, c0], uvs, paint);
+        }
     }
 }
 
@@ -420,9 +492,17 @@ pub fn is_thin(t: &Tree) -> bool {
     t.scale < 2.0
 }
 pub fn thin_tree(t: &Tree) -> (Mesh, Aabb) {
-    let mut b = Builder::default();
-    add_tree(&mut b, t);
+    let (mut b, mut summer, mut winter) = (Builder::default(), Builder::default(), Builder::default());
+    add_tree(&mut b, &mut summer, &mut winter, t);
+    b.append(summer);
     b.finish()
+}
+
+/// The bare crown of a thin tree, drawn in winter only (see [`Chunk::winter`]). None for a palm, and for any tree without one.
+pub fn thin_bare(t: &Tree) -> Option<(Mesh, Aabb)> {
+    let (mut b, mut summer, mut winter) = (Builder::default(), Builder::default(), Builder::default());
+    add_tree(&mut b, &mut summer, &mut winter, t);
+    (!winter.is_empty()).then(|| winter.finish())
 }
 
 /// Splits a rectangle along the chunk grid, so ground stays cullable and near vertices are never far apart.
@@ -450,6 +530,8 @@ fn open_ground(b: &mut Builder, rect: [f32; 4], y: f32, paint: Paint) {
 /// The meshes of one export tile.
 pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     let mut parts = Parts::new();
+    // The crowns of summer and of winter are apart from the rest, so that the winter ones can take the leaves' place (see `Chunk::winter`).
+    let (mut summer, mut winter): (HashMap<(i32, i32), Builder>, HashMap<(i32, i32), Builder>) = (HashMap::new(), HashMap::new());
     let key = |x: f32, z: f32| ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32);
 
     let ground = Paint::new(GROUND, Layer::Ground);
@@ -515,7 +597,8 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     }
     // Lamps, benches and thin trees can be knocked over, so they are drawn one by one (`lamp`, `prop`, `thin_tree`).
     for t in tile.trees.iter().filter(|t| !is_thin(t)) {
-        add_tree(&mut parts.entry(key(t.x, t.z)).or_default()[0], t);
+        let k = key(t.x, t.z);
+        add_tree(&mut parts.entry(k).or_default()[0], summer.entry(k).or_default(), winter.entry(k).or_default(), t);
     }
     crate::dress::dress(tile, Some(&mut parts));
     let mut out = Vec::new();
@@ -527,7 +610,18 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
             let triangles = part.triangles();
             let (mesh, bounds) = part.finish();
             let centre = Vec2::new((i as f32 + 0.5) * CHUNK, (j as f32 + 0.5) * CHUNK);
-            out.push(Chunk { centre, mesh, bounds, detail: detail == 1, triangles });
+            out.push(Chunk { centre, mesh, bounds, detail: detail == 1, winter: None, triangles });
+        }
+    }
+    for (winter, crowns) in [(false, summer), (true, winter)] {
+        for ((i, j), part) in crowns {
+            if part.is_empty() {
+                continue;
+            }
+            let triangles = part.triangles();
+            let (mesh, bounds) = part.finish();
+            let centre = Vec2::new((i as f32 + 0.5) * CHUNK, (j as f32 + 0.5) * CHUNK);
+            out.push(Chunk { centre, mesh, bounds, detail: false, winter: Some(winter), triangles });
         }
     }
     out
@@ -921,11 +1015,44 @@ mod tests {
     use oc_city::export::Bounds;
 
     #[test]
+    fn a_bare_crown_stays_in_the_summer_outline_and_costs_what_the_budget_says() {
+        let mut trees = 0;
+        for k in 0..60 {
+            let t = Tree {
+                x: 100.0 + k as f32 * 7.3,
+                z: 40.0 - k as f32 * 3.1,
+                scale: 1.0 + 0.03 * k as f32,
+                yaw: k as f32,
+                species: (k % 4 == 3) as u8,
+                crown: 0x486b46,
+            };
+            if is_palm(&t) {
+                continue;
+            }
+            let (mut big, mut summer, mut winter) = (Builder::default(), Builder::default(), Builder::default());
+            add_tree(&mut big, &mut summer, &mut winter, &t);
+            // Six crossed cards of two planes, each plane from both sides: 8 triangles a card; five limbs and ten branches of six each.
+            assert_eq!(winter.triangles(), 5 * 6 + 10 * 6 + 6 * 8, "tree {k}");
+            let (_, bare) = winter.finish();
+            let (low, high) = (bare.min(), bare.max());
+            let height = 4.5 * t.scale;
+            let reach = 0.24 * height + 0.3;
+            let across = (low.x - t.x).abs().max((high.x - t.x).abs()).max((low.z - t.z).abs()).max((high.z - t.z).abs());
+            assert!(across < reach + 0.35 * height, "tree {k}: {across} m across, crown radius {reach}");
+            assert!(high.y < 0.95 * height + 0.1 && low.y > 0.35 * height, "tree {k}: {low} {high}");
+            // The leaves: a round crown is three lanterns of 42 triangles (three bands and a top), a slim one three steps of 18.
+            assert_eq!(summer.triangles(), if t.species == 1 { 54 } else { 126 }, "tree {k}");
+            trees += 1;
+        }
+        assert!(trees > 40);
+    }
+
+    #[test]
     fn palms_stand_by_the_sea_and_lamps_have_room_for_their_light() {
         let palm = Tree { x: 600.0, z: 20.0, scale: 2.4, yaw: 1.0, species: 0, crown: 0x4f7a3a };
         assert!(is_palm(&palm));
         let mut b = Builder::default();
-        add_tree(&mut b, &palm);
+        add_tree(&mut b, &mut Builder::default(), &mut Builder::default(), &palm);
         assert!((100..160).contains(&b.triangles()), "{}", b.triangles());
         let (_, bounds) = b.finish();
         let (low, high) = (bounds.min(), bounds.max());
@@ -950,9 +1077,7 @@ mod tests {
         for (x, species) in [(600.0, 0), (31.0, 0), (45.5, 0), (12.0, 0), (31.0, 1)] {
             let tree = Tree { x, z: 20.0, scale: 2.0, yaw: 0.7, species, crown: 0x4f7a3a };
             assert_eq!(is_palm(&tree), x == 600.0);
-            let mut b = Builder::default();
-            add_tree(&mut b, &tree);
-            let mesh = b.finish().0;
+            let mesh = thin_tree(&tree).0;
             let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
             let corners: Vec<Vec3> = mesh.indices().unwrap().iter().map(|i| Vec3::from(at[i])).collect();
             let hits = |from: Vec3, to: Vec3| corners.chunks(3).any(|t| crosses(from, to, t));
