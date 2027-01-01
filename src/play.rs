@@ -591,6 +591,8 @@ pub(crate) struct Play {
     quiet: f32,
     shut_out: HashSet<Entity>,
     pending: Arc<AtomicUsize>,
+    /// Set once the play has run out of time: one picture of the moment is taken, then the play ends.
+    timed_out: bool,
     /// The mean brightness of picture regions, taken by `measure` once each picture is drawn: name and mean (0 dark, 255 light).
     gauges: Arc<std::sync::Mutex<Vec<(String, f32)>>>,
     dir: PathBuf,
@@ -1900,9 +1902,27 @@ fn act(
     let late = play.started.elapsed().as_secs_f32() > play.limit;
     let (Some(game), Some(loader)) = (look.game.as_deref_mut(), look.loader.as_deref()) else { return };
     if late || loader.error.is_some() {
-        println!("play: stopped at '{}' ({:?})", play.steps.front().map_or("", String::as_str), loader.error);
-        play.failed.push("out of time".into());
-        finish(play, &mut send);
+        if !play.timed_out {
+            play.timed_out = true;
+            println!("play: stopped at '{}' ({:?})", play.steps.front().map_or("", String::as_str), loader.error);
+            play.failed.push("out of time".into());
+            // One picture of the moment it ran out, so a failed play still shows where everybody was.
+            if let Some(image) = output.as_ref().and_then(|o| o.image.clone()) {
+                play.pending.fetch_add(1, Ordering::SeqCst);
+                let (path, pending) = (play.dir.join("out-of-time.png"), play.pending.clone());
+                commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                    smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                        if let Err(e) = written {
+                            println!("play: {e}");
+                        }
+                    });
+                });
+            }
+        }
+        // The picture is written before the play ends, so the report is never without it.
+        if play.pending.load(Ordering::SeqCst) == 0 {
+            finish(play, &mut send);
+        }
         return;
     }
     let Some(town) = look.town.as_deref().filter(|_| game.ready) else { return };
@@ -4615,6 +4635,7 @@ impl Plugin for PlayPlugin {
                 quiet: 0.0,
                 shut_out: HashSet::new(),
                 pending: Arc::default(),
+                timed_out: false,
                 gauges: Arc::default(),
                 dir: self.dir.clone(),
                 started: Instant::now(),
