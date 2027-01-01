@@ -1,0 +1,159 @@
+# RAID QUIET (raid-quiet): no dirty money, no guard. The raid comes and searches; the player is not arrested.
+# The raid: the front is bought; the player stands on the pavement opposite the barber, turned to the door, for the whole raid. At heat 100
+# the police cars come from far off, the officers walk to the door, in to the counter, and the raid counts once they are inside.
+# Pictures are taken at the parts of the raid (about every 5 s), not every half second.
+tap backspace 3
+title off
+weather clear
+hour 9
+cash 3000
+dirty 0
+wait 1
+
+# ---- the barbers, bought as the first front; the player stands outside it, facing the door and the road
+place 88.97 93 0
+hurry
+wait 2
+walk 88.97 103.0
+turn 0 0.1
+reads 20 business for sale, $900
+tap e
+wait 0.3
+choose business
+reads 2 for $900?
+tap enter
+reads 3 YOURS
+shot 01-front-bought
+wait 1
+# ---- out through the door on foot, to the pavement north of the door, and a test picture: the camera must be outside
+tap backspace 2
+walk 88.97 95.0
+wait 3
+turn 0 0.1
+shot 02-outside-test
+wait 1
+
+# The arrival: the player walks to the street spot west of the stops (70,128), outdoors, and turns east down the road to the two cars.
+# The walk is a real walk from the pavement by the door; the camera is never placed inside a room.
+walk 70 128 200
+turn 90 0.1
+shot car-spot-before
+mark
+heat 100
+hour 11
+wait 2
+shot car-01-2s
+wait 2
+shot car-02-4s
+wait 2
+shot car-03-6s
+wait 2
+shot car-04-8s
+wait 2
+shot car-05-10s
+wait 2
+shot car-06-12s
+wait 2
+shot car-07-14s
+wait 2
+shot car-08-16s
+wait 2
+shot car-09-18s
+wait 2
+shot car-10-20s
+wait 2
+shot car-11-22s
+wait 2
+shot car-12-24s
+wait 2
+shot car-13-26s
+wait 2
+shot car-14-28s
+wait 2
+shot car-15-30s
+wait 2
+shot car-16-32s
+wait 2
+shot car-17-34s
+wait 2
+shot car-18-36s
+wait 2
+shot car-19-38s
+wait 2
+shot car-20-40s
+# The walk to the door: the far side of the building. Hours are spaced so each stage happens with the officers on their way.
+walk 88.97 95.0 240
+turn 0 0.1
+shot door-spot
+hour 12
+wait 8
+shot door-01
+wait 8
+shot door-02
+wait 8
+shot door-03
+wait 8
+shot door-04
+hour 13
+wait 8
+shot door-05
+wait 8
+shot door-06
+wait 8
+shot door-07
+wait 8
+shot door-08
+hour 14
+wait 8
+shot door-09
+wait 8
+shot door-10
+wait 8
+shot door-11
+wait 8
+shot door-12
+# The way back to the cars: the officers come out and get in; the cars leave once all four are in.
+# The camera stands at the street spot west of the stops (70,128), about 17-25 m from the cars, facing them (yaw 90 looks along +x).
+walk 70 128 240
+turn 90 0.1
+hour 15
+wait 2
+shot leave-01
+wait 2
+shot leave-02
+wait 2
+shot leave-03
+wait 2
+shot leave-04
+wait 2
+shot leave-05
+wait 2
+shot leave-06
+wait 2
+shot leave-07
+wait 2
+shot leave-08
+wait 2
+shot leave-09
+wait 2
+shot leave-10
+wait 2
+shot leave-11
+wait 2
+shot leave-12
+wait 2
+shot leave-13
+wait 2
+shot leave-14
+wait 2
+shot leave-15
+wait 2
+shot leave-16
+wait 2
+expect stars same 0
+walk 88.97 100.0 120
+wait 40
+shot away
+wait 40
+shot away-2
+shot end

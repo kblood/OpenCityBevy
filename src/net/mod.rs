@@ -7,7 +7,7 @@ mod twins;
 
 use crate::game::Game;
 use bevy::prelude::*;
-use oc_contract::{Body, Fixture, Notice, Owner, Person, Player, SaveRequest, Seated, Teleport, Town, Turf, Vehicle};
+use oc_contract::{Body, Fixture, Notice, Owner, Person, PlayGroup, Player, SaveRequest, Seated, Teleport, Town, Turf, Vehicle};
 use oc_economy::plugin::Disk;
 use oc_hud::{
     party::{Party, PartyOrder, PartyPlayer, PartyState},
@@ -96,10 +96,16 @@ fn turf(mut commands: Commands, side: Res<Side>, friends: Res<Friends>, me: Quer
     let mine = number(*side);
     let others = friends.0.iter().filter(|f| f.number != mine).map(|f| (f.at, if f.number < mine { EDGE } else { -EDGE }));
     commands.insert_resource(Turf { me: body.at, others: others.collect() });
+    // Those whose surroundings overlap with ours, as the host has it, and whether one of them is the master.
+    let master = friends.0.iter().find(|f| f.number == mine).map_or(mine, |f| f.group);
+    let mates = friends.0.iter().filter(|f| f.number != mine && f.group == master);
+    let (mates, looks) = mates.map(|f| (f.at, f.look)).unzip();
+    commands.insert_resource(PlayGroup { mates, looks, follows: master != mine });
 }
 
 fn no_turf(mut commands: Commands) {
     commands.remove_resource::<Turf>();
+    commands.remove_resource::<PlayGroup>();
 }
 
 /// This machine's player's number.

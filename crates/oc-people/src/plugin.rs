@@ -4,7 +4,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
     mind::{Deed, Doing, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
-    population::{Eye, LEVELS, Piles, Population},
+    population::{Eye, GONE, LEVELS, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
     thief::{Prize, Thefts},
@@ -162,6 +162,7 @@ struct Around<'w, 's> {
     weather: Option<Res<'w, Weather>>,
     view: Option<Res<'w, View>>,
     turf: Option<Res<'w, Turf>>,
+    together: Option<Res<'w, PlayGroup>>,
     held: Option<Res<'w, Held>>,
     wallet: Option<Res<'w, Wallet>>,
     wanted: Option<Res<'w, Wanted>>,
@@ -326,6 +327,17 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         .map_or(Eye { at: hero_body.at + Vec3::Y * 2.0, forward: Vec3::ZERO }, |v| Eye { at: v.eye, forward: v.forward });
     people.population.full = around.plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
     people.population.friends = around.turf.as_deref().map_or_else(Vec::new, |t| t.others.iter().map(|o| o.0).collect());
+    let group = PlayGroup::grouped(around.together.as_deref());
+    people.population.mates = group.map_or_else(Vec::new, |t| t.mates.clone());
+    people.population.looks = group.map_or_else(Vec::new, |t| t.looks.clone());
+    people.population.follows = group.is_some_and(|t| t.follows);
+    // The walkers of mates, seen here as puppets. Whoever sits in a car is no part of the crowd.
+    people.population.theirs = group.map_or_else(Vec::new, |t| {
+        let walks = around.folk.iter().filter(|(_, _, person, dead, seated, _)| !seated && !dead && person.role == Role::Civilian);
+        let near = |at: Vec2| PlayGroup::away(Some(t), centre, at) <= GONE;
+        let seen = walks.filter(|(who, body, ..)| around.owners.get(*who).is_ok_and(|o| o.0 == "net") && near(flat(body.at)));
+        seen.map(|(_, body, ..)| flat(body.at)).collect()
+    });
     let mut births = people.population.step(&mut people.crowd, &scene, streets, &eye);
     for line in people.population.told.drain(..) {
         info!("coop: passer-by taken away: {line}");
@@ -333,8 +345,8 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     let busy = around.goal.as_deref().is_some_and(|g| !g.text.is_empty()) || around.filming.as_deref().is_some_and(|f| f.on);
     let quiet = !busy && !hero_dead && player.stars == 0;
     births.extend(people.thefts.step(&mut people.crowd, &scene, streets, &eye, quiet, &|| around.prizes(centre)));
-    // A friend who stands nearer fills that part of the street.
-    births.retain(|b| Turf::fills_flat(around.turf.as_deref(), b.at));
+    // A friend who stands nearer fills that part of the street, or the master of the group fills all of it.
+    births.retain(|b| PlayGroup::fills_flat(around.together.as_deref(), around.turf.as_deref(), b.at));
     for b in births {
         // Runners wear their clothes from the start.
         let pastime = b.jogs.then_some(Pastime::Jog);

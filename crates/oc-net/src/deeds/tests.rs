@@ -28,7 +28,8 @@ struct Game {
 
 /// Games of the host and of guests, each with its own player, who stands `apart` metres east of the one before.
 fn games(count: u8, apart: f32) -> Vec<Game> {
-    let friend = |n: u8| Friend { number: n, name: format!("F{n}"), ping: 0, at: Vec3::X * apart * f32::from(n), yaw: 0.0 };
+    let friend =
+        |n: u8| Friend { number: n, name: format!("F{n}"), ping: 0, at: Vec3::X * apart * f32::from(n), yaw: 0.0, group: n, look: 0.0 };
     let mut all: Vec<Game> = (0..count)
         .map(|number| {
             let mut app = App::new();

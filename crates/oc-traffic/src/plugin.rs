@@ -1275,14 +1275,19 @@ fn remove(t: &mut Traffic, commands: &mut Commands, car: Entity) {
     }
 }
 
+/// How far round a player the traffic is counted as theirs, for the share of a group.
+const SURROUNDINGS: f32 = 130.0;
+
 /// Brings cars into the streets round the player where nobody looks, and takes the far ones away.
 fn fill(
     mut commands: Commands,
     mut traffic: ResMut<Traffic>,
     clock: Res<Clock>,
     town: Res<Town>,
-    (view, plenty, turf): (Option<Res<View>>, Option<Res<Plenty>>, Option<Res<Turf>>),
+    (view, plenty, turf, together): (Option<Res<View>>, Option<Res<Plenty>>, Option<Res<Turf>>, Option<Res<PlayGroup>>),
     bodies: Query<(&Body, &Vehicle)>,
+    owners: Query<&Owner>,
+    all: Query<(Entity, &Body, &Vehicle)>,
     mut make_car: MessageWriter<MakeCar>,
     mut make_person: MessageWriter<MakePerson>,
 ) {
@@ -1294,7 +1299,22 @@ fn fill(
     t.fill_at = clock.seconds + 0.75;
     let began = Instant::now();
     let near = flat(player);
+    let group = PlayGroup::grouped(together.as_deref());
+    let mates: &[Vec3] = group.map_or(&[], |g| &g.mates);
+    let follows = group.is_some_and(|g| g.follows);
+    // What might be in a mate's picture with nothing solid between.
+    let mate_sees = |p: Vec2| {
+        PlayGroup::watchers(group, p).any(|eye| {
+            let ray = Vec3::new(p.x, 1.2, p.y) - eye;
+            town.solids.sweep(eye, ray.normalize_or_zero(), ray.length(), 0.1) >= ray.length() - 4.0
+        })
+    };
+    // From the nearest of the group.
+    let away = |p: Vec2| PlayGroup::away(group, near, p);
     let hidden = |p: Vec2| {
+        if mate_sees(p) {
+            return false;
+        }
         let far = p.distance(near);
         let Some(view) = &view else { return far > 28.0 };
         let eye = flat(view.eye);
@@ -1335,7 +1355,7 @@ fn fill(
             _ => continue,
         };
         let (stood, at) = (clock.seconds - since, flat(body.at));
-        let far = at.distance(near);
+        let far = away(at);
         if vehicle.keeper == Keeper::Player {
             // The player stole it and may come back for it. Those in a garage are no longer ours.
             if stood > 120.0 && far > TOWED && !friend(at, TOWED) {
@@ -1347,7 +1367,7 @@ fn fill(
         let in_lane = vehicle.seats[0].is_none() && t.street.graph.nearest(at, None, IN_LANE).is_some();
         let long = if in_lane { GOES.0 } else { GOES.1 };
         let old = stood > long && (far > LEFT_GOES || (far > 30.0 && hidden(at))) && !friend(at, LEFT_GOES);
-        if old || (spare > 0 && stood > 1.0 && far > 60.0) {
+        if old || (spare > 0 && stood > 1.0 && far > 60.0 && !mate_sees(at)) {
             spare = spare.saturating_sub(1);
             towed.push((a.car, vehicle.seats[0]));
         }
@@ -1363,7 +1383,7 @@ fn fill(
     for a in &t.autos {
         let (Ok((body, _)), State::Stands { .. } | State::Lot) = (bodies.get(a.car), a.state) else { continue };
         let stood = matches!(a.state, State::Stands { since } if clock.seconds - since > STANDS);
-        let (at, far) = (flat(body.at), flat(body.at).distance(near));
+        let (at, far) = (flat(body.at), away(flat(body.at)));
         if (far > LOTS.1 || stood && far > LOTS.0 && hidden(at)) && !friend(at, LOTS.1) {
             gone.push(a.car);
         }
@@ -1372,11 +1392,13 @@ fn fill(
         remove(t, &mut commands, car);
     }
     let plenty = plenty.as_deref().copied().unwrap_or_default();
-    let limit = plenty.of(CARS);
+    // Over a group the usual number is counted over all that it sees.
+    let limit = (plenty.of(CARS) as f32 * spread(near, mates, SURROUNDINGS)).round() as usize;
     t.street.cycles = plenty.of(CYCLISTS);
-    let mut away = t.autos.iter().filter(|a| !matches!(a.state, State::Lane(_) | State::Left { .. })).count();
+    let mut away_from_lanes = t.autos.iter().filter(|a| !matches!(a.state, State::Lane(_) | State::Left { .. })).count();
     // The quality was lowered: a few at a time go, and never one that the player sees, sits in or has had.
-    let spare = (t.street.cars.len() + away).saturating_sub(limit).min(2);
+    // Only the master says that there are too many.
+    let spare = if follows { 0 } else { (t.street.cars.len() + away_from_lanes).saturating_sub(limit).min(2) };
     let may_go = |c: &crate::street::Car| {
         let auto = t.autos.iter().find(|a| a.thief.is_none() && matches!(a.state, State::Lane(l) if l == c.id));
         let car = auto.and_then(|a| bodies.get(a.car).ok());
@@ -1390,23 +1412,37 @@ fn fill(
             remove(t, &mut commands, car);
         }
     }
-    // A friend who stands nearer fills that part of the street.
-    let unfilled = |p: Vec2| hidden(p) && Turf::fills_flat(turf.as_deref(), p);
+    // A friend who stands nearer fills that part of the street, or the master of the group fills all of it.
+    if follows {
+        t.taking += began.elapsed();
+        return;
+    }
+    let unfilled = |p: Vec2| hidden(p) && PlayGroup::fills_flat(together.as_deref(), turf.as_deref(), p);
+    // The traffic of mates, seen here as puppets.
+    let theirs: Vec<Vec2> = (all.iter())
+        .filter(|(e, _, v)| {
+            !mates.is_empty() && v.keeper == Keeper::Civilian && v.seats[0].is_some() && owners.get(*e).is_ok_and(|o| o.0 == "net")
+        })
+        .map(|(_, b, _)| flat(b.at))
+        .filter(|&p| away(p) <= FAR)
+        .collect();
     // One of those that are missing may come out of a car park.
     let busy = t.autos.iter().any(|a| a.parks.is_some() || matches!(a.state, State::Lot));
-    if !t.lots.is_empty() && !busy && clock.seconds >= t.out_at && t.street.cars.len() + away < limit {
+    if !t.lots.is_empty() && !busy && clock.seconds >= t.out_at && t.street.cars.len() + away_from_lanes < limit {
         t.out_at = clock.seconds + 3.0;
         if let Some((lot, model, trip)) = come_out(t, near, &unfilled, &town) {
             t.out_at = clock.seconds + f64::from(t.lot_dice.between(COMES_OUT.0, COMES_OUT.1));
             let paint = fleet::paint(model, t.lot_dice.below(PAINTS.len()));
             let new = make(&mut commands, &town, (&mut make_car, &mut make_person), model, paint, t.lot_dice.roll(), trip.pose(), 0.0);
             t.autos.push(Auto { y: new.2, idles: true, lot, trip: Some(trip), ..auto(new.0, Some(new.1), model, State::Lot) });
-            away += 1;
+            away_from_lanes += 1;
         }
     }
     // At once after the start or a jump across the city, then a few at a time.
     let most = if t.street.cars.len() < 4 { limit } else { 3 };
-    for id in t.street.populate(near, limit.saturating_sub(away), most, &unfilled) {
+    let centres: Vec<Vec2> = std::iter::once(near).chain(mates.iter().map(|&m| flat(m))).collect();
+    let want = limit.saturating_sub(away_from_lanes + theirs.len());
+    for id in t.street.populate_round(&centres, &theirs, want, most, &unfilled) {
         let Some(c) = t.street.car(id) else { continue };
         let (model, pose) = (c.model, (c.at, c.forward));
         let paint = fleet::paint(model, t.dice.below(PAINTS.len()));
@@ -2211,6 +2247,32 @@ mod tests {
         app.insert_resource(Turf { me: there + Vec3::X * 400.0, others: vec![(there - Vec3::X * 2000.0, 0.0)] });
         run(&mut app, 3.0);
         assert!(near.iter().all(|&c| app.world().get::<Body>(c).is_none()), "cars stayed with nobody near");
+    }
+
+    #[test]
+    fn the_master_of_a_group_brings_cars_to_a_mate_and_a_follower_brings_none() {
+        // Two corners of the town, the mate looking out of it.
+        let there = Vec3::new(-150.0, 0.16, -150.0);
+        let here = Vec3::new(30.0, 0.16, 30.0);
+        for follows in [false, true] {
+            let mut app = game();
+            let mut me = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+            me.single_mut(app.world_mut()).unwrap().at = here;
+            run(&mut app, 20.0);
+            let by = |app: &mut App, p: Vec3| ours(app).iter().filter(|c| c.1.at.distance(p) < 130.0).count();
+            let before: Vec<Entity> = ours(&mut app).iter().map(|c| c.0).collect();
+            app.insert_resource(Turf { me: here, others: vec![(there, 0.0)] });
+            app.insert_resource(PlayGroup { mates: vec![there], looks: vec![-2.4], follows });
+            run(&mut app, 60.0);
+            let (all, theirs, mine) = (ours(&mut app), by(&mut app, there), by(&mut app, here));
+            println!("follows {follows}: {} before, {} after, {mine} by this player, {theirs} by the mate", before.len(), all.len());
+            if follows {
+                assert!(all.iter().all(|c| before.contains(&c.0)), "a follower made a car");
+            } else {
+                assert!(all.len() > before.len() && theirs >= 3, "{} after {}, {theirs} by the mate", all.len(), before.len());
+                assert!(all.len() <= CARS[1] * 2, "{}", all.len());
+            }
+        }
     }
 
     #[test]

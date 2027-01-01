@@ -9,8 +9,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Action, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, PlaySound, Player, Pressed,
-    Prompt, Restored, Role, SaveParts, Saving, Town, Wallet, Wanted,
+    Action, Asked, BagAction, BagWhat, Body, Clock, Dirty, Focus, Heat, Held, Menu, MenuRow, Notice, Person, Phase, PlaySound, Player,
+    Pressed, Prompt, Restored, Role, SaveParts, Saving, Town, Wallet, Wanted,
 };
 use oc_economy::{estate::business, plugin::Holdings, shops::SHOPS};
 use oc_missions::wants::{AppOpened, BackToPhone, PhoneApp, PhoneApps};
@@ -34,6 +34,10 @@ pub struct Laundering(pub Laundry);
 /// ([`Event::Raid`]). `src/join/laundry_runs.rs` takes them out and acts them out.
 #[derive(Resource, Default)]
 pub struct Outbound(pub Vec<Event>);
+
+/// The fronts whose raid officers stand at the door. The join writes it each frame; the rules wait for it before the officers go in.
+#[derive(Resource, Default)]
+pub struct AtDoors(pub Vec<String>);
 
 /// Where the player is, as the world knows it: the hideout whose ground they stand on, if any. The join writes it.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -95,9 +99,11 @@ impl Plugin for LaundryPlugin {
             .add_message::<Heat>()
             .add_message::<BagAction>()
             .init_resource::<Laundering>()
+            .init_resource::<Asked>()
             .init_resource::<Clockwork>()
             .init_resource::<Presence>()
             .init_resource::<Outbound>()
+            .init_resource::<AtDoors>()
             .init_resource::<Screen>()
             .init_resource::<Book>();
         app.add_systems(Update, clock_steps.in_set(Phase::React).run_if(town));
@@ -118,10 +124,14 @@ fn bribe_here(
     mut wanted: ResMut<Wanted>,
     mut prompt: ResMut<Prompt>,
     mut pressed: ResMut<Pressed>,
+    mut asked: ResMut<Asked>,
+    clock: Res<Clock>,
     mut notice: MessageWriter<Notice>,
+    mut told: Local<bool>,
 ) {
     let Ok(me) = player.single() else { return };
     if !(1..=2).contains(&wanted.stars) || held.is_some_and(|h| h.threatens()) {
+        *told = false;
         return;
     }
     let near = officers
@@ -130,18 +140,39 @@ fn bribe_here(
         .map(|(e, b, _)| (e, b.at.distance(me.at)))
         .filter(|(_, d)| *d < 3.0)
         .min_by(|a, b| a.1.total_cmp(&b.1));
-    let Some((officer, _)) = near else { return };
+    let Some((officer, _)) = near else {
+        *told = false;
+        return;
+    };
+    // An officer who has said no today is not asked again, on the spot or in handcuffs.
+    if asked.today(officer.to_bits(), clock.day) {
+        return;
+    }
     let price = crate::police::Officer::Patrol.price();
-    let line = format!("E  PAY THE OFFICER ${price}");
+    let odds = crate::police::Officer::Patrol.odds(u32::from(wanted.stars));
+    let line = format!("E  PAY THE OFFICER ${price}  ({odds})");
+    if !*told {
+        *told = true;
+        info!("bribe: a patrol officer {officer:?} is within 3 m, {} star(s), the price is ${price}", wanted.stars);
+    }
     prompt.offer(40, line.clone());
     if !pressed.takes(Action::Interact, &prompt, &line) {
         return;
     }
+    info!("bribe: E pressed for the officer {officer:?}");
     let l = &mut laundering.0;
     let Some(front) = l.fronts.iter().max_by_key(|f| f.heat).map(|f| f.id.clone()) else { return };
     l.dirty = wallet.dirty;
     match l.bribe(crate::police::Officer::Patrol, &front, officer.to_bits() as u32, u32::from(wanted.stars), wallet.funds()) {
         Ok(b) => {
+            if b.outcome == crate::Outcome::Refused {
+                asked.record(officer.to_bits(), clock.day);
+            }
+            // A paid officer takes the money and the star with it: nobody is looking for the player for this.
+            if b.outcome == crate::Outcome::Paid {
+                wanted.stars = 0;
+                wanted.squared_at = Some(clock.seconds);
+            }
             wallet.take(b.clean);
             wallet.dirty = l.dirty;
             settle(&b.events, l, &mut wallet, &mut wanted, &mut notice);
@@ -161,6 +192,8 @@ fn fronts_of(holdings: &Holdings) -> Vec<Business> {
         .keys()
         .filter_map(|id| {
             let b = business(id)?;
+            // A front with no way on foot to its door is not offered.
+            crate::ways::way(id)?;
             let shop = SHOPS.iter().find(|s| s.id == id)?;
             let place = if shop.counter.x >= LARKHAVEN { "Larkhaven" } else { "Port Wren" };
             Some(Business { id: id.clone(), name: shop.name.into(), place: place.into(), takings: b.takings })
@@ -191,6 +224,9 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
             format!("A patrol stopped a courier for {}. The bag, {}, is gone.", name_of(l, front), dollars(*dirty))
         }
         Event::Rival { front, dirty } => format!("A rival took a courier's bag for {}: {}.", name_of(l, front), dollars(*dirty)),
+        Event::Returned { from, dirty } => {
+            format!("A courier never reached the front. {} went back to {}.", dollars(*dirty), name_of(l, from))
+        }
         Event::Seen { front } => format!("A patrol saw a courier at {}.", name_of(l, front)),
         Event::Letter { front, .. } => format!("A letter from the tax office about {}.", name_of(l, front)),
         Event::Watched { front } => format!("A plain car is parked outside {}. A detective is at the door.", name_of(l, front)),
@@ -207,6 +243,8 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
                 Stage::Leave => format!("They leave. {name} is shut for two days."),
             }
         }
+        // No dirty stock in the back room, nothing to name: the money in the player's pocket is taken on the arrest, not here.
+        Event::Seized { front, dirty: 0, clean } => format!("The police took {} of the till at {}.", dollars(*clean), name_of(l, front)),
         Event::Seized { front, dirty, clean } => {
             format!("The police took {} in dirty money and {} of the till at {}.", dollars(*dirty), dollars(*clean), name_of(l, front))
         }
@@ -260,6 +298,7 @@ fn clock_steps(
     mut heat_in: MessageReader<Heat>,
     mut bag_in: MessageReader<BagAction>,
     mut outbound: ResMut<Outbound>,
+    at_doors: Res<AtDoors>,
 ) {
     let now = i64::from(clock.day) * 24 + clock.hour.clamp(0.0, 23.0).floor() as i64;
     let last = clockwork.last.unwrap_or(now);
@@ -280,12 +319,13 @@ fn clock_steps(
     // The fronts follow the businesses: a bought one comes in, a sold one goes with its routes.
     let fronts = fronts_of(&tills);
     let gone = l.set_fronts(&fronts);
-    let sight = Sight { stars: u32::from(wanted.stars), ..Sight::default() };
+    let sight = Sight { stars: u32::from(wanted.stars), crew_at_door: at_doors.0.clone(), ..Sight::default() };
     let mut events = gone;
     // What the world did to the couriers' bags since the last frame. The purse is written back at the end of this step.
     for action in bag_in.read() {
         match action.what {
             BagWhat::Delivered => events.extend(l.deliver(action.bag)),
+            BagWhat::Returned => events.extend(l.return_bag(action.bag)),
             BagWhat::Ground => l.drop_bag(action.bag),
             BagWhat::PickedUp => {
                 l.pick_up(action.bag);
@@ -301,6 +341,16 @@ fn clock_steps(
             events.extend(l.day(&sight));
         }
         events.extend(l.hour(hour as u8, &sight));
+    }
+    for e in &events {
+        match e {
+            Event::Idle { from, to, why } => info!("laundry: run {from} -> {to} did not start: {why:?} (hour {now})"),
+            Event::Sent { from, to, dirty, courier, .. } => {
+                info!("laundry: run {from} -> {to} started, ${dirty}, courier {courier} (hour {now})")
+            }
+            Event::Raid { front, stage } => info!("laundry: raid at {front}, stage {stage:?} (hour {now})"),
+            _ => {}
+        }
     }
     outbound.0.extend(events.iter().filter(|e| matches!(e, Event::Sent { .. } | Event::Raid { .. })).cloned());
     for e in &events {
@@ -391,10 +441,11 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
                 Act::Plan { from: from.clone(), to: to.clone(), hours: Vec::new(), courier: None },
             )];
             for c in &l.couriers {
+                let soon = if c.ready(l.day) { "" } else { "starts tomorrow" };
                 for hour in [10u8, 18] {
                     rows.push(text(
                         format!("Courier {} at {hour}:00", c.id),
-                        "",
+                        soon,
                         "A courier drives it by itself at that hour, once a day.",
                         Act::Plan { from: from.clone(), to: to.clone(), hours: vec![hour], courier: Some(c.id) },
                     ));
@@ -652,7 +703,9 @@ fn the_books(
     let list = rows(l, &screen, &presence);
     book.acts = list.iter().map(|r| r.3.clone()).collect();
     menu.note = list.get(chosen).map(|r| r.2.clone()).unwrap_or_default();
-    menu.rows = list.into_iter().map(|(text, right, _, _)| MenuRow { text, right, greyed: false }).collect();
+    // A courier who is not ready yet starts tomorrow: that row is greyed.
+    let greyed = |act: &Act| matches!(act, Act::Plan { courier: Some(id), .. } if l.courier(*id).is_some_and(|c| !c.ready(l.day)));
+    menu.rows = list.into_iter().map(|(text, right, _, act)| MenuRow { text, right, greyed: greyed(&act) }).collect();
     menu.chosen = chosen.min(menu.rows.len().saturating_sub(1));
 }
 

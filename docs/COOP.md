@@ -10,8 +10,14 @@ Two to four players in one city: one opens their game, the others join it. Every
 2. **Whoever made it keeps it** (`Kept`). Its machine moves it, thinks for it and takes its health off. To the others who are near it is
    a puppet: made with the usual `MakePerson` and `MakeCar`, `Owner("net")`, `Motion::Guided`, following about 100 ms late and evenly.
    Figures, sound and drawing need no change.
-3. **Where players meet, the nearest one fills the street.** `oc_contract::Turf::mine(place)` says who makes new people and cars there.
-   What is there already stays with its keeper and shows on both. So meeting and parting need no change of hands, and nothing blinks.
+3. **Players who are together have one master.** Two players are together when they are nearer than 220 m, and stay so up to
+   280 m; three and four join through one another (`oc_net::groups`, worked out by the host and sent as `Friend::group`). The
+   master is the host if it is in the group, else the lowest number. Only the master makes new passers-by, traffic and parked cars
+   for the group (`oc_contract::PlayGroup`), counts them over all that the group sees (whoever keeps them), and fills where there are
+   fewest. Only the master takes one away for being one too many; nobody goes near a mate, or where a mate's camera may see it.
+   What exists keeps its keeper, so nothing blinks; only a passer-by or a car of the traffic that is getting far from its keeper (90 m, 130 m) and is 30 m nearer a player who sees it becomes that player's, so that walking apart takes nobody away. What a player uses stays on
+   their own machine. Apart, each is master for themselves. All else that is made out of nothing (animals, farms, cyclists of
+   `oc-cycling`, encounters) is still made by whoever is nearest (`oc_contract::Turf::mine`).
 4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
    behind while a friend still looks at it.
 5. **The host keeps what there is only one of:** time, weather, the rules, missions, businesses, and the saved game. It also keeps
@@ -59,7 +65,7 @@ binds there too. A play between two machines asks for the network with `--lan`. 
 | Deeds | `crates/oc-net/src/deeds/` | `Word`: seats in a shared car, shots, harm, crashes, sounds and voices, stars; the host's `SharedState` |
 | Joining it to the game | `src/net/`, `src/systems.rs`, `src/start.rs`, `Turf` where people and cars are made, the title and pause page in `oc-hud` | `--host`, `--join`, "Play together", what only the host runs, saves |
 
-`protocol.rs`, `seam.rs`, `Turf` and this page belong to everybody: change them only by adding, in a commit of its own, and say so.
+`protocol.rs`, `seam.rs`, `Turf`, `PlayGroup` and this page belong to everybody: change them only by adding, in a commit of its own, and say so.
 
 ## Handing over
 
