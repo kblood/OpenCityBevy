@@ -1,5 +1,6 @@
-# The beach in summer, on the towels, while the season is changed to autumn in the settings. Pictures every few seconds: the people
-# on the towels get up and walk off through the gate, and nobody vanishes in sight; the parasols come down only when unseen.
+# The beach in summer, on the towels, while the season is changed to autumn with the season setting (`season autumn`, the same setting the
+# menu writes). Pictures every few seconds: the people on the towels get up and walk off through the gate, nobody vanishes in sight, and
+# the parasols and towels come down only when unseen. Run with OPENCITY_SEASON=Summer and out dir beach-change.
 #   OPENCITY_EARLY=1 OPENCITY_SEASON=Summer node scripts/smoke.mjs --play scripts/play/beach-season-change.txt --out test-results/beach-change
 title off
 tap backspace
@@ -10,18 +11,7 @@ hour 12
 place 622 -262 90
 wait 4
 shot c00-summer
-# The settings: Season is in the picture page; Summer to Autumn is one step on.
-tap escape
-page 3 paused
-choose settings
-page 3 settings
-choose picture
-page 3 picture
-choose season
-tap right
-wait 1
-tap escape
-until nomenu 3
+season autumn
 shot c01-changed
 wait 3
 shot c02

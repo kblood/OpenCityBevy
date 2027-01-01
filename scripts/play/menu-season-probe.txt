@@ -1,0 +1,27 @@
+# Probe: can the season be changed through the game's own menu? Opens the menu with P, then Settings, Picture, Season, and a right tap.
+# Each step logs which page is open ("the page that is open: ..."), so a failure names the page it stopped on.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Automatic node scripts/smoke.mjs --play scripts/play/menu-season-probe.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+place 250 256 270
+hour 12
+wait 2
+tap p
+wait 1
+shot m0-menu
+choose settings
+page 4 settings
+shot m1-settings
+choose picture
+page 4 picture
+shot m2-picture
+choose season
+wait 0.5
+shot m3-season
+tap right
+wait 0.5
+shot m4-after-right
+state

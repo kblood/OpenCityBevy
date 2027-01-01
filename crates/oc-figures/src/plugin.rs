@@ -86,6 +86,7 @@ fn kind(role: Role) -> Kind {
         Role::Medic => Kind::Medic,
         Role::Firefighter => Kind::Firefighter,
         Role::Shopkeeper => Kind::Shopkeeper,
+        Role::Builder => Kind::Builder,
     }
 }
 

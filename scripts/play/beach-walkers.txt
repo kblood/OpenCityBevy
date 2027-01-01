@@ -1,5 +1,5 @@
-# The beach walkers in a cold season: they talk by the gate and jog along the sand, in their own clothes. Each picture waits until a walker
-# stands ahead of the eye within 15 m (so the clothes can be seen); the play fails when none comes in time, so an empty picture is never taken.
+# The beach walkers in a cold season, in their own clothes. The play waits until a beach walker stands near (within 80 m), then puts the
+# player six metres beside them, facing them, so the clothes can be seen. It fails when no walker comes in time, so an empty picture is never taken.
 #   OPENCITY_EARLY=1 OPENCITY_SEASON=Autumn node scripts/smoke.mjs --play scripts/play/beach-walkers.txt --out test-results/beach-walkers-autumn
 title off
 tap backspace
@@ -8,14 +8,11 @@ weather clear
 
 hour 12
 place 614 -208 35
-walker 15 150
-census w1
-shot w1-talk-by-the-gate
-place 642 -186 170
-walker 15 150
-census w2
-shot w2-jog-by-the-tower
-place 634 -206 60
-walker 15 150
-census w3
-shot w3-along-the-sand
+walker 80 150
+wait 2
+census walker-1
+shot w1-walker-beside-you
+walker 80 150
+wait 2
+census walker-2
+shot w2-walker-beside-you

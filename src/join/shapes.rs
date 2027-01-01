@@ -15,8 +15,9 @@ use crate::{
 use bevy::{
     camera::{
         primitives::Aabb,
-        visibility::{NoAutoAabb, NoFrustumCulling},
+        visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange},
     },
+    light::NotShadowCaster,
     mesh::MeshTag,
     prelude::*,
 };
@@ -34,11 +35,36 @@ pub fn dress(stage: &Stage, meshes: &mut Assets<Mesh>, (mesh, bounds): (Mesh, Aa
     (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
 }
 
+/// The Christmas strings of a chunk: the wire and the dulled bulbs, hung on the last winter days (see `systems::christmas_lights`).
+/// `strings` holds a box for each string of the chunk, so that the chunk is only taken down or put up where the camera cannot see any of them.
+#[derive(Component)]
+pub struct Christmas {
+    pub strings: Vec<Aabb>,
+}
+
+/// The lit bulbs of a chunk's strings, on the chunk entity they belong to: shown from sunset to sunrise, and only while that chunk is hung.
+#[derive(Component)]
+pub struct ChristmasLit(pub Entity);
+
+/// The tiles of the shopping streets: the streets whose lanes lie in the `downtown` district of the city's graph. Their strings go up.
+fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<String> {
+    let text = std::fs::read_to_string(folder.join("graph.json")).unwrap_or_default();
+    let graph: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    graph["lanes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|lane| lane["district"] == "downtown")
+        .filter_map(|lane| lane["tile"].as_str().map(str::to_string))
+        .collect()
+}
+
 /// Lamps, bins, benches, hydrants and thin trees: each is an entity, so that a car can take it away.
 fn street(
     mut commands: Commands,
     town: Res<Town>,
     stage: Res<Stage>,
+    seasons: Res<oc_hud::settings::SeasonsOn>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut known: Local<HashMap<(String, i32, i32), Drawn>>,
     mut done: Local<bool>,
@@ -51,6 +77,10 @@ fn street(
         let patch = Patch { centre: place, detail, gone: false };
         commands.spawn((drawn, at, tag, patch, Thing(Hidden::key(place)), Visibility::Hidden));
     };
+    // The Christmas strings: on the shopping streets and in the squares, and not at all with `OPENCITY_CHRISTMAS=0` (for the comparison).
+    let strings_on = seasons.0 && !oc_platform::env::var("OPENCITY_CHRISTMAS").is_ok_and(|v| v == "0");
+    let downtown = if strings_on { downtown_tiles(&town.folder) } else { Default::default() };
+    let (mut strung, mut lit, mut bulbs) = (Vec::new(), Vec::new(), 0);
     for tile in &town.city.tiles {
         for l in &tile.lamps {
             let (foot, bulb) = (Vec2::new(l.x, l.z), Vec3::from(l.bulb));
@@ -60,6 +90,22 @@ fn street(
             let drawn = known.entry(key).or_insert_with(|| dress(&stage, &mut meshes, citymesh::lamp(out.length(), bulb.y))).clone();
             let at = Transform::from_xyz(l.x, 0.0, l.z).with_rotation(Quat::from_rotation_y(out.x.atan2(out.y)));
             put(drawn, at, foot, false);
+        }
+        if strings_on {
+            let shopping = downtown.contains(&tile.key);
+            let on_square = |l: &crate::export::Lamp| citymesh::SQUARES.iter().any(|sq| sq.distance(Vec2::new(l.x, l.z)) == 0.0);
+            let lamps: Vec<(Vec3, Vec2)> = tile
+                .lamps
+                .iter()
+                .filter(|l| shopping || on_square(l))
+                .map(|l| (Vec3::from(l.bulb), Vec2::new(l.bulb[0] - l.x, l.bulb[2] - l.z)))
+                .collect();
+            for made in citymesh::strings(&lamps) {
+                bulbs += made.bulbs;
+                let strings = made.strings;
+                strung.push((dress(&stage, &mut meshes, made.hung), Christmas { strings }));
+                lit.push(dress(&stage, &mut meshes, made.lit));
+            }
         }
         for p in &tile.props {
             let key = (p.kind.clone(), 0, 0);
@@ -73,6 +119,15 @@ fn street(
         for t in tile.trees.iter().filter(|t| citymesh::is_thin(t)) {
             put(dress(&stage, &mut meshes, citymesh::thin_tree(t)), Transform::IDENTITY, Vec2::new(t.x, t.z), false);
         }
+    }
+    if strings_on {
+        info!("christmas strings: {} chunks, {} bulbs, {} meshes added", strung.len(), bulbs, 2 * strung.len());
+    }
+    // Strings do not cast shadows, and are not drawn past what can be made out from the street.
+    let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 150.0) };
+    for ((drawn, christmas), lit) in strung.into_iter().zip(lit) {
+        let chunk = commands.spawn((drawn, Transform::IDENTITY, christmas, Visibility::Hidden, NotShadowCaster, range.clone())).id();
+        commands.spawn((lit, Transform::IDENTITY, ChristmasLit(chunk), Visibility::Hidden, NotShadowCaster, range.clone()));
     }
 }
 
@@ -105,9 +160,8 @@ fn blocks(
         let mut out = Builder::default();
         let mut middle = Vec3::ZERO;
         for block in &blocks {
-            let layer = if block.size.max_element() > 2.0 { Layer::Concrete } else { Layer::Plain };
-            let paint = Paint::new(block.colour, layer);
-            out.cuboid(block.centre, block.size / 2.0, Mat3::from_rotation_y(block.yaw), 0x3f, paint, paint);
+            let (side, top) = build_paint(block.colour, block.size, block.centre);
+            out.cuboid(block.centre, block.size / 2.0, Mat3::from_rotation_y(block.yaw), 0x3f, side, top);
             middle += block.centre / blocks.len() as f32;
         }
         if key.contains("/garage/") {
@@ -118,6 +172,41 @@ fn blocks(
         let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
         commands.entity(entity).try_insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
     }
+}
+
+/// The paint of one box of a build, from the build's own palette and the city's materials: a house wall is the city's plaster or
+/// brick, its glass is the city's glass, lit warm in seven windows in ten so that a house shows light at night, and its lamps glow.
+fn build_paint(colour: u32, size: Vec3, at: Vec3) -> (Paint, Paint) {
+    use oc_build::shape as s;
+    let plain = |layer: Layer| Paint::new(colour, layer);
+    match colour {
+        c if citymesh::is_pane(c) => {
+            let p = plain(Layer::Glass).code(if window_lit(at) { LIT_WARM } else { DARK_GLASS });
+            (p, p)
+        }
+        s::WALL_C => (plain(Layer::Stucco), plain(Layer::Stucco)),
+        s::BRICK_C | s::STONE_C | s::RIM_C => (plain(Layer::Block), plain(Layer::Block)),
+        s::ROOF_C => (plain(Layer::Membrane), plain(Layer::Membrane)),
+        s::PITCHED_C => (plain(Layer::RoofTile), plain(Layer::RoofTile)),
+        s::FLOOR_C => (plain(Layer::Tiles), plain(Layer::Tiles)),
+        s::WOOD_C | s::DOOR_C | s::PANEL_C | s::POST_C => (plain(Layer::Boards), plain(Layer::Boards)),
+        s::CEIL_C => (plain(Layer::Plates), plain(Layer::Plates)),
+        s::MIXER_C => (plain(Layer::Plain), plain(Layer::Plain)),
+        s::LAMP_C => {
+            let p = plain(Layer::Plain).code(LAMP);
+            (p, p)
+        }
+        _ => {
+            let layer = if size.max_element() > 2.0 { Layer::Concrete } else { Layer::Plain };
+            (plain(layer), plain(layer))
+        }
+    }
+}
+
+/// Whether the window at `at` shows its light at night: a fixed pattern, so the same house lights the same windows each time.
+fn window_lit(at: Vec3) -> bool {
+    let cell = |v: f32| (v * 4.0).round() as i64;
+    (cell(at.x) * 31 + cell(at.y) * 17 + cell(at.z) * 7).rem_euclid(10) >= 3
 }
 
 /// What stands on a block has the block's own ground for a floor, and that may be grass: under a low roof it is paved.
@@ -277,7 +366,8 @@ impl Plugin for ShapesPlugin {
                 (copter::pad, (copter::draw, copter::shine).chain()),
                 (
                     lamplight::hang,
-                    lamplight::go_out.run_if(resource_exists_and_changed::<Hidden>.or_else(resource_changed::<crate::hacking::Blackout>)),
+                    lamplight::go_out
+                        .run_if(resource_exists_and_changed::<Hidden>.or_else(resource_exists_and_changed::<crate::hacking::Blackout>)),
                     lamplight::shine,
                 )
                     .chain()
@@ -348,5 +438,39 @@ mod tests {
             assert!(near > face + 0.005 && far < face + 0.03, "wall {i}: {near} to {far}");
         }
         assert_eq!(drawn(&walls[3..]).0, 0, "none on the roof");
+    }
+}
+
+#[cfg(test)]
+mod build_paint_tests {
+    use super::*;
+    use oc_build::shape as s;
+
+    #[test]
+    fn a_house_is_painted_in_the_citys_own_materials() {
+        let at = Vec3::new(1.0, 1.0, 1.0);
+        let big = Vec3::new(4.0, 2.7, 4.0);
+        assert_eq!(build_paint(s::WALL_C, big, at).0.layer, Layer::Stucco as u8);
+        assert_eq!(build_paint(s::BRICK_C, big, at).0.layer, Layer::Block as u8);
+        assert_eq!(build_paint(s::PITCHED_C, big, at).1.layer, Layer::RoofTile as u8);
+        assert_eq!(build_paint(s::FLOOR_C, big, at).1.layer, Layer::Tiles as u8);
+        assert_eq!(build_paint(s::WOOD_C, big, at).0.layer, Layer::Boards as u8);
+        assert_eq!(build_paint(s::CEIL_C, big, at).0.layer, Layer::Plates as u8);
+        assert_eq!(build_paint(s::MIXER_C, big, at).0.layer, Layer::Plain as u8);
+    }
+
+    #[test]
+    fn glass_is_city_glass_and_lamps_glow() {
+        let at = Vec3::new(1.0, 1.0, 1.0);
+        let (glass, _) = build_paint(s::GLASS_C, Vec3::new(1.0, 1.2, 0.1), at);
+        assert_eq!(glass.layer, Layer::Glass as u8);
+        assert!(glass.code == LIT_WARM || glass.code == DARK_GLASS);
+        assert_eq!(build_paint(s::LAMP_C, Vec3::splat(0.1), at).0.code, LAMP);
+    }
+
+    #[test]
+    fn about_seven_windows_in_ten_are_lit() {
+        let lit = (0..100).filter(|i| window_lit(Vec3::new(*i as f32 * 0.25, 1.5, (*i % 7) as f32 * 0.25))).count();
+        assert!((55..=85).contains(&lit), "lit windows: {lit}");
     }
 }
