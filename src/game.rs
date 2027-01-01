@@ -491,6 +491,9 @@ const ROUND: f32 = 2.5;
 
 /// How far up the camera behind the player follows the phone, in radians: 34 degrees, as it always did.
 const PHONE_UP: f32 = 0.6;
+/// How far down behind a vehicle the camera goes when one looks up, in radians: no lower, or it would lie under the vehicle. Past that
+/// it stays where it is and only turns.
+const RIDE_UP: f32 = 0.05;
 /// How far off the camera stays, as a part of the usual distance.
 const NEAR_FAR: [f32; 3] = [0.72, 1.0, 1.5];
 /// The camera on foot minds the cars that it will come to in this many seconds.
@@ -790,7 +793,8 @@ impl Game {
         self.eye.slip *= 1.0 - ease(3.5);
         let anchor = anchor + self.eye.slip;
         let (sy, cy) = self.eye.facing().sin_cos();
-        let (sp, cp) = self.eye.behind_pitch().sin_cos();
+        let tilt = self.eye.behind_pitch();
+        let (sp, cp) = if sits && slips { tilt.max(-RIDE_UP) } else { tilt }.sin_cos();
         let right = Vec3::new(-cy, 0.0, sy);
         let ahead = Vec3::new(sy * cp, -sp, cy * cp);
         let (way, most) = (if side < 0.0 { -1.0 } else { 1.0 }, f32::abs(side));
@@ -1084,6 +1088,24 @@ mod tests {
             let head = game.walker.position + Vec3::Y * 1.52;
             assert!(place.distance(head) > 0.3, "aiming {aiming}: the camera is in the player at {place}");
         }
+    }
+
+    #[test]
+    fn looking_up_from_a_vehicle_turns_the_camera_and_leaves_it_behind_the_vehicle() {
+        let look = |pitch: f32| {
+            let mut game = Game::new(Arc::default());
+            game.solids = Arc::new(oc_city::collide::World::from_boxes(Vec::new()));
+            game.ride = Some(Ride { at: Vec3::ZERO, yaw: 0.0, velocity: Vec3::ZERO, up: 1.6, back: 5.0 });
+            (0..30).for_each(|_| {
+                (game.eye.pitch, game.eye.idle) = (pitch, 0.0);
+                game.look(0.1, 0.0, false, None);
+            });
+            (game.eye.place, game.forward().y.asin())
+        };
+        let (level, steep) = (look(-RIDE_UP), look(-SKY));
+        assert!(level.0.distance(steep.0) < 1e-3, "{} and {}", level.0, steep.0);
+        assert!(steep.0.y > 1.0, "the camera is down at {}", steep.0);
+        assert!((steep.1 - SKY).abs() < 1e-3, "it looks up {}", steep.1);
     }
 
     #[test]
