@@ -481,7 +481,7 @@ fn a_second_try_leaves_a_friend_what_they_are_looking_at() {
         let here = game.app.world().get::<Body>(cast[0]).unwrap().at;
         let others = if friend { vec![(here, 0.0)] } else { Vec::new() };
         game.app.insert_resource(Turf { me: Vec3::new(1000.0, 0.0, 0.0), others });
-        let clear = |mut desk: ResMut<Desk>, mut st: Stage| desk.troupe.clear(Some(Job::Story), &mut st);
+        let clear = |mut desk: ResMut<Desk>, mut st: Stage| desk.troupe.clear(Some(cast::Job::Story), &mut st);
         game.app.world_mut().run_system_once(clear).unwrap();
         game.app.world_mut().flush();
         game.wait(0.1);
@@ -501,7 +501,7 @@ fn a_driven_car_of_a_mission_joins_the_traffic_beside_a_friend() {
     let start = game.at(coupe);
     assert!(game.until(30.0, |g| g.at(coupe).distance(start) > 25.0), "they do not drive off");
     let at = game.app.world().get::<Body>(coupe).unwrap().at;
-    let seats = game.app.world().get::<Vehicle>(coupe).unwrap().seats.clone();
+    let seats = game.app.world().get::<Vehicle>(coupe).unwrap().seats;
     let driver = seats[0].expect("somebody drives");
     game.app.insert_resource(Turf { me: Vec3::new(1000.0, 0.0, 0.0), others: vec![(at, 0.0)] });
     let hero = game.hero;

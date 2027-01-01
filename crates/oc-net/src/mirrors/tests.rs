@@ -731,12 +731,12 @@ fn what_is_sudden_does_not_wait_for_its_turn() {
     let walker = person(net.app(0), x(0.0));
     net.run(30);
     let mut step = |at: f32, velocity: f32, act: Act| {
-        let mut e = net.app(0).world_mut().entity_mut(walker);
-        e.insert(act);
-        let mut body = e.get_mut::<Body>().unwrap();
-        (body.at.x, body.velocity.x) = (at, velocity);
-        drop(body);
-        drop(e);
+        {
+            let mut e = net.app(0).world_mut().entity_mut(walker);
+            e.insert(act);
+            let mut body = e.get_mut::<Body>().unwrap();
+            (body.at.x, body.velocity.x) = (at, velocity);
+        }
         net.run(4);
         part::<Place>(net.app(0), walker).at.x
     };
