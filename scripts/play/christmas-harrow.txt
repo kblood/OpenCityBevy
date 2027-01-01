@@ -1,0 +1,25 @@
+# The Christmas tree on Harrow Point (2606 348), from 10 m to the south: by day, at dusk and at night.
+#   OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/christmas-harrow.txt --out <dir>
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 2
+day 26
+hour 12
+place 2606 338 0
+turn 180 0
+wait 3
+turn 180 0
+wait 1
+face 2606 5 348
+wait 2
+shot 01-harrow-day-10m
+hour 16
+wait 2
+shot 02-harrow-dusk-10m
+hour 22
+wait 3
+shot 03-harrow-night-10m
+strings near lit

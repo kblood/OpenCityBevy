@@ -1,0 +1,14 @@
+# Frame time for the Christmas lights: the same spot on the Wren plaza by night, at quality 0. The run is made with the lights on and
+# with OPENCITY_CHRISTMAS=0 (off), in turn, with q.py --alone. Limit: the lights add at most 0.3 ms.
+title off
+tap backspace 3
+guard
+size 2
+weather clear
+quality 0
+day 26
+hour 23
+place 72.97 60.79 0
+face 72.97 5 90.79
+wait 4
+frames 60 night-q0

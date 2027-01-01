@@ -189,8 +189,9 @@ pub fn meshes(at: Vec2) -> ((Mesh, Aabb), (Mesh, Aabb), Aabb) {
         }
     }
     let star_foot = foot + Vec3::Y * (HEIGHT - 0.2);
-    let dull = Paint::new(dulled(GOLD), Layer::Plain);
-    hung.cone(star_foot, 0.36, 0.04, 0.5, 5, 0.0, dull, true);
+    // The star is gold by day as well, not dimmed: it is the one thing on the tree that should read as gold from the street.
+    let gold = Paint::new(GOLD, Layer::Plain);
+    hung.cone(star_foot, 0.36, 0.04, 0.5, 5, 0.0, gold, true);
     let glow = Paint::new(GOLD, Layer::Plain).code(STRING_BULB);
     lit.cuboid(star_foot + Vec3::Y * 0.2, Vec3::splat(0.22), Mat3::IDENTITY, 0x3f, glow, glow);
     let hung = hung.finish();

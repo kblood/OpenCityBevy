@@ -2412,6 +2412,18 @@ fn act(
         "steer" => {
             // Straight at a point over open ground, past the lanes: among cones a metre is much.
             done = w.car().map_or(Some(false), |own| {
+                if (t % 2.0) < dt && t > 0.5 {
+                    let speed = flat(own.velocity).length();
+                    play.say(
+                        w.clock.seconds,
+                        format!(
+                            "steer car at {:.2}, {:.2}, {speed:.2} m/s, {:.1} m to the point",
+                            own.at.x,
+                            own.at.z,
+                            flat(own.at).distance(to)
+                        ),
+                    );
+                }
                 let (ahead, way) = (Vec2::new(own.yaw.sin(), own.yaw.cos()), to - flat(own.at));
                 let side = way.normalize_or_zero().dot(Vec2::new(-ahead.y, ahead.x));
                 if side.abs() > 0.05 {

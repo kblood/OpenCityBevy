@@ -23,7 +23,7 @@ face 72.97 5 90.79
 wait 2
 shot 02-day-10m
 strings near
-hour 17.5
+hour 16
 wait 2
 shot 03-dusk-10m
 hour 22
