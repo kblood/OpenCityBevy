@@ -9,7 +9,8 @@
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
-//!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
+//!   mouse, in radians, as for the weapon wheel; `mouse right up [s]`: the same move spread evenly over so many seconds, a small
+//!   motion in every frame, as a hand makes it; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
 //! - `pad on|off`: from here on the steps' keys, clicks and turns come from a gamepad, by the buttons that the player's settings have
 //!   for them; keys without a button do nothing then. `button south|lb|..[+..] [n]`: these buttons of the pad, together; `stick x y
 //!   [s]`: its left stick; `bound id X+A`: fails unless this action is on this button, by the names in the game's texts
@@ -2090,6 +2091,8 @@ fn act(
         |e| w.people.iter().find(|p| p.id == e).map(|p| p.at).or_else(|| w.cars.iter().find(|c| c.id == e).map(|c| c.at)),
         &players,
     );
+    let tailed = watched.tail.car.and_then(|car| w.cars.iter().find(|c| c.id == car));
+    watched.tail.frame(tailed.map(|c| (c.at, c.velocity.length())), w.dt);
     play.told.eyes(&w);
     if let Some((other, at)) = play.crash.take() {
         let hit = w.hit(other, at);
@@ -2207,8 +2210,15 @@ fn act(
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
+            let aimed = word(1).split('+').any(|k| k == "aim");
             if word(1).split('+').any(|k| k == "fire") {
-                hands.buttons.push(MouseButton::Left);
+                // With {aim} held, fire is clicked every 0.4 s, one click a dart, as a player's clicks come.
+                if !aimed || t % 0.4 < 0.12 {
+                    hands.buttons.push(MouseButton::Left);
+                }
+            }
+            if aimed {
+                hands.buttons.push(MouseButton::Right);
             }
             done = (t >= number(2, 1.0)).then_some(true);
         }
@@ -2265,6 +2275,13 @@ fn act(
         "swing" => {
             hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));
             done = Some(true);
+        }
+        "mouse" => {
+            // A steady move of the mouse, as a person makes it: so many radians of look to the right and up, spread over so many
+            // seconds, one small motion in every frame (the same as `swing` in each of them).
+            let secs = number(3, 0.5).max(dt);
+            hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0)) * (dt / secs);
+            done = (t + dt >= secs).then_some(true);
         }
         "fast" => {
             hands.keys.extend(word(2).split('+').filter_map(key));
@@ -3773,6 +3790,43 @@ fn act(
                 play.say(w.clock.seconds, text);
             }
             done = does.done;
+        }
+        // `handed theirs`: picks the nearest car a friend drives for, on the move. `handed look`: turns to it and writes how it is
+        // doing; fails if it has gone or nobody is at its wheel.
+        "handed" if word(1) == "theirs" => {
+            let far = |c: &Wagon| c.at.distance(w.me.at);
+            let driven = |c: &&Wagon| c.afar && c.half.x > 0.6 && c.vehicle.seats[0].is_some() && c.velocity.length() > 4.0;
+            let near = w.cars.iter().filter(driven).filter(|c| far(c) < number(2, 30.0)).min_by(|a, b| far(a).total_cmp(&far(b)));
+            if let Some(car) = near {
+                watched.tail.take(car.id);
+                println!("play: handed: a {} at {:.1}, {:.0} m off", car.vehicle.model, car.at, far(car));
+            }
+            done = if near.is_some() { Some(true) } else { (t > 120.0).then_some(false) };
+        }
+        "handed" => {
+            let car = watched.tail.car.and_then(|car| w.cars.iter().find(|c| c.id == car));
+            if let Some(c) = car {
+                // A little to one side of it: the player's own figure stands in the middle of the picture.
+                let aside = w.view.eye + Quat::from_rotation_y(0.2) * (c.at - w.view.eye);
+                play.look(&w, &mut hands, aside + Vec3::Y * c.half.y);
+                if t >= number(2, 0.3) {
+                    let driver = if c.vehicle.seats[0].is_some() { "a driver" } else { "NOBODY at the wheel" };
+                    let kept = if c.afar { "there" } else { "here" };
+                    let speed = c.velocity.length();
+                    println!(
+                        "play: handed: {speed:.1} m/s, {:.0} m off, {driver}, kept {kept}; {}",
+                        c.at.distance(w.me.at),
+                        watched.tail.told()
+                    );
+                }
+            }
+            done = match car {
+                Some(c) => (t >= number(2, 0.3)).then_some(c.vehicle.seats[0].is_some()),
+                None => {
+                    println!("play: handed: the car has gone; {}", watched.tail.told());
+                    Some(false)
+                }
+            };
         }
         "watch" => {
             let (reach, model) = (number(2, 30.0), word(3));

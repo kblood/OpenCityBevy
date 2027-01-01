@@ -1,0 +1,38 @@
+# Playing together: a car on the move changes hands, the guest's half: see coop-handed-host.txt, which is started first.
+title off
+guard
+unseen
+tap backspace
+weather clear
+hour 13
+place 224 262 228
+wait 1
+friend seen 240
+say g-there
+told first-ready 200
+handed theirs 25
+handed look 0.6
+shot coop-handed-first-0-before
+say first-go
+handed look 0.2
+shot coop-handed-first-1
+handed look 0.8
+shot coop-handed-first-2
+handed look 1.0
+shot coop-handed-first-3
+handed look 1.5
+shot coop-handed-first-4
+handed look 2.5
+shot coop-handed-first-5
+handed look 8
+shot coop-handed-first-6
+friend beyond 1000 10
+say first-seen
+told back 120
+say g-settled
+say second-ready
+told second-go 200
+place 2237 -60 0
+told second-seen 120
+say g-done
+wait 2
