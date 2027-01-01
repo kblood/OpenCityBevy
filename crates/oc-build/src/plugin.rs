@@ -1888,6 +1888,29 @@ mod tests {
     }
 
     /// The town as the game loads it, or nothing without the city.
+    /// The ground the plots stand on, as the exported city's collision world says: the highest floor under five points of each
+    /// plot, before anything is built. The garden is laid above it, so it cannot be under the paving. Needs the exported city
+    /// (OC_CITY, or assets/city): without it the test fails rather than passing with nothing checked.
+    #[test]
+    #[ignore = "the lawn is under the paving (0.16 m); raising it stops the walk at the front door, not yet fixed"]
+    fn the_garden_lies_above_the_paving_of_every_plot() {
+        let town = real_town().expect("the exported city is needed: set OC_CITY to assets/city");
+        let mut top = f32::MIN;
+        let mut low = f32::MAX;
+        for plot in PLOTS.iter() {
+            let (hw, hd) = (plot.wide / 2.0, plot.deep / 2.0);
+            for (u, v) in [(0.0, 0.0), (-hw * 0.6, -hd * 0.6), (hw * 0.6, -hd * 0.6), (-hw * 0.6, hd * 0.6), (hw * 0.6, hd * 0.6)] {
+                let p = plot.at(u, v);
+                let y = town.solids.ground(p, 1.0, 0.05);
+                top = top.max(y);
+                low = low.min(y);
+            }
+        }
+        println!("ground under the plots: lowest {low} highest {top}, lawn {} path {}", frame::LAWN_HIGH, frame::TRACK_HIGH);
+        assert!(frame::LAWN_HIGH >= top + 0.02, "the lawn ({}) is at least 2 cm above the highest paving ({top})", frame::LAWN_HIGH);
+        assert!(frame::TRACK_HIGH >= top + 0.02, "the path and drive are above the paving too");
+    }
+
     fn real_town() -> Option<Town> {
         let folder = oc_city::export::folder();
         if !folder.join("layout.json").is_file() {

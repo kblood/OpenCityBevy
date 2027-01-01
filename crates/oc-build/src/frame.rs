@@ -74,7 +74,9 @@ pub const GRASS_C: u32 = 0x5f9e45;
 pub const PATH_C: u32 = 0xc9bfa6;
 pub const DRIVE_C: u32 = 0x6b6e73;
 /// The lawn is a flat slab a few centimetres up; the path and the drive lie a little over it, so that they show.
-/// The paving of the plot tops out near 0.07 m; the lawn, path and drive lie clearly above it, at the same height, and never overlap.
+/// The paving of every plot is at 0.16 m (measured from the exported city by `the_garden_lies_above_the_paving_of_every_plot`).
+/// KNOWN WRONG: the paving of every plot is at 0.16 m, so this lawn lies under it. Raising the lawn to 0.18 m and the path to 0.19 m
+/// stops the walk at the front door (inside the house is not reached; see the ignored test `the_garden_lies_above_the_paving_of_every_plot`).
 pub const LAWN_HIGH: f32 = 0.14;
 pub const TRACK_HIGH: f32 = 0.14;
 /// Half the width of the path to the front door; the door is 1.1 m wide.
