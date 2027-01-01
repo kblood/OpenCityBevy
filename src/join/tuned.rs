@@ -137,7 +137,7 @@ impl Outfit {
             2 => 192,
             _ => 0,
         };
-        let first = Paint { colour: [255; 3], code: CAR | polish, layer: Layer::Cars as u8 + skin as u8 };
+        let first = Paint { colour: [255; 3], code: CAR | polish, layer: Layer::Cars as u8 + skin as u8, stuck: false };
         let other = Paint { colour: rgb(self.skin.second), code: COAT | polish, ..first };
         if self.skin.pattern == oc_workshop::tune::FADE {
             let [rear, front] = model.z;
