@@ -36,8 +36,9 @@ pub const BLOCK: f32 = 45.0;
 /// Seconds a car's boot is held open for the player, and a crossing kept to a hack's light.
 const BOOT_OPEN: f32 = 40.0;
 const HOLD: f32 = 20.0;
-/// Seconds a car on the road stands while its driver gets out, looks at the engine and gets back in: about 25 s in all.
-const STOPPED: f32 = 25.0;
+/// The longest a car on the road waits for its driver, who gets out, looks at the engine and gets back in. Traffic ends the wait as
+/// soon as the driver is back at the wheel; this is the ceiling for a driver who cannot come back (dead, arrested, gone).
+const STOP_WAIT: f32 = 90.0;
 /// The driver's part: seconds to get out before giving up on it, the look at the engine, and seconds to get back in.
 const GETS_OUT: f64 = 4.0;
 const LOOKS_AT_ENGINE: f64 = 6.0;
@@ -472,7 +473,7 @@ fn effects(
             }
             (Kind::CarStop, Act::Stop) => {
                 let Some(car) = car else { continue };
-                waits.write(WaitThere { car, seconds: STOPPED, hazards: true });
+                waits.write(WaitThere { car, seconds: STOP_WAIT, hazards: true });
                 stops.write(CarStopped { car });
                 let (place, speed, driver) =
                     cars.get(car).map_or((Vec3::ZERO, 0.0, None), |(b, v)| (b.at, b.velocity.length(), v.seats[0]));
@@ -839,8 +840,8 @@ mod tests {
     fn the_driver_looks_at_the_engine_from_in_front_of_the_car() {
         let p = bonnet(Vec2::ZERO, 0.0);
         assert!(p.distance(Vec2::new(0.0, 2.5)) < 1e-4, "{p:?}");
-        // The wait is about 25 s, not a few seconds: checked when the crate is built.
-        const _: () = assert!(STOPPED >= 20.0);
+        // The ceiling covers the driver's whole part: about 25 s on foot and in the seat, with room to spare.
+        const _: () = assert!(STOP_WAIT >= 60.0);
     }
 
     #[test]
@@ -997,7 +998,7 @@ mod tests {
         hack(&mut app, CARS + 20, Kind::CarStop, Act::Stop);
         let waits = app.world().resource::<Seen>().waits.clone();
         assert_eq!(waits.len(), 1);
-        assert_eq!((waits[0].car, waits[0].seconds), (road, STOPPED));
+        assert_eq!((waits[0].car, waits[0].seconds), (road, STOP_WAIT));
         assert!(waits[0].hazards, "a stopped car shows its hazards");
         car(&mut app, CARS + 24, Guard::default());
         hack(&mut app, CARS + 24, Kind::CarLure, Act::Lure);
