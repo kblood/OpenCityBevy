@@ -1,4 +1,5 @@
-//! Darts: 201 down to nothing against somebody else, three at a time. Who goes under nothing gets the turn's points back.
+//! Darts: 201 down to nothing against somebody else, three at a time. A dart worth more than what is left counts nothing; the
+//! other darts of the turn still count, and nothing is ever taken back. Landing on exactly nothing wins.
 
 use crate::{Chance, pool::Side};
 use glam::Vec2;
@@ -61,9 +62,8 @@ pub fn wants(left: u32) -> (u32, u32) {
 pub enum News {
     /// Where, and what it is worth.
     Hit(Vec2, u32, u32),
-    /// Over: the dart would take them under nothing, so the turn does not count. Whose turn, what the dart was worth, what was left
-    /// before it, and what they are back to (the score at the start of the turn).
-    Bust(Side, u32, u32, u32),
+    /// More than what is left: the dart counts nothing and the turn goes on. Whose dart, what it was worth, and what is left.
+    Short(Side, u32, u32),
     /// Whose turn it is now, and what the last three brought.
     Next(Side, u32),
     Over(Side),
@@ -130,9 +130,8 @@ impl Darts {
             let own = &mut self.left[self.turn as usize];
             let worth = n * times;
             if worth > *own {
-                news.push(News::Bust(self.turn, worth, *own, *own + self.brought));
-                *own += self.brought;
-                (self.brought, self.done) = (0, true);
+                // Over what is left: this dart counts nothing. Nothing is taken back, and the turn goes on.
+                news.push(News::Short(self.turn, worth, *own));
             } else {
                 *own -= worth;
                 self.brought += worth;
@@ -181,74 +180,142 @@ mod tests {
         }
     }
 
-    #[test]
-    fn too_many_gives_the_turn_back_and_three_darts_change_sides() {
-        let (mut game, mut news, mut chance) = (Darts::default(), Vec::new(), Chance(1));
-        game.left = [50, FROM];
-        let mut throws = |game: &mut Darts, n: u32, times: u32| {
-            while !game.ready() {
-                game.step(DT, &mut news);
-            }
-            game.throw(field(n, times), 0.0, &mut chance);
-            for _ in 0..12 {
-                game.step(DT, &mut news);
-            }
-            std::mem::take(&mut news)
-        };
-        assert!(matches!(throws(&mut game, 20, 1)[..], [News::Hit(_, 20, 1)]));
-        assert_eq!(game.left_of(Side::Me), 30);
-        assert_eq!(throws(&mut game, 20, 3).last(), Some(&News::Bust(Side::Me, 60, 30, 50)));
-        assert_eq!((game.left_of(Side::Me), game.ready()), (50, false));
-        assert_eq!(throws(&mut game, 20, 3).first(), Some(&News::Next(Side::Rival, 0)));
-        throws(&mut game, 20, 3);
-        throws(&mut game, 20, 3);
-        assert_eq!(game.left_of(Side::Rival), FROM - 180);
-        assert!(throws(&mut game, 20, 1).contains(&News::Next(Side::Me, 180)));
-        assert_eq!(throws(&mut game, 10, 3).last(), Some(&News::Over(Side::Me)));
-        assert!(game.over == Some(Side::Me) && !game.ready());
+    /// Waits until a dart may be thrown, throws it at `n` x `times` with no error, and runs it to where it lands.
+    /// Returns the news since the last call.
+    fn throw_one(game: &mut Darts, news: &mut Vec<News>, chance: &mut Chance, n: u32, times: u32) -> Vec<News> {
+        while !game.ready() {
+            game.step(DT, news);
+        }
+        game.throw(field(n, times), 0.0, chance);
+        for _ in 0..12 {
+            game.step(DT, news);
+        }
+        std::mem::take(news)
     }
 
-    /// One game of a player who aims at the field the game asks for, off by up to `off` metres, against a rival of `rival` skill.
-    /// Seconds of game time, whether the player won, and how many turns were busted.
-    fn game(off: f32, rival: f32, start: u32, seed: u64) -> (f32, bool, u32) {
+    #[test]
+    fn a_dart_over_what_is_left_counts_nothing_and_the_turn_goes_on() {
+        let (mut game, mut news, mut chance) = (Darts { left: [50, FROM], ..Default::default() }, Vec::new(), Chance(1));
+        assert!(matches!(throw_one(&mut game, &mut news, &mut chance, 20, 1)[..], [News::Hit(_, 20, 1)]));
+        assert_eq!(game.left_of(Side::Me), 30);
+        // 60 is more than the 30 left: this dart counts nothing, and nothing is taken back.
+        assert!(matches!(throw_one(&mut game, &mut news, &mut chance, 20, 3)[..], [News::Hit(_, 20, 3), News::Short(Side::Me, 60, 30)]));
+        assert_eq!((game.left_of(Side::Me), game.brought, game.turn, game.done), (30, 20, Side::Me, false));
+        // The third dart ends the turn, and the rival throws next with the 20 of this turn counted.
+        assert!(matches!(throw_one(&mut game, &mut news, &mut chance, 20, 3)[..], [News::Hit(_, 20, 3), News::Short(Side::Me, 60, 30)]));
+        let mut turn_end = Vec::new();
+        while game.turn == Side::Me {
+            game.step(DT, &mut news);
+            turn_end.append(&mut news);
+        }
+        assert!(turn_end.contains(&News::Next(Side::Rival, 20)), "{turn_end:?}");
+        assert_eq!(game.left_of(Side::Me), 30);
+        // The rival's three trebles: 180 off 201, then the turn comes back to the player.
+        for _ in 0..3 {
+            throw_one(&mut game, &mut news, &mut chance, 20, 3);
+        }
+        let mut rival_end = Vec::new();
+        while game.turn == Side::Rival {
+            game.step(DT, &mut news);
+            rival_end.append(&mut news);
+        }
+        assert!(rival_end.contains(&News::Next(Side::Me, 180)), "{rival_end:?}");
+        assert_eq!(game.left_of(Side::Rival), FROM - 180);
+        // The 30 left: a treble 10 is exactly 30, and wins.
+        assert!(matches!(throw_one(&mut game, &mut news, &mut chance, 10, 3)[..], [News::Hit(_, 10, 3), News::Over(Side::Me)]));
+        assert_eq!(game.over, Some(Side::Me));
+    }
+
+    /// The same rule for the rival: a dart more than what it has left counts nothing.
+    #[test]
+    fn the_rival_has_the_same_rule() {
+        let mut game = Darts { turn: Side::Rival, left: [FROM, 10], ..Default::default() };
+        let (mut chance, mut news) = (Chance(1), Vec::new());
+        assert!(matches!(throw_one(&mut game, &mut news, &mut chance, 20, 3)[..], [News::Hit(_, 20, 3), News::Short(Side::Rival, 60, 10)]));
+        assert_eq!((game.left_of(Side::Rival), game.over), (10, None));
+    }
+
+    /// Seconds a person takes to line up one dart, before it is thrown. The game does not count that time.
+    const AIM: f32 = 2.5;
+
+    /// One game of a player who aims at the field the game asks for, off by up to `off` metres in each direction, and takes `AIM`
+    /// seconds for each dart, against a rival of `rival` skill. Game seconds (the rival's darts and the player's aim, all counted),
+    /// whether the player won, how many of the player's darts counted nothing, and how many darts the player threw.
+    fn game(off: f32, rival: f32, start: u32, seed: u64) -> (f32, bool, u32, u32) {
         let mut game = Darts { left: [start; 2], ..Default::default() };
         let (mut chance, mut news) = (Chance(seed), Vec::new());
-        let (mut secs, mut busts) = (0.0, 0);
+        let (mut secs, mut lined, mut short, mut darts) = (0.0, 0.0, 0, 0);
         while game.over.is_none() && secs < 1800.0 {
+            if game.turn == Side::Me {
+                lined += DT;
+            }
             if game.ready() {
                 match game.turn {
-                    Side::Me => {
+                    Side::Me if lined >= AIM => {
+                        lined = 0.0;
+                        darts += 1;
                         let (n, times) = wants(game.left_of(Side::Me));
                         let err = Vec2::new(chance.unit() * 2.0 - 1.0, chance.unit() * 2.0 - 1.0) * off;
                         game.throw(field(n, times) + err, 0.0, &mut chance);
                     }
+                    Side::Me => {}
                     Side::Rival => game.rival(rival, &mut chance),
                 }
             }
             game.step(DT, &mut news);
-            busts += news.iter().filter(|n| matches!(n, News::Bust(..))).count() as u32;
+            if news.iter().any(|n| matches!(n, News::Next(..))) {
+                lined = 0.0;
+            }
+            short += news.iter().filter(|n| matches!(n, News::Short(Side::Me, ..))).count() as u32;
             news.clear();
             secs += DT;
         }
-        (secs, game.over == Some(Side::Me), busts)
+        (secs, game.over == Some(Side::Me), short, darts)
     }
 
-    /// The beginner's game, as the numbers say it plays: how long a game takes, who wins and how often a turn is busted.
+    /// Summary of `runs` games: median and slowest game seconds, how many ran over `limit`, and how many the player won.
+    fn summary(runs: &[(f32, bool, u32, u32)], limit: f32) -> (f32, f32, usize, usize, f32) {
+        let mut times: Vec<f32> = runs.iter().map(|r| r.0).collect();
+        times.sort_by(f32::total_cmp);
+        let over = runs.iter().filter(|r| r.0 >= limit).count();
+        let wins = runs.iter().filter(|r| r.1).count();
+        let shorts = runs.iter().map(|r| r.2).sum::<u32>() as f32 / runs.len() as f32;
+        (times[times.len() / 2], times[times.len() - 1], over, wins, shorts)
+    }
+
+    /// The strongest rival the game has (`Leisure::darts_skill` tops out at 0.95): about even with a player who is 3 cm off.
+    const SIM_RIVAL: f32 = 0.95;
+
+    /// Prints what the sim says for a player 5 cm and 3 cm off, over a few rival skills: median and slowest game seconds,
+    /// games over five minutes, and the player's win rate.
     #[test]
-    fn a_beginner_who_aims_within_three_centimetres_finishes_a_game_in_five_minutes() {
-        for (start, rival) in [(FROM, 0.1), (101, 0.1), (FROM, 0.0), (101, 0.0)] {
-            let runs: Vec<(f32, bool, u32)> = (0..60).map(|seed| game(0.03, rival, start, seed)).collect();
-            let mut times: Vec<f32> = runs.iter().map(|r| r.0).collect();
-            times.sort_by(f32::total_cmp);
-            let wins = runs.iter().filter(|r| r.1).count();
-            let busts: u32 = runs.iter().map(|r| r.2).sum::<u32>() / runs.len() as u32;
-            let over: usize = runs.iter().filter(|r| r.0 >= 300.0).count();
+    fn the_sim_a_rough_aimer_and_a_good_one_against_the_rival() {
+        for (off, rival) in [(0.05, SIM_RIVAL), (0.03, 0.0), (0.03, 0.5), (0.03, 0.7), (0.03, 0.8), (0.03, 0.9), (0.03, 1.0)] {
+            let runs: Vec<_> = (0..120).map(|seed| game(off, rival, FROM, seed)).collect();
+            let (median, slowest, over, wins, shorts) = summary(&runs, 300.0);
             eprintln!(
-                "start {start} rival {rival}: median {:.0} s, slowest {:.0} s, over 5 min {over}/60, beginner won {wins}/60, busts {busts} per game",
-                times[times.len() / 2],
-                times[times.len() - 1]
+                "aim {:.0} cm, rival {rival}: median {median:.0} s, slowest {slowest:.0} s, over 5 min {over}/120, player won {wins}/120, \
+                 shorts {shorts:.1} per game, darts {:.0} per game",
+                off * 100.0,
+                runs.iter().map(|r| r.3).sum::<u32>() as f32 / runs.len() as f32
             );
         }
+    }
+
+    /// A rough aimer, 5 cm off, finishes a game within a few minutes nearly always.
+    #[test]
+    fn a_rough_aimer_five_centimetres_off_finishes_in_a_few_minutes() {
+        let runs: Vec<_> = (0..120).map(|seed| game(0.05, SIM_RIVAL, FROM, seed)).collect();
+        let (_, _, over, _, _) = summary(&runs, 300.0);
+        assert!(over * 10 <= runs.len(), "{over} of {} games ran over 5 minutes", runs.len());
+    }
+
+    /// Against a player 3 cm off, the rival is about even: it does not win nearly always.
+    #[test]
+    fn against_a_three_centimetre_aimer_the_rival_is_about_even() {
+        let runs: Vec<_> = (0..120).map(|seed| game(0.03, SIM_RIVAL, FROM, seed)).collect();
+        let (_, _, _, wins, _) = summary(&runs, 300.0);
+        assert!((42..=78).contains(&wins), "the player won {wins} of {}", runs.len());
     }
 
     #[test]

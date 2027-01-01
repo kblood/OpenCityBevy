@@ -2190,8 +2190,15 @@ fn act(
         }
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
+            let aimed = word(1).split('+').any(|k| k == "aim");
             if word(1).split('+').any(|k| k == "fire") {
-                hands.buttons.push(MouseButton::Left);
+                // With {aim} held, fire is clicked every 0.4 s, one click a dart, as a player's clicks come.
+                if !aimed || t % 0.4 < 0.12 {
+                    hands.buttons.push(MouseButton::Left);
+                }
+            }
+            if aimed {
+                hands.buttons.push(MouseButton::Right);
             }
             done = (t >= number(2, 1.0)).then_some(true);
         }

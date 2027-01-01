@@ -695,8 +695,17 @@ fn darts_go_by_turns_until_somebody_has_nothing_left() {
                 view.eye = over(POOL + OCHE, floor + 1.6);
                 view.forward = (BOARD + Vec3::new(0.0, floor + p.y, -p.x) - view.eye).normalize();
                 t.tap(Action::Fire, 1);
-                let Some(Session { game: Game::Darts(m), .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
-                assert_eq!(m.game.stuck.len(), darts + 1, "thrown");
+                // The throw waits a moment for the camera to settle on the board, so give it a few seconds of frames.
+                let mut thrown = false;
+                for _ in 0..180 {
+                    t.run(1);
+                    let Some(Session { game: Game::Darts(m), .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+                    if m.game.stuck.len() > darts || m.game.turn != turn {
+                        thrown = true;
+                        break;
+                    }
+                }
+                assert!(thrown, "the click was never thrown");
                 assert!(t.place(Prop::Dart).is_some());
                 both[0] += 1;
                 stood = 0;
