@@ -460,8 +460,14 @@ mod tests {
                 *sum = (sum.0 + c.triangles, sum.1 + bytes);
             }
         }
+        let total: f32 = times.iter().sum();
         times.sort_by(f32::total_cmp);
-        println!("{} tiles; far, near (triangles, bytes): {sums:?}; ms: {:?} to {:?}", times.len(), times.first(), times.last());
+        println!(
+            "{} tiles; far, near (triangles, bytes): {sums:?}; ms: {:?} to {:?}; total {total:.1} ms",
+            times.len(),
+            times.first(),
+            times.last()
+        );
     }
 
     /// A tile whose city has changed is let go of at once, and the meshes built from the city before are dropped, wherever they are.

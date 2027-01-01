@@ -147,12 +147,48 @@ fn add_box(out: &mut Builder, b: &BoxRow, tile: &Tile, hidden: u8) {
     out.cuboid(c, half, axes, faces & !hidden, side, top);
 }
 
+/// A quick hash for the small integer keys of [`hidden_faces`]: a tile has a few hundred thousand faces, and the default hash is
+/// the slow part of that pass.
+#[derive(Default)]
+struct MixHasher(u64);
+
+/// The map's hasher, see [`MixHasher`].
+type Mix = std::hash::BuildHasherDefault<MixHasher>;
+
+impl MixHasher {
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for MixHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.add(*b as u64);
+        }
+    }
+    fn write_u32(&mut self, v: u32) {
+        self.add(v as u64);
+    }
+    fn write_i32(&mut self, v: i32) {
+        self.add(v as u32 as u64);
+    }
+    fn write_usize(&mut self, v: usize) {
+        self.add(v as u64);
+    }
+}
+
 /// Bits of the faces of a box in its own frame: +x, -x, +y, -y, +z and -z, as `Builder::cuboid` counts them.
 const PLUS_BIT: [u8; 3] = [1, 4, 16];
 const MINUS_BIT: [u8; 3] = [2, 8, 32];
 /// Planes closer than this are the same plane, and neighbours are looked up in buckets this wide.
 const PLANE_EPS: f32 = 0.002;
 const PLANE_BUCKET: f32 = 0.05;
+/// Neighbours are looked up in cells this wide, on the plane of a face.
+const COVER_CELL: f32 = 16.0;
 
 /// The faces of each box that neighbours hide. A face lies in the plane of a neighbour's opposite face, and that face covers it
 /// completely: the two boxes abut, both sides of the face are solid, and nobody can see it. Only a drawn box hides a face, as
@@ -167,32 +203,59 @@ fn hidden_faces(boxes: &[&BoxRow]) -> Vec<u8> {
             ((b.yaw.to_bits(), b.pitch.to_bits()), axes.transpose() * Vec3::from(b.centre), Vec3::from(b.size) / 2.0)
         })
         .collect();
-    // The faces of every box by turn, axis, side (0 low, 1 high) and bucket of plane.
+    // The faces of every box by turn, axis, side, bucket of plane and the cells of its rectangle. A neighbour that covers a face
+    // has its own rectangle over the face's centre, so a face is only compared with the faces in the cell of its centre.
     let bucket = |p: f32| (p / PLANE_BUCKET).floor() as i32;
+    let cell = |v: f32| (v / COVER_CELL).floor() as i32;
     let plane = |at: Vec3, half: Vec3, a: usize, side: usize| if side == 0 { at[a] - half[a] } else { at[a] + half[a] };
-    let mut faces: HashMap<((u32, u32), usize, usize, i32), Vec<usize>> = HashMap::new();
+    type Key = ((u32, u32), usize, usize, i32, i32, i32);
+    // Each key leads to the first of its faces, and each face to the next one with the same key: one list, no allocation per key.
+    const NONE: u32 = u32::MAX;
+    let mut heads: HashMap<Key, u32, Mix> = HashMap::default();
+    let mut links: Vec<(u32, usize)> = Vec::new();
     for (i, (turn, at, half)) in frames.iter().enumerate() {
         for a in 0..3 {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            let (lb, hb) = (at[b] - half[b] - PLANE_EPS, at[b] + half[b] + PLANE_EPS);
+            let (lc, hc) = (at[c] - half[c] - PLANE_EPS, at[c] + half[c] + PLANE_EPS);
             for side in 0..2 {
-                faces.entry((*turn, a, side, bucket(plane(*at, *half, a, side)))).or_default().push(i);
+                let k = bucket(plane(*at, *half, a, side));
+                for cb in cell(lb)..=cell(hb) {
+                    for cc in cell(lc)..=cell(hc) {
+                        let head = heads.entry((*turn, a, side, k, cb, cc)).or_insert(NONE);
+                        links.push((*head, i));
+                        *head = links.len() as u32 - 1;
+                    }
+                }
             }
         }
     }
     let mut hidden = vec![0u8; boxes.len()];
     for (i, (turn, at, half)) in frames.iter().enumerate() {
         for a in 0..3 {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            let (cb, cc) = (cell(at[b]), cell(at[c]));
             for side in 0..2 {
                 let p = plane(*at, *half, a, side);
                 // The neighbour's face that meets this one is on the other side of the plane.
                 let other = 1 - side;
-                let b = bucket(p);
-                let covered = (b - 1..=b + 1).filter_map(|k| faces.get(&(*turn, a, other, k))).flatten().any(|&j| {
-                    let (_, oat, ohalf) = frames[j];
-                    j != i
-                        && (plane(oat, ohalf, a, other) - p).abs() < PLANE_EPS
-                        && [(a + 1) % 3, (a + 2) % 3]
-                            .into_iter()
-                            .all(|c| oat[c] - ohalf[c] <= at[c] - half[c] + PLANE_EPS && oat[c] + ohalf[c] >= at[c] + half[c] - PLANE_EPS)
+                let k = bucket(p);
+                let covered = (k - 1..=k + 1).any(|k| {
+                    let mut link = heads.get(&(*turn, a, other, k, cb, cc)).copied().unwrap_or(NONE);
+                    while link != NONE {
+                        let (next, j) = links[link as usize];
+                        let (_, oat, ohalf) = frames[j];
+                        if j != i
+                            && (plane(oat, ohalf, a, other) - p).abs() < PLANE_EPS
+                            && [b, c].into_iter().all(|c| {
+                                oat[c] - ohalf[c] <= at[c] - half[c] + PLANE_EPS && oat[c] + ohalf[c] >= at[c] + half[c] - PLANE_EPS
+                            })
+                        {
+                            return true;
+                        }
+                        link = next;
+                    }
+                    false
                 });
                 if covered {
                     hidden[i] |= if side == 1 { PLUS_BIT[a] } else { MINUS_BIT[a] };
@@ -503,6 +566,22 @@ fn open_ground(b: &mut Builder, rect: [f32; 4], y: f32, paint: Paint) {
     }
 }
 
+/// The boxes of a tile that are drawn, and so hide each other's faces.
+fn drawn_boxes(tile: &Tile) -> Vec<&BoxRow> {
+    let mut drawn = Vec::new();
+    for b in &tile.boxes {
+        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
+        // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
+        // Handles and rails that are painted into an open doorway: a real door hangs there, see `join::doors`.
+        let painted = b.flags & SOLID == 0 && oc_interiors::doors::is_drawn(b.centre.into(), b.size.into(), b.colour);
+        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) || painted {
+            continue;
+        }
+        drawn.push(b);
+    }
+    drawn
+}
+
 /// The meshes of one export tile.
 pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     let mut parts = Parts::new();
@@ -559,17 +638,7 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
         let lift = if f.kind == 0 { 0.012 } else { 0.006 };
         split(x0, z0, x1, z1, |k, r| parts.entry(k).or_default()[0].floor(r[0], r[1], r[2], r[3], f.y + lift, paint));
     }
-    let mut drawn = Vec::new();
-    for b in &tile.boxes {
-        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
-        // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
-        // Handles and rails that are painted into an open doorway: a real door hangs there, see `join::doors`.
-        let painted = b.flags & SOLID == 0 && oc_interiors::doors::is_drawn(b.centre.into(), b.size.into(), b.colour);
-        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) || painted {
-            continue;
-        }
-        drawn.push(b);
-    }
+    let drawn = drawn_boxes(tile);
     let hidden = hidden_faces(&drawn);
     for (b, hidden) in drawn.into_iter().zip(hidden) {
         add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile, hidden);
@@ -1176,6 +1245,24 @@ mod tests {
             let area = floors(x0, z0, kind);
             assert!(area.len() == 1 && (area[&(Layer::Pavement as u8)] - whole).abs() < 2.0, "{area:?}");
         }
+    }
+
+    /// `OPENCITY_CITY=<folder of the city> cargo test --release -- --ignored --nocapture probe_hidden_faces`: what the pass that leaves
+    /// out hidden faces costs over all the tiles of the city, in milliseconds.
+    #[test]
+    #[ignore = "a measurement"]
+    fn probe_hidden_faces() {
+        let folder = oc_platform::env::var("OPENCITY_CITY").unwrap_or("assets/imported/city-export".into());
+        let city = oc_city::export::City::read(std::path::Path::new(&folder)).unwrap();
+        let (mut total, mut boxes) = (0.0f32, 0);
+        for tile in &city.tiles {
+            let drawn = drawn_boxes(tile);
+            boxes += drawn.len();
+            let begun = std::time::Instant::now();
+            std::hint::black_box(hidden_faces(&drawn));
+            total += begun.elapsed().as_secs_f32() * 1000.0;
+        }
+        println!("hidden faces: {boxes} boxes in {} tiles took {total:.1} ms in all", city.tiles.len());
     }
 
     fn a_box(centre: [f32; 3], size: [f32; 3]) -> BoxRow {
