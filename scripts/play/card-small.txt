@@ -1,0 +1,22 @@
+# The card of a car on a small picture: boarded, then a picture every five seconds, so that each page of the card can be seen whole.
+#   G:/opencity-build/lane-car-ring/release/OpenCityBevy.exe --play scripts/play/card-small.txt --draw --size 320x180 --limit 60 --out test-results/card-small
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 merrow_sedan parked
+wait 0.3
+board merrow_sedan 20
+stars 0
+shot 01-card
+wait 5
+shot 02-card
+wait 5
+shot 03-card
+wait 5
+shot 04-card

@@ -265,7 +265,7 @@ fn section(set: Set) -> Section {
             Section::Hands
         }
         Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
-        | Replays => Section::Comfort,
+        | Season | Replays => Section::Comfort,
         _ => Section::Picture,
     }
 }
@@ -1062,6 +1062,7 @@ fn on_page(d: &Doing) -> bool {
 fn bind_note(d: &Doing) -> String {
     match d.id {
         "wheel" => "On a pad: hold the button for the next weapon.".into(),
+        "ring" => "On a pad: hold the button for the next weapon in a vehicle, and point.".into(),
         "save" | "load" => "The pause menu does the same.".into(),
         "full-screen" => "Also under Settings, Picture.".into(),
         "air-unstick" => format!("{} On a pad: hold the button for half a second.", works_in(d)),

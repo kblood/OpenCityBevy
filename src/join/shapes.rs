@@ -7,6 +7,7 @@ use super::{
     solids::{Asked, Block, Hidden},
 };
 use crate::{
+    christmas_tree,
     citymesh::{self, PAVEMENT},
     export::CURB,
     look::*,
@@ -46,8 +47,16 @@ pub struct Christmas {
 #[derive(Component)]
 pub struct ChristmasLit(pub Entity);
 
+/// The solid parts of a Christmas tree: in the town's solids while the tree is up (see `systems::christmas_tree_solids`), out while it is
+/// down. `up` is what the solids were last made to be.
+#[derive(Component)]
+pub struct TreeSolids {
+    pub parts: Vec<(u64, crate::collide::Obb)>,
+    pub up: bool,
+}
+
 /// The tiles of the shopping streets: the streets whose lanes lie in the `downtown` district of the city's graph. Their strings go up.
-fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<String> {
+pub fn downtown_tiles(folder: &std::path::Path) -> std::collections::HashSet<String> {
     let text = std::fs::read_to_string(folder.join("graph.json")).unwrap_or_default();
     let graph: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
     graph["lanes"]
@@ -92,14 +101,10 @@ fn street(
             put(drawn, at, foot, false);
         }
         if strings_on {
+            // Only the shopping streets are strung: the lamps of the other tiles stay plain.
             let shopping = downtown.contains(&tile.key);
-            let on_square = |l: &crate::export::Lamp| citymesh::SQUARES.iter().any(|sq| sq.distance(Vec2::new(l.x, l.z)) == 0.0);
-            let lamps: Vec<(Vec3, Vec2)> = tile
-                .lamps
-                .iter()
-                .filter(|l| shopping || on_square(l))
-                .map(|l| (Vec3::from(l.bulb), Vec2::new(l.bulb[0] - l.x, l.bulb[2] - l.z)))
-                .collect();
+            let lamps: Vec<(Vec3, Vec2)> =
+                tile.lamps.iter().filter(|_| shopping).map(|l| (Vec3::from(l.bulb), Vec2::new(l.bulb[0] - l.x, l.bulb[2] - l.z))).collect();
             for made in citymesh::strings(&lamps) {
                 bulbs += made.bulbs;
                 let strings = made.strings;
@@ -123,10 +128,27 @@ fn street(
     if strings_on {
         info!("christmas strings: {} chunks, {} bulbs, {} meshes added", strung.len(), bulbs, 2 * strung.len());
     }
+    // One tree on each open place, hung with the strings: its solids come and go with it.
+    let mut trees = Vec::new();
+    if strings_on {
+        for (i, at) in christmas_tree::PLACES.into_iter().enumerate() {
+            info!("christmas tree at {:.1}, {:.1}", at.x, at.y);
+            let (hung, lit, bounds) = christmas_tree::meshes(at);
+            let parts =
+                christmas_tree::solids(at).into_iter().enumerate().map(|(j, s)| (christmas_tree::KEY + (i * 8 + j) as u64, s)).collect();
+            let tree = (dress(&stage, &mut meshes, hung), Christmas { strings: vec![bounds] }, TreeSolids { parts, up: false });
+            trees.push((tree, dress(&stage, &mut meshes, lit)));
+        }
+    }
     // Strings do not cast shadows, and are not drawn past what can be made out from the street.
     let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(0.0, 150.0) };
     for ((drawn, christmas), lit) in strung.into_iter().zip(lit) {
         let chunk = commands.spawn((drawn, Transform::IDENTITY, christmas, Visibility::Hidden, NotShadowCaster, range.clone())).id();
+        commands.spawn((lit, Transform::IDENTITY, ChristmasLit(chunk), Visibility::Hidden, NotShadowCaster, range.clone()));
+    }
+    for ((drawn, christmas, solids), lit) in trees {
+        let chunk =
+            commands.spawn((drawn, Transform::IDENTITY, christmas, solids, Visibility::Hidden, NotShadowCaster, range.clone())).id();
         commands.spawn((lit, Transform::IDENTITY, ChristmasLit(chunk), Visibility::Hidden, NotShadowCaster, range.clone()));
     }
 }
@@ -474,5 +496,22 @@ mod build_paint_tests {
     fn about_seven_windows_in_ten_are_lit() {
         let lit = (0..100).filter(|i| window_lit(Vec3::new(*i as f32 * 0.25, 1.5, (*i % 7) as f32 * 0.25))).count();
         assert!((55..=85).contains(&lit), "lit windows: {lit}");
+    }
+}
+
+#[cfg(test)]
+mod christmas_places_tests {
+    use super::downtown_tiles;
+
+    #[test]
+    fn only_the_shopping_tiles_are_strung() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/city");
+        if !dir.join("graph.json").exists() {
+            return;
+        }
+        let shopping = downtown_tiles(&dir);
+        assert!(shopping.contains("0_0"), "the Wren plaza's tile is a shopping street");
+        assert!(!shopping.contains("1_-2"), "a suburb street has no strings");
+        assert!(shopping.len() < 60, "far fewer tiles than the whole city: {}", shopping.len());
     }
 }

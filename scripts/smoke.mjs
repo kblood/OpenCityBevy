@@ -92,8 +92,10 @@ for (const again of ['', '-2', '-3']) {
 }
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
-// The pictures of each season, which a variable locks, and the frame times of the hacking camera: by hand too.
-const byHandToo = /^((seasons|hack-fps|christmas)-|beach-(season-change|walkers)$|citylife-beach-seasons$)/;
+// The pictures of each season, which a variable locks, and the frame times of the hacking camera: by hand too. The Christmas plays
+// (christmas-*, car-tree, car-tree-60, frames-q0, frames-q2) are started by hand with OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1,
+// as each script's first comment line says; frames-q0/q2 also with OPENCITY_CHRISTMAS=0 for the comparison.
+const byHandToo = /^((seasons|hack-fps|christmas)-|car-tree(-60)?$|frames-q[02]$|beach-(season-change|walkers)$|citylife-beach-seasons$)/;
 // Two games against each other: scripts/pair.mjs plays them.
 const pair = /^coop(-.*)?-(host|guest)$/;
 if (!script) {

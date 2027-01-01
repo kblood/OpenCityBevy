@@ -1,0 +1,24 @@
+# The radio in a stolen car that is guarded: its engine is cold until it is hot-wired, so the dial stays dead. Tune it, then look.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/radio-stolen.txt --draw --size 1920x1080 --limit 90 --out test-results/radio-stolen
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 merrow_sedan parked
+wait 0.3
+board merrow_sedan 20
+stars 0
+tap period
+wait 1.5
+shot 01-guarded-period
+tap comma
+wait 1.5
+shot 02-guarded-comma
+sound radio 6
+state

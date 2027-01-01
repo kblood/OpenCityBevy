@@ -109,10 +109,16 @@ pub(super) fn play(
     if set.stations.is_empty() {
         set.stations = radio::stations();
     }
+    let (next, last) = (pressed.now(Action::RadioNext), pressed.now(Action::RadioLast));
     let car = studio.ride.filter(|_| studio.radio).map(|(car, _)| car);
     let entered = car.is_some() && car != set.car;
     set.car = car;
     let Some(car) = car else {
+        // A radio key in a car with its engine off says why it is quiet, rather than doing nothing. Starting the engine is a game
+        // within the game, which has the keys (Focus::Play), so the key counts there too.
+        if studio.cold && (next || last) && matches!(pressed.focus, Focus::Game | Focus::Play) {
+            notices.write(Notice { text: "The radio needs the engine on.".into(), big: false, answer: true });
+        }
         off(studio, set, &mut shown);
         return;
     };
@@ -122,7 +128,6 @@ pub(super) fn play(
     let count = set.stations.len();
     let first = (Chance(cars.get(car).map_or(0, |v| v.own as u64)).roll() as usize) % count;
     let dial = set.dials.entry(car).or_insert(Some(first));
-    let (next, last) = (pressed.now(Action::RadioNext), pressed.now(Action::RadioLast));
     let turned = pressed.focus == Focus::Game && (next || last);
     if turned {
         *dial = if next { radio::turn(*dial, count) } else { radio::turn_back(*dial, count) };

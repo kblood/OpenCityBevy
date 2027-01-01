@@ -1,0 +1,19 @@
+# The ring of a light aircraft on the runway (drift_ultralight): camera, weapon and getting out, as pictures while Tab is held.
+#   G:/opencity-build/lane-car-ring/debug/OpenCityBevy.exe --play scripts/play/ring-aircraft.txt --draw --size 1920x1080 --limit 120 --out test-results/ring-aircraft
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 13
+place -880 0.5 -4
+wait 3
+air-visitor drift_ultralight parked
+wait 1
+place -880 0.5 -4
+board drift_ultralight 25
+stars 0
+ring 0 0 1.5 air-01-ring-centre
+ring 90 0 2.0 air-02-ring-right
+ring 0 -25 2.0 air-03-ring-up
+state

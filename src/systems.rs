@@ -93,9 +93,14 @@ fn christmas_lights(
     made: Query<(), Added<crate::join::shapes::Christmas>>,
     mut count: ResMut<ChristmasCount>,
     mut last: Local<Option<Vec3>>,
-    mut strung: Query<(Entity, &crate::join::shapes::Christmas, &mut Visibility), Without<crate::join::shapes::ChristmasLit>>,
+    people: Query<&oc_contract::Body>,
+    mut strung: Query<
+        (Entity, &crate::join::shapes::Christmas, &mut Visibility, Has<crate::join::shapes::TreeSolids>),
+        Without<crate::join::shapes::ChristmasLit>,
+    >,
 ) {
     let hung = oc_sky::season::christmas_hung(on.0, clock.day, settings.season);
+    let folk: Vec<Vec2> = people.iter().map(|b| Vec2::new(b.at.x, b.at.z)).collect();
     let shown = if hung { Visibility::Visible } else { Visibility::Hidden };
     // The view of the game: the scene camera, which draws the town into the picture the window shows.
     let view = eyes.iter().next().map(|(at, frustum)| (at.translation(), frustum));
@@ -106,13 +111,17 @@ fn christmas_lights(
     *last = view.map(|(at, _)| at);
     let snap = jumped || !made.is_empty();
     let mut near = (f32::MAX, None, false);
-    for (entity, christmas, mut visibility) in &mut strung {
+    for (entity, christmas, mut visibility, is_tree) in &mut strung {
         if *visibility != shown {
             let unseen = match view {
                 Some((at, frustum)) => out_of_view(frustum, &christmas.strings, at),
                 None => true,
             };
-            if snap || unseen {
+            // A tree does not go up while a person or a car stands within 3 m of it: it waits, and is tried again every frame.
+            let waits = is_tree
+                && shown == Visibility::Visible
+                && christmas.strings.iter().any(|bounds| folk.iter().any(|p| crate::christmas_tree::crowded(*p, bounds)));
+            if (snap || unseen) && !waits {
                 *visibility = shown;
             }
         }
@@ -145,6 +154,33 @@ fn christmas_bulbs(
         if count.near_chunk == Some(of.0) {
             count.near_lit = want == Visibility::Visible;
         }
+    }
+}
+
+/// A Christmas tree is solid while it is up: its solids go into the town when its chunk is shown and out when it is hidden. The chunk
+/// changes only where nobody can see it (see `christmas_lights`), so a car never meets a tree that is not there.
+fn christmas_tree_solids(
+    town: Option<ResMut<oc_contract::Town>>,
+    game: Option<ResMut<crate::game::Game>>,
+    mut trees: Query<(&Visibility, &mut crate::join::shapes::TreeSolids), Changed<Visibility>>,
+) {
+    let (Some(mut town), Some(mut game)) = (town, game) else { return };
+    for (visibility, mut tree) in &mut trees {
+        let up = *visibility == Visibility::Visible;
+        if up == tree.up {
+            continue;
+        }
+        tree.up = up;
+        let parts = tree.parts.clone();
+        crate::join::solids::edit(&mut town, &mut game, |world| {
+            for (key, solid) in parts {
+                if up {
+                    world.put(key, solid);
+                } else {
+                    world.remove(key);
+                }
+            }
+        });
     }
 }
 
@@ -202,7 +238,16 @@ impl Plugin for SystemsPlugin {
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
             .init_resource::<ChristmasCount>()
-            .add_systems(Update, (season_lock, season_swell, season_beach, (christmas_lights, christmas_bulbs).chain(), picture_start));
+            .add_systems(
+                Update,
+                (
+                    season_lock,
+                    season_swell,
+                    season_beach,
+                    (christmas_lights, christmas_bulbs, christmas_tree_solids).chain(),
+                    picture_start,
+                ),
+            );
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
             ($(,)?) => {};
