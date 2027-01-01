@@ -111,6 +111,27 @@ Cause (`crates/oc-people/src/mind/life.rs` `sit`, and `crates/oc-people/src/plug
 
 Knock: four knocks at Key Lime 17:30 (`pw-knock-answer-1..4`). No answer line in the log in any of them. The door is open in `pw-knock-answer-4` with nobody in the doorway. Not answered in this run.
 
-Co-op cap test: `two_players_150_m_apart_stay_under_the_cap` fails: 155 for a cap of 122 (+25% is 152). The cause is the rule that nobody is born in sight: `no_resident_appears_or_vanishes_in_sight` passes only with that rule, and with the older in-sight fill the cap passes. Not changed; the co-op owner has to choose.
+Co-op cap test: this section's 155 (cap 122, limit 152) is out of date. The first-fill exceptions in `musician` and `place` are back (`filling`, first 1.5 s after a start or a camera jump), and the cap test passes unchanged: 110 alone, 147 with two players, 140 beside the friend, cap 122.
 
-Not done: the picture series out and in (no drawn resident at these doors); the answered knock; the glide fix for the bench jump.
+Not done: the picture series out and in (no drawn resident at these doors); the answered knock; the glide fix for the bench jump (the bench glide is now in place, see the next section).
+
+## Birth rules, leavers and the fill (2027-01-01)
+
+Sight rules for a birth (`crates/oc-people/src/population.rs`, `Population::step`):
+- Ordinary residents and strangers are born only where `Eye::misses` says the sweep from the camera is blocked (a wall in the way). Walls and solids are the same as before; nothing else changed for them.
+- Leavers at a glass door (a lobby's or a flat's, `Visitor.glass`, from `Residents::is_glass`: archetype contains "apartment" or "flat") are also not born in the view: `Eye::faces` (in front of the camera, under 45 m, within about 66° of the view axis) blocks the birth. Glass is not a flag in `oc-city::collide::World`, so the sweep counts glass as a wall; `faces` is the fix for glass only.
+- Known limit: a lobby gives nobody while the player looks at it from near by. No hidden spots are used to get round this.
+- House doors (wood, non-glass) keep `misses` alone. `a_shut_house_door_hides_its_inside_from_the_view` checks that a shut house door hides its inside from the view.
+- The first 1.5 s after a start or a camera jump (`filling`): `musician` and `place` may birth in sight, as on `port/again`. Residents on their way keep the strict rule. `no_resident_appears_or_vanishes_in_sight` starts its watch at 1.5 s for this reason; from frame 1 it reported a resident appearing in sight during the fill.
+
+Checks (`crates/oc-people`, `tests.rs`):
+- `glass_check_sees_the_view_and_misses_stay_for_walls`: faces ahead is true, to the side false, beyond 45 m false; `misses` still true behind a solid wall in view, false with no wall.
+- `no_resident_appears_or_vanishes_in_sight` (from 1.5 s): 933 visitors came in, 939 appeared, 938 vanished, all out of sight.
+- Bench: `sit_tests` covers the short way round for yaw, a knocked-off resident sitting again, and a new seat during the rise. The body side ends within a decimetre of the standing spot. The mind's own position during the rise is not tested and not changed.
+
+Leavers and the follow (Key Lime lobby, `scripts/play/lobby-follow.txt`, release exe, muted):
+- 07:30, `resident follow out`: three leavers followed from their door to 6 m outside, PASS 3 of 3, 13–14 pictures each (`C:/Devstuff/GameDev/temp/lane-doors-lobby`). Figure inside the glass, then coming out of the doors, then on the pavement.
+- 17:30, `resident follow in`: FAIL. No drawn figure 3–8 m outside in five minutes (this run was before the last change to the glass check, so it is not a count for the current code).
+- Knock at a house (`scripts/play/knock-probe.txt`, suburb b0_4.11): the prompt at 6.0 s, the answer "We're not buying anything." at 8.5 s on the first knock; the door stays shut (`C:/Devstuff/GameDev/temp/lane-doors-knock`).
+
+Numbers for the current code: 81 tests in oc-people, 37 in oc-lives, 269 in oc-police. `tests/joined.rs` passes on the lane HEAD when the sources are touched before the build (see the report for the shared-target cause).
