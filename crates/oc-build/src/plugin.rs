@@ -618,7 +618,7 @@ fn clear_plots(
     let town = &mut *town;
     for k in std::mem::take(&mut clearing.pending) {
         let plot = &PLOTS[k];
-        let ground = footprint(plot.x, plot.z, plot.wide, plot.deep, plot.turn);
+        let ground = clearing_ground(plot);
         let owned = yard.save.owned(plot);
         if clearing.cleared.contains_key(&k) == owned {
             // Already as the yard says now.
@@ -642,6 +642,24 @@ fn clear_plots(
         }
         changed.write(wants::Changed { ground });
     }
+}
+
+/// The ground a bought plot clears: its footprint, and the whole lot the city had there. The city's works on a lot (its fence, its
+/// frames and its pallet) stand round the plot as well as on it, so a plot that cleared only its footprint left them standing.
+fn clearing_ground(plot: &Plot) -> [f32; 4] {
+    let mut ground = footprint(plot.x, plot.z, plot.wide, plot.deep, plot.turn);
+    if plot.clears.is_empty() {
+        return ground;
+    }
+    let lots = oc_city::fill::lots();
+    for c in plot.clears {
+        let lot = lots.iter().find(|l| format!("{:?}", l.kind) == c.kind && (l.x - c.x).abs() < 1e-3 && (l.z - c.z).abs() < 1e-3);
+        if let Some(lot) = lot {
+            let r = lot.rect();
+            ground = [ground[0].min(r[0]), ground[1].min(r[1]), ground[2].max(r[2]), ground[3].max(r[3])];
+        }
+    }
+    ground
 }
 
 /// Whether nobody stands on the ground and none of it is in sight. In sight is what lies within the cone the traffic keeps: a place
@@ -1294,6 +1312,61 @@ mod tests {
 
     fn candidate() -> Build {
         Build { shell: Some(Shell::S), roof: Some(Roof::Flat), ..Build::default() }
+    }
+
+    /// The house of the short play: two floors, a garage, a pitched roof and the home's fittings.
+    fn finished_home() -> Build {
+        Build {
+            shell: Some(Shell::S),
+            floors: 2,
+            garages: 1,
+            roof: Some(Roof::Pitched),
+            fitting: Some(crate::shells::Use::Home),
+            ..Build::default()
+        }
+    }
+
+    /// A bought plot clears its lot as well as its footprint: the lot's fence and frames stand outside the footprint.
+    #[test]
+    fn a_bought_plot_clears_the_whole_lot_the_city_had_there() {
+        let plot = PLOTS[cellar()];
+        let ground = clearing_ground(&plot);
+        let foot = footprint(plot.x, plot.z, plot.wide, plot.deep, plot.turn);
+        assert!(
+            ground[0] <= foot[0] && ground[1] <= foot[1] && ground[2] >= foot[2] && ground[3] >= foot[3],
+            "the footprint is in the cleared ground"
+        );
+        let lot = oc_city::fill::lots()
+            .into_iter()
+            .find(|l| {
+                format!("{:?}", l.kind) == plot.clears[0].kind
+                    && (l.x - plot.clears[0].x).abs() < 1e-3
+                    && (l.z - plot.clears[0].z).abs() < 1e-3
+            })
+            .expect("the lot is in lots.txt");
+        let r = lot.rect();
+        assert!(
+            ground[0] <= r[0] && ground[1] <= r[1] && ground[2] >= r[2] && ground[3] >= r[3],
+            "the lot {r:?} is cleared, not only the footprint {foot:?}"
+        );
+    }
+
+    /// Once the work is done the plot draws the house and nothing of the work: no hoarding, no crane, no pallet or mixer.
+    #[test]
+    fn a_finished_plot_draws_nothing_of_its_work() {
+        let plot = PLOTS[cellar()];
+        let mut save = Save::default();
+        assert!(save.buy(&plot));
+        save.finish_at_once(&plot, finished_home()).expect("the work finishes at once");
+        assert!(save.scene(&plot).is_none(), "no job is left on the plot");
+        let drawn = standing(&save, &plot);
+        assert!(!drawn.is_empty(), "the house stands");
+        for part in &drawn {
+            assert!(
+                !matches!(part.role, crate::shape::Role::Hoarding | crate::shape::Role::Machine),
+                "{part:?} is site work still drawn on a finished plot"
+            );
+        }
     }
 
     /// Owns the plot and starts the work on it, as the menu does, without the menu.
