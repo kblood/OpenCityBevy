@@ -18,7 +18,17 @@ play/menus.txt 180
 play/menus-mouse.txt 200
 play/arrest-in-a-mission.txt 240
 play/pilots.txt 150
-play/laundry.txt 290
+play/laundry-1-front.txt 90
+play/laundry-2-takeover.txt 120
+play/laundry-bag-1-route.txt 150
+play/laundry-bag-2-courier.txt 600
+play/laundry-bag-3-robbery.txt 300
+play/laundry-bag-4-bribe-no.txt 200
+play/laundry-bag-4-bribe-yes.txt 200
+play/laundry-bag-4-too-little.txt 200
+play/laundry-bag-4-nobody.txt 200
+play/laundry-bag-5-raid-quiet.txt 420
+play/laundry-bag-5-raid-caught.txt 420
 play/wardrobe.txt 360
 play/faces-cars.txt 240
 play/car-skins.txt 200
@@ -386,7 +396,7 @@ play/end-curtain.txt 780
 play/build-buy.txt 300
 play/build-house.txt 300
 play/build-look-crew.txt 700
-play/build-look-house.txt 900
+play/build-look-house.txt 780
 play/build-look-works-road.txt 500
 play/build-shop.txt 300
 play/over-the-bay.txt 780
@@ -400,7 +410,6 @@ play/hack-cameras.txt 240
 play/hack-building.txt 300
 play/people-ambrose.txt 780
 play/people-agatha.txt 780
-play/laundry-bag.txt 420
 play/hack-car.txt 280
 play/hack-city-lamps.txt 400
 
@@ -420,3 +429,8 @@ play/ring-close.txt 150
 play/radio-steal-driven.txt 120
 play/card-small.txt 60
 play/ring-lights-key.txt 120
+play/radio-aircraft.txt 90
+play/radio-boat.txt 90
+play/radio-motorbike.txt 90
+play/radio-stolen.txt 90
+play/menu-season-probe.txt 120

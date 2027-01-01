@@ -43,6 +43,11 @@ impl Officer {
         }
     }
 
+    /// The odds as the offer shows them (see [`odds`]).
+    pub fn odds(self, stars: u32) -> &'static str {
+        odds(self.refuse_pct(stars))
+    }
+
     /// The chance in 100 that the officer says no. It grows with the stars for the first two.
     pub fn refuse_pct(self, stars: u32) -> u32 {
         match self {
@@ -51,6 +56,22 @@ impl Officer {
             Officer::Chief => 0,
         }
     }
+}
+
+/// The offer's words for a chance in a hundred that the officer says no. They say what is true for the number, and nothing about earlier
+/// meetings. The offer on the spot and in handcuffs both use it.
+pub fn odds(refuse_pct: u32) -> &'static str {
+    match refuse_pct {
+        0..=19 => "He looks willing",
+        20..=50 => "Might take it",
+        _ => "Looks honest",
+    }
+}
+
+/// The money for a price, dirty first: `(dirty, clean)`, where `clean` comes from the pocket or the account.
+pub fn split(price: i64, dirty: i64) -> (i64, i64) {
+    let dirty = price.min(dirty.max(0));
+    (dirty, price - dirty)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,7 +112,13 @@ pub struct Raid {
     pub front: String,
     /// How many stages have happened.
     pub stage: u8,
+    /// How many hours the officers have been waited for at the door, before the officers go in (see [`HOLD_HOURS`]).
+    #[serde(default)]
+    pub held: u8,
 }
+
+/// The officers go in once they stand at the door. They are waited for this many hours at most, then the raid is counted with or without them.
+pub const HOLD_HOURS: u8 = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -174,7 +201,7 @@ impl Laundry {
     pub(crate) fn start_raid(&mut self, i: usize, sight: &Sight, events: &mut Vec<Event>) {
         let id = self.fronts[i].id.clone();
         self.fronts[i].warrant = None;
-        self.police.raids.push(Raid { front: id, stage: 0 });
+        self.police.raids.push(Raid { front: id, stage: 0, held: 0 });
         let k = self.police.raids.len() - 1;
         self.raid_stage(k, sight, events);
     }
@@ -187,6 +214,11 @@ impl Laundry {
             self.police.raids.remove(k);
             return;
         };
+        // The officers go in only once they stand at the door, for HOLD_HOURS at most: until then the raid waits.
+        if stage == Stage::GoIn && !sight.crew_at_door.contains(&raid.front) && raid.held < HOLD_HOURS {
+            self.police.raids[k].held += 1;
+            return;
+        }
         events.push(Event::Raid { front: raid.front.clone(), stage });
         let present = sight.player_at.as_deref() == Some(raid.front.as_str());
         match stage {
@@ -287,9 +319,11 @@ impl Laundry {
             return Err(Refusal::Short { need: price, have });
         }
         let reported = officer == Officer::Patrol && self.police.bribed.iter().any(|(who, when)| *who == officer_id && *when == day);
+        // A play may fix the next draw (`next_refusal`); otherwise the dice decide, as the offer says they do.
+        let refused = self.next_refusal.take().unwrap_or_else(|| self.dice.percent(officer.refuse_pct(stars)));
         let outcome = if reported {
             Outcome::Reported
-        } else if self.dice.percent(officer.refuse_pct(stars)) {
+        } else if refused {
             Outcome::Refused
         } else {
             Outcome::Paid
@@ -297,7 +331,7 @@ impl Laundry {
         let (dirty, clean) = if outcome == Outcome::Refused {
             (0, 0)
         } else {
-            let dirty = price.min(self.dirty);
+            let dirty = split(price, self.dirty).0;
             self.dirty -= dirty;
             self.books.spent += dirty;
             (dirty, price - dirty)

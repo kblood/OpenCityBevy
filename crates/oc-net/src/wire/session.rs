@@ -8,7 +8,7 @@ use crate::protocol::{Friend, MOST_GUESTS, Word};
 use crate::seam::{Came, Cut, Friends, HeardWord, SendWord, Side, Went};
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
-use oc_contract::{Notice, Turf};
+use oc_contract::{Notice, Turf, View};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
@@ -25,6 +25,7 @@ fn older_or_newer(theirs: u32, ours: u32) -> &'static str {
     match theirs {
         1 => "0.5.86 or earlier",
         2 => "0.5.87",
+        3 => "0.5.88 or 0.5.89",
         t if t < ours => "an older one",
         _ => "a newer one",
     }
@@ -59,6 +60,7 @@ struct Peer {
     ping: u32,
     at: Vec3,
     yaw: f32,
+    look: f32,
     /// When something last came from them.
     heard: f64,
 }
@@ -278,12 +280,12 @@ impl Session {
                         net.send(p.link, Parcel::Came { number, name: name.clone() });
                     }
                     world.write_message(Came { number, name: name.clone() });
-                    peers.push(Peer { link, number, name, ping: 0, at: Vec3::ZERO, yaw: 0.0, heard: now });
+                    peers.push(Peer { link, number, name, ping: 0, at: Vec3::ZERO, yaw: 0.0, look: 0.0, heard: now });
                 }
                 (Parcel::Bye, Some(from)) => left.push(from),
-                (Parcel::Here { at, yaw, echo, held }, Some(from)) => {
+                (Parcel::Here { at, yaw, look, echo, held }, Some(from)) => {
                     if let Some(p) = peers.iter_mut().find(|p| p.number == from) {
-                        (p.at, p.yaw) = (at, yaw);
+                        (p.at, p.yaw, p.look) = (at, yaw, look);
                         if echo > 0.0 {
                             p.ping = ((now - echo - f64::from(held)).max(0.0) * 1000.0) as u32;
                         }
@@ -460,14 +462,20 @@ impl Session {
             return;
         }
         let own = self.mirrors.own_player(world, me).or_else(|| world.get_resource::<Turf>().map(|t| (t.me, 0.0))).unwrap_or_default();
+        let look = world.get_resource::<View>().map_or(own.1, |v| v.forward.x.atan2(v.forward.z));
         let others: Vec<(u8, Vec3)> = {
             let mut friends = world.resource_mut::<Friends>();
             if let Part::Host { peers } = &self.part {
-                friends.0 = std::iter::once(friend(0, &self.name, 0, own.0, own.1))
-                    .chain(peers.iter().map(|p| friend(p.number, &p.name, p.ping, p.at, p.yaw)))
+                let before: Vec<(u8, u8)> = friends.0.iter().map(|f| (f.number, f.group)).collect();
+                friends.0 = std::iter::once(Friend { look, ..friend(0, &self.name, 0, own.0, own.1) })
+                    .chain(peers.iter().map(|p| Friend { look: p.look, ..friend(p.number, &p.name, p.ping, p.at, p.yaw) }))
                     .collect();
+                let at: Vec<(u8, Vec3)> = friends.0.iter().map(|f| (f.number, f.at)).collect();
+                for (f, master) in friends.0.iter_mut().zip(crate::groups::groups(&at, &before)) {
+                    f.group = master;
+                }
             } else if let Some(mine) = friends.0.iter_mut().find(|f| f.number == me) {
-                (mine.at, mine.yaw) = own;
+                (mine.at, mine.yaw, mine.look) = (own.0, own.1, look);
             }
             friends.0.iter().filter(|f| f.number != me).map(|f| (f.number, f.at)).collect()
         };
@@ -524,7 +532,7 @@ impl Session {
                 if tell {
                     let (echo, held) = stamp.map_or((0.0, 0.0), |(s, came)| (s, (now - came) as f32));
                     let (at, yaw) = own;
-                    net.send(host, Parcel::Here { at, yaw, echo, held });
+                    net.send(host, Parcel::Here { at, yaw, look, echo, held });
                 }
             }
         }
@@ -571,7 +579,7 @@ impl Drop for Session {
 }
 
 fn friend(number: u8, name: &str, ping: u32, at: Vec3, yaw: f32) -> Friend {
-    Friend { number, name: name.to_string(), ping, at, yaw }
+    Friend { number, name: name.to_string(), ping, at, yaw, group: number, look: yaw }
 }
 
 fn apply(mirrors: &mut Mirrors, world: &mut World, parcel: Parcel, now: f64) {

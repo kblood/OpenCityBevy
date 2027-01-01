@@ -1623,3 +1623,57 @@ fn two_players_150_m_apart_stay_under_the_cap() {
     assert!(most <= cap + cap / 4, "{most} for a cap of {cap}");
     assert!(living(&s) <= cap + beside, "{} with {beside} beside the friend, cap {cap}", living(&s));
 }
+
+/// Two players of one group, 150 m apart: the master fills both streets and counts over both, a follower makes nobody, and nobody
+/// springs up before a mate or goes near one.
+#[test]
+fn the_master_of_a_group_fills_for_all_of_it_and_a_follower_for_nobody() {
+    for follows in [false, true] {
+        let mut s = Sim::new();
+        let was = Vec2::new(70.0, 8.5);
+        s.player = Player { at: was, on_foot: true, ..s.player };
+        let mate = Vec3::new(was.x + 150.0, 0.0, was.y);
+        let there = Vec2::new(mate.x, mate.z);
+        let mut population = Population::new(5);
+        let mut before_the_mate = 0;
+        let mut beside_him_gone = 0;
+        let mut births_by_him = 0;
+        let mut step = |s: &mut Sim, population: &mut Population, dt: f64| {
+            s.now += dt;
+            let at = s.player.at;
+            let eye = Eye { at: Vec3::new(at.x - 4.0, 2.0, at.y), forward: Vec3::X };
+            let scene =
+                Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+            let near: Vec<Id> = s.crowd.minds.iter().filter(|m| m.at.distance(there) < 110.0).map(|m| m.id).collect();
+            let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
+            if !population.mates.is_empty() {
+                beside_him_gone += near.iter().filter(|&&id| !s.crowd.has(id)).count();
+            }
+            for b in births {
+                let head = Vec3::new(b.at.x, b.y + 1.4, b.at.y);
+                let mut eyes = oc_contract::watchers(&population.mates, &population.looks, b.at);
+                let sight = eyes.any(|eye| s.solids.is_clear(eye, head, |_| false));
+                before_the_mate += usize::from(sight && !population.mates.is_empty());
+                births_by_him +=
+                    usize::from(!population.mates.is_empty() && b.at.distance(there) < 95.0 && b.at.distance(there) < b.at.distance(at));
+                let id = s.now.to_bits() ^ u64::from(b.seed);
+                s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+            }
+        };
+        (0..60).for_each(|_| step(&mut s, &mut population, 1.0 / 30.0));
+        let full = s.crowd.minds.iter().filter(|m| !m.criminal).count();
+        // The mate looks to one side: half of what is round them is out of their picture.
+        let looks = vec![std::f32::consts::PI];
+        (population.friends, population.mates, population.looks, population.follows) = (vec![mate], vec![mate], looks, follows);
+        (0..1200).for_each(|_| step(&mut s, &mut population, 0.5));
+        let all = s.crowd.minds.iter().filter(|m| !m.criminal && !m.dead()).count();
+        note(format!("follows {follows}: {full} alone, {all} after, {births_by_him} made by the mate, {before_the_mate} in their sight"));
+        assert_eq!((before_the_mate, beside_him_gone), (0, 0), "follows {follows}");
+        if follows {
+            assert!(births_by_him == 0 && all <= full, "{all} after {full}");
+        } else {
+            assert!(births_by_him > 10 && all > full + full / 4, "{all} after {full}, {births_by_him} by the mate");
+            assert!(all <= full * 2 + full / 5, "{all} after {full}");
+        }
+    }
+}

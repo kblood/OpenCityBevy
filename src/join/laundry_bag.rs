@@ -1,14 +1,16 @@
 //! The courier's bag on the ground. It falls where the courier is knocked down or killed (laundry_runs makes it with [`drop_here`]).
 //! The player takes it with E. A stranger may take it after a while, but only out of the player's sight and far from the player:
-//! the stranger walks up to it, stops for a moment, takes it up and walks away with it at hip height. The player can catch the
+//! the stranger walks up to it, bends down for it (the figure's crouch), takes it up and walks away with it at hip height. The player can catch the
 //! stranger and take it back with E. Nothing is made or removed in sight; a stranger who walks off is removed only out of sight.
 //! The rules hear of each step through [`BagAction`].
 
 use crate::join::laundry_road::{WALK, flat, heading, unseen, walk_to};
 use crate::join::laundry_runs::OWNER;
 use bevy::prelude::*;
-use oc_contract::{Action, BagAction, BagWhat, Body, Clock, MakePerson, Person, Phase, Player, Pressed, Prompt, Role, Town, View, Walk};
-use oc_figures::wants::Loose;
+use oc_contract::{
+    Action, BagAction, BagWhat, Body, Clock, Focus, MakePerson, Person, Phase, Player, Pressed, Prompt, Role, Town, View, Walk,
+};
+use oc_figures::wants::{Loose, Stance};
 
 /// A bag lies this long on the ground before a stranger may come for it.
 const WAIT: f64 = 25.0;
@@ -126,6 +128,7 @@ fn snatch(
                 commands.entity(person).insert(Snatcher { bag: Some(e), since: now, arrived: None, away: Vec2::ZERO });
                 bag.state = Where::Coming(person);
                 bag.since = now;
+                info!("bag {}: a stranger {person:?} comes for it from {spot:?}", bag.bag);
             }
             Where::Coming(s) => {
                 let Ok((_, body, mut walk, mut sn)) = strangers.get_mut(s) else {
@@ -140,16 +143,22 @@ fn snatch(
                 if dist < 1.2 {
                     *walk = Walk::default();
                     let t = *sn.arrived.get_or_insert(now);
-                    if now - t >= BEND {
+                    if now - t < BEND {
+                        // Down to the bag: the figure's own crouch, as a stance is for anybody who kneels.
+                        commands.entity(s).try_insert(Stance { crouch: true, lean: 0.0 });
+                    } else {
+                        commands.entity(s).try_remove::<Stance>();
                         bag.state = Where::Carried(s);
                         sn.since = now;
                         sn.away = away(me, flat(body.at));
+                        info!("bag {}: the stranger {s:?} has it at {:?}", bag.bag, body.at);
                     }
                 } else if now - sn.since > COMING_GIVE_UP {
                     // Changed their mind: the bag stays, and they walk off with nothing.
                     sn.bag = None;
                     sn.since = now;
                     sn.away = away(me, flat(body.at));
+                    info!("bag {}: the stranger {s:?} gave up and the bag stays on the ground", bag.bag);
                     bag.state = Where::Ground;
                     bag.since = now;
                 }
@@ -166,6 +175,7 @@ fn snatch(
                 walk.speed = WALK;
                 let seen = eye.is_some_and(|_| !unseen(eye, flat(body.at)));
                 if now - sn.since > AWAY_FOR && !seen && me.is_none_or(|m| m.distance(flat(body.at)) > 30.0) {
+                    info!("bag {}: the stranger {s:?} walked off with it, out of sight; the bag is gone", bag.bag);
                     gone_bags.push(e);
                     gone_people.push(s);
                     out.write(BagAction { bag: bag.bag, what: BagWhat::Lost });
@@ -218,7 +228,10 @@ fn pickup(
         match bag.state {
             Where::Ground => {
                 let line = "E  PICK UP THE BAG";
-                prompt.offer(Prompt::URGENT, line);
+                // Offered only while the game has the keys: with the phone or a shop open, E goes there and cannot take the bag.
+                if pressed.focus == Focus::Game {
+                    prompt.offer(Prompt::URGENT, line);
+                }
                 if pressed.takes(Action::Interact, &prompt, line) {
                     out.write(BagAction { bag: bag.bag, what: BagWhat::PickedUp });
                     commands.entity(e).try_despawn();
@@ -226,7 +239,9 @@ fn pickup(
             }
             Where::Carried(s) => {
                 let line = "E  TAKE THE BAG BACK";
-                prompt.offer(Prompt::URGENT, line);
+                if pressed.focus == Focus::Game {
+                    prompt.offer(Prompt::URGENT, line);
+                }
                 if pressed.takes(Action::Interact, &prompt, line) {
                     let Ok((body, mut sn)) = strangers.get_mut(s) else { continue };
                     sn.bag = None;

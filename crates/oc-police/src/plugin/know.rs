@@ -333,7 +333,16 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
         goes_on
     });
     closed.retain(|c| folk.iter().any(|f| f.who == c.0));
-    let next = Wanted { stars: p.level.stars(), seen: wanted.seen, last_known: p.level.last_known(), cooling: p.level.cooling() };
+    if let Some(paid) = wanted.squared_at {
+        p.level.square(paid);
+    }
+    let next = Wanted {
+        stars: p.level.stars(),
+        seen: wanted.seen,
+        last_known: p.level.last_known(),
+        cooling: p.level.cooling(),
+        squared_at: wanted.squared_at,
+    };
     wanted.set_if_neq(next);
     car_only.set_if_neq(wants::CarOnly(p.level.only_car()));
 }

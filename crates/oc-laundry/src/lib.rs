@@ -17,6 +17,10 @@ pub mod police;
 pub mod purse;
 #[cfg(test)]
 mod tests;
+pub mod ways;
+/// Generated: headings of pi are written as the literal the city gave.
+#[allow(clippy::approx_constant)]
+mod ways_table;
 
 pub use couriers::{Bag, BagState, Courier, Route};
 pub use dice::Dice;
@@ -42,6 +46,8 @@ pub struct Sight {
     pub near: Vec<String>,
     /// Fronts where a patrol officer is near a courier.
     pub patrols: Vec<String>,
+    /// Fronts where a raid's officers stand at the door, ready to go in (see `police.rs`, [`HOLD_HOURS`](police::HOLD_HOURS)).
+    pub crew_at_door: Vec<String>,
 }
 
 /// Running totals, for the tests and the phone page. Every dollar of dirty money is in one of: the purse, a pool, or one of these.
@@ -72,6 +78,9 @@ pub struct Laundry {
     /// The dirty purse. The wallet keeps it (`Wallet.dirty`): the plugin copies it in and out each frame, so it is not saved twice.
     #[serde(skip)]
     pub dirty: i64,
+    /// A play may fix whether the next bribe is refused (`true`) or paid (`false`). Never saved.
+    #[serde(skip)]
+    pub next_refusal: Option<bool>,
     pub places: Vec<Place>,
     pub fronts: Vec<Front>,
     pub routes: Vec<Route>,
@@ -101,6 +110,7 @@ impl Laundry {
             dice: Dice(seed),
             day: 0,
             dirty: 0,
+            next_refusal: None,
             places: places::catalogue(),
             fronts: Vec::new(),
             routes: Vec::new(),
@@ -166,6 +176,8 @@ pub enum Event {
     Stopped { front: String, dirty: i64 },
     /// A rival took the bag.
     Rival { front: String, dirty: i64 },
+    /// A courier gave up before the front: the bag went back to its place, undelivered. Nothing was washed.
+    Returned { from: String, dirty: i64 },
     /// A patrol saw a courier. Heat +10.
     Seen { front: String },
     /// A route did not run, and why.

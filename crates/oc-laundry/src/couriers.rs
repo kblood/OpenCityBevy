@@ -246,6 +246,13 @@ impl Laundry {
         events
     }
 
+    /// The courier gave up before the front: the bag goes back to its place, undelivered. Nothing is washed.
+    pub fn return_bag(&mut self, id: u32) -> Vec<Event> {
+        let Some(bag) = self.take_bag(id) else { return Vec::new() };
+        self.give_back(&bag.from, bag.dirty);
+        vec![Event::Returned { from: bag.from, dirty: bag.dirty }]
+    }
+
     /// The courier was knocked down or robbed: the bag lies on the ground where it stands, until it is picked up or lost.
     pub fn drop_bag(&mut self, id: u32) {
         if let Some(b) = self.bags.iter_mut().find(|b| b.id == id) {
