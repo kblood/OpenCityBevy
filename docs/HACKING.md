@@ -165,3 +165,26 @@ Not verified or not done:
 - The plant is the way to reach far: it is tied to a place, so one trip makes a place reachable.
 - No information screens: the game has none, so the city screen is left out (see above).
 - No new police crime kind: a hack that breaks the law uses the existing burglary or car theft, so the police system stays as it is.
+
+## Before it is switched on
+
+What a player would meet, and what is missing, checked in the plays with `OPENCITY_EARLY=1` (one picture per hack: `C:/Devstuff/GameDev/temp/hacking-sheet.png`).
+
+Is it switched on? **No.** Without `OPENCITY_EARLY=1` in a release build the hacking is off (`src/systems.rs`, the gate there). Debug builds have it on.
+
+How does a player learn that it exists? Only through the phone:
+
+- **Yes:** the phone (key T, `Phone` in `docs/CONTROLS.md`) has an app named `Hacking` with the note "Cameras, alarms and doors of the places near by" (`src/hacking.rs`, `row`). It appears at once; nothing points to it.
+- **No:** nothing in the game's Help or controls screens mentions hacking or its key. The plays find the app by opening the phone and choosing it; a player who does not open the phone never sees it.
+- **No:** no prompt on the street says that a car, a light or a camera can be hacked. The only on-screen words are the prompts of each act once the connection is open (for example `STEAL THE MOTE HATCH`, `CASH MACHINE`).
+- **No:** the gear (software, field handset, ruggedised rig) is bought in the phone's shop, and the shop does not say which gear a given hack needs before the player has bought it. A player meets "Level 3 needs the rig" only after a failed try.
+
+What is missing before it goes on, in order:
+
+1. A Help entry: the phone key, the `Hacking` app, and that a connection is an arrow puzzle.
+2. A first-time note when the phone's `Hacking` app is first opened, saying what the gear costs and what each level unlocks.
+3. A prompt on a hackable car, light or camera when the player is in reach (a hint, not a label on every object).
+4. The gear shop to say what each hack needs, before the purchase.
+5. Fixes found in these plays: the city lamps play fails three gauge checks (the lamp bulb does not drop in the picture after 3 s, and does not come back at the end); the car stop's driver leaves the car again about 5 s after being seated (see `docs/HACKING.md` status, and the report).
+
+Co-op: a friend does not see a hack of ours at all yet. Cars, lights and cameras are changed only on the host's side; see the co-op note in the report.
