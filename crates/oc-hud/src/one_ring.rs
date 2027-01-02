@@ -144,7 +144,11 @@ impl OneRing {
                 return Outcome::Opened(entry.key);
             }
             return match oc_contract::ring::choose(offers, &entry.key) {
-                Some(chose) => Outcome::Chose(chose),
+                Some(chose) => {
+                    // A choice closes the ring: what it does is done by the system that offered it.
+                    self.close();
+                    Outcome::Chose(chose)
+                }
                 None => Outcome::Nothing,
             };
         }
@@ -231,9 +235,20 @@ mod tests {
         assert_eq!(inside.items.len(), 2);
         r.at = inside.index_of("weapon:rifle");
         assert!(matches!(r.step(act(), &o), Outcome::Chose(c) if c.key == "weapon:rifle"));
+        assert!(!r.open, "a choice closes the ring");
+        assert_eq!(r.step(Input { back: true, ..Input::default() }, &o), Outcome::Nothing);
+    }
+
+    #[test]
+    fn back_climbs_out_of_a_group_and_then_closes_the_ring() {
+        let o = offers();
+        let mut r = OneRing::default();
+        r.open();
+        r.at = Plates::of(&o, &[], 0).index_of(GROUP_FOOD);
+        assert_eq!(r.step(act(), &o), Outcome::Opened(GROUP_FOOD.into()));
         assert_eq!(r.step(Input { back: true, ..Input::default() }, &o), Outcome::Back);
+        assert!(r.path.is_empty() && r.open);
         assert_eq!(r.step(Input { back: true, ..Input::default() }, &o), Outcome::Closed);
-        assert!(!r.open);
     }
 
     #[test]

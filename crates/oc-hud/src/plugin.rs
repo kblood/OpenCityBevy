@@ -2254,17 +2254,23 @@ mod one_ring_tests {
         assert_eq!(app.world().resource::<Hud>().one.path, [GROUP_GUNS.to_string()]);
         assert!(app.world().resource::<Taken>().0.is_empty());
 
-        // The disabled rifle cannot be taken; the pistol can.
+        // The disabled rifle cannot be taken.
         frame(&mut app, &["fire"], Some("weapon:rifle"));
         assert!(app.world().resource::<Taken>().0.is_empty(), "a disabled leaf gives no choice");
+
+        // Right mouse goes back out of the group; Tab closes the ring; Tab opens it again.
+        frame(&mut app, &["aim"], None);
+        assert!(app.world().resource::<Hud>().one.path.is_empty());
+        assert!(app.world().resource::<Hud>().one.open);
+        frame(&mut app, &["wheel"], None);
+        assert!(!app.world().resource::<Hud>().one.open, "Tab closes it");
+        frame(&mut app, &["wheel"], None);
+        assert!(app.world().resource::<Hud>().one.open);
+
+        // Back in the group, the pistol is taken: the choice is handed out, and the ring closes.
+        frame(&mut app, &["fire"], Some(GROUP_GUNS));
         frame(&mut app, &["fire"], Some("weapon:pistol"));
         assert_eq!(app.world().resource::<Taken>().0, ["weapon:pistol"]);
-
-        // Right mouse goes back out of the group, and back again closes the ring.
-        frame(&mut app, &["aim"], None);
-        assert_eq!(app.world().resource::<Hud>().one.path.len(), 0);
-        assert!(app.world().resource::<Hud>().one.open);
-        frame(&mut app, &["aim"], None);
         assert!(!app.world().resource::<Hud>().one.open);
         assert!(!app.world().resource::<RingOpen>().0);
     }

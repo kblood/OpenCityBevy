@@ -1,0 +1,24 @@
+# The one ring on foot (F6, step 2), with OC_ONE_RING=1: Tab opens the ring, and the top ring shows the guns group, the large guns
+# group and the hands. A click on the plate pointed up opens the guns group; the pistol is the only thing in it and a click takes it.
+# The old weapon wheel does not open. Run: OC_ONE_RING=1 node scripts/smoke.mjs --play scripts/play/one-ring-foot.txt --out test-results/one-ring-foot
+title off
+wait 2
+tap backspace 3
+unseen
+weather clear
+hour 14
+guard
+give pistol 12
+give rifle 30
+place 250 256 0
+wait 1
+ring 0 -25 1.2 one-foot-01-top-ring
+wait 0.4
+tap fire 1
+wait 0.6
+shot one-foot-02-guns-group
+wait 0.4
+tap fire 1
+wait 0.8
+shot one-foot-03-chosen
+state
