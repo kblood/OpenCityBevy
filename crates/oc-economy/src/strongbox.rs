@@ -4,10 +4,10 @@
 
 use crate::buildings::Block;
 use crate::estate::{End, Estate, HOMES};
-use crate::garage::{self, DEPTH, WALL};
+use crate::garage::{self, WALL};
 use crate::house::{self, House};
+use crate::shops;
 use glam::{Vec2, Vec3};
-use std::f32::consts::PI;
 
 /// Half the size of a box on the ground, in metres.
 pub const HALF: f32 = 0.3;
@@ -15,6 +15,10 @@ pub const HALF: f32 = 0.3;
 pub const CAPACITY: i64 = 3000;
 /// Nothing of the home stands nearer to a box than this, across the ground (its own use of a thing needs about a metre).
 const CLEAR: f32 = 1.1;
+/// How far in front of the box the player stands to use it (the prompt then shows at a metre or so).
+const IN_FRONT: f32 = 1.0;
+/// The height of the stand the box sits on: hip height.
+const STAND: f32 = 0.8;
 /// A box is not put this near the door of a home.
 const DOOR_CLEAR: f32 = 1.8;
 /// Along a wall, the candidates are this far apart.
@@ -30,8 +34,11 @@ pub struct Spot {
 /// The box of the home with this id: in its garage when it has one, else in the home itself. None when neither is there.
 pub fn spot(id: &str) -> Option<Spot> {
     if let Some(g) = garage::find(id).filter(|g| g.with_home) {
+        // On the side wall just inside the roller door, where the light from the door reaches it, and turned into the room.
         let across = g.width() / 2.0 - WALL - HALF - 0.08;
-        return Some(Spot { at: g.point(across, DEPTH - 0.8), yaw: g.yaw + PI });
+        let at = g.point(across, 1.6);
+        let into = g.point(0.0, 2.5) - at;
+        return Some(Spot { at, yaw: into.x.atan2(into.y) });
     }
     let h = house::find(id)?;
     let (across, deep) = house_spot(h)?;
@@ -53,17 +60,26 @@ pub fn blocks(id: &str, ground: f32) -> Vec<Block> {
         colour,
         solid: true,
     };
+    let lamp = Block { solid: false, ..part(Vec3::new(0.0, 1.5, 0.0), Vec3::new(0.14, 0.07, 0.14), 0xfff0b0) };
     vec![
-        part(Vec3::new(0.0, 0.11, 0.0), Vec3::new(0.46, 0.22, 0.32), 0x6e7780),
-        part(Vec3::new(0.0, 0.235, 0.0), Vec3::new(0.47, 0.03, 0.33), 0x8a939c),
-        part(Vec3::new(0.0, 0.12, 0.165), Vec3::new(0.12, 0.08, 0.01), 0xd9b44a),
-        part(Vec3::new(0.0, 0.27, 0.165), Vec3::new(0.24, 0.025, 0.025), 0x2a2f36),
+        part(Vec3::new(0.0, STAND / 2.0, 0.0), Vec3::new(0.56, STAND, 0.40), 0x3b4046),
+        part(Vec3::new(0.0, STAND + 0.18, 0.0), Vec3::new(0.52, 0.36, 0.36), 0x2f5d45),
+        part(Vec3::new(0.0, STAND + 0.37, 0.0), Vec3::new(0.53, 0.03, 0.37), 0x3d7355),
+        part(Vec3::new(0.0, STAND + 0.2, 0.185), Vec3::new(0.12, 0.08, 0.01), 0xd9b44a),
+        part(Vec3::new(0.0, STAND + 0.34, 0.185), Vec3::new(0.24, 0.025, 0.025), 0x2a2f36),
+        lamp,
     ]
 }
 
 /// The box's place in a home, across and in from the front wall: the free wall spot farthest from the home's things and its door.
 /// Upstairs the windows are in the back wall, so only the side walls are used there.
+/// A wall spot whose front, where the player stands to use the box, is out of reach of every fitting of the home (so only the box
+/// prompts there); none such, the spot with the most room around it.
 fn house_spot(h: &House) -> Option<(f32, f32)> {
+    house_spot_with(h, true).or_else(|| house_spot_with(h, false))
+}
+
+fn house_spot_with(h: &House, front_clear: bool) -> Option<(f32, f32)> {
     let (half, d) = (h.half() - WALL - HALF, h.deep);
     let mut walls: Vec<(f32, f32)> = Vec::new();
     let mut k = HALF;
@@ -87,6 +103,13 @@ fn house_spot(h: &House) -> Option<(f32, f32)> {
         if near < CLEAR || p.length() < DOOR_CLEAR {
             continue;
         }
+        if front_clear {
+            let inward = Vec2::new(-a, h.deep / 2.0 - b).normalize_or_zero();
+            let front = p + inward * IN_FRONT;
+            if things.iter().any(|t| t.distance(front) < shops::REACH + 0.2) {
+                continue;
+            }
+        }
         if best.is_none_or(|(score, _)| near > score) {
             best = Some((near, (a, b)));
         }
@@ -107,10 +130,10 @@ mod tests {
         for h in HOMES {
             let Some(s) = spot(h.id) else { continue };
             let list = blocks(h.id, 2.0);
-            assert_eq!(list.len(), 4, "{}", h.id);
-            assert!(list.iter().all(|b| b.solid), "{}", h.id);
-            let body = list[0];
-            assert!((body.size.x - 0.46).abs() < 1e-4 && body.centre.y > 2.0 && body.centre.y < 2.2, "{}", h.id);
+            assert_eq!(list.len(), 6, "{}", h.id);
+            assert!(list[..5].iter().all(|b| b.solid) && !list[5].solid, "{}", h.id);
+            let body = list[1];
+            assert!((body.size.x - 0.52).abs() < 1e-4 && body.centre.y > 2.9 && body.centre.y < 3.1, "{}", h.id);
             assert!(list.iter().all(|b| Vec2::new(b.centre.x, b.centre.z).distance(s.at) < 0.3), "{}", h.id);
         }
     }
@@ -128,7 +151,7 @@ mod tests {
             checked += 1;
             if let Some(g) = garage::find(h.id).filter(|g| g.with_home) {
                 let l = g.local(s.at);
-                assert!(l.y > 5.5 && l.y < DEPTH, "{}: the box is at the back of the garage", h.id);
+                assert!(l.y > 0.8 && l.y < 2.5, "{}: the box is on the side wall just inside the door", h.id);
                 assert!(l.x.abs() + HALF < g.width() / 2.0, "{}: the box is inside the walls", h.id);
                 for b in 0..g.bays {
                     let bay = g.bay_across(b);
