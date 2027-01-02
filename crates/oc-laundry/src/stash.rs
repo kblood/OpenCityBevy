@@ -4,7 +4,7 @@
 //! reached its highest heat. The day book says, per day, what went in, what was washed, what was lost, what the wages cost and what
 //! reached the account.
 
-use crate::couriers::{Route, RUN_HOURS};
+use crate::couriers::{RUN_HOURS, Route};
 use crate::{Event, Laundry, Refusal};
 use serde::{Deserialize, Serialize};
 
@@ -206,7 +206,8 @@ impl Laundry {
             return;
         }
         let hot: Vec<String> = self.fronts.iter().filter(|f| f.heat >= b.max_heat).map(|f| f.id.clone()).collect();
-        let (gone, kept): (Vec<Route>, Vec<Route>) = std::mem::take(&mut self.routes).into_iter().partition(|r| r.by_book && hot.contains(&r.to));
+        let (gone, kept): (Vec<Route>, Vec<Route>) =
+            std::mem::take(&mut self.routes).into_iter().partition(|r| r.by_book && hot.contains(&r.to));
         self.routes = kept;
         for r in &gone {
             if let Some(c) = r.courier {

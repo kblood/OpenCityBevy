@@ -211,7 +211,10 @@ impl Laundry {
 
     /// Routes that bring dirty money into a front each day, and so add heat.
     pub(crate) fn routes_into(&self, front: &Front) -> i64 {
-        self.routes.iter().filter(|r| r.to == front.id && (self.stash(&r.from).is_some() || self.place(&r.from).is_some_and(|p| p.owned))).count() as i64
+        self.routes
+            .iter()
+            .filter(|r| r.to == front.id && (self.stash(&r.from).is_some() || self.place(&r.from).is_some_and(|p| p.owned)))
+            .count() as i64
     }
 
     /// Wages for the couriers we have. Clean money.

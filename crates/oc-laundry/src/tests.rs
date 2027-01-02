@@ -1139,11 +1139,9 @@ fn money_is_conserved_over_thirty_days_with_a_bookkeeper_a_raid_and_a_robbery() 
         for h in 0..24 {
             let ev = l.hour(h, &sight);
             // Every fourth day the first bag on the road is robbed before it arrives.
-            if day % 4 == 3 && robbed_today == 0 {
-                if let Some((id, _)) = bag_of_opt(&ev) {
-                    robbed += (l.lose_bag(id) > 0) as i64;
-                    robbed_today += 1;
-                }
+            if let Some((id, _)) = bag_of_opt(&ev).filter(|_| day % 4 == 3 && robbed_today == 0) {
+                robbed += (l.lose_bag(id) > 0) as i64;
+                robbed_today += 1;
             }
             seen.extend(arrive(&mut l, &ev));
             seen.extend(ev);
@@ -1156,7 +1154,12 @@ fn money_is_conserved_over_thirty_days_with_a_bookkeeper_a_raid_and_a_robbery() 
     assert!(raids > 0, "a raid was acted out");
     assert!(robbed > 0, "a courier was robbed");
     assert!(bookings > 0 && sent_by_book > 0, "the bookkeeper planned routes and they ran");
-    assert!(l.books.washed > 0 && l.books.clean > 0, "money was washed and paid: washed {} clean {} raids {raids} robbed {robbed} sent {sent_by_book}", l.books.washed, l.books.clean);
+    assert!(
+        l.books.washed > 0 && l.books.clean > 0,
+        "money was washed and paid: washed {} clean {} raids {raids} robbed {robbed} sent {sent_by_book}",
+        l.books.washed,
+        l.books.clean
+    );
 }
 
 #[test]

@@ -87,7 +87,12 @@ enum Act {
     Burn(String),
     Take(String),
     Pay(Officer),
-    Plan { from: String, to: String, hours: Vec<u8>, courier: Option<u32> },
+    Plan {
+        from: String,
+        to: String,
+        hours: Vec<u8>,
+        courier: Option<u32>,
+    },
     Drive(usize),
     Stop(usize),
     /// Put this much of the dirty purse through the books of the front; 0 means all that fits.
@@ -292,7 +297,9 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
     Some(match event {
         Event::Owned { name, .. } => format!("{name} is yours. It makes dirty money every day."),
         Event::Produced { place, full: true, .. } => format!("{} is full. It waits until you empty it.", name_of(l, place)),
-        Event::Halted { front, heat } => format!("The bookkeeper stopped {}: its heat is {heat}. Its routes go to another front.", name_of(l, front)),
+        Event::Halted { front, heat } => {
+            format!("The bookkeeper stopped {}: its heat is {heat}. Its routes go to another front.", name_of(l, front))
+        }
         Event::Produced { .. } | Event::Idle { .. } | Event::Wages { .. } | Event::Burned { .. } | Event::Sent { .. } => return None,
         Event::Washed { front, dirty, clean, loss } => {
             format!(
@@ -412,7 +419,8 @@ fn clock_steps(
     // The fronts follow the businesses: a bought one comes in, a sold one goes with its routes.
     let fronts = fronts_of(&tills);
     let gone = l.set_fronts(&fronts);
-    let sight = Sight { stars: u32::from(wanted.stars), crew_at_door: at_doors.0.clone(), crew_back: crew_back.0.clone(), ..Sight::default() };
+    let sight =
+        Sight { stars: u32::from(wanted.stars), crew_at_door: at_doors.0.clone(), crew_back: crew_back.0.clone(), ..Sight::default() };
     let mut events = gone;
     // What the world did to the couriers' bags since the last frame. The purse is written back at the end of this step.
     for action in bag_in.read() {
@@ -578,7 +586,8 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
                 .fronts
                 .iter()
                 .map(|f| {
-                    let note = format!("Room today {}. Heat {}. Clean money tomorrow: {}.", dollars(f.room(l.day)), f.heat, dollars(f.till));
+                    let note =
+                        format!("Room today {}. Heat {}. Clean money tomorrow: {}.", dollars(f.room(l.day)), f.heat, dollars(f.till));
                     text(&f.name, dollars(f.till), note, Act::Go(Screen::Put(f.id.clone())))
                 })
                 .collect();
@@ -612,7 +621,12 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
                 } else if dirty <= 0 {
                     text("Put all that fits", "$0", "The dirty purse is empty.", Act::Note)
                 } else {
-                    text("Put all that fits", dollars(dirty.min(room)), format!("{name}. The room left today is {}.", dollars(room)), Act::Put(front.clone(), 0))
+                    text(
+                        "Put all that fits",
+                        dollars(dirty.min(room)),
+                        format!("{name}. The room left today is {}.", dollars(room)),
+                        Act::Put(front.clone(), 0),
+                    )
                 },
             ]
         }

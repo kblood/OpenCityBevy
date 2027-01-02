@@ -11,11 +11,11 @@ pub mod couriers;
 pub mod dice;
 pub mod fronts;
 pub mod places;
-pub mod stash;
 #[cfg(feature = "game")]
 pub mod plugin;
 pub mod police;
 pub mod purse;
+pub mod stash;
 #[cfg(test)]
 mod tests;
 pub mod ways;
