@@ -32,7 +32,7 @@ pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 pub const SNOWS: [&str; 3] = ["Off", "Rare", "Winter"];
 /// The season the game keeps: Automatic follows the calendar. The same order as `oc_sky::season::LOCKS`. Shown only when the seasons are on.
 pub const SEASONS: [&str; 5] = ["Automatic", "Spring", "Summer", "Autumn", "Winter"];
-/// Whether the seasons are on in this build (see `early()`). Set by the game every frame; not a player's setting.
+/// Whether the seasons are on in this build (on in every build since 0.5.90). Set by the game every frame; not a player's setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct SeasonsOn(pub bool);
