@@ -7,6 +7,7 @@ mod keepers;
 mod living;
 mod parked;
 mod pockets;
+mod safe;
 mod saving;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ pub use estate::Holdings;
 pub use living::Living;
 pub use parked::{Blare, Parked};
 pub use pockets::Pockets;
+pub use safe::{Ask as SafeAsk, Held as SafeHeld, Safes, Said as SafeSaid, What as SafeWhat};
 pub use saving::Disk;
 
 use crate::{
@@ -61,6 +63,9 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::LayAside>()
             .add_message::<wants::FetchCar>()
             .add_message::<wants::CarFetched>()
+            .add_message::<safe::Ask>()
+            .add_message::<safe::Said>()
+            .init_resource::<safe::Safes>()
             .add_message::<wants::Dress>()
             .add_message::<wants::Cabinet>()
             .add_message::<wants::Eats>()
@@ -111,9 +116,10 @@ impl Plugin for EconomyPlugin {
                     counter::keys,
                     counter::open,
                     (pockets::shelves, pockets::eats, pockets::walks_out).chain(),
-                    (estate::doors, living::things).chain(),
+                    (estate::doors, safe::doors, living::things).chain(),
                     cars::bays,
-                    (counter::trade, cars::deal, estate::deals, living::chosen).chain(),
+                    (counter::trade, cars::deal, estate::deals, safe::deals, living::chosen).chain(),
+                    (safe::said, safe::refresh).chain(),
                     (counter::show, counter::lays_out).chain(),
                     cars::fleet,
                     cars::fetch,
@@ -209,6 +215,8 @@ enum Counter {
     Sell(Entity),
     /// The door of one of the homes: index into [`HOMES`](crate::estate::HOMES).
     Home(usize),
+    /// The money box of one of the homes, by its id.
+    Safe(&'static str),
     /// A thing in one of the [`HOUSES`].
     Thing(usize, Does),
     /// The lift on the roof of the tower.

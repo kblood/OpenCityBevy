@@ -1240,3 +1240,53 @@ fn a_raid_always_ends_with_the_crew_back_and_the_books_applied_once_over_ten_sta
         assert_eq!(events.iter().filter(|e| matches!(e, Event::Raid { stage: Stage::Leave, .. })).count(), 1, "seed {seed}: one Leave");
     }
 }
+
+/// Every stash, purse and bag names one owner. An old save, with none, is the local player's; a stash that belongs to someone
+/// else takes no money from this purse and gives none back.
+#[test]
+fn every_stash_purse_and_bag_has_one_owner_and_an_old_save_is_the_players() {
+    let old: Laundry = serde_json::from_str(
+        r#"{"dirty": 0, "day": 2, "stashes": [{"id": "alder", "name": "Alder", "pool": 100}],
+            "bags": [{"id": 1, "from": "net-shed", "front": "cask", "dirty": 5, "state": "Carried"}]}"#,
+    )
+    .expect("an old save loads");
+    assert_eq!(old.purse_owner, crate::stash::PLAYER);
+    assert_eq!(old.stashes[0].owner, crate::stash::PLAYER);
+    assert_eq!(old.bags[0].owner, crate::stash::PLAYER);
+
+    let mut l = Laundry::new(3);
+    l.set_fronts(&[biz("cask", 900)]);
+    home(&mut l);
+    l.add_dirty(500);
+    l.deposit("home", 200).unwrap();
+    l.stashes[0].owner = "someone-else".into();
+    assert_eq!(l.deposit("home", 100), Err(Refusal::NotYours("Home".into())));
+    assert_eq!(l.withdraw("home", 100), Err(Refusal::NotYours("Home".into())));
+    assert_eq!((l.dirty, l.stashes[0].pool), (300, 200), "not a dollar moved");
+    invariant(&l);
+}
+
+/// The money box: what goes in comes out of the purse, what comes out goes back into it, and nothing is made or lost between.
+#[test]
+fn putting_in_and_taking_out_a_box_moves_money_between_the_purse_and_the_box_only() {
+    let mut l = Laundry::new(4);
+    l.set_fronts(&[biz("cask", 900)]);
+    home(&mut l);
+    l.add_dirty(1200);
+    assert_eq!(l.deposit("home", 500), Ok(500));
+    assert_eq!((l.dirty, l.stashes[0].pool), (700, 500));
+    invariant(&l);
+    assert_eq!(l.deposit("home", i64::MAX), Ok(700), "all that is in the purse");
+    assert_eq!((l.dirty, l.stashes[0].pool), (0, 1200));
+    assert_eq!(l.deposit("home", 500), Err(Refusal::NothingToStore));
+    assert_eq!(l.withdraw("home", i64::MAX), Ok(1200));
+    assert_eq!((l.dirty, l.stashes[0].pool), (1200, 0));
+    assert_eq!(l.withdraw("home", 1), Err(Refusal::Empty));
+    invariant(&l);
+    // A full box says so, and takes nothing more.
+    l.add_dirty(5000);
+    assert_eq!(l.deposit("home", i64::MAX), Ok(3000));
+    assert_eq!(l.deposit("home", 500), Err(Refusal::Full("Home".into())));
+    assert_eq!(l.dirty, 3200);
+    invariant(&l);
+}

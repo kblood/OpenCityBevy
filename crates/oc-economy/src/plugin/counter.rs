@@ -37,6 +37,7 @@ pub(super) fn keys(
         Counter::Home(i) => seated.is_none() && flat(body.at).distance(rules::HOMES[i].door) < REACH + 1.0,
         Counter::Thing(i, _) => seated.is_none() && crate::house::HOUSES[i].has(body.at),
         Counter::Roof => estate::on_roof(body),
+        Counter::Safe(id) => seated.is_none() && crate::strongbox::spot(id).is_some_and(|s| flat(body.at).distance(s.at) < REACH + 1.0),
         Counter::Slots { .. } => true,
     });
     if !here {
@@ -321,7 +322,7 @@ pub(super) fn show(
             Err(_) => return,
         },
         Counter::Home(_) | Counter::Thing(..) | Counter::Roof => estate::door_rows(*what, &shelf.holdings.0, shelf.end.0),
-        Counter::Slots { .. } => return,
+        Counter::Slots { .. } | Counter::Safe(_) => return,
     };
     dialog.refresh(rows);
     draw(dialog, wallet.funds(), &mut menu);
