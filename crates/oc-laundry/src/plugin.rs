@@ -132,7 +132,7 @@ pub const TELL_AT: i64 = 500;
 /// Who tells the player: a man they already know from the robbery calls.
 const TELLER: &str = "Bertrand Loom";
 /// The map mark of the nearest business for sale.
-const FOR_SALE: &str = "laundry/for-sale";
+pub const FOR_SALE: &str = "laundry/for-sale";
 
 /// The part of the city a business stands in, as the laundry names it.
 fn district(counter: Vec2) -> &'static str {

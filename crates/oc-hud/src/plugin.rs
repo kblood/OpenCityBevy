@@ -1024,8 +1024,19 @@ fn steer_map(
             None => {}
         }
         spots.sort_by(|a, b| a.at.distance_squared(here).total_cmp(&b.at.distance_squared(here)));
-        // Every mark is a place to centre on, even one beyond the chart's reach: clamping them put several on the same edge point.
-        let places: Vec<Vec2> = spots.iter().map(|m| m.at).collect();
+        // Every mark is a place to centre on, even one beyond the chart's reach. The map settles its centre inside `reach`, so a
+        // mark beyond it would never be found again: the cycle would start over at the nearest mark. So the reach takes in the marks.
+        // Two marks on one spot (a shop and a pad, say) are one place: the centre finds its place by position, so a second one
+        // would be found again at once and the cycle would stay on that spot.
+        let mut places: Vec<Vec2> = Vec::new();
+        for m in &spots {
+            if !places.iter().any(|p| p.distance(m.at) < 1.0) {
+                places.push(m.at);
+            }
+        }
+        for p in &places {
+            hud.city.reach = (hud.city.reach.0.min(*p), hud.city.reach.1.max(*p));
+        }
         let now = places.iter().position(|p| p.distance(map.centre) < 1.0);
         let next = match now {
             Some(i) if did.now("mark-after") => (i + 1) % places.len(),
