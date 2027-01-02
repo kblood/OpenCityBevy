@@ -358,6 +358,10 @@ pub struct Smoke {
     waited: f32,
     /// Who or what the driver first had to slow down for on this stretch.
     slowed: Option<String>,
+    /// Brake tries on the current brake step; at most three.
+    tries: usize,
+    /// The drive now running only clears the road for the next brake try and makes no check.
+    clearing: bool,
     /// Cars that stood too long with somebody at the wheel, and count as parked.
     parked: Vec<Entity>,
     round: Round,
@@ -802,20 +806,50 @@ fn hands(
                 if smoke.waypoint == through.len() {
                     // Behind somebody who drives slowly, or before a light, nobody gets up to speed.
                     let (peak, slowed) = (smoke.peak, smoke.slowed.take());
-                    let enough = limit * if slowed.is_some() { 0.25 } else { 0.55 };
-                    let why = slowed.map_or(String::new(), |w| format!(", slowed down by {w}"));
-                    smoke.check("drive", game.driving.is_some() && peak > enough, format!("top {peak:.1} m/s to {to}{why}"));
+                    if smoke.clearing {
+                        smoke.clearing = false;
+                    } else {
+                        let enough = limit * if slowed.is_some() { 0.25 } else { 0.55 };
+                        let why = slowed.map_or(String::new(), |w| format!(", slowed down by {w}"));
+                        smoke.check("drive", game.driving.is_some() && peak > enough, format!("top {peak:.1} m/s to {to}{why}"));
+                    }
                     done = true;
                 }
             } else if t > DRIVE_SECONDS || smoke.stuck > 4.0 || smoke.waited > WAIT_SECONDS {
-                let why = waits.map_or(String::new(), |w| format!(", {:.0} s behind {w}", smoke.waited));
-                smoke.check("drive", false, format!("at {p}, {speed:.1} m/s, on the way to {to}{why}"));
+                if smoke.clearing {
+                    smoke.clearing = false;
+                } else {
+                    let why = waits.map_or(String::new(), |w| format!(", {:.0} s behind {w}", smoke.waited));
+                    smoke.check("drive", false, format!("at {p}, {speed:.1} m/s, on the way to {to}{why}"));
+                }
                 done = true;
             }
         }
         Do::Brake(least) => {
             if first {
                 smoke.peak = speed;
+                smoke.tries += 1;
+                // A brake only counts from the minimum speed; a car ahead that slowed the run is driven past first.
+                let ahead = game.driving.is_some_and(|i| {
+                    let me = &game.vehicles[i];
+                    let (at, fwd) = (flat(me.car.position), crate::car::forward(me.car.yaw));
+                    game.vehicles.iter().any(|o| {
+                        let d = flat(o.car.position) - at;
+                        o.entity != me.entity && d.length() < 40.0 && d.dot(fwd) > 0.0
+                    })
+                });
+                if speed.abs() < *least && ahead && smoke.tries < 3 {
+                    if let Some(i) = game.driving {
+                        let me = &game.vehicles[i];
+                        let to = flat(me.car.position) + crate::car::forward(me.car.yaw) * 60.0;
+                        smoke.steps.pop_front();
+                        smoke.steps.push_front(Do::Brake(*least));
+                        smoke.steps.push_front(Do::Drive { through: vec![to], speed: *least + 3.0 });
+                        smoke.clearing = true;
+                        (smoke.t, smoke.frames) = (0.0, 0);
+                        return;
+                    }
+                }
             }
             if speed > 0.65 {
                 out.keys.push(KeyCode::KeyS);
@@ -826,7 +860,9 @@ fn hands(
             if speed.abs() < 0.1 && t > 0.1 || t > 12.0 {
                 let (from, way) = (smoke.peak.abs(), p.distance(smoke.mark));
                 let ok = speed.abs() < 0.1 && from >= *least && (from < 5.0 || way < from * from / 8.0);
-                smoke.check("brake", ok, format!("from {from:.1} m/s in {way:.1} m"));
+                let tries = smoke.tries;
+                smoke.tries = 0;
+                smoke.check("brake", ok, format!("from {from:.1} m/s in {way:.1} m, try {tries}"));
                 done = true;
             }
         }
@@ -1129,6 +1165,8 @@ impl Plugin for SmokePlugin {
                 stuck: 0.0,
                 waited: 0.0,
                 slowed: None,
+                tries: 0,
+                clearing: false,
                 parked: Vec::new(),
                 round: Round::default(),
                 checks: Vec::new(),
