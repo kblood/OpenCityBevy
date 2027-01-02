@@ -716,6 +716,44 @@ mod tests {
     }
 
     #[test]
+    fn every_app_on_the_first_page_is_reached_with_9_12_and_15_apps() {
+        let all = missions();
+        for n in [9, 12, 15] {
+            let apps: Vec<App> = (0..n).map(|i| App { id: format!("app{i}"), name: format!("App {i}"), ..App::default() }).collect();
+            let facts = Facts { missions: Some(&all), apps, ..Facts::default() };
+            let mut phone = Phone::default();
+            phone.take_out(&facts);
+            let total = phone.screen(&facts).rows.len();
+            assert_eq!(total, 5 + n, "the five own rows and the apps, with {n} apps");
+            // Along the row, and down and up the columns, every row is chosen at some time.
+            let mut across = std::collections::BTreeSet::new();
+            let mut down = std::collections::BTreeSet::new();
+            for _ in 0..total {
+                phone.key(Key::Right, &facts);
+                across.insert(phone.screen(&facts).chosen);
+            }
+            phone.put_away();
+            phone.take_out(&facts);
+            // Down goes round the column it is in, so each column is walked from every row: across, then down.
+            for _ in 0..total {
+                phone.key(Key::Right, &facts);
+                down.insert(phone.screen(&facts).chosen);
+                for _ in 0..total {
+                    phone.key(Key::Down, &facts);
+                    down.insert(phone.screen(&facts).chosen);
+                }
+            }
+            assert_eq!([across.len(), down.len()], [total, total], "every row with {n} apps");
+            // And each app by its name, from wherever the phone has chosen.
+            for app in &facts.apps {
+                phone.point(&app.name);
+                let shown = phone.screen(&facts);
+                assert_eq!(shown.rows[shown.chosen].0, app.name, "{} with {n} apps", app.name);
+            }
+        }
+    }
+
+    #[test]
     fn a_contact_rings_and_the_job_is_taken_from_the_call() {
         let all = missions();
         let mut facts = Facts { missions: Some(&all), ..Facts::default() };
