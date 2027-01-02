@@ -16,7 +16,9 @@ Two to four players in one city: one opens their game, the others join it. Every
    for the group (`oc_contract::PlayGroup`), counts them over all that the group sees (whoever keeps them), and fills where there are
    fewest. Only the master takes one away for being one too many; nobody goes near a mate, or where a mate's camera may see it.
    What exists keeps its keeper, so nothing blinks; only a passer-by or a car of the traffic that is getting far from its keeper (180 m, 250 m) and is 30 m nearer a player who sees it becomes that player's, so that walking apart takes nobody away. What a player uses stays on
-   their own machine. Apart, each is master for themselves. All else that is made out of nothing (animals, farms, cyclists of
+   their own machine. Apart, each is master for themselves. A guest who comes clears the traffic, patrols, buses and passers-by it made while
+   alone (they are the same cars in the same places as the host's, and would stand in them), and a follower gives the master
+   what it still keeps of the traffic and passers-by, two a frame (`src/net/newcomer.rs`, `mirrors/hands.rs`). A follower makes no new patrol or bus either. All else that is made out of nothing (animals, farms, cyclists of
    `oc-cycling`, encounters) is still made by whoever is nearest (`oc_contract::Turf::mine`).
 4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
    behind while a friend still looks at it.
@@ -95,11 +97,35 @@ What is neither a person nor a vehicle, and is to be seen by the others, has a m
 a tie to somebody who lies on it or carries it (`Bond::Lies`, `Bond::Carries`), how far they are onto it, and their looks. The game
 writes `oc_net::mirrors::Thing` on its own entity and reads it from the puppet (`src/net/things.rs`). Somebody who lies on a thing
 altogether is drawn as part of it: their puppet goes in the same frame as the thing says so, and not before. A bag on a courier's
-back is `ThingKind::Loose("bag")` with `Bond::Carries`; the wire carries it, and `src/net/things.rs` has still to write and draw it.
+back is `ThingKind::Loose("bag")` with `Bond::Carries`; the wire carries it, and `src/net/things.rs` does not write or draw it yet (plan below).
 
 At a change of keeper the stretcher goes with the nearest medic and is pushed to the ambulance, water and nozzle stop, and a hose
 goes with a firefighter.
 Whoever walks home goes round walls and cars as passers-by do (`src/net/homing.rs`).
+
+### Things that lie about (planned)
+
+A dropped weapon, notes or a vest (`oc_combat::wants::Pickup`) lies only on the machine where it fell, and so does the couriers'
+duffel bag. To be seen by all: its mirror is `ThingKind::Loose` with the name of what it is and no tie, written from the
+`Transform` (it has no `Body`), and drawn on the other side without `Pickup`, so that nobody there can take it by walking over it.
+To be taken by all: who walks over it there says `Word::Want` with its `NetId`; the keeper, who decides, removes it and answers
+with what was in it. Two who reach for it get one answer each: the first gets it, the second nothing. The bag on a courier's back
+is the same thing with `Bond::Carries`.
+
+## Purses, stashes and hacking (plan)
+
+**Money.** The host holds every purse: cash, account and dirty money (`deeds/purse.rs`), keyed by the guest's installation. A
+guest's own wallet is a copy, and what its game does to it goes to the host as `Pay`, `Banked` and `Dirty`. With `shared_purse`
+there is one purse. A new rule that pays or takes money (a laundry front, a bag, a search by an officer) therefore only changes
+`Wallet` where that player is, and needs nothing of its own. What is about one player and is not the wallet (the dirty money in a
+bag, a front's books, a stash in a hideout) is the host's, in its saved game: a guest asks with a word of its own, the host
+answers, and the guest never keeps a second copy. Fronts and hideouts are the host's; a guest uses them for the group and what
+they earn goes to the host's purse, as a mission's pay does. Stashes of their own for guests are not planned.
+
+**Hacking.** The puzzle and the trace run on the hacker's own machine, which alone knows the keys. The effect is decided by
+whoever keeps the target: a car, by its keeper (a word with its `NetId` and the deed, answered by what its mirror then shows); a
+camera, alarm, door or city switch, by the host, which tells all, so that one door is open on every screen. Police heat goes to
+the hacker, whose own machine hunts them. The others see what the target does, not the hacker's screen.
 
 ## Tests stay on this machine
 
