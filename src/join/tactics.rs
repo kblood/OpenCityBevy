@@ -341,10 +341,11 @@ fn torches(
     mut meshes: ResMut<Assets<Mesh>>,
     mut lamps: ResMut<hideouts::Lamps>,
     (mut pool, mut shone): (Local<Vec<Entity>>, Local<bool>),
-    held: Query<&Body, With<police::Torch>>,
+    held: Query<(&Body, Option<&oc_figures::plugin::Drawn>), With<police::Torch>>,
     mut shown: Query<(&mut Transform, &mut Visibility), Without<Body>>,
 ) {
-    let mut near: Vec<(f32, &Body)> = held.iter().map(|b| (b.at.distance(view.eye), b)).filter(|b| b.0 < SEEN).collect();
+    let mut near: Vec<(f32, &Body, Option<&oc_figures::plugin::Drawn>)> =
+        held.iter().map(|(b, drawn)| (b.at.distance(view.eye), b, drawn)).filter(|b| b.0 < SEEN).collect();
     // The hideouts may have made the list anew just now, so it alone does not tell whether torches still hang in the air.
     let before = std::mem::replace(&mut *shone, !near.is_empty());
     if near.is_empty() && !before && !lamps.0.iter().any(|l| l.colour == BEAM) {
@@ -353,7 +354,7 @@ fn torches(
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     near.truncate(TORCHES);
     let way = |b: &Body| Vec3::new(b.yaw.sin(), 0.0, b.yaw.cos());
-    shine(&mut lamps.0, near.iter().map(|(_, b)| b.at + way(b) * 4.5 + Vec3::Y * 1.6));
+    shine(&mut lamps.0, near.iter().map(|(_, b, _)| b.at + way(b) * 4.5 + Vec3::Y * 1.6));
     if pool.is_empty() {
         let mut b = Builder::default();
         // Larger than a real one, or it is less than a point of the picture some steps away.
@@ -368,14 +369,18 @@ fn torches(
     }
     for (i, e) in pool.iter().enumerate() {
         let Ok((mut at, mut visible)) = shown.get_mut(*e) else { continue };
-        let Some((_, b)) = near.get(i) else {
+        let Some((_, b, drawn)) = near.get(i) else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         };
-        // In the left hand; the right one is for the weapon.
+        // In the left hand; the right one is for the weapon. The hand is where the figure draws it, so the torch moves with the arm, the
+        // crouch and the fall. Without a figure, the place of a standing person.
         let ahead = way(b);
         let left = Vec3::new(ahead.z, 0.0, -ahead.x);
-        let place = b.at + ahead * 0.46 + left * 0.3 + Vec3::Y * 1.2;
+        let place = match drawn {
+            Some(drawn) => Vec3::from(drawn.held_place(0).translation),
+            None => b.at + ahead * 0.46 + left * 0.3 + Vec3::Y * 1.2,
+        };
         at.set_if_neq(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(b.yaw)));
         visible.set_if_neq(Visibility::Visible);
     }
