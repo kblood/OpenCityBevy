@@ -109,11 +109,7 @@ impl Laundry {
 
     /// Whether a stash is its owner's: money goes in and out only from the purse of the same owner.
     fn owned_by_purse(&self, s: usize) -> Result<(), Refusal> {
-        if self.stashes[s].owner == self.purse_owner {
-            Ok(())
-        } else {
-            Err(Refusal::NotYours(self.stashes[s].name.clone()))
-        }
+        if self.stashes[s].owner == self.purse_owner { Ok(()) } else { Err(Refusal::NotYours(self.stashes[s].name.clone())) }
     }
 
     /// Puts dirty money from the purse into a stash, as much as `amount` and the stash's room allow. Returns how much went in.
@@ -261,5 +257,14 @@ impl Laundry {
             let courier = self.hire_courier();
             self.routes.push(Route { from, to, hours: RUN_HOURS.to_vec(), courier: Some(courier), by_book: true });
         }
+    }
+}
+
+#[cfg(all(test, feature = "game"))]
+mod capacity_is_the_box_capacity {
+    /// The money box in oc-economy holds what a stash holds: the two are checked together here, where both are in sight.
+    #[test]
+    fn the_box_holds_what_a_stash_holds() {
+        assert_eq!(super::STASH_CAPACITY, oc_economy::strongbox::CAPACITY);
     }
 }
