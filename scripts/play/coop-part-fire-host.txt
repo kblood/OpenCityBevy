@@ -1,0 +1,83 @@
+# A car burns out, the guest phones nothing: the host does, and the fire engine comes. Both take a picture at the same moments.
+#   node scripts/pair.mjs coop-part-fire
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 500
+friend seen 240
+told g-there 300
+place 227.7 284 180
+wait 3
+set car 227.7 263 90 mote_hatch
+wait 2
+lay grenade 227.7 0.3 261.2 1
+wait 3
+stars 0
+wait 5
+stars 0
+until rescue 90
+stars 0
+place 227.7 284 180
+reads 25 Water on
+stars 0
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+near fire_engine 13
+gaze fire_engine 0.5
+say k0
+shot fire-00
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k1
+shot fire-01
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k2
+shot fire-02
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k3
+shot fire-03
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k4
+shot fire-04
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k5
+shot fire-05
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k6
+shot fire-06
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k7
+shot fire-07
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k8
+shot fire-08
+wait 2.5
+stars 0
+gaze fire_engine 0.5
+say k9
+shot fire-09
+wait 2.5
+stars 0
+state
+say k-done
+wait 5

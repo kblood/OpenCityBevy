@@ -6088,6 +6088,7 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "oc-figures",
  "serde",
  "serde_json",
 ]
@@ -6193,6 +6194,7 @@ dependencies = [
 name = "oc-dualsense"
 version = "0.1.0"
 dependencies = [
+ "cpal",
  "hidapi",
 ]
 

@@ -30,5 +30,5 @@ reads 10 Done.
 wait 1
 shot 02-watching
 # Frame times with the picture on: the same place as hack-fps-off.
-fast 15
+fast 60
 state

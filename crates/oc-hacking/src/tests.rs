@@ -355,10 +355,10 @@ fn a_run_of_mistakes_traces_at_the_level() {
 }
 
 #[test]
-fn a_car_stopped_on_the_road_brings_its_patrol_and_its_breach() {
+fn a_car_stopped_on_the_road_brings_its_patrol_and_no_crime() {
     let target = tg(5, Kind::CarStop, 3, None);
-    assert_eq!(breach(Act::Stop), Breach::CarJacking);
-    let told_when_in = told(&target, Act::Stop, Outcome::In, Breach::CarJacking);
+    assert_eq!(breach(Act::Stop), Breach::None, "a stop takes nothing, so it is no carjacking");
+    let told_when_in = told(&target, Act::Stop, Outcome::In, Breach::None);
     assert!(told_when_in.contains(&Told::Patrol));
 }
 

@@ -77,7 +77,7 @@ Level is security: a level-N target needs gear of at least level N. Time is the 
 | Car, engine | Streets | 2 | Start from the pavement | while in the car | 8 m | the owner, then a patrol |
 | Car, horn and lights | Streets | 1 | Owner comes out of the house or shop | 20 s | 25 m | none |
 | Car, boot | Streets | 1 | Boot opens | — | 8 m | none |
-| Car, moving: stop | Roads | 3 | It brakes to a halt in 6 s; driver gets out and looks at the engine | — | 25 m | a patrol |
+| Car, moving: stop | Roads | 3 | It brakes to a stand in about 3 s; driver gets out and looks at the engine | — | 25 m | a patrol |
 | Police or army car | Roads | 4 | As the car above | as above | 60 m | the force |
 
 **Costs of noticing:** a car is cheaper to hack than to steal with force, but a trace on a car tells the police where it is.
@@ -165,3 +165,68 @@ Not verified or not done:
 - The plant is the way to reach far: it is tied to a place, so one trip makes a place reachable.
 - No information screens: the game has none, so the city screen is left out (see above).
 - No new police crime kind: a hack that breaks the law uses the existing burglary or car theft, so the police system stays as it is.
+
+## Before it is switched on
+
+What a player would meet, and what is missing, checked in the plays with `OPENCITY_EARLY=1` (one picture per hack: `C:/Devstuff/GameDev/temp/hacking-sheet.png`).
+
+Is it switched on? **No.** Without `OPENCITY_EARLY=1` in a release build the hacking is off (`src/systems.rs`, the gate there). Debug builds have it on.
+
+How does a player learn that it exists? Only through the phone:
+
+- **Yes:** the phone (key T, `Phone` in `docs/CONTROLS.md`) has an app named `Hacking` with the note "Cameras, alarms and doors of the places near by" (`src/hacking.rs`, `row`). It appears at once; nothing points to it.
+- **No:** nothing in the game's Help or controls screens mentions hacking or its key. The plays find the app by opening the phone and choosing it; a player who does not open the phone never sees it.
+- **No:** no prompt on the street says that a car, a light or a camera can be hacked. The only on-screen words are the prompts of each act once the connection is open (for example `STEAL THE MOTE HATCH`, `CASH MACHINE`).
+- **No:** the gear (software, field handset, ruggedised rig) is bought in the phone's shop, and the shop does not say which gear a given hack needs before the player has bought it. A player meets "Level 3 needs the rig" only after a failed try.
+
+Done since (a783cb9b, f8c97244):
+
+1. Help lines: every kind of hack has one (`guide` in `src/hacking.rs`, checked by a test). Each is sent when a hack of that kind lands and is kept under Help. The Hacking app's first opening sends a `Hacking` line that says where the gear is bought (Quayle's Radio & Repairs, Port Wren).
+2. A prompt, once per save: holding the cars software and standing within 8 m of a car of somebody else sends the parked-car line.
+3. A remote stop is no crime: `Breach::CarJacking` is gone, so no Carjacking report and no witness call come from a stop. The patrol is still told.
+4. The bonnet is opened while the driver looks at the engine (`OpenPanel`, held for the look and the walk back).
+
+5. The gear shop says what each software does: doors and alarms (doors, alarm boxes); cars (parked cars, engines, horns, boots, road stops); the city (street lamps, traffic lights, cash machines).
+6. A car stopped on the road brakes to a stand on its own. Nothing drove it once its driver was out, so it only coasted (4 m/s was 34 s to a stop). It now stands about 3 s after the stop lands (`StopBrake`, `BRAKE_RATE`, in `src/hacking.rs`). The driver walks to the front, looks for about 6 s, and gets back in at about 37 s on the clock, with the car at a stand from about 27 s.
+7. The phone lost its camera rows (Camera, Pictures, Windowsill) whenever The Books was on the phone: the laundry wrote the whole app list each frame. Every app writer now puts in its own rows in place (`PhoneApps::put`). `every_app_on_the_first_page_is_reached_with_9_12_and_15_apps` checks the first page.
+
+8. The driver looks at the car the way the model allows. A model with a bonnet panel has its bonnet opened for the look (`OpenPanel`, held for the look only) and the driver waits at it until it is shut before getting in (`Leave::Shut`, at most 3 s). A model without one has no bonnet opened at all: the driver walks to the front corner by the near wheel and looks at the front tyre. Checked by `a_car_with_no_bonnet_is_looked_at_from_the_corner_and_no_panel_opens` and `a_car_with_a_bonnet_has_it_opened_for_the_look_and_the_driver_waits_for_it_to_shut`.
+9. The phone's mouse reaches every row of the first page, and each app by its name, with 9, 12 and 15 apps (`point_row` in the same test as the arrow keys).
+10. The brake in `src/hacking.rs` touches only a `Free` car, as the code now says. A car in its lane is slowed by its lane, and a car its owner steers is the owner's.
+
+## Bonnets
+
+Which car models have a bonnet panel the code can open. Read from the shapes (`cut.rs` gives none where the driver sits over the engine), and checked by the test `which_models_have_a_bonnet_panel`:
+
+| Model | Bonnet | Model | Bonnet |
+|---|---|---|---|
+| ambulance_van | yes | marlow_cabrio | no |
+| army_scout | no | merrow_sedan | yes |
+| army_tracked | no | mote_hatch | yes |
+| army_truck | no | police_saloon | yes |
+| bobbin_city | no | sirel_sport | no |
+| brannock_muscle | yes | skarv_gt | yes |
+| burdock_tractor | no | tarn_offroad | yes |
+| carter_van | no | tolvan_box | no |
+| city_bus | no | tow_truck | no |
+| city_taxi | yes | vireo_coupe | yes |
+| dray_box | no | | |
+| fire_engine | no | | |
+| halden_suv | yes | | |
+| harrow_pickup | yes | | |
+| linden_saloon | yes | | |
+
+Still open:
+
+- The bonnet pictures are not done. The stop play for bobbin_city (no bonnet) passes with the camera 6 m in front and 4 m to the side. For a model with a bonnet, the plays `near mote_hatch` and `near linden_saloon` (driven) find no car the phone offers "on the road" for: the nearest car is not moving with its driver, so the stop is not offered. The cause is not found yet (traffic's state for that car, `oc-traffic` line ~766 sets `Guided` only when the car is not stopped). The hacking sheet is not rebuilt.
+
+5. Fixed in these plays: the city lamps play now passes all six gauges. The first run measured a lit office window, not the lamp, so the gauge never moved; the lamp head (1020 160 1090 200) and the sidewalk under it (930 690 1040 750) drop to about 19 and 42 after the hack and come back at the end. The car stop's driver no longer leaves the car about 5 s after being seated: traffic cleared the driver when a release arrived before the stop was in force.
+
+Co-op, read from the code (not played on two machines): a guest's hack changes only the guest's own copy of the city, and the host
+does not see it. No hack has a word on the wire: `crates/oc-net/src/protocol.rs` has none, and `SharedState` carries the clock,
+weather, money and map marks, not lights, locks, alarms or a car's stop. The signals (`Signals`), the locks and the alarms, and the
+hacks themselves (`Hacks`, `Installed`) are resources of each machine, and `src/net/` does not mirror them. A car stop reaches only a
+car in the guest's own traffic (`waits` in `oc-traffic` looks up `Traffic.autos`); a puppet car, which the host keeps, is not there,
+so on the guest's side nothing stops either. Nobody decides for the other player: the host's city is unchanged by a guest's car stop,
+lights or doors, and the other player sees nothing. This is not switched on for players: a hack in a shared city must be sent as a
+word, applied on the host (who keeps the city's traffic, signals and locks) and mirrored back to the guests.
