@@ -129,3 +129,87 @@ Not done: frame times for the sampler (not committed, so none were needed); a 1:
 level art at 40 m remains unsolved; the next thing to test is the mip chain, not the murals' geometry.
 
 Mips: a hand-made chain, averaged per 2 by 2 in the stored space (not picked), so the mips are in the same space as the texels.
+
+## Round 4 follow-up: what the culling is worth, and what brick relief would save
+
+Measured on the merged code (origin/port/again merged in, hidden-face culling kept), against origin/port/again (75db2f7d).
+Same city export (`temp/bevy-bonnet/assets/city`, 71 tiles), release builds.
+
+### Frame time on Low (quality 0), street at 250 256 270
+
+Three alternating pairs, 60-frame windows (`frames 60 street-q0`), `q.py --alone`:
+
+| Run | Build | Mean ms | Median ms | p95 ms | Worst ms | Over 16.7 ms |
+|---|---|---|---|---|---|---|
+| old-1 | port/again | 5.55 | 5.32 | 7.11 | 20.45 | 4 |
+| new-1 | merged | 5.19 | 5.02 | 6.07 | 16.07 | 0 |
+| old-2 | port/again | 5.29 | 5.18 | 5.90 | 13.59 | 0 |
+| new-2 | merged | 5.16 | 4.99 | 6.09 | 14.04 | 0 |
+| old-3 | port/again | 5.36 | 5.15 | 6.63 | 15.86 | 0 |
+| new-3 | merged | 5.70 | 5.18 | 8.99 | 58.05 | 35 |
+
+Averages: old mean 5.40 ms, median 5.22 ms; merged mean 5.35 ms, median 5.06 ms. The median gain (0.16 ms) is inside the
+spread of the runs (4.99 to 5.32 ms). new-3 had a 58 ms spike and 35 slow frames; the queue had let builds from other lanes run
+beside it, so it is counted as disturbed. Result: **no measurable gain on Low** at this spot from the 12 % fewer triangles.
+The spot is a street with trees, parked cars and a truck, with few houses; it is not a dense row of houses.
+
+A dense house row, seen from roof height on Middle, was planned as the second timing. It was not run: the look at Lantern End
+(320, -226) waited more than an hour behind other lanes' builds and was stopped. It is still open.
+
+### Pictures, High, same place, old against new
+
+- Street, 250 256 270 and 258 256 270: 0.15 % and 0.13 % of pixels differ. The differences are sparse single pixels, with no
+  blocks. The densest cluster (the far building, x 300 to 480, y 180 to 260), enlarged side by side, shows the same building,
+  windows and trees in both builds.
+- Corner across the z = 528 tile border, 586 0.2 540 and 583 0.2 537: 4 pixels differ in the first view and 104 in the second
+  (sparse, max 16 levels in 16 of them). Walls and the crate show no holes or missing faces.
+
+### Memory and geometry (`probe_tiles`, all chunks of 71 tiles, both detail levels)
+
+| | Triangles | Vertex + index bytes |
+|---|---|---|
+| old (75db2f7d) | 5,350,411 (far 1,925,477; near 3,424,934) | 353.4 MB (far 120.7; near 232.7) |
+| merged (e56ac2c9) | 4,701,103 (far 1,773,375; near 2,927,728) | 309.2 MB (far 110.3; near 198.9) |
+| change | −12.1 % | −12.5 % |
+
+Build time per tile (one run each, busy machine): merged total 1,184 ms, slowest tile 73.8 ms; old slowest tile 49.98 ms. The old
+probe prints no total, so the old total is not recorded. The round 2 hidden-face pass was 308 ms over 50 tiles. Not settled:
+whether start-up is slower by the culling pass; a clean run of both probes is needed for that.
+
+Decision: **keep the culling.** The memory saving (−44 MB, −12.5 %) is deterministic and clear, the code is tested, and the
+frame-time cost (if any) is not visible at the measured spot.
+
+### Brick relief: what is modelled, and what it would save (analysis only, nothing built)
+
+Census of the same 71 tiles (box counts by colour; triangles are the visible faces after hidden-face culling):
+
+- 372,309 boxes in all; 3,818,274 visible triangles from boxes (the probe's 4.70 M also counts ground, roads and chunks).
+- Brick-coloured boxes (9a5a3c and its siblings, such as c93d31, b5603f, a8553a, b4896a, c4553f, d9664f, 8a6a4c) number about
+  2,200 boxes. Their triangles are at most 12 per box, so under 30 k in all (b4896a alone is 5.5 k), under 1 % of the box triangles. Brick is already a texture (`look.rs`, `Layer::Block`); it is not geometry.
+- Pale wall colours (e9e5da, e8e2cf, d9e4de, e8d9c0, efd2c4, e4dcc2, f0e3cf) come to about 1.42 M triangles, about 37 %. Of them,
+  e9e5da is 627 k triangles, of which 616 k are in boxes thinner than 0.15 m: thin wall plates, not relief.
+- The largest classes are not walls: 3c464b (asphalt, 992 k triangles) and 41575f (646 k, 98 % thin; still unidentified, to
+  check before any decision).
+- Stone and rim colours (8d8a82, b9ad93) are not in the census list, which shows only colours with 200 or more boxes, so they
+  have under 200 boxes each. Lintels and joints are not modelled as boxes in any quantity.
+
+What a normal map could save: at most the thin plates of pale walls, about 616 k triangles, 16 % of the box triangles. That
+is the only real candidate; the rest of the brick is already texture.
+
+What it would cost: a normal-map sample and lighting on every wall pixel, in the retro shader, on Low and on HD 620. Not
+measured. A normal map keeps the silhouette flat, so joints shade but do not cast depth; any depth at the edge of a wall would
+still need geometry.
+
+Lessons from the murals that apply here:
+- Brightness: the shader doubles a texel, so a detail texture must be stored at half brightness, as the paintings do (`ink`).
+  The same applies to a normal map that is read as colour.
+- Distance: detail finer than a pixel shimmers. The mural flicker was this; a normal map at 40 m would shimmer the same way unless
+  its mips are averaged in the stored space (as the skin mips are).
+- Dither: the 32-level quantisation and Bayer dither will dither the lit normals too. Test it, not assume it.
+
+glTF: `bevy_gltf` 0.20.1 ignores `normalTexture.scale`: `src/loader/mod.rs` line 1300, `// TODO: handle normal_texture.scale`.
+It does not matter while the brick is our own shader; it matters if a relief is imported through glTF.
+
+Recommendation: **do not build brick relief yet.** The saving is at most 616 k triangles, and the frame-time pairs on Low showed
+that 12 % fewer triangles gave no measurable gain. Measure first: one street of pale-wall houses, before and after, with frame
+pairs on Low and HD 620 and the lit-normal shader cost, and only then decide.
