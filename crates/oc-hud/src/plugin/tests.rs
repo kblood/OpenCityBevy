@@ -1141,3 +1141,17 @@ fn the_shoulders_and_lt_are_said_on_the_press() {
     assert_eq!(first_said(&mut app, pad, GamepadButton::RightTrigger, Action::Block, 3), Some(1));
     assert_eq!(first_said(&mut app, pad, GamepadButton::LeftTrigger2, Action::Aim, 3), Some(1));
 }
+
+/// What the games and the lists read, each with the pad's button for it: A jumps and leaves a car, B uses and leaves a game, Y gets
+/// in or out, RT fires and LT aims (held), and X reloads: a one-off of a button a chord also uses, so it is said at once or after 100 ms.
+#[test]
+fn the_games_and_lists_have_a_pad_button_for_everything_they_read() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    assert!(push_pad(&mut app, pad, GamepadButton::South).now(Action::Jump), "A jumps: the pairs table and the darts line take it");
+    assert!(push_pad(&mut app, pad, GamepadButton::East).now(Action::Interact), "B uses, and leaves a game");
+    assert!(push_pad(&mut app, pad, GamepadButton::North).now(Action::EnterCar), "Y gets in or out");
+    assert!(push_pad(&mut app, pad, GamepadButton::RightTrigger2).now(Action::Fire), "RT throws, fires and plays the pairs' main key");
+    assert_eq!(first_said(&mut app, pad, GamepadButton::LeftTrigger2, Action::Aim, 3), Some(1), "LT aims and steadies, said at once");
+    assert!(tap_read_at_release(&mut app, pad, GamepadButton::West).now(Action::Reload), "X is the pool's other key and the fish let go");
+}

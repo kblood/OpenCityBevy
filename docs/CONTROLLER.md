@@ -103,6 +103,14 @@ a chord, which is the pad's way.
   shakes (`paused_the_pad_goes_to_rest_and_the_shakes_stop` and the five tests after it). The coils go silent on the same frames
   (`Plan.coils`). What is not tested: the Bevy system `drive` itself reads these flags from the world; that wiring is checked only by the
   owner-only check 1 below, not by a test.
+- The games' and lists' buttons (`the_games_and_lists_have_a_pad_button_for_everything_they_read`): A jumps (pairs, darts line), B
+  uses and leaves, Y gets in or out, RT throws and fires, LT aims (held), X is the other key (pool, fishing let go). Audit by reading
+  the code: tennis, pairs, darts, pool, fishing and the shop and phone lists read only these actions; none had no pad button, so no stuck
+  spot was found in that audit.
+- Not covered end to end yet: a whole darts game and a whole pairs game started and finished with pad buttons through the full app.
+  The whole-game tests in `oc-leisure` (`darts_go_by_turns...`, `every_table_plays_its_game_to_the_end`, `tennis_goes_on...`) drive the
+  game's own action names, not the pad; the pad side of each action is the test above. The co-op text fields are typed with a pad in
+  the menus' own code (see section 4), but no test types a name with a pad.
 - Prompts and footers (`every_footer_and_prompt_names_the_pad_while_it_is_in_use` in `crates/oc-hud/tests/hud.rs`): menu footers are
   written with placeholders and said for the side in use (`A: choose  B: back` on the pad, `Enter: choose  Esc: back` after a key press).
   Prompts that other systems write with the first keys (`E  TALK`, `Space  CLIMB`, `HOLD F  JACK`) go through `Bindings::rekey` on the
