@@ -1,0 +1,449 @@
+# A whole game of pairs with the pad alone: B to sit down, the left stick pushes the pointer on to the next card, RT chooses it.
+# The cards are taken in a snake over the three rows, and back again, round after round, so that every card is turned. The rules
+# decide the rest; a press in the rival's turn is dropped. The result is read from the screen at the end.
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 90.2 68.5 180
+wait 6
+reads 20 PAIRS
+shot pad-pairs-01-at-the-table
+pad east 0.3
+pad stick left 0 0 1.0
+shot pad-pairs-02-sitting
+# round 1: down the rows
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+shot pad-pairs-round-1
+# round 2: up the rows, from where the last one ended
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+# round 3: down the rows
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+shot pad-pairs-round-3
+# round 4: up the rows, from where the last one ended
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+# round 5: down the rows
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+# round 6: up the rows, from where the last one ended
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left 0 -1 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+pad stick left -1 0 0.3
+pad stick left 0 0 0.3
+pad rt 0.2
+pad stick left 0 0 1.2
+shot pad-pairs-round-6
+reads 5 win
+shot pad-pairs-99-the-end
+state

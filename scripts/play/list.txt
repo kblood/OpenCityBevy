@@ -438,3 +438,7 @@ play/murals-round3.txt 120
 play/flicker-mural-round3.txt 120
 play/flicker-quay-round3.txt 120
 play/flicker-painting-round3.txt 120
+play/pad-darts.txt 600
+play/pad-pairs.txt 300
+play/pad-shop.txt 200
+play/pad-name.txt 240

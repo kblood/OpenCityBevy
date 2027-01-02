@@ -904,6 +904,18 @@ fn every_footer_and_prompt_names_the_pad_while_it_is_in_use() {
     }
     assert_eq!(b.say(footers[0], Side::Pad), "A: choose  B: back");
     assert_eq!(b.say(footers[0], Side::Keys), "Enter: choose  Esc: back", "back again after a key press");
+    // The footers of photo mode, the map and the rebinding note: the same placeholders, and the pad's names on a pad.
+    let photo = "Sticks: move, look  {zoom-out}, {zoom-in}: down, up  Pad up, down: change  {accept}: picture  {clear}: hide  {legend}: reset  {cancel}: back";
+    let map = "{accept}: mark  {legend}: list  {zoom-out} {zoom-in}: zoom  {mark-before} {mark-after}: next  {cancel}: back";
+    let rebind = "Press a pad button for \"Jump\". {pause} stops.";
+    for footer in [photo, map, rebind] {
+        let pad = b.say(footer, Side::Pad);
+        assert!(keys_words.iter().all(|w| !pad.contains(w)), "the pad names a key: {pad}");
+        assert!(!pad.contains('{'), "every placeholder is named: {pad}");
+    }
+    assert_eq!(b.say(rebind, Side::Pad), "Press a pad button for \"Jump\". Start stops.");
+    assert_eq!(b.say(map, Side::Pad), "A: mark  Y: list  LT RT: zoom  LB RB: next  B: back");
+    assert!(b.say(photo, Side::Pad).starts_with("Sticks: move, look  LT, RT: down, up  Pad up, down: change  A: picture"));
     // The prompts other systems write with the first keys, as the player's own: E, F, Space.
     assert_eq!(b.rekey("E  TALK TO AGATHA", Side::Pad, FOOT), "B  TALK TO AGATHA");
     assert_eq!(b.rekey("Space  CLIMB", Side::Pad, FOOT), "A  CLIMB");

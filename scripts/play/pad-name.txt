@@ -1,0 +1,115 @@
+# Typing a name for the co-op game with the pad alone: Start opens the pause menu, the pad goes down to Play together and then to
+# Your name. A starts the letters, Left takes out the old ones, Right adds a letter and Up and Down turn the last one along the
+# wheel of letters: Ann is a, up to n, and a, up to n again. A saves it. Every step is a pad verb after the scene is set.
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 88.97 93 0
+wait 6
+shot pad-name-01-the-street
+pad start 0.3
+pad stick left 0 0 1.0
+shot pad-name-02-paused
+pad down 0.3
+pad stick left 0 0 0.6
+pad down 0.3
+pad stick left 0 0 0.6
+pad down 0.3
+pad stick left 0 0 0.6
+shot pad-name-03-rows
+pad south 0.3
+pad stick left 0 0 1.0
+shot pad-name-04-together
+pad down 0.3
+pad stick left 0 0 0.6
+pad down 0.3
+pad stick left 0 0 0.6
+shot pad-name-05-your-name
+pad south 0.3
+pad stick left 0 0 0.5
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad left 0.2
+pad stick left 0 0 0.25
+pad right 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad right 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+pad up 0.2
+pad stick left 0 0 0.25
+reads 5 Ann_
+shot pad-name-06-typed
+pad south 0.3
+pad stick left 0 0 1.0
+reads 5 Ann
+shot pad-name-07-saved

@@ -513,6 +513,16 @@ struct Hands {
     /// Buttons of a pad by their names in the settings file, and its left stick, y up.
     pad: Vec<&'static str>,
     stick: Vec2,
+    /// The right stick, y up, as `pad stick right`.
+    right: Vec2,
+    /// The left and right trigger, 0 to 1, as `pad trigger`.
+    trigger: [f32; 2],
+}
+impl Hands {
+    /// Whether a pad has anything to say this frame, so that it is plugged in for it.
+    fn pad_speaks(&self) -> bool {
+        !self.pad.is_empty() || self.stick != Vec2::ZERO || self.right != Vec2::ZERO || self.trigger != [0.0; 2]
+    }
 }
 
 #[derive(Resource)]
@@ -2313,11 +2323,43 @@ fn act(
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
             done = Some(true);
         }
-        "pad" => {
-            // It takes a moment until a pad that was plugged in is there.
-            play.pad.on = word(1) != "off";
-            done = (t > 0.3).then_some(true);
-        }
+        "pad" => match word(1) {
+            // `pad on|off`: the keys of the steps go through the pad. It takes a moment until a pad that was plugged in is there.
+            "" | "on" | "off" => {
+                play.pad.on = word(1) != "off";
+                done = (t > 0.3).then_some(true);
+            }
+            // `pad stick left|right x y [secs]`: a stick held at x, y (y up, at most 1 long) for some seconds.
+            "stick" => {
+                let at = Vec2::new(number(3, 0.0), number(4, 0.0)).clamp_length_max(1.0);
+                match word(2) {
+                    "left" => hands.stick = at,
+                    "right" => hands.right = at,
+                    _ => {}
+                }
+                done = if matches!(word(2), "left" | "right") { (t >= number(5, 1.0)).then_some(true) } else { Some(false) };
+            }
+            // `pad trigger left|right amount [secs]`: a trigger pulled to amount, 0 to 1.
+            "trigger" => {
+                let amount = number(3, 1.0).clamp(0.0, 1.0);
+                match word(2) {
+                    "left" => hands.trigger[0] = amount,
+                    "right" => hands.trigger[1] = amount,
+                    _ => {}
+                }
+                done = if matches!(word(2), "left" | "right") { (t >= number(4, 1.0)).then_some(true) } else { Some(false) };
+            }
+            // `pad south+lb [secs]`: buttons held down for some seconds (0.3 by default).
+            name => {
+                let names: Vec<_> = name.split('+').filter_map(pad_button).collect();
+                let secs = number(2, 0.3);
+                let some = !names.is_empty();
+                if some && t < secs {
+                    hands.pad.clone_from(&names);
+                }
+                done = if some { (t >= secs).then_some(true) } else { Some(false) };
+            }
+        },
         "button" => {
             let names: Vec<_> = word(1).split('+').filter_map(pad_button).collect();
             let times = number(2, 1.0);

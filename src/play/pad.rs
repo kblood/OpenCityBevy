@@ -48,14 +48,15 @@ pub(super) struct Pad {
     /// The steps' keys go through it.
     pub(super) on: bool,
     id: Option<Entity>,
-    down: Vec<&'static str>,
+    /// What each button of `devices::PAD` was last sent as.
+    levels: [f32; 16],
     axes: [f32; 4],
 }
 impl Pad {
     /// Plugs it in when it is first needed, and sends what changed since the last frame.
     pub(super) fn send(&mut self, hands: &Hands, eyes: &Eyes, menu: &Menu, dt: f32, plug: &mut Plug, commands: &mut Commands) {
         let Some(id) = self.id else {
-            if self.on || !hands.pad.is_empty() || hands.stick != Vec2::ZERO {
+            if self.on || hands.pad_speaks() {
                 let id = commands.spawn_empty().id();
                 let connection = GamepadConnection::Connected { name: "the script's".into(), vendor_id: None, product_id: None };
                 plug.there.write(GamepadConnectionEvent::new(id, connection));
@@ -72,20 +73,35 @@ impl Pad {
         }
         down.extend(&hands.pad);
         stick = (stick + hands.stick).clamp_length_max(1.0);
-        for (button, name) in devices::PAD {
-            let (was, is) = (self.down.contains(&name), down.contains(&name));
-            if was != is {
-                plug.raw.write(RawGamepadButtonChangedEvent::new(id, button, f32::from(u8::from(is))).into());
+        let levels = levels(&down, hands.trigger);
+        for (i, (button, _)) in devices::PAD.into_iter().enumerate() {
+            if levels[i] != self.levels[i] {
+                plug.raw.write(RawGamepadButtonChangedEvent::new(id, button, levels[i]).into());
             }
         }
-        let axes = [stick.x, stick.y, turn.x, turn.y];
+        let look = (turn + hands.right).clamp_length_max(1.0);
+        let axes = [stick.x, stick.y, look.x, look.y];
         for (axis, (was, is)) in AXES.into_iter().zip(self.axes.into_iter().zip(axes)) {
             if was != is {
                 plug.raw.write(RawGamepadAxisChangedEvent::new(id, axis, is).into());
             }
         }
-        (self.down, self.axes) = (down, axes);
+        (self.levels, self.axes) = (levels, axes);
     }
+}
+
+/// How far each button of `devices::PAD` is pressed: a pressed button is all the way, a trigger is as far as it is pulled.
+fn levels(down: &[&str], trigger: [f32; 2]) -> [f32; 16] {
+    let mut levels = [0.0_f32; 16];
+    for (i, (_, name)) in devices::PAD.into_iter().enumerate() {
+        if down.contains(&name) {
+            levels[i] = 1.0;
+        }
+    }
+    // Pad.LT and Pad.RT are the triggers, at indexes 6 and 7.
+    levels[6] = levels[6].max(trigger[0]);
+    levels[7] = levels[7].max(trigger[1]);
+    levels
 }
 
 /// The buttons and the left stick that do in `place` what these keys do there.
@@ -111,6 +127,18 @@ fn translate(bindings: &Bindings, place: u8, keys: impl Iterator<Item = &'static
 mod tests {
     use super::*;
     use oc_hud::bindings::{CAR, Chord, FOOT, RIDE, SWIM};
+
+    #[test]
+    fn a_trigger_is_as_far_as_it_is_pulled_and_a_pressed_button_is_all_the_way() {
+        assert_eq!(devices::PAD[6].1, "Pad.LT");
+        assert_eq!(devices::PAD[7].1, "Pad.RT");
+        let none = levels(&[], [0.0; 2]);
+        assert!(none.iter().all(|v| *v == 0.0));
+        assert_eq!(levels(&[], [0.5, 0.0])[6], 0.5, "pulled halfway");
+        assert_eq!(levels(&["Pad.RT"], [0.0, 0.0])[7], 1.0, "pressed");
+        assert_eq!(levels(&["Pad.LT"], [0.25, 0.0])[6], 1.0, "pressed beats pulled");
+        assert_eq!(levels(&["Pad.South"], [0.0; 2])[0], 1.0);
+    }
 
     #[test]
     fn the_keys_of_a_step_have_their_buttons_everywhere() {

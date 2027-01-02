@@ -115,10 +115,12 @@ a chord, which is the pad's way.
   written with placeholders and said for the side in use (`A: choose  B: back` on the pad, `Enter: choose  Esc: back` after a key press).
   Prompts that other systems write with the first keys (`E  TALK`, `Space  CLIMB`, `HOLD F  JACK`) go through `Bindings::rekey` on the
   way to the screen (`plugin.rs` prompt and notice lines), so the pad gets its names there.
-- Still naming keys, on purpose, and only on the keys side: the photo mode footer (`oc-camera/src/plugin/hand.rs`, the keys variant
-  next to the pad variant), the "Press a key ... Esc stops" note when a keys player rebinds (`pages.rs`, pad side says the pad's pause
-  button), the map footer for the keys side (`plugin.rs`, `(Side::Keys, _)`). Fixtures in tests only: `"Space  CLIMB"` in
-  `oc-chat/src/plugin.rs`, `"Hold Space to skip"` in `oc-hud/src/film.rs`.
+- Footers that name the pad while it is in use (`every_footer_and_prompt_names_the_pad_while_it_is_in_use`): the photo mode footer
+  (`oc-camera/src/plugin/hand.rs`, its pad line reads `Pad up, down: change`, the keys line stays with the keys), the map footer
+  (`plugin.rs`, the pad line is said with placeholders) and the rebinding note (`pages.rs`: the pad side says the pad's pause button,
+  Start). The test checks the pad's footers for key names and for leftover placeholders. The keys side keeps its key names, on purpose.
+  Not seen on a real screen yet: the four pad plays in section 6 are the check for that.
+- Fixtures in tests only, not on a screen: `"Space  CLIMB"` in `oc-chat/src/plugin.rs`, `"Hold Space to skip"` in `oc-hud/src/film.rs`.
 - Not checked: a text that a system shows without going through `rekey` or `say` and that names a key in a pad-only session. A grep
   over the non-test code found none beyond the keys-side ones above.
 - The byte reports (triggers, rumble, light) are tested in `crates/oc-dualsense` against the layout in `DUALSENSE.md`.
@@ -133,3 +135,30 @@ a chord, which is the pad's way.
 4. The light bar flashes when the police chase, and goes back when "Controller light" is off.
 5. Linux with the udev rule: the pad gets its triggers and light.
 6. Steam Input off or on: no flicker of the triggers or light.
+
+## 6. The pad in the running game (play verbs and four plays)
+
+The play script's pad verbs feed the same fake pad as the tests: `pad <buttons> [secs]` holds buttons (`pad lt+rt 0.2`, `pad east 0.3`),
+`pad stick left|right x y [secs]` holds a stick, `pad trigger left|right amount [secs]` pulls a trigger, and `pad on|off` keeps its old
+meaning. The unit test `a_trigger_is_as_far_as_it_is_pulled_and_a_pressed_button_is_all_the_way` checks the levels sent; no real device
+is opened. Plays (`scripts/play/pad-*.txt`, listed in `scripts/play/list.txt`), run once each through `q.py --main` against the release
+build of this worktree:
+
+- `pad-darts.txt`: a whole darts game with B to start, LT for steady aim, RT to throw. Passed (exit 0, 188 s): twelve games won and paid
+  (`A win at darts` in the log), sixteen dart hits counted; the screens show `Darts · you: N · they: M`.
+- `pad-pairs.txt`: six rounds of the card snake, left stick to push the pointer, RT to choose. Not finished: at 245 s the screen still
+  showed twelve face-down cards, you 0, they 3. A blind sweep does not play the game to its end; `reads 5 win` failed. Not a pad fault
+  proven; the pointer push and the choice were sent as intended, but the sweep order does not follow the game.
+- `pad-shop.txt`: the sandwich at the corner market. Not working: the player stood by the shelf but no take prompt came up in the
+  pictures, so nothing was bought.
+- `pad-name.txt`: a co-op name typed with the pad (Left clears, Right adds a letter, Up and Down turn it, A saves). Not run: the queue
+  did not start it within the background limit.
+
+The prompt for the pairs, four-in-a-row and highest-card tables named the keys `A and D` on a pad; it now reads `{look}` and
+`{left} and {right}`, which say `Right stick` and `Stick left`, or `Mouse` and `A`, `D` on the keys.
+
+## 7. The sweep of docs/CONTROLS.md for a pad
+
+Read line by line: every action in the tables has a pad button, a chord (`X+...`) or a way through the wheel (the weapons, the
+vehicle's weapons and the stations) in the table of the button. None is left without a way. Not on a real screen: the wheel by the
+right stick, and the chords X+Start (back to the street) and X+R3 (time of day), which are in the table but not played.

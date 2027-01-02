@@ -186,9 +186,9 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
     show.text = match table.kind {
         _ if s.word.left > 0.4 => s.word.text.clone(),
         _ if !mine => "They think.".into(),
-        Kind::Four => "Yours are the yellow ones. Point at a column with the mouse, or A and D. {fire}: drop it.".into(),
-        Kind::Pairs => "Find two alike. Point at a card with the mouse, or A and D. {fire}: turn the card.".into(),
-        Kind::High => "Two rounds win. Point at a card with the mouse, or A and D. {fire}: take a card.".into(),
+        Kind::Four => "Yours are the yellow ones. Point at a column with {look}, or {left} and {right}. {fire}: drop it.".into(),
+        Kind::Pairs => "Find two alike. Point at a card with {look}, or {left} and {right}. {fire}: turn the card.".into(),
+        Kind::High => "Two rounds win. Point at a card with {look}, or {left} and {right}. {fire}: take a card.".into(),
     };
     // The camera turns to the table once, and then stays: the mouse moves the pointer, not the view.
     if !seat.faced {

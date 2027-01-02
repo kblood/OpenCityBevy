@@ -1,0 +1,24 @@
+# Buying a sandwich at the corner market with the pad alone. The scene is set with the keyboard's verbs: the player stands by the
+# sandwich shelf, with money. Then only pad verbs: B takes the sandwich from the shelf, the left stick walks to the counter, and B
+# pays there. The reads check what the pad's footer says; the pictures show the pocket and the till.
+title off
+tap backspace
+weather clear
+hour 13
+cash 3000
+
+place 66.6 105.6 270
+wait 6
+shot pad-shop-01-by-the-shelf
+pad east 0.3
+pad stick left 0 0 1.0
+reads 5 PAY
+shot pad-shop-02-taken
+pad stick left 1 0 2.0
+pad stick left 0 0 0.5
+shot pad-shop-03-at-the-counter
+reads 5 PAY
+pad east 0.3
+pad stick left 0 0 1.0
+shot pad-shop-04-paid
+pad stick left 0 0 0.5
