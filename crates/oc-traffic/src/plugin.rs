@@ -2009,16 +2009,22 @@ mod tests {
         }
     }
 
+    /// A driver who never comes back: the wait ends at its ceiling, and the car is then an ordinary empty car, never a crash.
+    /// While the player can see it, it stays where it is.
     #[test]
-    fn a_driver_who_never_comes_back_leaves_an_ordinary_empty_car_after_the_ceiling() {
+    fn a_driver_who_never_comes_back_leaves_an_ordinary_empty_car_that_stays_while_seen() {
         let mut app = game();
         run(&mut app, 8.0);
         let (car, driver) = lane_car_with_driver(&mut app);
         driver_gets_out(&mut app, car, driver);
+        let at = app.world().get::<Body>(car).unwrap().at;
+        // The player looks straight at the car with nothing solid between: it is in sight at any distance.
+        let eye = Vec3::new(30.0, 2.0, 30.0);
+        app.insert_resource(View { eye, forward: Vec3::new(at.x - eye.x, 0.0, at.z - eye.z).normalize_or_zero() });
         app.world_mut().write_message(WaitThere { car, seconds: 90.0, hazards: true });
         let state = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).map(|a| a.state);
         // The wait starts at about 8 s and its ceiling is 90 s: 170 steps of 0.5 s stay inside it.
-        for step in 0..200 {
+        for step in 0..260 {
             run(&mut app, 0.5);
             if step < 170 {
                 assert!(!matches!(state(&app), Some(State::Loose(_))), "never a crash while waiting: {:?}", state(&app));
@@ -2027,6 +2033,28 @@ mod tests {
         let driver_left = app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).map(|a| a.driver);
         assert_eq!(driver_left, Some(None), "the driver who never came back is let go, so the car is an ordinary empty car");
         assert!(!matches!(state(&app), Some(State::Lane(_))), "the car has left its lane: {:?}", state(&app));
+        let now = app.world().get::<Body>(car).unwrap().at;
+        assert!(now.distance(at) < 1.0, "a car the player can see stays where it is: {at:?} to {now:?}");
+    }
+
+    /// The same driver, out of the player's sight and more than 30 m away: the empty car in the lane is cleared.
+    #[test]
+    fn a_driver_who_never_comes_back_is_cleared_with_the_car_once_out_of_sight() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let (car, driver) = lane_car_with_driver(&mut app);
+        driver_gets_out(&mut app, car, driver);
+        let at = app.world().get::<Body>(car).unwrap().at;
+        assert!(flat(at).distance(Vec2::new(30.0, 30.0)) > 30.0, "the car is far from the player: {at:?}");
+        app.world_mut().write_message(WaitThere { car, seconds: 90.0, hazards: true });
+        let present = |app: &App| app.world().resource::<Traffic>().autos.iter().any(|a| a.car == car);
+        for _ in 0..260 {
+            run(&mut app, 0.5);
+            if !present(&app) {
+                break;
+            }
+        }
+        assert!(!present(&app), "an empty car out of sight and far away is cleared");
     }
 
     #[test]
