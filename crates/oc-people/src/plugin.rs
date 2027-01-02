@@ -4,7 +4,7 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, own_cycle},
     mind::{Deed, Doing, Entry, Id, Kind, Mind, Orders, Player as Hero, Pose, Scene, Seat, Someone, Speech},
-    population::{Eye, GONE, LEVELS, Piles, Population},
+    population::{Eye, LEVELS, OUT, Piles, Population},
     streets::Streets,
     temper::{Fright, hash},
     thief::{Prize, Thefts},
@@ -239,6 +239,7 @@ struct Around<'w, 's> {
     pressed: Option<Res<'w, Pressed>>,
     plenty: Option<Res<'w, Plenty>>,
     folk: Query<'w, 's, OnOther, Without<Mine>>,
+    strays: Query<'w, 's, (), With<Strays>>,
     owners: Query<'w, 's, &'static Owner>,
     cars: Query<'w, 's, OnCar>,
     goal: Option<Res<'w, Goal>>,
@@ -405,7 +406,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     // The walkers of mates, seen here as puppets. Whoever sits in a car is no part of the crowd.
     people.population.theirs = group.map_or_else(Vec::new, |t| {
         let walks = around.folk.iter().filter(|(_, _, person, dead, seated, _)| !seated && !dead && person.role == Role::Civilian);
-        let near = |at: Vec2| PlayGroup::away(Some(t), centre, at) <= GONE;
+        let near = |at: Vec2| PlayGroup::away(Some(t), centre, at) <= OUT;
         let seen = walks.filter(|(who, body, ..)| around.owners.get(*who).is_ok_and(|o| o.0 == "net") && near(flat(body.at)));
         seen.map(|(_, body, ..)| flat(body.at)).collect()
     });
@@ -573,8 +574,9 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
             return false;
         }
         let Ok((_, body, person, dead, seated, _)) = folk else { return true };
-        if !matches!(person.role, Role::Civilian | Role::Criminal) {
-            return false;
+        if !matches!(person.role, Role::Civilian | Role::Criminal) && !around.strays.contains(j.who) {
+            // The mark may come a frame after the release.
+            return now - j.since < 0.5;
         }
         if seated || !around.ours(j.who) {
             return true;
@@ -1163,6 +1165,14 @@ mod tests {
         app.world_mut().query_filtered::<Entity, (With<Mine>, With<Body>)>().iter(app.world()).collect()
     }
 
+    use crate::population::GONE;
+
+    /// Those of them in the near street, round where the player stands.
+    fn near(app: &App, people: Vec<Entity>) -> Vec<Entity> {
+        let here = Vec3::new(70.0, 0.0, 8.5);
+        people.into_iter().filter(|&e| app.world().get::<Body>(e).unwrap().at.distance(here) <= GONE).collect()
+    }
+
     #[test]
     fn a_street_fills_flees_and_lets_go() {
         let (mut app, hero) = game();
@@ -1175,7 +1185,7 @@ mod tests {
         assert!(walking(&app, &people, 0.5) > 40);
 
         // A shot: they run. One dies, and stays where it is.
-        let victim = people[0];
+        let victim = near(&app, people.clone())[0];
         app.world_mut().write_message(Fired { by: hero, from: Vec3::new(70.0, 1.4, 8.5), to: Vec3::ZERO, hit: Some(victim) });
         app.world_mut().write_message(Died { who: victim, by: Some(hero), how: Harm::Shot });
         app.world_mut().entity_mut(victim).insert(Dead { since: 3.0, by: Some(hero) });
@@ -1278,7 +1288,8 @@ mod tests {
             let (mut app, _) = game();
             app.insert_resource(Plenty(level));
             (0..90).for_each(|_| app.update());
-            ours(&mut app).len()
+            let all = ours(&mut app);
+            near(&app, all).len()
         });
         assert!((30..70).contains(&low) && usual > low + 20, "{low} and {usual}");
     }
@@ -1297,6 +1308,23 @@ mod tests {
         app.world_mut().get_mut::<Body>(hero).unwrap().at.x += 300.0;
         (0..60).for_each(|_| app.update());
         assert!(app.world().get_entity(who).is_err());
+    }
+
+    #[test]
+    fn somebody_in_uniform_joins_the_crowd_only_when_marked_as_a_stray() {
+        for stray in [false, true] {
+            let (mut app, _) = game();
+            let body = Body { at: Vec3::new(60.0, 0.0, 8.5), ..default() };
+            let stands = (body, Person { role: Role::Officer, seed: 3 }, Owner(PEOPLE), Motion::Free, Walk::default(), Act::Move);
+            let who = app.world_mut().spawn(stands).id();
+            app.world_mut().write_message(Release { entity: who, to: PEOPLE });
+            app.update();
+            if stray {
+                app.world_mut().entity_mut(who).insert(Strays);
+            }
+            (0..60).for_each(|_| app.update());
+            assert_eq!(app.world().get::<Mine>(who).is_some(), stray);
+        }
     }
 
     #[test]

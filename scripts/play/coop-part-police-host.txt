@@ -1,0 +1,27 @@
+# The host leaves while officers of theirs talk to a driver: the officers go home in front of the guest.
+#   node scripts/pair.mjs coop-part-police
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+place 250 260 90
+wait 4
+friend seen 240
+told g-there 300
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+case put theft fine complies 110
+case upto 7
+case until talk 60
+case look 1
+shot host-talk
+say go
+wait 4
+place 2237 -60 0
+told g-done 200

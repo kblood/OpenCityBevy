@@ -368,6 +368,8 @@ impl Default for MapView {
 
 #[derive(Default)]
 pub struct Pages {
+    /// On a guest playing together: the host's season and Snow, shown greyed (see `HostShows`).
+    pub host_shows: Option<(usize, usize)>,
     stack: Vec<(Page, usize)>,
     column: usize,
     pub capture: Option<Capture>,
@@ -690,6 +692,12 @@ impl Pages {
             Item::ToTitle => plain("Main menu"),
             Item::Defaults if page == Page::Settings => plain("All back to normal"),
             Item::Defaults => Row { greyed: !desk.bindings.changed(), ..plain("All back to normal") },
+            Item::Set(set @ (Set::Season | Set::Snow)) if self.host_shows.is_some() => {
+                let (season, snow) = self.host_shows.unwrap_or((0, 0));
+                let mut shown = desk.settings.clone();
+                (shown.season, shown.snow) = (season, snow);
+                Row { greyed: true, ..set_row(set, &shown) }
+            }
             Item::Set(set) => set_row(set, desk.settings),
             Item::Bind(i) => {
                 let d = &DOINGS[i];
@@ -744,6 +752,9 @@ impl Pages {
             Some(Item::Load) if self.guests() => "No loading while friends are in. Close to friends first.".into(),
             Some(Item::Rule(_)) if !self.party.may_choose() => "The host chooses.".into(),
             Some(Item::Save) => desk.no_save.into(),
+            Some(Item::Set(Set::Season | Set::Snow)) if self.party.state == PartyState::Joined => {
+                "The host decides while you play together. Your own choice comes back when you leave.".into()
+            }
             Some(Item::Set(set)) => set_note(*set).into(),
             Some(Item::Hint(i)) => self.help[*i].1.clone(),
             Some(Item::Bind(i)) => {
@@ -1091,7 +1102,9 @@ fn set_note(set: Set) -> &'static str {
         Set::Stops => "A patrol that sees you drive wildly stops you for a fine.",
         Set::Tips => "Short hints, each once, when something is new.",
         Set::Fuel => "Engines use fuel. Filling stations sell it.",
-        Set::Snow => "Rare turns a rain to snow now and then. In a winter all of them, and it stays. Roads get slippery.",
+        Set::Snow => {
+            "Snow falls only in winter. Rare turns a rain to snow now and then; Winter turns all of them, and it stays. Roads get slippery."
+        }
         Set::Season => "Automatic follows the calendar: a season is seven game days. Pick one to keep it.",
         Set::Replays => "Says for a few seconds that a crash or a big jump can be seen again. The key works without it.",
         _ => "",
@@ -1840,5 +1853,33 @@ impl MapShown {
             }
             c.text(x, y - 3, &name, 1, ink);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn while_playing_together_season_and_snow_show_the_hosts_greyed() {
+        let mut settings = Settings { season: 1, snow: 0, ..Default::default() };
+        let mut bindings = Bindings::default();
+        let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+        let mut pages = Pages::default();
+        let own = pages.row(Page::Settings, Item::Set(Set::Season), &desk);
+        assert!(!own.greyed);
+        assert_eq!(own.right, SEASONS[1]);
+        // The host's season is Autumn (index 3) and its Snow is Winter (index 2).
+        pages.host_shows = Some((3, 2));
+        let season = pages.row(Page::Settings, Item::Set(Set::Season), &desk);
+        let snow = pages.row(Page::Settings, Item::Set(Set::Snow), &desk);
+        assert!(season.greyed && snow.greyed);
+        assert_eq!((season.right.as_str(), snow.right.as_str()), (SEASONS[3], SNOWS[2]));
+        // The guest's own settings are still the ones in the file.
+        assert_eq!(desk.settings.season, 1);
+        // Left: its own values again, not greyed.
+        pages.host_shows = None;
+        let back = pages.row(Page::Settings, Item::Set(Set::Season), &desk);
+        assert!(!back.greyed && back.right == SEASONS[1]);
     }
 }

@@ -111,9 +111,13 @@ const WORTH: f32 = 0.4;
 pub const LEVEL: f32 = 2.5;
 /// Metres a second squared that a car loses on a slope of 100 %, going uphill only: about half of gravity.
 const CLIMB: f32 = 4.9;
-/// Cars are kept this far from the player, and spawned within the ring.
-pub const FAR: f32 = 160.0;
+/// Cars are kept this far from the player. Up to [`NEARBY`] they are as many as usual, and come within the ring; beyond it there
+/// are fewer, [`AFAR_SHARE`] of that number, and they come within the far ring.
+pub const FAR: f32 = 280.0;
+pub const NEARBY: f32 = 160.0;
+pub const AFAR_SHARE: f32 = 0.7;
 const RING: (f32, f32) = (28.0, 130.0);
+const FAR_RING: (f32, f32) = (NEARBY, 250.0);
 
 // ---- what is on the street besides the traffic --------------------------------------------------------------------------
 
@@ -2599,6 +2603,23 @@ impl Street {
         most: usize,
         hidden: &dyn Fn(Vec2) -> bool,
     ) -> Vec<u32> {
+        self.populate_band(centres, theirs, (RING, 0.0..=NEARBY), want, most, hidden)
+    }
+
+    /// The same for the far ring: `want` is how many are to be beyond [`NEARBY`] of all of `centres`.
+    pub fn populate_afar(&mut self, centres: &[Vec2], want: usize, most: usize, hidden: &dyn Fn(Vec2) -> bool) -> Vec<u32> {
+        self.populate_band(centres, &[], (FAR_RING, NEARBY..=f32::MAX), want, most, hidden)
+    }
+
+    fn populate_band(
+        &mut self,
+        centres: &[Vec2],
+        theirs: &[Vec2],
+        (ring, band): ((f32, f32), std::ops::RangeInclusive<f32>),
+        want: usize,
+        most: usize,
+        hidden: &dyn Fn(Vec2) -> bool,
+    ) -> Vec<u32> {
         let Some(&near) = centres.first() else { return vec![] };
         let lanes: Vec<usize> = (0..self.graph.edges.len())
             .filter(|&e| {
@@ -2610,7 +2631,7 @@ impl Street {
                     && !self.blocked.iter().any(|b| b.0 == e)
                     && !self.no_way_on(e)
                     && self.barred.get(e) != Some(&true)
-                    && centres.iter().any(|&c| edge.path.project(c).1.abs() < RING.1)
+                    && centres.iter().any(|&c| edge.path.project(c).1.abs() < ring.1)
             })
             .collect();
         let mut new = vec![];
@@ -2619,8 +2640,10 @@ impl Street {
         }
         // The cars that are missing where it is dangerous do not crowd the other streets.
         let want = (want as f32 * self.open_share(near)).ceil() as usize;
+        let away = |at: Vec2| centres.iter().fold(f32::MAX, |d, &c| d.min(at.distance(c)));
+        let mut have = self.cars.iter().filter(|c| band.contains(&away(c.at))).count();
         for turn in 0..40 {
-            if self.cars.len() >= want || new.len() >= most {
+            if have >= want || new.len() >= most {
                 break;
             }
             let lane = lanes[self.dice.below(lanes.len())];
@@ -2635,13 +2658,14 @@ impl Street {
             let last = e.length() - half - if e.length() > 60.0 { 28.0 } else { 3.0 };
             let s = self.dice.between(half + 1.0, last.max(half + 1.0));
             let at = e.path.sample(s).0;
-            let far = centres.iter().fold(f32::MAX, |d, &c| d.min(at.distance(c)));
+            let far = away(at);
             // The last tries go anywhere, should there be no room where the fewest are.
-            let there = centres.len() < 2 || turn >= 30 || at.distance(self.emptiest(centres, theirs)) < RING.1;
-            if last > half + 1.0 && far > RING.0 && far < RING.1 && there && self.trouble.around(at, SHY).is_none() && hidden(at) {
+            let there = centres.len() < 2 || turn >= 30 || ring != RING || at.distance(self.emptiest(centres, theirs)) < RING.1;
+            if last > half + 1.0 && far > ring.0 && far < ring.1 && there && self.trouble.around(at, SHY).is_none() && hidden(at) {
                 let share = self.dice.between(0.28, 0.53);
                 if let Some(id) = self.add(model, lane, s, share) {
                     new.push(id);
+                    have += 1;
                 }
             }
         }
@@ -2800,12 +2824,12 @@ impl Street {
 
     /// Up to `spare` cars to clear away because there should be fewer now, the farthest first. None that is near, and none that
     /// somebody has asked to wait.
-    pub fn thin(&self, near: Vec2, spare: usize, may_go: &dyn Fn(&Car) -> bool) -> Vec<u32> {
+    pub fn thin(&self, near: Vec2, (from, to): (f32, f32), spare: usize, may_go: &dyn Fn(&Car) -> bool) -> Vec<u32> {
         if spare == 0 {
             return vec![];
         }
         let mut far: Vec<(f32, &Car)> = self.cars.iter().map(|c| (c.at.distance(near), c)).collect();
-        far.retain(|(distance, c)| *distance > THIN_FROM && c.halt_until <= self.now);
+        far.retain(|(distance, c)| *distance > THIN_FROM.max(from) && *distance <= to && c.halt_until <= self.now);
         far.sort_by(|a, b| b.0.total_cmp(&a.0));
         far.into_iter().map(|f| f.1).filter(|c| may_go(c)).take(spare).map(|c| c.id).collect()
     }

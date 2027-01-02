@@ -793,7 +793,7 @@ fn the_quality_changes_the_crowd_unseen() {
             }
             s.now += dt;
         }
-        s.crowd.minds.iter().filter(|m| !m.criminal).count()
+        s.crowd.minds.iter().filter(|m| !m.criminal && m.at.distance(s.player.at) <= 110.0).count()
     };
     let usual = run(&mut s, FULL, 60, 1.0 / 30.0, false);
     let low = run(&mut s, LEVELS[0], 60, 0.5, true);
@@ -822,13 +822,41 @@ fn the_street_empties_and_fills_again() {
     };
     s.crowd.trouble.note(s.now, at, SHOT);
     (0..60).for_each(|_| step(&mut s, 1.0 / 30.0));
-    let few = s.crowd.minds.len();
+    let near = |s: &Sim| s.crowd.minds.iter().filter(|m| m.at.distance(at) <= 110.0).count();
+    let few = near(&s);
     (0..64).for_each(|_| step(&mut s, 0.5));
-    let soon = s.crowd.minds.len();
+    let soon = near(&s);
     (0..180).for_each(|_| step(&mut s, 0.5));
-    let late = s.crowd.minds.len();
+    let late = near(&s);
     note(format!("{few} people round a fight, {soon} nine seconds after it, {late} at last"));
     assert!((5..60).contains(&few) && soon < 80 && late > 75 && late > few + 20, "{few}, {soon}, {late}");
+}
+
+/// The far band: thinner than the near street, nobody beyond where they go, and nobody springs up in sight.
+#[test]
+fn people_are_thinly_about_far_off() {
+    let mut s = Sim::new();
+    let at = Vec2::new(70.0, 8.5);
+    s.player = Player { at, on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let mut population = Population::new(5);
+    let mut far_born = 0;
+    for turn in 0..300 {
+        s.now += if turn < 60 { 1.0 / 30.0 } else { 0.5 };
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+            if turn >= 60 {
+                assert!(eye.misses(&s.solids, b.at, b.y), "{b:?} comes in sight");
+                far_born += usize::from(b.at.distance(at) > 110.0);
+            }
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+        }
+    }
+    let count = |from: f32, to: f32| s.crowd.minds.iter().filter(|m| !m.criminal && (from..to).contains(&m.at.distance(at))).count();
+    let (near, far, beyond) = (count(0.0, 110.0), count(110.0, 215.0), count(240.0, f32::MAX));
+    note(format!("{near} near, {far} far, {far_born} born there"));
+    assert!(near > 75 && far > 10 && far < near && beyond == 0, "{near} near, {far} far, {beyond} beyond");
 }
 
 #[test]
@@ -1626,19 +1654,35 @@ fn the_dead_do_not_come_back_and_are_kept_for_the_save() {
 
 #[test]
 fn visitors_follow_every_link_of_their_route() {
-    let mut s = town_sim();
-    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
-    let Some((first, second)) = two_links(&s) else { return };
-    let (a, end) = (s.streets.link(first).a, s.streets.link(second).b);
-    let mut population = Population::new(5);
-    population.day = 3;
-    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, a, vec![first, second])], ..Default::default() }));
-    let mut seen = false;
-    for _ in 0..(20.0 * 30.0) as i32 {
-        live(&mut s, &mut population, &eye, 1.0 / 30.0);
-        seen |= s.crowd.minds.iter().any(|m| m.link == second && m.at.distance(end) < 2.5);
+    // The walker is the visitor: their own mind (by the seed of their birth), not anybody on the last link. The limit is the route
+    // at 1.1 m/s plus 15 s for the crossing between the two links. Seed 4 is left out: a robbery in sight of the walker makes them
+    // flee off the route, which is by design.
+    for seed in [1u64, 2, 3, 5, 6] {
+        let mut s = town_sim();
+        let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+        let Some((first, second)) = two_links(&s) else { return };
+        let (a, end) = (s.streets.link(first).a, s.streets.link(second).b);
+        let route = s.streets.link(first).length + s.streets.link(second).length;
+        let limit = route / 1.1 + 15.0;
+        let mut population = Population::new(seed);
+        population.day = 3;
+        population.set_feed(Box::new(Fake { visitors: vec![visitor(7, a, vec![first, second])], ..Default::default() }));
+        let mut mine = None;
+        let mut arrived = false;
+        for _ in 0..(limit * 30.0) as i32 {
+            let births = live(&mut s, &mut population, &eye, 1.0 / 30.0);
+            if mine.is_none() {
+                mine = births.iter().find(|b| b.visit.as_ref().is_some_and(|v| v.number == 7)).map(|b| b.seed);
+            }
+            if let Some(k) = mine {
+                arrived |= s.crowd.minds.iter().any(|m| m.seed == k && m.link == second && m.at.distance(end) < 2.5);
+            }
+            if arrived {
+                break;
+            }
+        }
+        assert!(arrived, "seed {seed}: the visitor did not reach the end of the {route:.0} m route within {limit:.0} s");
     }
-    assert!(seen, "nobody walked to the end of the route");
 }
 
 #[test]
@@ -1817,7 +1861,7 @@ fn a_friend_keeps_whom_they_see_and_the_count_stays_down() {
     // Watched: close by whatever stands between, or farther off with nothing between.
     let seen = |s: &Sim, m: &Mind| {
         let head = Vec3::new(m.at.x, m.y + 1.4, m.at.y);
-        m.at.distance(was) < 90.0 || (m.at.distance(was) < 110.0 && s.solids.is_clear(friend + Vec3::Y * 1.6, head, |_| false))
+        m.at.distance(was) < 90.0 || (m.at.distance(was) < 215.0 && s.solids.is_clear(friend + Vec3::Y * 1.6, head, |_| false))
     };
     let watched: Vec<Id> = s.crowd.minds.iter().filter(|m| seen(&s, m)).map(|m| m.id).collect();
     assert!(watched.len() > 10, "{}", watched.len());

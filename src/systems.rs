@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
 
-/// The sea's swell for the season, every frame: 1 while the seasons are off (see `early()`).
+/// The sea's swell for the season, every frame: 1 while the seasons are off (see `SeasonsOn`).
 fn season_swell(ease: Option<Res<oc_sky::plugin::SeasonEase>>, mut swell: ResMut<oc_water::plugin::SeaSwell>) {
     let value = ease.map_or(1.0, |e| e.0.shown().swell);
     if swell.0 != value {
@@ -15,7 +15,15 @@ fn season_swell(ease: Option<Res<oc_sky::plugin::SeasonEase>>, mut swell: ResMut
     }
 }
 
-/// The beach's share of the usual crowd for the season, every frame: 1 while the seasons are off (see `early()`).
+/// The host's choices, if this machine is a guest playing with them (see `oc_net::protocol::played_by`).
+pub fn played(
+    side: Option<Res<oc_net::seam::Side>>,
+    host: Option<Res<oc_net::protocol::HostChoices>>,
+) -> Option<oc_net::protocol::Choices> {
+    oc_net::protocol::played_by(*side?, *host?)
+}
+
+/// The beach's share of the usual crowd for the season, every frame: 1 while the seasons are off (see `SeasonsOn`).
 fn season_beach(
     clock: Res<oc_contract::Clock>,
     on: Res<oc_hud::settings::SeasonsOn>,
@@ -179,10 +187,38 @@ fn christmas_tree_solids(
     }
 }
 
-/// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
-fn season_lock(settings: Res<oc_hud::settings::Settings>, mut seasons: ResMut<oc_sky::plugin::Seasons>) {
-    if seasons.lock != settings.season {
-        seasons.lock = settings.season;
+/// The choices of the host, as its settings say them: the season lock and Snow, sent to the guests with the day and the weather.
+fn host_choices(settings: Res<oc_hud::settings::Settings>, choices: Option<ResMut<oc_net::protocol::Choices>>) {
+    let Some(mut choices) = choices else { return };
+    let now = oc_net::protocol::Choices { season: settings.season as u8, snow: settings.snow as u8 };
+    if *choices != now {
+        *choices = now;
+    }
+}
+
+/// What the settings page shows for the season and Snow while playing together: the host's (see `HostShows`).
+fn host_shows(
+    side: Option<Res<oc_net::seam::Side>>,
+    host: Option<Res<oc_net::protocol::HostChoices>>,
+    mut shows: ResMut<oc_hud::settings::HostShows>,
+) {
+    let now = played(side, host).map(|c| (usize::from(c.season), usize::from(c.snow)));
+    if shows.0 != now {
+        shows.0 = now;
+    }
+}
+
+/// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`). A guest playing together
+/// with the host has the host's; its own setting is left alone.
+fn season_lock(
+    settings: Res<oc_hud::settings::Settings>,
+    side: Option<Res<oc_net::seam::Side>>,
+    host: Option<Res<oc_net::protocol::HostChoices>>,
+    mut seasons: ResMut<oc_sky::plugin::Seasons>,
+) {
+    let lock = played(side, host).map_or(settings.season, |c| usize::from(c.season));
+    if seasons.lock != lock {
+        seasons.lock = lock;
     }
 }
 
@@ -227,15 +263,19 @@ impl Plugin for SystemsPlugin {
     fn build(&self, app: &mut App) {
         timetable::claim(app, "core");
         app.insert_resource(oc_hud::wants::GameVersion(env!("CARGO_PKG_VERSION").into()));
-        // The seasons are a work in progress: off in a release build, on wherever `early()` is. Off, the sky is the old one.
-        let on = early_in(app);
-        app.insert_resource(oc_hud::settings::SeasonsOn(on))
-            .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
+        // The seasons are in the released game (0.5.90): on in every build. Off, the sky is the old one. Only these follow the seasons;
+        // what is not ready for players (the hacking, the laundry and the building plots) follows `early_in` below.
+        let seasons = true;
+        app.insert_resource(oc_hud::settings::SeasonsOn(seasons))
+            .init_resource::<oc_hud::settings::HostShows>()
+            .insert_resource(oc_sky::plugin::Seasons { on: seasons, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
             .init_resource::<ChristmasCount>()
             .add_systems(
                 Update,
                 (
+                    host_choices,
+                    host_shows,
                     season_lock,
                     season_swell,
                     season_beach,
@@ -284,7 +324,8 @@ impl Plugin for SystemsPlugin {
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
         // The hacking is switched on by `OPENCITY_EARLY=1` until it has been looked at; until then the robbery reads its default state.
-        hacking(app, on);
+        let early = early_in(app);
+        hacking(app, early);
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_theft::plugin::TheftPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
@@ -301,7 +342,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_cycling::plugin::CyclingPlugin);
         add!(oc_fuel::plugin::FuelPlugin);
         add!(oc_cash::plugin::CashPlugin);
-        if on {
+        if early {
             add!(oc_laundry::plugin::LaundryPlugin);
         } else {
             // Others write and read these whether the laundry is there or not.
@@ -348,6 +389,45 @@ mod tests {
         hacking(&mut app, true);
         assert!(app.world().get_resource::<Messages<oc_hacking::plugin::Open>>().is_some());
         assert!(app.world().get_resource::<oc_missions::plugin::HackingJobs>().is_some());
+    }
+
+    #[test]
+    fn a_guest_playing_together_has_the_hosts_season_lock_and_its_own_comes_back() {
+        use super::season_lock;
+        use oc_net::{
+            protocol::{Choices, HostChoices},
+            seam::Side,
+        };
+        let mut app = App::new();
+        app.insert_resource(oc_hud::settings::Settings { season: 2, ..Default::default() })
+            .init_resource::<oc_sky::plugin::Seasons>()
+            .insert_resource(Side::Guest(1))
+            .insert_resource(HostChoices(Some(Choices { season: 4, snow: 0 })))
+            .add_systems(Update, season_lock);
+        app.update();
+        assert_eq!(app.world().resource::<oc_sky::plugin::Seasons>().lock, 4);
+        // The host changes its season: the guest follows at once.
+        app.insert_resource(HostChoices(Some(Choices { season: 1, snow: 0 })));
+        app.update();
+        assert_eq!(app.world().resource::<oc_sky::plugin::Seasons>().lock, 1);
+        // The guest's own setting is never written.
+        assert_eq!(app.world().resource::<oc_hud::settings::Settings>().season, 2);
+        // Left the game: its own choice holds again.
+        app.insert_resource(Side::Alone);
+        app.update();
+        assert_eq!(app.world().resource::<oc_sky::plugin::Seasons>().lock, 2);
+    }
+
+    #[test]
+    fn the_host_tells_its_season_and_snow_choices() {
+        use super::host_choices;
+        use oc_net::protocol::Choices;
+        let mut app = App::new();
+        app.insert_resource(oc_hud::settings::Settings { season: 3, snow: 2, ..Default::default() })
+            .init_resource::<Choices>()
+            .add_systems(Update, host_choices);
+        app.update();
+        assert_eq!(*app.world().resource::<Choices>(), Choices { season: 3, snow: 2 });
     }
 }
 

@@ -8,11 +8,11 @@ use std::sync::LazyLock;
 
 pub const SEED: u32 = 20_261_219;
 /// Cars stand from this near.
-pub const NEAR: f32 = 150.0;
+pub const NEAR: f32 = 220.0;
 pub const HYSTERESIS: f32 = 8.0;
-pub const MOST: usize = 160;
+pub const MOST: usize = 300;
 /// The same for the low, the middle and the high quality, and the share of the places that may hold a car at all.
-pub const LEVELS: [(usize, f32); 3] = [(95, 0.55), (MOST, 1.0), (220, 1.0)];
+pub const LEVELS: [(usize, f32); 3] = [(180, 0.55), (MOST, 1.0), (420, 1.0)];
 const MAX_RATE: f32 = 0.9;
 /// Fewer forget it than the tables say: about one in six.
 const UNLOCKED: f32 = 0.3;
