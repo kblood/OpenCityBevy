@@ -7,6 +7,7 @@ use crate::{
     temper::*,
     thief::{Prize, Thefts, gets_out},
     trouble::{AIMED, BLOCK, IMPACT, MOST, SHOT, Trouble},
+    witness,
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::{Kind as Solid, Obb, World};
@@ -2225,4 +2226,59 @@ fn a_gun_held_but_not_aimed_is_phoned_by_few_and_never_from_close_by() {
     assert!((3..=25).contains(&unaimed) && unaimed < aimed, "{unaimed} of 40 unaimed, {aimed} aimed");
     let close = callers(Vec2::new(25.0, 0.0), Vec2::NEG_X, deed_at(Vec2::new(20.0, 0.0), false, true), |_| {});
     assert_eq!(close, 0, "five metres off is no safe place");
+}
+
+/// The numbers of the witness rule, as a harness (not a play): 20 runs of each deed, in a busy and in a quiet street.
+/// Prints the table with `--nocapture`.
+#[test]
+fn witness_numbers() {
+    let at = Vec2::new(20.0, -8.5);
+    let deeds: [(&str, Seen); 4] = [
+        ("shot in the street", Seen { span: 0.4, need: 0.3, ..deed_at(at, true, false) }),
+        ("gun in hand", Seen { span: 1.0, need: 0.3, ..deed_at(at, false, true) }),
+        ("car lock", Seen { grave: 2, talk: 3.4, span: 1.5, need: 1.0, ..deed_at(at, false, false) }),
+        ("punch", Seen { grave: 3, span: 0.5, need: 0.3, ..deed_at(at, false, false) }),
+    ];
+    let streets = [("busy", 60usize, 6usize), ("quiet", 6, 2)];
+    let mut rows = vec![String::from("| deed | street | reported | seconds to the first call | callers with a free line |"), String::from("|---|---|---|---|---|")];
+    let mut reported_share = std::collections::HashMap::new();
+    for (name, deed) in &deeds {
+        for (street, crowd, extra) in streets {
+            let (mut reported, mut seconds, mut free) = (0, 0.0f64, 0usize);
+            for seed in 0..20u64 {
+                let mut s = Sim::new();
+                s.fill(crowd);
+                for dx in [-12.0f32, -8.0, -4.0, 4.0, 8.0, 12.0].iter().take(extra) {
+                    s.sort(at + Vec2::new(*dx, 0.0), Sort::Shopper);
+                }
+                let mut luck = Luck(seed * 7919 + 11);
+                for m in &mut s.crowd.minds {
+                    m.facing = Vec2::from_angle(luck.unit() * std::f32::consts::TAU);
+                }
+                s.run(0.1);
+                let start = s.now;
+                s.crowd.crime(s.now, &s.solids, deed);
+                free += s.crowd.minds.iter().filter(|m| m.call.is_some() && witness::in_view(m.facing, m.at, at) && witness::line(&s.solids, &s.cars, m.at, m.y, at, 0.0)).count();
+                let mut first = None;
+                for _ in 0..(12.0 * 30.0) as i32 {
+                    s.step(1.0 / 30.0);
+                    if first.is_none() && s.deeds.iter().any(|d| matches!(d, Deed::Phones { crime, .. } if *crime == deed.number)) {
+                        first = Some(s.now - start);
+                    }
+                    s.deeds.retain(|d| !matches!(d, Deed::Phones { .. }));
+                }
+                if let Some(t) = first {
+                    reported += 1;
+                    seconds += t;
+                }
+            }
+            let share = reported as f32 / 20.0;
+            reported_share.insert((*name, street), share);
+            let mean = if reported > 0 { seconds / reported as f64 } else { 0.0 };
+            rows.push(format!("| {name} | {street} | {}/20 | {mean:.1} | {:.1} |", reported, free as f32 / 20.0));
+        }
+    }
+    eprintln!("{}", rows.join("\n"));
+    assert!(reported_share[&("shot in the street", "busy")] >= 0.9, "a shot in a busy street is reported almost always");
+    assert!(reported_share[&("gun in hand", "busy")] < reported_share[&("shot in the street", "busy")], "a gun held is phoned less than a shot");
 }
