@@ -150,7 +150,11 @@ type Hero = (Entity, &'static mut Body, &'static Act, Has<Seated>, Has<Dead>);
 
 /// The locked door that somebody stands before, outside.
 fn before(doors: &Doors, at: Vec3) -> Option<&Door> {
+    // A home's street door belongs to no room: the shut lock and glass are the interiors' only.
     doors.all().find(|d| {
+        if d.is_street() {
+            return false;
+        }
         let p = d.from(flat(at));
         (at.y - d.low).abs() < 1.2 && p.x.abs() < d.half + 0.3 && (0.0..REACH).contains(&p.y)
     })

@@ -33,6 +33,16 @@ copyFileSync(exe, join(out, program));
 for (const f of readdirSync(join(ROOT, 'assets')).filter(f => f !== 'imported' && f !== 'city')) cpSync(join(ROOT, 'assets', f), join(out, 'assets', f), { recursive: true });
 // The first city and the towns of towns/, as one.
 execFileSync(process.execPath, [join(ROOT, 'tools/join-towns.mjs'), '--out', join(out, 'assets/city')], { stdio: 'inherit' });
+// The towns' own files that the game reads beside the city: Larkhaven has no part of the joined city, so it is copied as it is.
+// A missing file stops the build here, not in the game.
+for (const t of readdirSync(join(ROOT, 'towns'))) {
+  for (const f of ['layout.json', 'lots.json']) {
+    const from = join(ROOT, 'towns', t, f);
+    if (!existsSync(from)) throw new Error(`package: towns/${t}/${f} is missing; the game would load no residents and no doors`);
+    mkdirSync(join(out, 'towns', t), { recursive: true });
+    copyFileSync(from, join(out, 'towns', t, f));
+  }
+}
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));
 // The icon, for a shortcut; the Windows program has it inside as well.
 const [icon, named] = linux ? ['opencity-512.png', 'OpenCity.png'] : ['opencity.ico', 'OpenCity.ico'];

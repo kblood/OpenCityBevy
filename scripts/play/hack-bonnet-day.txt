@@ -39,7 +39,7 @@ tap t
 until menu 5
 choose hacking
 until menu 3
-choose on the road
+choose bobbin city
 until menu 3
 choose stop
 solve

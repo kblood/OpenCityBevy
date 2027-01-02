@@ -5,7 +5,7 @@ use crate::{
     bot::Bot,
     contract_messages,
     core::{Built, CORE, Fleet, Moves},
-    doors::Entering,
+    doors::{Entering, Leaving},
     faults,
     game::{Game, Loader},
     player::{HEIGHT, RADIUS},
@@ -57,6 +57,25 @@ struct Tally {
     jams: Value,
     /// Where the player is to begin.
     start: Option<Vec2>,
+    /// Walkers guided up from a bench, and since when they have been inside one.
+    glides: BTreeMap<Entity, f64>,
+}
+
+/// A walker guided up from a bench (Motion::Guided) may stand inside the bench for the length of the glide: this long at most.
+/// The glide takes 0.6 s; anyone still inside after this is stuck, and counts as in a wall.
+const GLIDE_GRACE: f64 = 2.0;
+
+/// Whether this look excuses someone inside a solid. Only a guided walker is excused, and only for `GLIDE_GRACE` seconds.
+/// Once the guidance ends the excuse ends, so a walker who is free and still inside a solid is always a problem.
+fn glide_excused(glides: &mut BTreeMap<Entity, f64>, who: Entity, guided: bool, in_wall: bool, now: f64) -> bool {
+    if !guided {
+        glides.remove(&who);
+        return false;
+    }
+    if !in_wall {
+        return false;
+    }
+    now - *glides.entry(who).or_insert(now) <= GLIDE_GRACE
 }
 
 /// What a vehicle has been through, to tell why it is a wreck.
@@ -142,7 +161,94 @@ type People = (
     Option<&'static Seated>,
     Has<Dead>,
     Has<Entering>,
+    Has<Leaving>,
 );
+
+/// One frame of one walker, kept only when `OC_TRACE` is set: where it is and what it does, and the nearest person and car.
+#[derive(Clone)]
+struct Step {
+    frame: u64,
+    second: f64,
+    at: Vec3,
+    velocity: Vec3,
+    depth: f32,
+    act: String,
+    flags: String,
+    near: String,
+}
+
+/// The last frames of every walker, and the first frame in which each one stood in a wall.
+#[derive(Resource, Default)]
+struct Trace {
+    on: bool,
+    frame: u64,
+    rings: HashMap<Entity, std::collections::VecDeque<Step>>,
+    flagged: std::collections::HashSet<Entity>,
+    dumped: usize,
+}
+
+/// Records every walker each frame, then dumps the ring of the first six walkers that stand in a wall.
+fn trace(
+    mut trace: ResMut<Trace>,
+    clock: Res<Clock>,
+    town: Option<Res<Town>>,
+    people: Query<(Entity, &Person, &Body, &Act, &Knocked, Has<Leaving>, Has<Entering>, Has<Seated>, Has<Dead>)>,
+    cars: Query<(Entity, &Body), With<Vehicle>>,
+) {
+    if !trace.on {
+        return;
+    }
+    let Some(town) = town else { return };
+    trace.frame += 1;
+    let frame = trace.frame;
+    if frame % 600 == 1 {
+        eprintln!("TRACE alive at frame {frame}, {} walkers", people.iter().count());
+    }
+    let snapshot: Vec<(Entity, Vec3, Vec3)> = people.iter().map(|(e, _, b, ..)| (e, b.at, b.velocity)).collect();
+    let car_at: Vec<(Entity, Vec3)> = cars.iter().map(|(e, b)| (e, b.at)).collect();
+    for (entity, person, body, act, knocked, leaving, entering, seated, dead) in &people {
+        if !body.at.is_finite() {
+            continue;
+        }
+        let p = Vec2::new(body.at.x, body.at.z);
+        let low = body.at.y + 0.45;
+        let high = body.at.y + HEIGHT - 0.1;
+        let (_, hit) = town.solids.slide(p, RADIUS - 0.1, low, high);
+        let depth = town.solids.slide(p, RADIUS - 0.1, low, high).0.distance(p);
+        let nearest_person = snapshot.iter().filter(|(e, ..)| *e != entity).map(|(_, at, _)| at.distance(body.at)).fold(f32::MAX, f32::min);
+        let nearest_car = car_at.iter().map(|(_, at)| at.distance(body.at)).fold(f32::MAX, f32::min);
+        let near = format!("person {nearest_person:.2} m, car {nearest_car:.2} m, role {:?}", person.role);
+        let flags = format!(
+            "leaving {leaving} entering {entering} seated {seated} dead {dead} limp {} knocked-leaving {:?}",
+            knocked.limp, knocked.leaving
+        );
+        let step = Step { frame, second: clock.seconds, at: body.at, velocity: body.velocity, depth, act: format!("{act:?}"), flags, near };
+        let in_wall = !dead && !entering && !knocked.limp && *act != Act::Sit && !seated && hit.is_some();
+        let first = in_wall && trace.flagged.insert(entity);
+        let room = trace.dumped < 6;
+        let ring = trace.rings.entry(entity).or_default();
+        ring.push_back(step);
+        if ring.len() > 40 {
+            ring.pop_front();
+        }
+        let dump: Option<Vec<Step>> = (first && room).then(|| ring.iter().cloned().collect());
+        if let Some(ring) = dump {
+            trace.dumped += 1;
+            let born = ring.first().map(|s| s.frame);
+            eprintln!(
+                "TRACE walker {entity} {:?} first in a wall at frame {frame}, second {:.2}; ring starts at frame {born:?}",
+                person.role, clock.seconds
+            );
+            for s in &ring {
+                eprintln!(
+                    "TRACE   f{} t{:.2} at [{:.3} {:.3} {:.3}] v [{:.2} {:.2} {:.2}] depth {:.3} act {} | {} | {}",
+                    s.frame, s.second, s.at.x, s.at.y, s.at.z, s.velocity.x, s.velocity.y, s.velocity.z, s.depth, s.act, s.flags, s.near
+                );
+            }
+        }
+    }
+    trace.rings.retain(|e, _| people.contains(*e));
+}
 
 /// Looks for broken states twice a second, and ends the run.
 fn watch(
@@ -162,6 +268,7 @@ fn watch(
     ),
     people: Query<People>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
+    motions: Query<&Motion>,
     vehicles: Query<&Vehicle>,
     mut table: Option<ResMut<Timetable>>,
     mut teleport: MessageWriter<Teleport>,
@@ -194,7 +301,7 @@ fn watch(
     if clock.seconds >= tally.next_look {
         tally.next_look = clock.seconds + 0.5;
         let mut now: BTreeMap<String, usize> = BTreeMap::new();
-        for (entity, (person, act), body, owner, knocked, seated, dead, entering) in &people {
+        for (entity, (person, act), body, owner, knocked, seated, dead, entering, leaving) in &people {
             *now.entry(format!("{act:?} {}", if seated.is_some() { "in cars" } else { "on foot" })).or_default() += 1;
             *now.entry(format!("{:?}", person.role)).or_default() += 1;
             *now.entry(format!("people of {}", owner.0)).or_default() += 1;
@@ -210,13 +317,32 @@ fn watch(
             }
             let p = Vec2::new(body.at.x, body.at.z);
             let low = body.at.y + 0.45;
-            if !dead
-                && !entering
-                && !knocked.limp
-                && *act != Act::Sit
-                && town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1.is_some()
-            {
-                tally.problem("a person stands in a wall", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
+            let guided = motions.get(entity).is_ok_and(|m| *m == Motion::Guided);
+            let was_gliding = tally.glides.contains_key(&entity);
+            let hit = if !dead && !entering && !knocked.limp && *act != Act::Sit {
+                town.solids.slide(p, RADIUS - 0.1, low, body.at.y + HEIGHT - 0.1).1
+            } else {
+                None
+            };
+            let excused = glide_excused(&mut tally.glides, entity, guided, hit.is_some(), clock.seconds);
+            if was_gliding && !guided && std::env::var_os("OC_TRACE").is_some() {
+                eprintln!(
+                    "TRACE glide over: {entity} at {} act {act:?} motion free, in a wall {} t {:.2}",
+                    body.at,
+                    hit.is_some(),
+                    clock.seconds
+                );
+            }
+            if excused && std::env::var_os("OC_TRACE").is_some() && !was_gliding {
+                eprintln!("TRACE glide excused: {entity} at {} act {act:?} guided up inside a solid, t {:.2}", body.at, clock.seconds);
+            }
+            if let Some(hit) = hit.filter(|_| !excused) {
+                tally.problem("a person stands in a wall", || {
+                    format!(
+                        "{:?} of {} at {} act {act:?} hit {hit:?} vel {:?} leaving {leaving} knocked {:?} t {:.1}",
+                        person.role, owner.0, body.at, body.velocity, knocked.leaving, clock.seconds
+                    )
+                });
             }
             if body.at.y < oc_water::water::bottom(p) - 0.5 || body.at.y > 400.0 {
                 tally.problem("a person is under or over the city", || format!("{:?} of {} at {}", person.role, owner.0, body.at));
@@ -326,6 +452,13 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, table: Value, exit: &mut
         eprintln!("{}: {e}", path.display());
     }
     println!("{report:#}");
+    if !pass {
+        // Say on stderr which checks failed, so that the exit status is not the only word.
+        eprintln!(
+            "headless: failed: {}",
+            json!({ "problems": problems, "errors": report["errors"], "engineFaults": report["engineFaults"] })
+        );
+    }
     exit.write(if pass { AppExit::Success } else { AppExit::error() });
 }
 
@@ -375,6 +508,7 @@ impl Plugin for HeadlessPlugin {
                 wrecks: Vec::new(),
                 jams: Value::Null,
                 start: self.at,
+                glides: BTreeMap::new(),
             });
         macro_rules! counters {
             ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};
@@ -382,6 +516,42 @@ impl Plugin for HeadlessPlugin {
         // The bot, if there is one. What only this report needs is not the game's.
         timetable::claim(app, "bot");
         contract_messages!(counters);
-        app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, watch);
+        app.insert_resource(Trace { on: std::env::var_os("OC_TRACE").is_some(), ..default() });
+        app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, (trace, watch).chain());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A guided walker inside a solid is excused for the glide, and only that long; a stuck one is still a problem.
+    #[test]
+    fn a_guided_walker_in_a_solid_is_excused_for_two_seconds_only() {
+        let mut world = World::new();
+        let (who, other) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let mut glides = BTreeMap::new();
+        // Guided up from the bench, inside it: excused from the first look, and for the 0.6 s glide.
+        assert!(glide_excused(&mut glides, who, true, true, 10.0));
+        assert!(glide_excused(&mut glides, who, true, true, 10.6));
+        assert!(glide_excused(&mut glides, who, true, true, 12.0), "two seconds is still the glide");
+        assert!(!glide_excused(&mut glides, who, true, true, 12.1), "stuck for longer than the glide is a problem");
+        // Not guided and in a solid: never excused, the walk is stuck (this is the stuck-glide case).
+        assert!(!glide_excused(&mut glides, other, false, true, 10.0));
+        // Guided but out of the solid: nothing to excuse.
+        assert!(!glide_excused(&mut glides, other, true, false, 10.0));
+    }
+
+    /// When the guidance ends, the excuse ends: a free walker inside a solid is a problem at once.
+    #[test]
+    fn the_excuse_ends_with_the_glide() {
+        let mut world = World::new();
+        let who = world.spawn_empty().id();
+        let mut glides = BTreeMap::new();
+        assert!(glide_excused(&mut glides, who, true, true, 5.0));
+        assert!(!glide_excused(&mut glides, who, false, true, 5.3), "free now, so no excuse");
+        assert!(!glides.contains_key(&who), "the glide is over");
+        // Guided again later starts the count afresh.
+        assert!(glide_excused(&mut glides, who, true, true, 20.0), "a new glide gets its own two seconds");
     }
 }

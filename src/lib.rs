@@ -20,6 +20,7 @@ pub mod inspect;
 pub mod join;
 pub mod lights;
 pub mod limit;
+pub mod lives;
 pub mod long;
 pub mod look;
 pub mod moving;

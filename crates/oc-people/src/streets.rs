@@ -257,7 +257,8 @@ impl Streets {
             let shelter = Shelter::new(at, front, 0.16, solids);
             streets.shelters.push(shelter);
         }
-        let anchors = read_anchors(folder)?;
+        // Larkhaven's export has no anchors: no stages and no shop doors to stand at.
+        let anchors = if folder.join("anchors.json").is_file() { read_anchors(folder)? } else { Vec::new() };
         let spot = |p: [f32; 3]| Vec2::new(p[0], p[2]);
         let doors: Vec<Vec2> = anchors.iter().filter(|a| a.name.ends_with("-door")).map(|a| spot(a.position)).collect();
         for a in anchors.iter().filter(|a| STAGES.contains(&a.name.as_str())) {

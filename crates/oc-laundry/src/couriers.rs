@@ -53,6 +53,9 @@ pub struct Bag {
     pub front: String,
     pub dirty: i64,
     pub state: BagState,
+    /// Whose money it is: the player who owns the place it left (see `stash::PLAYER`).
+    #[serde(default = "crate::stash::player")]
+    pub owner: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,7 +194,14 @@ impl Laundry {
             return events;
         }
         match bag {
-            Some(id) => self.bags.push(Bag { id, from: route.from.clone(), front: front_id, dirty: amount, state: BagState::Carried }),
+            Some(id) => self.bags.push(Bag {
+                id,
+                from: route.from.clone(),
+                front: front_id,
+                dirty: amount,
+                state: BagState::Carried,
+                owner: crate::stash::PLAYER.into(),
+            }),
             None => {
                 let (clean, loss) = self.wash(f, amount);
                 events.push(Event::Washed { front: self.fronts[f].id.clone(), dirty: amount, clean, loss });

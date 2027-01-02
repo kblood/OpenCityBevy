@@ -18,6 +18,8 @@ struct Said(Vec<String>);
 /// Asphalt round the middle, grass from z = 5 on.
 fn road() -> Tile {
     Tile {
+        houses: Vec::new(),
+        known: Vec::new(),
         key: "0,0".into(),
         bounds: Bounds { min_x: -100.0, min_z: -100.0, max_x: 100.0, max_z: 100.0 },
         roads: vec![Rect { x0: -50.0, z0: -50.0, x1: 50.0, z1: 5.0, kind: 0 }],

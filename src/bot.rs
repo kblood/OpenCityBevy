@@ -39,6 +39,10 @@ pub struct Bot {
     stuck: u32,
     back_off: f32,
     odd: f32,
+    /// `--pace`: on foot only, back and forth along the kerb 20 m either way from where it started.
+    pub pace: bool,
+    origin: Option<Vec2>,
+    leg: u32,
     /// What it did, for the report.
     pub did: BTreeMap<&'static str, u32>,
     pub walked: f32,
@@ -58,6 +62,9 @@ impl Bot {
             stuck: 0,
             back_off: 0.0,
             odd: 3.0,
+            pace: false,
+            origin: None,
+            leg: 0,
             did: BTreeMap::new(),
             walked: 0.0,
             driven: 0.0,
@@ -306,13 +313,30 @@ fn play(
                 .filter(|v| v.car.position.distance(body.at) < 70.0 && Some(v.entity) != game.last_car)
                 .min_by(|a, b| a.car.position.distance(body.at).total_cmp(&b.car.position.distance(body.at)));
             let person = others.iter().filter(|o| o.1.at.distance(body.at) < 35.0).min_by(|a, b| a.0.cmp(&b.0));
-            let plan = match (car, person) {
-                (Some(v), _) if dice < 0.6 => Plan::Steal(v.entity),
-                (_, Some(o)) if dice < 0.8 => Plan::Fight(o.0),
-                _ => {
-                    let way = Vec2::from_angle(bot.dice.between(0.0, 2.0 * PI)) * bot.dice.between(15.0, 45.0);
-                    // To the nearest street, or it would spend its life in front of a wall.
-                    Plan::Walk(game.nearest_lane(p + way).map_or(p + way, |l| l.0))
+            let plan = if bot.pace {
+                // On foot and never in a car: the kerb 20 m either way from where it started, in turn.
+                // Where it starts is the seed's: a kerb 15 to 45 m off, from the dice.
+                let origin = match bot.origin {
+                    Some(o) => o,
+                    None => {
+                        let way = Vec2::from_angle(bot.dice.between(0.0, 2.0 * PI)) * bot.dice.between(15.0, 45.0);
+                        let o = game.nearest_lane(p + way).map_or(p + way, |l| l.0);
+                        bot.origin = Some(o);
+                        o
+                    }
+                };
+                bot.leg += 1;
+                let to = origin + Vec2::new(if bot.leg.is_multiple_of(2) { 0.0 } else { 20.0 }, 0.0);
+                Plan::Walk(game.nearest_lane(to).map_or(to, |l| l.0))
+            } else {
+                match (car, person) {
+                    (Some(v), _) if dice < 0.6 => Plan::Steal(v.entity),
+                    (_, Some(o)) if dice < 0.8 => Plan::Fight(o.0),
+                    _ => {
+                        let way = Vec2::from_angle(bot.dice.between(0.0, 2.0 * PI)) * bot.dice.between(15.0, 45.0);
+                        // To the nearest street, or it would spend its life in front of a wall.
+                        Plan::Walk(game.nearest_lane(p + way).map_or(p + way, |l| l.0))
+                    }
                 }
             };
             bot.start(plan);
@@ -321,7 +345,7 @@ fn play(
 
     // Odd keys now and then.
     bot.odd -= dt;
-    if bot.odd < 0.0 {
+    if !bot.pace && bot.odd < 0.0 {
         if bot.odd < -0.1 {
             bot.odd = bot.dice.between(2.0, 6.0);
         }
@@ -338,11 +362,14 @@ fn play(
 
 pub struct BotPlugin {
     pub seed: u64,
+    pub pace: bool,
 }
 
 impl Plugin for BotPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Bot::new(self.seed)).add_systems(Update, play.after(Phase::Input).before(oc_camera::plugin::Hands));
+        let mut bot = Bot::new(self.seed);
+        bot.pace = self.pace;
+        app.insert_resource(bot).add_systems(Update, play.after(Phase::Input).before(oc_camera::plugin::Hands));
     }
 }
 
