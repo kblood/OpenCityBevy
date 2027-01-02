@@ -12,13 +12,15 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{World as Solids, clouded};
 use oc_contract::{
-    Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Owner, Restored, Role, Say, Seated, Setback, Spoken, Town,
+    Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Owner, Restored, Role, Say, Seated, Setback, Spoken, Town, Turf,
     Vehicle, Wanted,
 };
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
 pub(super) const CASES: usize = 3;
 const CASE_LOST: f64 = 25.0;
+/// With friends in the town the patrols have others' criminals to see to as well, and a crime waits longer for one.
+const CASE_WAITS: f64 = 90.0;
 
 /// An officer this near takes the player's horn for meant.
 const HONKED: f32 = 25.0;
@@ -291,7 +293,13 @@ pub fn tell(
 }
 
 /// Calls land, stars rise, the search goes on or ends.
-pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wanted>, mut car_only: ResMut<wants::CarOnly>, mut out: Out) {
+pub fn tick(
+    (clock, turf): (Res<Clock>, Option<Res<Turf>>),
+    mut police: ResMut<Police>,
+    mut wanted: ResMut<Wanted>,
+    mut car_only: ResMut<wants::CarOnly>,
+    mut out: Out,
+) {
     let p = &mut *police;
     let now = clock.seconds;
     let suspect = p.mark.as_ref().map(Mark::suspect).unwrap_or_default();
@@ -325,7 +333,8 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
     let ordinary = p.level.stars() == 0;
     let (folk, closed) = (&p.folk, &mut p.closed);
     p.cases.retain(|c| {
-        let fresh = ordinary && now - c.seen_at < CASE_LOST && folk.iter().any(|f| f.who == c.who && !f.dead);
+        let lost = if turf.is_some() && c.deed.crime() { CASE_WAITS } else { CASE_LOST };
+        let fresh = ordinary && now - c.seen_at < lost && folk.iter().any(|f| f.who == c.who && !f.dead);
         let goes_on = c.course.is_some() || fresh;
         if !goes_on {
             closed.push((c.who, now));
