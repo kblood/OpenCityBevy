@@ -1422,7 +1422,8 @@ fn report_at_doors(runs: Res<Runs>, mut at_doors: ResMut<AtDoors>, mut crew_back
     at_doors.0 = runs.raids.iter().filter(|r| r.at_door).map(|r| r.front.clone()).collect();
     // The books are out and every car is parked with its crew in: the cars may leave at once (`Leave` in the rules).
     let before = std::mem::take(&mut crew_back.0);
-    crew_back.0 = runs.raids.iter().filter(|r| !r.cars.is_empty() && r.cars.iter().all(|p| p.done || p.back)).map(|r| r.front.clone()).collect();
+    crew_back.0 =
+        runs.raids.iter().filter(|r| !r.cars.is_empty() && r.cars.iter().all(|p| p.done || p.back)).map(|r| r.front.clone()).collect();
     for front in crew_back.0.iter().filter(|f| !before.contains(f)) {
         info!("raid {front}: crew back in the cars; the cars leave now");
     }
