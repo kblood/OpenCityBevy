@@ -387,6 +387,8 @@ impl Population {
                 let (leaving, number, seed) = (v.leaving, v.number, v.seed);
                 let door_out = v.door.map(|d| d.0).unwrap_or(v.at);
                 let v_at = v.at;
+                let lk = streets.link(v.route[0]);
+                let lnk = (lk.a.x, lk.a.y, lk.b.x, lk.b.y);
                 births.push(Birth {
                     seed: v.seed,
                     criminal: false,
@@ -399,7 +401,7 @@ impl Population {
                     visit: Some(v),
                 });
                 if !leaving && dbg {
-                    eprintln!("BORN in seed {seed} now {:.1} hour {:.2} door {:.2} {:.2} at {:.2} {:.2} player {:.1}", s.now, s.hour, door_out.x, door_out.y, v_at.x, v_at.y, centre.distance(v_at));
+                    eprintln!("BORN in seed {seed} now {:.1} hour {:.2} door {:.2} {:.2} at {:.2} {:.2} player {:.1} pl {:.2} {:.2} lnk {:.2} {:.2} {:.2} {:.2}", s.now, s.hour, door_out.x, door_out.y, v_at.x, v_at.y, centre.distance(v_at), centre.x, centre.y, lnk.0, lnk.1, lnk.2, lnk.3);
                 }
                 if leaving && dbg {
                     eprintln!("DOOR out {:.2} {:.2} hour {:.2} player {:.1} seed {}", door_out.x, door_out.y, s.hour, centre.distance(door_out), seed);
@@ -594,7 +596,7 @@ impl Population {
                         "hidden or thinned"
                     };
                     let site = sites.iter().find(|(i, _)| *i == id).map_or("?", |(_, t)| *t);
-                    eprintln!("END seed {} {} site {} now {:.1} hour {:.2} player {:.1} at {:.2} {:.2} doing {:?}", m.seed, how, site, s.now, s.hour, m.at.distance(s.player.at), m.at.x, m.at.y, m.doing);
+                    eprintln!("END seed {} {} site {} now {:.1} hour {:.2} player {:.1} at {:.2} {:.2} pl {:.2} {:.2} doing {:?}", m.seed, how, site, s.now, s.hour, m.at.distance(s.player.at), m.at.x, m.at.y, s.player.at.x, s.player.at.y, m.doing);
                 }
             }
             crowd.remove(id);
