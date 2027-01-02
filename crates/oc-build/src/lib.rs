@@ -7,6 +7,7 @@
 pub mod frame;
 pub mod plots;
 pub mod save;
+pub mod scaffold;
 pub mod shape;
 pub mod shells;
 pub mod stages;

@@ -23,7 +23,7 @@ use oc_figures::wants::Lies;
 use oc_hideouts::layout::LAYOUTS;
 use oc_laundry::{
     Event, Stage,
-    plugin::{AtDoors, Laundering, Outbound},
+    plugin::{AtDoors, CrewBack, Laundering, Outbound},
 };
 use oc_people::plugin::Pavement;
 use oc_police::{force, roads::Roads};
@@ -279,6 +279,8 @@ struct Patrol {
     duty: [Duty; 2],
     /// An officer found no way in: the car goes back with them.
     stuck: bool,
+    /// Its crew is in, and the books are carried out: the car waits to leave, and may go at once (see `report_at_doors`).
+    back: bool,
     /// Where each given-up officer walks to next (see `Duty::Gone`), once he has been given up.
     gone_at: [Option<Vec2>; 2],
     /// When the play log last said where the car is on its way.
@@ -510,6 +512,7 @@ fn start(
                         ways: [None, None],
                         duty: [Duty::ToDoor; 2],
                         stuck: false,
+                        back: false,
                     })
                     .collect();
                 runs.raids.push(Raid {
@@ -1167,6 +1170,7 @@ fn raid(
                     vehicle.siren = false;
                     vehicle.lights = false;
                     // Only once the crew is in: a walk that failed (`stuck`) does not send the car off without them.
+                    p.back = matches!(stage, Stage::CarryOut) && all_in(&crew_at);
                     if all_in(&crew_at) && (matches!(stage, Stage::Leave) || p.stuck) {
                         p.part = CarPart::Leaving;
                         p.line.reverse();
@@ -1414,8 +1418,15 @@ fn raid(
 }
 
 /// Tells the rules which raids have an officer at the door, so that the officers may go in (see `police.rs`).
-fn report_at_doors(runs: Res<Runs>, mut at_doors: ResMut<AtDoors>) {
+fn report_at_doors(runs: Res<Runs>, mut at_doors: ResMut<AtDoors>, mut crew_back: ResMut<CrewBack>) {
     at_doors.0 = runs.raids.iter().filter(|r| r.at_door).map(|r| r.front.clone()).collect();
+    // The books are out and every car is parked with its crew in: the cars may leave at once (`Leave` in the rules).
+    let before = std::mem::take(&mut crew_back.0);
+    crew_back.0 =
+        runs.raids.iter().filter(|r| !r.cars.is_empty() && r.cars.iter().all(|p| p.done || p.back)).map(|r| r.front.clone()).collect();
+    for front in crew_back.0.iter().filter(|f| !before.contains(f)) {
+        info!("raid {front}: crew back in the cars; the cars leave now");
+    }
 }
 
 /// The arrest is over when the player has gone from the door, or once the wish has landed and the player is no longer wanted.

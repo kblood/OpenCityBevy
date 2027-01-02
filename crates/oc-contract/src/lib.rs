@@ -1008,6 +1008,15 @@ pub enum Harm {
     Fire,
     Blast,
 }
+/// An officer was paid to look away (the laundry bribe). oc-police sends their car back for them and it drives off.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Bribed {
+    pub who: Entity,
+}
+/// An officer who was paid and has not been given a new reason since: no chase for what was done before.
+/// Taken away when the player gets a star again (a new crime in front of them).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct PaidOff;
 /// Answered by the HUD.
 #[derive(Message, Clone, Debug)]
 pub struct Notice {
