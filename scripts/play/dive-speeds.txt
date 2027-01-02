@@ -1,5 +1,6 @@
-# Jumping out of a moving car at 18, 43 and 90 km/h, on the road west from the city: six pictures over the first 1.5 s after each
-# jump, from the side. The body must tumble, not slide on its back, and it must land standing or be rolling, never in a wall.
+# Jumping out of a moving car at 18, 43 and 90 km/h from a straight stretch of road west of the city (z -7, x 42 to 118, no lights on it in
+# the last run): the car is set to the speed with `push` and keeps it until the dive. Six pictures from a camera fixed at the side of the
+# place the body lands, at 0.1, 0.3, 0.5, 0.8, 1.1 and 1.5 s after the jump. Each `push` fails the play if the car is not at that speed.
 #   OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/dive-speeds.txt --out test-results/dive-speeds
 hour 14
 weather clear
@@ -9,68 +10,81 @@ place 153 60 0
 wait 2
 steal parked
 wait 1
-drive 240 -301.7 5 through 40
-side 90 5
-dive
-wait 0.25
+park 110 -7 -90
+wait 1.5
+push 5
 state
-shot jump-5-a
-wait 0.25
-shot jump-5-b
-wait 0.25
-shot jump-5-c
-wait 0.25
-shot jump-5-d
-wait 0.25
-shot jump-5-e
-wait 0.25
-shot jump-5-f
-side off
-wait 3
+cam 95 1.6 -2 180 5
+dive
+wait 0.1
+shot jump-5ms-0.1s-a
+wait 0.2
+shot jump-5ms-0.3s-b
+wait 0.2
+shot jump-5ms-0.5s-c
+wait 0.3
+shot jump-5ms-0.8s-d
+wait 0.3
+shot jump-5ms-1.1s-e
+wait 0.4
+shot jump-5ms-1.5s-f
+state
+cam off
+wait 2
 # ---- 43 km/h (12 m/s)
 place 153 60 0
 wait 2
 steal parked
 wait 1
-drive 240 -301.7 12 through 40
-side 90 5
-dive
-wait 0.25
+park 110 -7 -90
+wait 1.5
+push 12
 state
-shot jump-12-a
-wait 0.25
-shot jump-12-b
-wait 0.25
-shot jump-12-c
-wait 0.25
-shot jump-12-d
-wait 0.25
-shot jump-12-e
-wait 0.25
-shot jump-12-f
-side off
-wait 3
+cam 95 1.6 -2 180 5
+dive
+wait 0.1
+shot jump-12ms-0.1s-a
+wait 0.2
+shot jump-12ms-0.3s-b
+wait 0.2
+shot jump-12ms-0.5s-c
+wait 0.3
+shot jump-12ms-0.8s-d
+wait 0.3
+shot jump-12ms-1.1s-e
+wait 0.4
+shot jump-12ms-1.5s-f
+state
+cam off
+wait 2
 # ---- 90 km/h (25 m/s)
 place 153 60 0
 wait 2
 steal parked
 wait 1
-drive 240 -301.7 25 through 40
-side 90 5
+park 110 -7 -90
+wait 1.5
+push 25
+state
+cam 95 1.6 -2 180 5
 dive
-wait 0.25
+wait 0.1
+shot jump-25ms-0.1s-a
+wait 0.2
+shot jump-25ms-0.3s-b
+wait 0.2
+shot jump-25ms-0.5s-c
+wait 0.3
+shot jump-25ms-0.8s-d
+wait 0.3
+shot jump-25ms-1.1s-e
+wait 0.4
+shot jump-25ms-1.5s-f
 state
-shot jump-25-a
-wait 0.25
-shot jump-25-b
-wait 0.25
-shot jump-25-c
-wait 0.25
-shot jump-25-d
-wait 0.25
-shot jump-25-e
-wait 0.25
-shot jump-25-f
-side off
-wait 3
+cam off
+wait 2
+# ---- how the player gets up: on the ground after the last jump, the state and the prompt
 state
+wait 6
+state
+shot end-getting-up

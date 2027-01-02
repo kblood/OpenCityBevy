@@ -23,6 +23,10 @@ const MASS: [f32; POINTS] = [10.0, 10.0, 13.0, 8.0, 8.0, 4.0, 5.0, 2.4, 2.4, 1.4
 /// How much of its weight the water carries: the back comes up, then slowly the legs; the head and the arms hang.
 const LIFT: [f32; POINTS] = [1.2, 1.2, 1.4, 1.3, 1.3, 1.0, 0.85, 0.9, 0.9, 0.85, 0.85, 1.12, 1.12, 1.08, 1.08, 1.0, 1.0];
 const WATER_DRAG: f32 = 3.2;
+/// A body that goes faster than this in a fall turns over: the speed over `SPIN_BODY` metres, at most `SPIN_MAX` rad/s.
+const SPIN_FROM: f32 = 4.0;
+const SPIN_BODY: f32 = 0.35;
+const SPIN_MAX: f32 = 14.0;
 const STICKS: [(usize, usize); 21] = [
     (0, 1),
     (0, 2),
@@ -210,6 +214,17 @@ impl Limp {
             l.speed[KNEE[i]] += front * (0.9 + 0.3 * SIDE[i]);
             l.speed[ANKLE[i]] *= 0.35;
             l.speed[TOE[i]] *= 0.35;
+        }
+        // Thrown out of a moving car or off a bike, the body turns over: forward, about the axis across the way it goes, at the
+        // speed over 0.35 m, and no faster than 14 rad/s. The ground takes the turn off as the points touch it.
+        let travel = Vec3::new(velocity.x, 0.0, velocity.z);
+        let speed = travel.length();
+        if speed > SPIN_FROM {
+            let axis = Vec3::Y.cross(travel / speed) * (speed / SPIN_BODY).min(SPIN_MAX);
+            let middle = at.iter().copied().sum::<Vec3>() / POINTS as f32;
+            for i in 0..POINTS {
+                l.speed[i] += axis.cross(at[i] - middle);
+            }
         }
         l.push(blow, struck.unwrap_or(at[NECK]));
         l

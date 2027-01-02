@@ -682,6 +682,8 @@ pub(crate) struct Play {
     flips: u32,
     /// Wounds close at once.
     guard: bool,
+    /// `push <m/s>`: the car one sits in keeps this speed along its nose, each frame, until the next dive.
+    push: Option<f32>,
     /// `memory every`: so many seconds between two lines, and when the next one is due.
     stock: Option<(f64, f64)>,
     /// Between `costs begin` and `costs end`.
@@ -2701,6 +2703,14 @@ fn act(
         health.now = health.full;
     }
     let seated = me.seated;
+    if let (Some(speed), Some(seat)) = (play.push, seated) {
+        commands.queue(move |world: &mut bevy::prelude::World| {
+            if let Some(mut body) = world.get_mut::<oc_contract::Body>(seat.car) {
+                let along = Vec2::new(body.yaw.sin(), body.yaw.cos());
+                body.velocity = Vec3::new(along.x * speed, 0.0, along.y * speed);
+            }
+        });
+    }
     let w = World {
         game,
         clock: *look.clock,
@@ -3519,6 +3529,9 @@ fn act(
         }
         "out" => done = if play.leave(&w, &mut hands) { Some(true) } else { (t > 12.0).then_some(false) },
         "dive" => {
+            if first {
+                play.push = None;
+            }
             hands.keys.push(KeyCode::KeyW);
             if t < 0.2 {
                 hands.keys.push(KeyCode::KeyF);
@@ -5274,6 +5287,22 @@ fn act(
             }
             done = Some(true);
         }
+        // `push 12`: the car one sits in goes 12 m/s along its nose and keeps it until the next `dive`. Ends when it is there, or fails.
+        "push" => {
+            let want = number(1, 0.0);
+            if first {
+                play.push = Some(want);
+            }
+            let now = w.car().map_or(-1.0, |c| c.velocity.length());
+            done = if (now - want).abs() < 0.3 {
+                Some(true)
+            } else if t > 2.0 {
+                play.say(w.clock.seconds, format!("PUSH FAILED: wanted {want:.1} m/s, the car has {now:.1}"));
+                Some(false)
+            } else {
+                None
+            };
+        }
         "guard" => {
             play.guard = word(1) != "off";
             done = Some(true);
@@ -5957,6 +5986,7 @@ impl Plugin for PlayPlugin {
                 behind: 0.0,
                 crash: None,
                 guard: false,
+                push: None,
                 stock: None,
                 counts: false,
                 skip: false,

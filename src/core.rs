@@ -1305,6 +1305,77 @@ mod tests {
         assert_eq!(heard(&app, "Struck"), 0, "not run over by the car just left");
     }
 
+    /// A limp body out of a car at 5, 12 and 25 m/s: frame by frame, no step longer than the speed allows, never under the ground,
+    /// never inside the car's box after the first 0.3 s, and how far the body turns. Prints the numbers with --nocapture.
+    #[test]
+    fn a_limp_body_out_of_a_car_at_speed_is_checked_frame_by_frame() {
+        let dt = 1.0 / 60.0;
+        for v in [5.0f32, 12.0, 25.0] {
+            let mut app = plain(vec![]);
+            let me = me(&app);
+            let car_e = car(&mut app, CORE, Vec3::new(2.6, 0.0, 0.0), 0.0, Motion::Still);
+            run(&mut app, 0.2);
+            keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+            run(&mut app, 4.0);
+            assert_eq!(get::<Seated>(&app, me).car, car_e);
+            keys(&mut app, &[], Vec2::ZERO);
+            // (body feet, body velocity, body yaw, car centre, car yaw, car half, car velocity) per frame
+            let mut log: Vec<(Vec3, Vec3, f32, Vec3, f32, Vec3, Vec3)> = Vec::new();
+            let mut dived_at = None;
+            for n in 0..240 {
+                if n < 30 {
+                    app.world_mut().get_mut::<Body>(car_e).unwrap().velocity = Vec3::new(0.0, 0.0, v);
+                }
+                if n == 30 {
+                    keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+                    dived_at = Some(n);
+                } else if n == 31 {
+                    keys(&mut app, &[], Vec2::ZERO);
+                }
+                app.update();
+                app.world_mut().resource_mut::<Pressed>().just.clear();
+                let b: Body = get(&app, me);
+                let c: Body = get(&app, car_e);
+                log.push((b.at, b.velocity, b.yaw, c.at, c.yaw, c.half, c.velocity));
+            }
+            assert!(app.world().get::<Seated>(me).is_none(), "got out");
+            let d0 = dived_at.unwrap();
+            let (mut worst, mut under, mut inside, mut turned) = (0.0f32, 0usize, 0usize, 0.0f32);
+            for n in d0 + 1..log.len() {
+                let (a, b) = (log[n - 1], log[n]);
+                let step = (b.0 - a.0).length();
+                let allowed = 1.3 * a.1.length().max(0.1) * dt + 0.01;
+                worst = worst.max(step / allowed);
+                if b.0.y < -0.01 {
+                    under += 1;
+                }
+                if n >= d0 + 18 {
+                    let (cc, cy, half) = (b.3, b.4, b.5);
+                    let rel = Vec2::new(b.0.x - cc.x, b.0.z - cc.z);
+                    let (sy, cyw) = cy.sin_cos();
+                    let local = Vec2::new(rel.x * cyw - rel.y * sy, rel.x * sy + rel.y * cyw);
+                    let low = b.0.y < cc.y + half.y * 2.0;
+                    if local.x.abs() < half.x + 0.3 && local.y.abs() < half.z + 0.3 && low {
+                        inside += 1;
+                    }
+                }
+                turned += (b.2 - a.2 + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            }
+            let last = log.last().unwrap();
+            println!(
+                "v {v:>4.1} m/s: dive at frame {d0}, worst step ratio {worst:.2} (limit 1.0), frames under ground {under}, \
+                 frames with car box over body {inside}, body yaw turned {:.1} deg, end at {:?} speed {:.2}, car speed {:.2}",
+                turned.to_degrees(),
+                last.0,
+                last.1.length(),
+                last.6.length()
+            );
+            assert!(worst <= 1.0, "a step longer than the speed allows: {worst}");
+            assert_eq!(under, 0, "under the ground");
+            assert_eq!(inside, 0, "the car's box over the body");
+        }
+    }
+
     /// Every kind of vehicle there is.
     fn whole_fleet() -> Arc<Vec<Model>> {
         static FLEET: std::sync::LazyLock<Arc<Vec<Model>>> =
