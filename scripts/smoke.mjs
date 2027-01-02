@@ -24,7 +24,7 @@
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cpus, freemem, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,6 +115,31 @@ if (!script) {
   if (wrong.length) process.exit(2);
 }
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
+// The default exe is the release build of this worktree, which a play runs as it is. A build older than the sources would play old code,
+// so it is refused. A named exe (a release package) is played as given; `--allow-stale` plays the default one anyway.
+function newestSource(dir, skip = new Set(['target', '.git', 'test-results', 'node_modules', 'assets'])) {
+  let newest = { mtime: 0, file: '' };
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (skip.has(entry.name)) continue;
+      const inner = newestSource(path, skip);
+      if (inner.mtime > newest.mtime) newest = inner;
+    } else if (/\.(rs|wesl)$/.test(entry.name) || entry.name === 'Cargo.toml') {
+      const mtime = statSync(path).mtimeMs;
+      if (mtime > newest.mtime) newest = { mtime, file: path };
+    }
+  }
+  return newest;
+}
+if (option('--exe') === undefined && !args.includes('--allow-stale')) {
+  const built = statSync(exe).mtimeMs;
+  const source = newestSource(root);
+  if (built < source.mtime) {
+    console.error(`smoke: ${exe} is older than ${source.file}; build it first (cargo build --release), or name a built exe with --exe, or pass --allow-stale`);
+    process.exit(2);
+  }
+}
 
 const report = join(out, 'smoke.json');
 rmSync(report, { force: true });

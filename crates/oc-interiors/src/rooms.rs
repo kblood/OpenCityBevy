@@ -55,7 +55,7 @@ pub enum Kind {
 ///
 /// Inside it things are placed as somebody sees them who comes in: `across` from the middle to the right, `deep` from the front to
 /// the back wall, heights over the floor.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Room {
     pub name: &'static str,
     pub kind: Kind,

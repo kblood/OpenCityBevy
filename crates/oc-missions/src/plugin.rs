@@ -142,6 +142,8 @@ impl CabFirm {
 /// Everything this crate remembers.
 #[derive(Resource, Default)]
 pub struct Desk {
+    /// Play only (`no calls` in a play script): no call rings while it is set. Nothing else changes.
+    pub quiet: bool,
     pub map: Map,
     pub missions: BTreeMap<String, Mission>,
     pub jobs: Jobs,
