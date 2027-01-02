@@ -155,6 +155,9 @@ pub enum Tag {
     Fitting(Fit),
     /// The garden: the lawn, the path, the drive and the hedges. It is made last, once the house is done.
     Garden,
+    /// The crew's scaffold for a storey: the deck band round the house at its floor, and the stair tower at the corner. Taken down
+    /// after the roof: `1` for the deck at the first floor above the ground, `2` for the next.
+    Scaffold(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
