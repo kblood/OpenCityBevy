@@ -1,0 +1,15 @@
+# A guest joins with two stars: the host stands by and looks on.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+unseen
+place 250 260 90
+friend seen 240
+wait 5
+shot host-05
+wait 10
+shot host-15
+told g-done 200

@@ -1,0 +1,13 @@
+# Traffic over the wire for a minute, two players standing together in a busy street.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+unseen
+place 250 260 90
+friend seen 240
+wait 15
+friend wire 60
+told g-done 120

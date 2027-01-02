@@ -5282,6 +5282,12 @@ fn act(
             hands_off.0 = word(1) != "off";
             done = Some(true);
         }
+        // `join 127.0.0.1:48731`: as from the pause menu, in the middle of a game of its own.
+        "join" => {
+            let address = word(1).to_owned();
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<crate::net::NetAsk>().join = Some(address));
+            done = Some(true);
+        }
         "unseen" => {
             unseen.0 = word(1) != "off";
             done = Some(true);

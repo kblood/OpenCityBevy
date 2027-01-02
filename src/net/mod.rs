@@ -5,12 +5,13 @@ mod baggage;
 mod homing;
 mod marks;
 mod newcomer;
+pub use newcomer::Newcomer;
 mod things;
 mod twins;
 
 use crate::game::Game;
 use bevy::prelude::*;
-use oc_contract::{Body, Fixture, Notice, Owner, Person, PlayGroup, Player, SaveRequest, Seated, Teleport, Town, Turf, Vehicle};
+use oc_contract::{Body, Fixture, Notice, Owner, Person, PlayGroup, Player, SaveRequest, Seated, Teleport, Town, Turf, Vehicle, View};
 use oc_economy::plugin::Disk;
 use oc_hud::{
     party::{Party, PartyOrder, PartyPlayer, PartyState},
@@ -402,6 +403,7 @@ fn welcome(
     settings: Option<ResMut<Settings>>,
     mut told: Local<bool>,
     (mut send, mut teleport): (MessageWriter<SendWord>, MessageWriter<Teleport>),
+    (view, mut newcomer): (Option<Res<View>>, ResMut<newcomer::Newcomer>),
 ) {
     let Ok((me, body)) = me.single() else { return };
     let came: Vec<u8> = came.read().map(|c| c.number).collect();
@@ -415,7 +417,9 @@ fn welcome(
                     .chain(people.iter().map(|p| (p.at, 0.8)))
                     .collect();
                 let at = town.as_deref().map_or(body.at + beside * BESIDE * f32::from(you), |town| {
-                    free_spot(town, streets.as_deref(), body.at, beside, you, &taken)
+                    // Out of the host's picture, if there is such a place: nobody is to appear before their eyes.
+                    let behind = |p: Vec2| view.as_deref().is_some_and(|v| (Vec3::new(p.x, v.eye.y, p.y) - v.eye).dot(v.forward) < 0.0);
+                    free_spot(town, streets.as_deref(), body.at, beside, you, &taken, &behind)
                 });
                 send.write(SendWord { to: Some(you), what: Word::Welcome { you, at, yaw: body.yaw } });
             }
@@ -431,6 +435,8 @@ fn welcome(
             for h in heard.read().filter(|h| h.from == 0) {
                 if let Word::Welcome { at, yaw, .. } = h.what {
                     teleport.write(Teleport { who: me, at, yaw });
+                    // The street there needs a moment; the screen stays dark for it.
+                    newcomer.begin();
                 }
             }
         }
@@ -440,7 +446,15 @@ fn welcome(
 
 /// A place on its feet near the host: nothing solid there, no car or person, at much the same height, and off the road if
 /// there is such a place. Where none is found, beside the host.
-fn free_spot(town: &Town, streets: Option<&Pavement>, host: Vec3, beside: Vec3, you: u8, taken: &[(Vec3, f32)]) -> Vec3 {
+fn free_spot(
+    town: &Town,
+    streets: Option<&Pavement>,
+    host: Vec3,
+    beside: Vec3,
+    you: u8,
+    taken: &[(Vec3, f32)],
+    behind: &dyn Fn(Vec2) -> bool,
+) -> Vec3 {
     let height = |p: Vec2| town.solids.ground(p, host.y + 0.6, 0.0);
     let level = height(Vec2::new(host.x, host.z));
     let free = |p: Vec2, floor: f32| {
@@ -448,7 +462,7 @@ fn free_spot(town: &Town, streets: Option<&Pavement>, host: Vec3, beside: Vec3, 
             && town.solids.has_room(p, 0.5, floor + 0.3, floor + 1.8)
             && !taken.iter().any(|(at, room)| Vec2::new(at.x, at.z).distance(p) < *room && (at.y - floor).abs() < 3.0)
     };
-    for road_too in [false, true] {
+    for (unseen, road_too) in [(true, false), (true, true), (false, false), (false, true)] {
         for far in [BESIDE, 3.0, 4.5, 6.0, 9.0, 14.0, 20.0] {
             for turn in 0..16 {
                 // Each guest begins the round at a place of their own.
@@ -456,7 +470,7 @@ fn free_spot(town: &Town, streets: Option<&Pavement>, host: Vec3, beside: Vec3, 
                 let way = Quat::from_rotation_y(angle) * beside * far;
                 let p = Vec2::new(host.x + way.x, host.z + way.z);
                 let floor = height(p);
-                if free(p, floor) && (road_too || streets.is_none_or(|s| !s.0.on_road(p, 0.3))) {
+                if free(p, floor) && (!unseen || behind(p)) && (road_too || streets.is_none_or(|s| !s.0.on_road(p, 0.3))) {
                     return Vec3::new(p.x, floor, p.y);
                 }
             }

@@ -1,0 +1,26 @@
+# The guest's half: wanted while it plays alone some way off, then it joins; the stars and the chase are to go on.
+title off
+wait 2
+tap backspace 3
+guard
+nocuffs
+weather clear
+hour 13
+place 100 260 90
+wait 4
+stars 2
+wait 12
+shot before
+mark
+join 127.0.0.1:48731
+wait 5
+shot j-05
+expect stars same 0 1
+wait 10
+shot j-15
+expect stars same 0 1
+wait 15
+shot j-30
+expect stars same 0 1
+say g-done
+wait 3
