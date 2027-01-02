@@ -7,13 +7,78 @@
 
 use bevy_ecs::prelude::*;
 
-/// The order of the ring in the `Update` schedule. `Clear` empties [`RingOffers`], the providers push into it in `Offer`, and the
-/// HUD reads it in `Show`. Providers go `.in_set(RingSet::Offer)`.
+/// The order of the ring in the `Update` schedule. `Input` decides whether the ring is open ([`RingOpen`]); `Clear` empties
+/// [`RingOffers`]; providers push into it in `Offer`; `Tidy` sorts it and adds the standard groups; the HUD reads it in `Show`.
+/// Providers go `.in_set(RingSet::Offer).run_if(ring_open)`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RingSet {
+    Input,
     Clear,
     Offer,
+    Tidy,
     Show,
+}
+
+/// Whether the ring is open this frame, or opens this frame. Written by the HUD in [`RingSet::Input`], before any provider runs,
+/// so the first frame of a ring is already filled. Providers must only build their strings when this is true:
+/// `.run_if(ring_open)`. The ring is closed when the game is paused or the player is not in a place that has a ring.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RingOpen(pub bool);
+
+/// Run condition for providers: builds their entries only while the ring is open.
+pub fn ring_open(open: Res<RingOpen>) -> bool {
+    open.0
+}
+
+/// The standard groups, in the order the ring shows them. A leaf goes to a group by `place`; the ring adds the group itself (as an
+/// entry that opens it) when something sits in it. Providers only offer leaves.
+pub const GROUP_GUNS: &str = "group:guns";
+pub const GROUP_LARGE: &str = "group:large";
+pub const GROUP_MELEE: &str = "group:melee";
+pub const GROUP_THROW: &str = "group:throw";
+pub const GROUP_TOOLS: &str = "group:tools";
+pub const GROUP_FOOD: &str = "group:food";
+pub const GROUP_CLOTHES: &str = "group:clothes";
+pub const PHONE: &str = "phone";
+pub const GROUP_RADIO: &str = "group:radio";
+pub const GROUP_CONTROLS: &str = "group:controls";
+pub const GROUP_MATE: &str = "group:mate";
+
+/// Every standard key in the order the ring shows them, so things keep their place. Groups and the phone share this list.
+pub const ORDER: [&str; 11] = [
+    GROUP_GUNS,
+    GROUP_LARGE,
+    GROUP_MELEE,
+    GROUP_THROW,
+    GROUP_TOOLS,
+    GROUP_FOOD,
+    GROUP_CLOTHES,
+    PHONE,
+    GROUP_RADIO,
+    GROUP_CONTROLS,
+    GROUP_MATE,
+];
+
+/// The words on a standard group's plate.
+pub fn group_label(key: &str) -> &'static str {
+    match key {
+        GROUP_GUNS => "Guns",
+        GROUP_LARGE => "Large guns",
+        GROUP_MELEE => "Melee",
+        GROUP_THROW => "Throwables",
+        GROUP_TOOLS => "Tools",
+        GROUP_FOOD => "Food and drink",
+        GROUP_CLOTHES => "Clothes",
+        PHONE => "Phone",
+        GROUP_RADIO => "Radio",
+        GROUP_CONTROLS => "Controls",
+        GROUP_MATE => "Mate",
+        _ => "",
+    }
+}
+
+fn order_of(key: &str) -> usize {
+    ORDER.iter().position(|k| *k == key).unwrap_or(ORDER.len())
 }
 
 /// The place an entry sits in: [`TOP`] is the first ring, anything else is the id of a group that was offered at the top (or
@@ -87,8 +152,29 @@ impl Entry {
 pub struct RingOffers(pub Vec<Entry>);
 
 impl RingOffers {
-    pub fn offer(&mut self, entry: Entry) {
+    /// Offers an entry. A key offered twice: the first one wins, and a debug build says so. Returns whether it was taken.
+    pub fn offer(&mut self, entry: Entry) -> bool {
+        if self.find(&entry.key).is_some() {
+            #[cfg(debug_assertions)]
+            eprintln!("ring: key {:?} offered twice; the first one wins", entry.key);
+            return false;
+        }
         self.0.push(entry);
+        true
+    }
+    /// Sorts the top ring into [`ORDER`] (unknown keys last, in the order they came), and adds a group entry for each standard group
+    /// that has something in it. Run once per frame in [`RingSet::Tidy`], after every provider.
+    pub fn tidy(&mut self) {
+        let mut groups = Vec::new();
+        for key in ORDER {
+            if key.starts_with("group:") && self.in_place(key).next().is_some() {
+                groups.push(Entry::group(key, group_label(key)));
+            }
+        }
+        self.0.retain(|e| !(e.opens && e.place == TOP && ORDER.contains(&e.key.as_str())));
+        self.0.extend(groups);
+        // Stable sort: entries keep the order they were offered in, inside the same place.
+        self.0.sort_by_key(|e| if e.place == TOP { order_of(&e.key) } else { ORDER.len() + 1 });
     }
     /// The entries sitting in `place`, in the order they were offered.
     pub fn in_place<'a>(&'a self, place: &'a str) -> impl Iterator<Item = &'a Entry> + 'a {
@@ -110,9 +196,17 @@ pub struct Chose {
     pub key: String,
 }
 
+/// What a take of `key` gives: a [`Chose`] for an enabled leaf that was offered, and nothing for a group, a disabled entry, or a key
+/// that is not on the ring. The HUD calls this; a disabled leaf never gives one.
+pub fn choose(offers: &RingOffers, key: &str) -> Option<Chose> {
+    let e = offers.find(key)?;
+    (e.enabled && !e.opens).then(|| Chose { key: e.key.clone() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::system::RunSystemOnce;
 
     #[test]
     fn a_group_with_nothing_in_it_is_not_shown() {
@@ -131,6 +225,44 @@ mod tests {
         let e = o.find("phone:open").expect("offered");
         assert!(!e.enabled);
         assert!(o.find("car:lights").is_none());
+    }
+
+    #[test]
+    fn a_key_offered_twice_keeps_the_first_and_a_disabled_leaf_gives_no_choice() {
+        let mut o = RingOffers::default();
+        assert!(o.offer(Entry::top("phone", "Phone")));
+        assert!(!o.offer(Entry::top("phone", "Second phone")));
+        assert_eq!(o.find("phone").map(|e| e.label.as_str()), Some("Phone"));
+        assert!(choose(&o, "phone").is_some());
+        o.offer(Entry::within(GROUP_FOOD, "food:sandwich", "Sandwich").disabled());
+        assert_eq!(choose(&o, "food:sandwich"), None);
+        assert_eq!(choose(&o, "nothing:here"), None);
+    }
+
+    #[test]
+    fn tidy_puts_the_standard_groups_in_their_order_and_hides_empty_ones() {
+        let mut o = RingOffers::default();
+        o.offer(Entry::within(GROUP_FOOD, "food:sandwich", "Sandwich"));
+        o.offer(Entry::top(PHONE, "Phone"));
+        o.offer(Entry::within(GROUP_GUNS, "weapon:pistol", "Pistol"));
+        o.tidy();
+        let top: Vec<&str> = o.in_place(TOP).map(|e| e.key.as_str()).collect();
+        assert_eq!(top, [GROUP_GUNS, GROUP_FOOD, PHONE]);
+        assert!(o.find(GROUP_LARGE).is_none());
+        assert!(o.find(GROUP_GUNS).expect("group").opens);
+        // Tidy twice changes nothing.
+        let once = o.clone();
+        o.tidy();
+        assert_eq!(o, once);
+    }
+
+    #[test]
+    fn providers_run_only_while_the_ring_is_open() {
+        let mut world = World::new();
+        world.insert_resource(RingOpen(false));
+        assert!(!world.run_system_once(ring_open).unwrap());
+        world.insert_resource(RingOpen(true));
+        assert!(world.run_system_once(ring_open).unwrap());
     }
 
     #[test]
