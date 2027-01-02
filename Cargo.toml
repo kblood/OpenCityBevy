@@ -175,7 +175,7 @@ winit = { version = "0.30", default-features = false }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oc-net = { workspace = true, features = ["wire"] }
 # The DualSense over HID: native only, never in the web build.
-oc-dualsense = { workspace = true, features = ["hid"] }
+oc-dualsense = { workspace = true, features = ["hid", "audio"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgl2", "web"] }

@@ -136,7 +136,7 @@ pub(crate) fn rides_along(
             }
             prompt.offer(21, STOP);
             if tap {
-                wait.write(WaitThere { car: entity, seconds: GETTING_OUT });
+                wait.write(WaitThere { car: entity, seconds: GETTING_OUT, hazards: false });
                 speak("Here? Alright, mind the traffic.");
                 lift.stopping = Some((entity, 0.0, speed));
             }
@@ -193,7 +193,7 @@ pub(crate) fn rides_along(
     let line = driver.seed as usize % 4;
     if agrees(driver.seed, wanted.stars) {
         speak(YES[line]);
-        wait.write(WaitThere { car: entity, seconds: GETTING_IN });
+        wait.write(WaitThere { car: entity, seconds: GETTING_IN, hazards: false });
         get.p0().write(GetIn { who: me, car: entity, seat, force: false });
     } else {
         speak(NO[line]);

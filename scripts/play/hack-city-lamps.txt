@@ -1,7 +1,8 @@
 # The city, hacked from the phone on a real pavement: the street lamps of the block go out for three minutes, then come back on.
 # The pavement is at 159.8, 262 on the east side of the downtown street (x 152.24), 8 m south of the crossing at 152.24, 252.68.
 # The lamp at 158.59, 268.43 is 6.5 m from the player and stays in view. The player stands still for the whole run (no officers, 0 stars).
-# Two regions are measured: the bulb of the lamp (505 75 535 105) and the ground under it (430 315 505 355).
+# Two regions are measured in the 1920x1080 picture: the lamp head (1020 160 1090 200) and the sidewalk under the lamp (930 690 1040 750).
+# The first run measured a lit office window (505 75 535 105) for the bulb, so that gauge never moved.
 # Expect: the bulb and the ground darker 3 s and 60 s after the hack, and lighter again at the end. Each gauge fails the step if not.
 #   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-city-lamps.txt --draw --size 960x540 --out test-results/hack-city-lamps --limit 400
 title off
@@ -34,8 +35,8 @@ wait 0.5
 # Before: the lamps on, at night, the phone away. Frame times with the lamps on come first.
 fast 20
 shot 01-before
-measure bulb-before 505 75 535 105
-measure ground-before 430 315 505 355
+measure bulb-before 1020 160 1090 200
+measure ground-before 930 690 1040 750
 tap t
 until menu 5
 choose hacking
@@ -48,22 +49,22 @@ wait 2
 # Three seconds after the hack.
 wait 1
 shot 02-after-3s
-measure bulb-3s 505 75 535 105
-measure ground-3s 430 315 505 355
+measure bulb-3s 1020 160 1090 200
+measure ground-3s 930 690 1040 750
 gauge bulb-3s below bulb-before
 gauge ground-3s below ground-before
 # Sixty seconds after the hack, and the frame times with the lamps out.
 wait 57
 shot 03-after-60s
-measure bulb-60s 505 75 535 105
-measure ground-60s 430 315 505 355
+measure bulb-60s 1020 160 1090 200
+measure ground-60s 930 690 1040 750
 gauge bulb-60s below bulb-before
 gauge ground-60s below ground-before
 fast 20
 # About three minutes after: the block comes back on.
 wait 110
 shot 04-back-on
-measure bulb-back 505 75 535 105
-measure ground-back 430 315 505 355
+measure bulb-back 1020 160 1090 200
+measure ground-back 930 690 1040 750
 gauge bulb-back above bulb-60s
 gauge ground-back above ground-60s
