@@ -332,6 +332,11 @@ pub struct Runs {
 }
 
 impl Runs {
+    /// The officers of the raids' cars that are made, for the play's `cam-at officer`.
+    pub fn officers(&self) -> Vec<Entity> {
+        self.raids.iter().flat_map(|r| r.cars.iter()).filter_map(|p| p.made).flat_map(|(_, crew)| crew).collect()
+    }
+
     /// The start of a frame: one search for a way on foot may be made in it.
     pub fn new_frame(&mut self) {
         self.may_plan = true;

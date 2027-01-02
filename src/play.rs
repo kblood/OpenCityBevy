@@ -746,6 +746,8 @@ pub(crate) struct Play {
     cam_hand: bool,
     /// Set once the camera has found such a crew member.
     cam_found: bool,
+    /// `cam-at officer 5 right`: the camera follows the raid's officer (one with a load first, else the nearest to the player), this many metres out from them on that side.
+    cam_officer: Option<(f32, bool)>,
     /// `door 25 4`: the picture shows an officer behind the open door of their car, from so many degrees towards its bonnet
     /// and so many metres out.
     door: Option<(f32, f32, Option<Entity>)>,
@@ -4947,18 +4949,21 @@ fn act(
                 (Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0)), forward)
             });
             play.cam_hand = false;
+            play.cam_officer = None;
             done = Some(true);
         }
         "cam-at" => {
             // `cam-at hand 20`: waits up to that many seconds for someone of the crew to be on the ladder or the deck, then follows them.
             if first {
                 (play.cam_hand, play.cam_found) = (word(1) == "hand", false);
+                play.cam_officer = (word(1) == "officer").then(|| (number(2, 5.0), word(3) != "left"));
             }
-            done = if word(1) != "hand" {
+            let waits = if play.cam_officer.is_some() { 20.0 } else { number(2, 20.0) };
+            done = if word(1) != "hand" && word(1) != "officer" {
                 Some(false)
             } else if play.cam_found {
                 Some(true)
-            } else if t >= number(2, 20.0) {
+            } else if t >= waits {
                 Some(false)
             } else {
                 None
@@ -5683,7 +5688,33 @@ fn look_aside(
     mut game: ResMut<Game>,
     mut view: ResMut<View>,
     crew: Query<(&oc_build::plugin::Hand, &Transform)>,
+    raid_officers: (Res<crate::join::laundry_runs::Runs>, Query<(&Body, Has<oc_figures::figure::Carries>)>),
 ) {
+    if let Some((distance, right)) = play.cam_officer {
+        // Side on to the officer, `distance` metres out, at the height of a face: one carrying a load first, else the nearest to the player.
+        let (runs, loads) = raid_officers;
+        let me = game.eye.place;
+        let found = runs.officers().into_iter().filter_map(|e| loads.get(e).ok().map(|(body, load)| (e, body.at, body.yaw, load)));
+        let pick = found
+            .clone()
+            .filter(|f| f.3)
+            .min_by(|a, b| a.1.distance(me).total_cmp(&b.1.distance(me)))
+            .or_else(|| found.min_by(|a, b| a.1.distance(me).total_cmp(&b.1.distance(me))));
+        if let Some((who, at, yaw, load)) = pick {
+            let ahead = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+            let side = if right { Vec3::new(-ahead.z, 0.0, ahead.x) } else { Vec3::new(ahead.z, 0.0, -ahead.x) };
+            let aim = at + Vec3::Y * 1.0;
+            let eye = at + side * distance + Vec3::Y * 1.5;
+            if !play.cam_found {
+                info!(
+                    "cam-at officer {who:?} load {load} at {:.2} {:.2} {:.2}, camera {:.2} {:.2} {:.2}",
+                    at.x, at.y, at.z, eye.x, eye.y, eye.z
+                );
+            }
+            play.cam = Some((eye, (aim - eye).normalize()));
+            play.cam_found = true;
+        }
+    }
     if play.cam_hand {
         // Up on the ladder or the deck: the height the hand last reached is above the ground, and they are still at work there or
         // on the way up or down the tower (`level` keeps its last height after they are back on the ground, so the path counts too).
@@ -5897,6 +5928,7 @@ impl Plugin for PlayPlugin {
                 cam: None,
                 cam_hand: false,
                 cam_found: false,
+                cam_officer: None,
                 t: 0.0,
                 first: true,
                 depth: None,
