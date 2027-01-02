@@ -23,12 +23,13 @@ reads 2 for $900?
 tap enter
 reads 3 YOURS
 shot 01-front-bought
+# close the desk: the player stays on the pavement, facing the door
+tap escape
 wait 1
 # one star, and nobody within 3 m of the player: E pays nobody.
 stars 1
 wait 1
-mark
-tap e
+# no E prompt on the pavement: nobody to pay is in sight, so nothing is offered
 wait 2
 shot 02-nobody-to-pay
 expect dirty same 5000 3

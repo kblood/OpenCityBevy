@@ -46,6 +46,16 @@ fn washed(events: &[Event]) -> Vec<(String, i64, i64, i64)> {
         .collect()
 }
 
+fn put(events: &[Event]) -> Vec<(String, i64, i64, i64)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Put { front, dirty, clean, loss } => Some((front.clone(), *dirty, *clean, *loss)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn heat(l: &Laundry, id: &str) -> i64 {
     l.front(id).expect("a front").heat
 }
@@ -53,7 +63,8 @@ fn heat(l: &Laundry, id: &str) -> i64 {
 fn invariant(l: &Laundry) {
     let b = &l.books;
     assert_eq!(l.dirty_total(), b.made - b.spent - b.taken - b.washed, "dirty money is conserved");
-    assert_eq!(b.clean, b.washed - b.loss, "clean money is what is washed, less the 30 %");
+    let till: i64 = l.fronts.iter().map(|f| f.till).sum();
+    assert_eq!(b.clean + till, b.washed - b.loss, "clean money is what is washed, less the 30 %, paid out or in a till");
     assert!(l.dirty >= 0 && l.places.iter().all(|p| p.pool >= 0), "no negative purse or pool");
 }
 
@@ -138,7 +149,8 @@ fn a_front_washes_half_its_takings_a_day_and_loses_thirty_percent() {
     l.set_fronts(&[biz("volt", 2000)]);
     l.add_dirty(1500);
     let events = l.wash_from_purse("volt", 1500).unwrap();
-    assert_eq!(washed(&events), vec![("volt".into(), 1000, 700, 300)], "half the takings, and 30 % gone");
+    assert_eq!(put(&events), vec![("volt".into(), 1000, 700, 300)], "half the takings, and 30 % gone");
+    assert_eq!((l.fronts[0].till, l.books.clean), (700, 0), "the clean money waits in the till until the morning");
     assert_eq!(l.dirty, 500, "the rest of the dirty money stays for later");
     assert_eq!(l.wash_from_purse("volt", 500), Err(Refusal::Full("volt".into())));
     invariant(&l);
@@ -223,8 +235,9 @@ fn the_worked_example_of_section_3_10_to_the_dollar() {
     assert_eq!(l.place("lock-ups").unwrap().pool, 0);
     assert_eq!(l.dirty, 0);
     // The account: $2,100 from the fronts' takings (not here), plus $735 washed, less $120 of wages = $2,715.
-    assert_eq!(l.books.clean, 735);
-    assert_eq!(2100 + l.books.clean - 120, 2715);
+    assert_eq!(l.books.clean, 0, "the clean money is in the tills until the morning");
+    assert_eq!(l.fronts.iter().map(|f| f.till).sum::<i64>(), 735);
+    assert_eq!(2100 + 735 - 120, 2715);
 
     // The next morning: the heat is 7 at both fronts. Five from the half-wash, two for the route from a criminal place.
     l.day(&quiet());
@@ -335,6 +348,8 @@ fn a_raid_is_acted_out_one_stage_an_hour() {
     let mut stages = Vec::new();
     let mut lost = None;
     // Heat 100 is set before the first hour: the warrant is at once, so the raid comes in the first hour.
+    // The officers are back in their cars with the books in the hour of the carry-out: Leave comes at once, not an hour later.
+    let back = Sight { crew_back: vec!["volt".into()], ..at_door.clone() };
     for h in 0..8u8 {
         for e in l.hour(h, &at_door) {
             match e {
@@ -343,8 +358,15 @@ fn a_raid_is_acted_out_one_stage_an_hour() {
                 _ => {}
             }
         }
+        if h == 4 {
+            for e in l.raid_back(&back) {
+                if let Event::Raid { stage, .. } = e {
+                    stages.push((h, stage));
+                }
+            }
+        }
     }
-    assert_eq!(stages, vec![(1, Stage::Arrive), (2, Stage::GoIn), (3, Stage::Search), (4, Stage::CarryOut), (5, Stage::Leave)],);
+    assert_eq!(stages, vec![(1, Stage::Arrive), (2, Stage::GoIn), (3, Stage::Search), (4, Stage::CarryOut), (4, Stage::Leave)],);
     assert_eq!(lost, Some((4, 900, 1200)), "away: the pool into the front and one day's takings are lost");
     let f = l.front("volt").unwrap();
     assert_eq!((f.heat, f.closed_until), (30, 3), "heat 30, closed for two days");
@@ -595,7 +617,7 @@ fn nothing_is_made_or_lost_over_200_random_days_but_the_thirty_percent_and_what_
         let near = if rng.percent(30) { vec![ids[(rng.next_u64() % 4) as usize].to_string()] } else { vec![] };
         let patrols = if rng.percent(40) { vec![ids[(rng.next_u64() % 4) as usize].to_string()] } else { vec![] };
         let at = if rng.percent(20) { Some(ids[(rng.next_u64() % 4) as usize].to_string()) } else { None };
-        let sight = Sight { stars: sight_stars, player_at: at, near, patrols, crew_at_door: vec![] };
+        let sight = Sight { stars: sight_stars, player_at: at, near, patrols, crew_at_door: vec![], crew_back: vec![] };
 
         // Hiring, taking places, planning and unplanning, now and then.
         if rng.percent(10) {
@@ -625,13 +647,7 @@ fn nothing_is_made_or_lost_over_200_random_days_but_the_thirty_percent_and_what_
         l.add_dirty((rng.next_u64() % 2000) as i64);
         if rng.percent(30) {
             let id = ids[(rng.next_u64() % 4) as usize];
-            if let Ok(events) = l.wash_from_purse(id, (rng.next_u64() % 1500) as i64) {
-                for e in &events {
-                    if let Event::Washed { clean, .. } = e {
-                        clean_from_events += clean;
-                    }
-                }
-            }
+            let _ = l.wash_from_purse(id, (rng.next_u64() % 1500) as i64);
         }
         if rng.percent(20) {
             let _ = l.spend_dirty(Use::Food, (rng.next_u64() % 300) as i64);
@@ -660,7 +676,7 @@ fn nothing_is_made_or_lost_over_200_random_days_but_the_thirty_percent_and_what_
         }
         for e in &events {
             match e {
-                Event::Washed { clean, .. } => clean_from_events += clean,
+                Event::Washed { clean, .. } | Event::Paid { clean, .. } => clean_from_events += clean,
                 Event::Raid { stage: Stage::Arrive, .. } => raids += 1,
                 _ => {}
             }
@@ -759,6 +775,13 @@ fn courier_route(l: &mut Laundry) {
     let c = l.hire_courier();
     l.day(&quiet());
     l.plan("net-shed", "volt", &[18], Some(c)).unwrap();
+}
+
+fn bag_of_opt(events: &[Event]) -> Option<(u32, i64)> {
+    events.iter().find_map(|e| match e {
+        Event::Sent { bag: Some(id), dirty, .. } => Some((*id, *dirty)),
+        _ => None,
+    })
 }
 
 fn bag_of(events: &[Event]) -> (u32, i64) {
@@ -911,4 +934,309 @@ fn the_officers_are_waited_for_at_the_door_but_not_for_long() {
     let hold = crate::police::HOLD_HOURS;
     assert_eq!(raid_go_in_hour(None), Some(2 + hold), "nobody at the door: the raid waits {hold} hours, then goes on anyway");
     assert_eq!(raid_go_in_hour(Some(3)), Some(3), "the officers are at the door in hour 3: the notice comes then");
+}
+
+#[test]
+fn a_raid_leaves_an_hour_after_the_carry_out_when_the_crew_never_comes_back() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 1200)]);
+    own(&mut l, "net-shed");
+    let c = l.hire_courier();
+    l.day(&quiet());
+    l.plan("net-shed", "volt", &[18], Some(c)).unwrap();
+    l.fronts[0].heat = 100;
+    let at_door = Sight { crew_at_door: vec!["volt".into()], ..Sight::default() };
+    let mut stages = Vec::new();
+    for h in 0..8u8 {
+        for e in l.hour(h, &at_door) {
+            if let Event::Raid { stage, .. } = e {
+                stages.push((h, stage));
+            }
+        }
+    }
+    assert_eq!(stages.last(), Some(&(6, Stage::Leave)), "carry-out in hour 4, then one hour's wait for a crew that is not back");
+}
+
+// The purse through the books
+
+#[test]
+fn the_purse_put_through_the_books_is_paid_out_the_next_morning() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 2000)]);
+    l.add_dirty(1500);
+    let events = l.wash_from_purse("volt", 1500).unwrap();
+    assert_eq!(put(&events), vec![("volt".into(), 1000, 700, 300)], "half the takings, and 30 % gone");
+    assert_eq!((l.dirty, l.fronts[0].till, l.books.clean), (500, 700, 0), "the clean money waits in the till");
+    invariant(&l);
+    let mornings = l.day(&quiet());
+    assert!(mornings.contains(&Event::Paid { front: "volt".into(), clean: 700 }), "{mornings:?}");
+    assert_eq!((l.fronts[0].till, l.books.clean), (0, 700), "paid out, and counted as clean");
+    invariant(&l);
+}
+
+#[test]
+fn the_day_limit_is_used_by_the_put_through_and_refills_the_next_day() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 2000)]);
+    l.add_dirty(3000);
+    l.wash_from_purse("volt", 1000).unwrap();
+    assert_eq!(l.wash_from_purse("volt", 100), Err(Refusal::Full("volt".into())), "the day's room is used up");
+    l.day(&quiet());
+    assert_eq!(l.fronts[0].room(l.day), 1000, "a new day, a new room");
+    l.wash_from_purse("volt", 1000).unwrap();
+    invariant(&l);
+}
+
+#[test]
+fn put_through_money_is_saved_and_loaded_with_its_till() {
+    let mut l = Laundry::new(1);
+    l.set_fronts(&[biz("volt", 2000)]);
+    l.add_dirty(600);
+    l.wash_from_purse("volt", 600).unwrap();
+    let text = serde_json::to_string(&l).expect("saves");
+    let mut back: Laundry = serde_json::from_str(&text).expect("loads");
+    assert_eq!(back.fronts[0].till, 420, "600 less 30 %, still in the till after the load");
+    back.day(&quiet());
+    assert_eq!(back.books.clean, 420, "paid out the morning after the load");
+    invariant(&back);
+}
+
+// Stashes, the bookkeeper and the day book
+
+use crate::stash::{BOOK_EXTRA_HEAT, STASH_CAPACITY};
+
+fn home(l: &mut Laundry) {
+    assert!(l.open_stash("home", "Home"));
+}
+
+#[test]
+fn a_stash_keeps_dirty_money_from_the_purse_and_gives_it_back() {
+    let mut l = Laundry::new(2);
+    home(&mut l);
+    assert!(!l.open_stash("home", "Home"), "a second stash for the same home is not made");
+    l.add_dirty(500);
+    assert_eq!(l.deposit("home", 1000), Ok(500), "only what is in the purse goes in");
+    assert_eq!((l.dirty, l.stash("home").map(|s| s.pool)), (0, Some(500)));
+    invariant(&l);
+    assert_eq!(l.deposit("home", 10), Err(Refusal::NothingToStore), "an empty purse says why");
+    assert_eq!(l.withdraw("home", i64::MAX), Ok(500));
+    assert_eq!((l.dirty, l.stash("home").map(|s| s.pool)), (500, Some(0)));
+    assert_eq!(l.withdraw("home", 1), Err(Refusal::Empty));
+    invariant(&l);
+}
+
+#[test]
+fn a_stash_holds_three_thousand_and_says_when_it_is_full() {
+    let mut l = Laundry::new(2);
+    home(&mut l);
+    l.add_dirty(10_000);
+    assert_eq!(l.deposit("home", 10_000), Ok(STASH_CAPACITY));
+    assert_eq!(l.deposit("home", 10), Err(Refusal::Full("Home".into())));
+    invariant(&l);
+}
+
+#[test]
+fn a_courier_fetches_the_stash_and_washes_it_with_the_usual_thirty_percent() {
+    let mut l = Laundry::new(3);
+    l.set_fronts(&[biz("cask", 900)]);
+    home(&mut l);
+    l.add_dirty(450);
+    l.deposit("home", 450).unwrap();
+    let c = l.hire_courier();
+    l.day = 2;
+    l.plan("home", "cask", &[10], Some(c)).expect("a stash can start a route");
+    let ev = l.hour(10, &quiet());
+    assert!(ev.iter().any(|e| matches!(e, Event::Sent { from, courier: true, dirty: 450, .. } if from == "home")));
+    let (bag, dirty) = bag_of(&ev);
+    assert_eq!(dirty, 450);
+    assert_eq!(l.stash("home").map(|s| s.pool), Some(0), "the bag is out of the stash");
+    let washed = l.deliver(bag);
+    assert_eq!(washed_of(&washed), (450, 315, 135), "30 % is lost, the rest is clean");
+    invariant(&l);
+    assert_eq!((l.today.sent, l.today.washed, l.today.loss), (450, 450, 135));
+}
+
+#[test]
+fn the_bookkeeper_plans_each_morning_and_stops_a_front_at_its_heat() {
+    let mut l = Laundry::new(4);
+    l.set_fronts(&[biz("cask", 900), biz("volt", 1200)]);
+    home(&mut l);
+    l.add_dirty(450);
+    l.deposit("home", 450).unwrap();
+    assert_eq!(l.hire_bookkeeper(20), Err(Refusal::BadWage), "a wage below $60 is refused");
+    l.hire_bookkeeper(120).expect("hired");
+    assert_eq!(l.hire_bookkeeper(120), Err(Refusal::AlreadyHired));
+    l.day(&quiet());
+    let first: Vec<_> = l.routes.iter().filter(|r| r.by_book).map(|r| (r.from.clone(), r.to.clone())).collect();
+    assert_eq!(first.len(), 1, "the money in the stash gets one route: {first:?}");
+    assert_eq!(first[0].0, "home");
+    // The front it went to reaches the bookkeeper's heat: the route moves to the other front.
+    let hot = first[0].1.clone();
+    l.fronts.iter_mut().find(|f| f.id == hot).unwrap().heat = 90;
+    let ev = l.day(&quiet());
+    assert!(ev.iter().any(|e| matches!(e, Event::Halted { front, .. } if *front == hot)), "the stop is said: {ev:?}");
+    let now: Vec<_> = l.routes.iter().filter(|r| r.by_book).map(|r| r.to.clone()).collect();
+    assert_eq!(now.len(), 1);
+    assert_ne!(now[0], hot, "the route goes to another front");
+    assert!(l.book_heat(&now[0]) >= BOOK_EXTRA_HEAT, "its route adds heat the player's own would not");
+    // Switched off, nothing new is planned; the routes it made stay.
+    l.switch_bookkeeper(false).unwrap();
+    l.set_bookkeeper_heat(5).unwrap();
+    assert_eq!(l.bookkeeper.as_ref().map(|b| b.max_heat), Some(20), "the heat is kept between 20 and 60");
+    let before = l.routes.len();
+    l.day(&quiet());
+    assert_eq!(l.routes.len(), before, "off, it plans nothing");
+    invariant(&l);
+}
+
+#[test]
+fn the_day_book_says_what_came_in_was_washed_lost_paid_and_what_reached_the_account() {
+    let mut l = Laundry::new(5);
+    l.set_fronts(&[biz("cask", 900)]);
+    home(&mut l);
+    l.add_dirty(600);
+    l.deposit("home", 450).unwrap();
+    let c = l.hire_courier();
+    l.day = 2;
+    l.plan("home", "cask", &[10], Some(c)).unwrap();
+    let ev = l.hour(10, &quiet());
+    let (bag, _) = bag_of(&ev);
+    l.deliver(bag);
+    assert_eq!((l.today.sent, l.today.washed, l.today.loss), (450, 450, 135));
+    l.day(&quiet());
+    assert_eq!(l.today.day, 3, "a new day starts the book again");
+    assert_eq!((l.today.sent, l.today.washed), (0, 0));
+    assert_eq!(l.today.account, 315, "the till is paid into the account in the morning");
+    assert_eq!(l.today.wages, 60, "the courier's wage is in the book");
+    invariant(&l);
+}
+
+/// Money in the purse, the pools and the bags, in the books, and at the fronts: every dollar is in one of them.
+#[test]
+fn money_is_conserved_over_thirty_days_with_a_bookkeeper_a_raid_and_a_robbery() {
+    let mut l = Laundry::new(77);
+    l.set_fronts(&[biz("cask", 900), biz("volt", 1200), biz("thread", 1600)]);
+    home(&mut l);
+    l.hire_bookkeeper(120).unwrap();
+    let mut rng = Dice(99);
+    let (mut raids, mut robbed, mut bookings, mut sent_by_book) = (0, 0, 0, 0);
+    for day in 0..30 {
+        l.add_dirty(200 + (rng.next_u64() % 300) as i64);
+        let _ = l.deposit("home", (rng.next_u64() % 900) as i64);
+        invariant(&l);
+        let patrols = if rng.percent(40) { vec!["cask".to_string()] } else { vec![] };
+        let sight = Sight { patrols, ..Sight::default() };
+        if day == 7 {
+            let i = l.front_index("volt").expect("volt");
+            let mut ev = Vec::new();
+            l.start_raid(i, &sight, &mut ev);
+        }
+        let mut seen = l.day(&sight);
+        seen.extend(arrive(&mut l, &seen.clone()));
+        invariant(&l);
+        bookings += l.routes.iter().filter(|r| r.by_book).count();
+        let mut robbed_today = 0;
+        for h in 0..24 {
+            let ev = l.hour(h, &sight);
+            // Every fourth day the first bag on the road is robbed before it arrives.
+            if let Some((id, _)) = bag_of_opt(&ev).filter(|_| day % 4 == 3 && robbed_today == 0) {
+                robbed += (l.lose_bag(id) > 0) as i64;
+                robbed_today += 1;
+            }
+            seen.extend(arrive(&mut l, &ev));
+            seen.extend(ev);
+            invariant(&l);
+        }
+        raids += seen.iter().filter(|e| matches!(e, Event::Raid { .. })).count();
+        sent_by_book += seen.iter().filter(|e| matches!(e, Event::Sent { courier: true, .. })).count();
+        invariant(&l);
+    }
+    assert!(raids > 0, "a raid was acted out");
+    assert!(robbed > 0, "a courier was robbed");
+    assert!(bookings > 0 && sent_by_book > 0, "the bookkeeper planned routes and they ran");
+    assert!(
+        l.books.washed > 0 && l.books.clean > 0,
+        "money was washed and paid: washed {} clean {} raids {raids} robbed {robbed} sent {sent_by_book}",
+        l.books.washed,
+        l.books.clean
+    );
+}
+
+#[test]
+fn an_old_save_has_no_stash_no_bookkeeper_and_an_empty_day_book() {
+    let old: Laundry = serde_json::from_str(r#"{"dirty": 300, "day": 4}"#).expect("an old save loads");
+    assert!(old.stashes.is_empty() && old.bookkeeper.is_none());
+    assert_eq!(old.today, crate::stash::DayBook::default());
+}
+
+fn washed_of(events: &[Event]) -> (i64, i64, i64) {
+    events
+        .iter()
+        .find_map(|e| match e {
+            Event::Washed { dirty, clean, loss, .. } => Some((*dirty, *clean, *loss)),
+            _ => None,
+        })
+        .expect("a wash")
+}
+
+/// The raid's state machine, at rule level: ten varied starts (who is present, when the crew reach the door and get back to the
+/// cars, and one crew that never gets back). Every raid ends once: five stages in order, one Leave, the cars released,
+/// and the loss applied once, exactly as the Seized event says.
+#[test]
+fn a_raid_always_ends_with_the_crew_back_and_the_books_applied_once_over_ten_starts() {
+    for seed in 0..10u64 {
+        let mut l = Laundry::new(seed + 1);
+        l.set_fronts(&[biz("volt", 1200)]);
+        own(&mut l, "net-shed");
+        for p in l.places.iter_mut().filter(|p| p.id == "net-shed") {
+            p.pool = 300 + 50 * seed as i64;
+        }
+        l.books.made += 300 + 50 * seed as i64;
+        let c = l.hire_courier();
+        l.day(&quiet());
+        l.plan("net-shed", "volt", &[18], Some(c)).unwrap();
+        let door_at = (seed % 4) as u8 * 3;
+        let back_at = door_at + 1 + (seed % 3) as u8 * 2;
+        let stuck = seed % 5 == 4;
+        let player = (seed % 2 == 0).then(|| "volt".to_string());
+        let taken_before = l.books.taken;
+        let i = l.front_index("volt").expect("volt");
+        let mut events = Vec::new();
+        l.start_raid(i, &Sight { player_at: player.clone(), ..Sight::default() }, &mut events);
+        for h in 0..48u8 {
+            let sight = Sight {
+                crew_at_door: if h >= door_at { vec!["volt".into()] } else { vec![] },
+                crew_back: if !stuck && h >= back_at { vec!["volt".into()] } else { vec![] },
+                player_at: player.clone(),
+                ..Sight::default()
+            };
+            events.extend(l.hour(h, &sight));
+            events.extend(l.raid_back(&sight));
+            invariant(&l);
+        }
+        let stages: Vec<Stage> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Raid { front, stage } if front == "volt" => Some(*stage),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stages, Stage::ALL.to_vec(), "seed {seed}: each stage once, in order, and the raid ends");
+        assert!(l.police.raids.is_empty(), "seed {seed}: no raid is left running");
+        assert!(l.fronts[i].closed(l.day), "seed {seed}: the front is closed after the raid");
+        let seized: Vec<i64> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Seized { dirty, .. } => Some(*dirty),
+                _ => None,
+            })
+            .collect();
+        if player.is_some() {
+            assert!(seized.is_empty(), "seed {seed}: the player was there, nothing is seized");
+        } else {
+            assert_eq!(seized.len(), 1, "seed {seed}: the loss is applied once");
+            assert_eq!(l.books.taken - taken_before, seized[0], "seed {seed}: the books take what the event says");
+        }
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Raid { stage: Stage::Leave, .. })).count(), 1, "seed {seed}: one Leave");
+    }
 }

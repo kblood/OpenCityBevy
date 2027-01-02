@@ -98,6 +98,11 @@ pub fn names(
             if let Some(id) = key.strip_prefix("hideouts/") {
                 return hideouts.as_deref()?.find(id).map(|h| h.name.into());
             }
+            // The $ of the business for sale is on its counter: it is named for the business, not for the kind "Cash machine".
+            if key == oc_laundry::plugin::FOR_SALE {
+                let at = Vec2::new(blip.at.x, blip.at.z);
+                return SHOPS.iter().find(|s| s.counter.distance(at) < 1.0).map(|s| format!("{} for sale", s.name));
+            }
             place(key, blip)
         };
         let known: BTreeMap<String, String> =
