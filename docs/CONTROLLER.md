@@ -16,16 +16,16 @@ hands; shaking by the surface; light in the controller when the police chase you
 |---|---|---|---|---|
 | Trigger resistance when shooting | `feel::Weapon::click` gives a click per gun kind (automatic buzzes) on the right trigger | `dualsense.rs`: the hand (`Hand.weapon`, `loaded`) | unit tests in `feel.rs` (`an_automatic_buzzes...`) | felt on a real pad |
 | Kick when shooting | `Weapon::kick()` per kind: shotgun > rifle > pistol > automatic, a thump in the grip | `dualsense.rs` reads `Fired` messages; pulses go to the motors | `feel.rs`, and the motor test in `dualsense.rs` | felt |
-| Trigger resistance when accelerating | the right trigger: a lightly springy feedback while the pedal is pressed | `dualsense.rs` `Drive` (throttle, brake, engine off, wrecked) | `feel.rs` (`triggers` with `car(...)`) | **the resistance does not depend on speed** (the code says so: "no speed is known here yet") |
-| Trigger resistance when braking | the left trigger: a firmer feedback | same as above | same | same as above |
-| Engine felt in the hands | engine revs and load go into the mix (`feelmix::wire_engine`, `haptic::Engine`) and out as motor levels | `feelmix::mix` each frame; `dualsense.rs` sends the motors | `haptic.rs` tests | **only on the motors**: the fine haptics (voice coils) are rendered as samples, but nothing opens the pad's audio device (`DUALSENSE.md` section "fine haptics") |
-| Traffic's bass in the hands | passing vehicles (distance, speed, heavy, lateral) become a level, reach 40 m | `feelmix::passing`, then the same motor path | `haptic.rs` | same: motors only, no coil output |
-| Shaking by the surface | the road under the wheels: a level from the car's speed (`road_speed`) | `feelmix::mix` | `haptic.rs` (`road_level`) | **no surface kind**: gravel, grass and pavement feel the same; the level is from speed only |
+| Trigger resistance when accelerating | the right trigger: a lightly springy feedback while the pedal is pressed, up to strength 3 at the top speed (speed stands in for the revs) | `dualsense.rs` `Drive` (throttle, brake, speed, locked, surface, engine off, wrecked) | `feel.rs` (`the_brake_is_firmer...`) | felt on a real pad |
+| Trigger resistance when braking | the left trigger: firmer with the speed (4 to 7), and a light buzz when the wheels lock (estimated: hard braking or the handbrake at speed, the game has no wheel model) | same as above | `feel.rs` (`the_brake_is_firmer...`, `locked_wheels_buzz...`) | felt; whether the estimate feels like a lock |
+| Engine felt in the hands | engine revs and load go into the mix (`feelmix::wire_engine`, `haptic::Engine`) and out as motor levels, and now into the voice coils too | `feelmix::mix` each frame; `dualsense.rs` sends the motors and, with "Fine vibration" on, the coils | `haptic.rs` tests; `audio.rs` (`the_coils_take_channels_three_and_four...`) | **off by default**, and **not felt on a real pad**; the channel mapping (3 and 4) is assumed, see `DUALSENSE.md` |
+| Traffic's bass in the hands | passing vehicles (distance, speed, heavy, lateral) become a level, reach 40 m | `feelmix::passing`, then the same motor path and the coils | `haptic.rs` | same as the engine |
+| Shaking by the surface | the road under the wheels: a level from the car's speed (`road_speed`) in the mixer, and now the ground's own rumble on the motors: tarmac a faint hum, kerb and flags a knock each joint, grass a soft sway, wood planks a harder knock; rhythm from the speed | `dualsense.rs` reads the ground with `oc_sound::steps::ground` (the footsteps' lookup, not a new one) into `feel::Surface` | `feel.rs` (`each_kind_of_road_shakes...`) | felt on a real pad; the game has no gravel, sand, rails or cobbles, so those are not felt |
 | Light when the police chase you | `feel::light`: red and blue flashes, at most twice a second, when the police want the player (`Scene.wanted`) | `dualsense.rs` writes the light bar; the setting "Controller light" turns it off | `feel.rs` (`police_flash_at_most_twice_a_second...`) | felt; the flashing setting is on by default only if the setting allows it |
 
-In short: the triggers, the kick, the police light and the rumble of the road and traffic are wired and unit-tested. The two real gaps
-are the pedal resistance that does not follow speed, and the fine haptics (the bass) that do not reach the pad's own audio device.
-Surface kinds are a third gap (speed only).
+In short: the triggers (now with speed), the kick, the police light, the road by surface kind and the rumble of the traffic are wired
+and unit-tested. The fine haptics go to the pad's own audio device when "Fine vibration" is on (default off), with the coils on
+channels 3 and 4 only. None of it has been felt on a pad. The game has no gravel, sand, rails or cobbles, so those are not felt.
 
 ## 2. Devices
 
@@ -80,15 +80,23 @@ a chord, which is the pad's way.
 
 - Existing: the play script `scripts/play/gamepad.txt` drives the game through a made-up gamepad (`pad on`), and the controls test
   `the_list_of_controls_is_whole` checks the table against the docs.
-- Step 3 adds one test per new binding through the same input path (a fake pad press of X+B and X+Y), and checks the hint text shows the
-  pad's name for it.
+- Fake pad, through the same button path as a real pad (`crates/oc-hud/src/plugin/tests.rs`): `a_pad_alone_plays_darts_pool_tables_and_fishing`
+  (throw with RT, steady with LT, X lets a fish go or reloads, B leaves), `a_pad_alone_opens_the_phone_pauses_and_moves_the_menus`
+  (the phone on the cross, Start pauses, the page takes the cross, B goes back), `a_pad_alone_drives_a_boat_and_flies_an_aircraft`
+  (throttle RT, brake LT, handbrake A, horn L3; in the air the triggers climb and dive, the shoulders turn, A fires, B uses), and
+  `the_pad_and_the_keys_take_turns_for_the_prompts`. `a_pad_hides_a_tip_and_shows_the_car_keys_with_x` covers X+B and X+Y.
+- X is a modifier (a chord key), so a solo press is said on its release: the test reads that frame (`tap_read_at_release`).
+- Not covered by a fake pad yet: the shops' own lists, the card table's pairs, and a whole game played from start to end. The co-op
+  text fields can be written with a pad (up and down turn the letters, Right adds one, as the hint says), but no test presses that yet.
 - The byte reports (triggers, rumble, light) are tested in `crates/oc-dualsense` against the layout in `DUALSENSE.md`.
+- The fine haptics' device (`crates/oc-dualsense/src/audio.rs`) is tested with a fake list of devices and a fake buffer; no test opens a
+  device.
 
 ## 5. Owner-only checks, with a real DualSense
 
-1. The triggers click and resist as described (and which valid-flag bits switch them on: `DUALSENSE.md` says "unverified").
-2. The kick and the road shake feel right in the hands, over USB and over Bluetooth.
-3. The light bar flashes when the police chase (and goes back when "Controller light" is off).
-4. The pedals get resistance from the car (and whether speed should change it: it does not yet).
+1. The triggers: the gun clicks, the throttle and brake push back more the faster the car goes, and the brake buzzes when the wheels lock (the lock is an estimate from hard braking or the handbrake at speed).
+2. The road: tarmac, kerb, grass and planks each feel as described, and the rhythm follows the speed; the kick of a shot is right. Over USB and over Bluetooth.
+3. "Fine vibration" (off by default): turn it on and check the engine and the traffic are felt in the grips, and that nothing sounds from the pad's speaker. Then say whether it should be on by default.
+4. The light bar flashes when the police chase, and goes back when "Controller light" is off.
 5. Linux with the udev rule: the pad gets its triggers and light.
 6. Steam Input off or on: no flicker of the triggers or light.

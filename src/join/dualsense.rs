@@ -8,9 +8,10 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
+use oc_dualsense::audio::Fine;
 use oc_dualsense::{
     device::Pad,
-    feel::{self, Drive, Hand, Level, Pulse, Scene, Weapon},
+    feel::{self, Drive, Hand, Level, Pulse, Scene, Surface, Weapon},
     report::Output,
 };
 use oc_hud::wants::{OnPad, Settings};
@@ -20,9 +21,24 @@ use oc_hud::wants::{OnPad, Settings};
 #[derive(Resource, Default)]
 pub struct PadLink(Option<Pad>);
 
+/// The pad's own audio device for the fine haptics, open only while "Fine vibration" is on. Dropped when it is off.
+#[derive(Resource, Default)]
+pub struct FinePad(pub Option<Fine>);
+
 /// The motor pulses still going, each with the time it began on the clock of [`Time`].
 #[derive(Resource, Default)]
 pub struct Shakes(pub Vec<(Pulse, f32)>);
+
+/// The ground the game's footsteps know, as the pad's kinds. Water and the bare ground are not roads, so a car on them is on a road.
+fn surface(ground: oc_sound::steps::Ground) -> Surface {
+    use oc_sound::steps::Ground;
+    match ground {
+        Ground::Pavement => Surface::Pavement,
+        Ground::Grass => Surface::Grass,
+        Ground::Wood => Surface::Wood,
+        Ground::Road | Ground::Water => Surface::Road,
+    }
+}
 
 fn pulse(f: rumble::Feel) -> Pulse {
     Pulse { weak: f.light, strong: f.heavy, seconds: f.seconds }
@@ -50,10 +66,13 @@ pub fn drive(
     mixed: Res<feelmix::Feel>,
     (mut crashes, mut wounds, mut shots): (MessageReader<Crash>, MessageReader<Hurt>, MessageReader<Fired>),
     healths: Query<&Health>,
-    cars: Query<(&Pedals, &Vehicle, Has<Stalled>, Has<Unstarted>)>,
+    cars: Query<(&Pedals, &Vehicle, &Body, Has<Stalled>, Has<Unstarted>)>,
+    town: Option<Res<Town>>,
+    mut fine: ResMut<FinePad>,
 ) {
     let Some(pad) = pad.0.as_mut() else {
         link.connected = false;
+        silence(&mut fine);
         return;
     };
     let now = time.elapsed_secs();
@@ -63,6 +82,7 @@ pub fn drive(
         wounds.clear();
         shots.clear();
         pad.set(Output::REST);
+        silence(&mut fine);
         return;
     };
     // The motors of the hits this frame, with the same thresholds as the pad's own rumble. Only while the pad is in use, as before.
@@ -104,11 +124,19 @@ pub fn drive(
             Hand { weapon: h.and_then(|h| Weapon::of(&h.weapon)), loaded: h.map_or(0, |h| h.loaded) }
         });
         // Wrecked: the car's shape is 1 when new and 0 when it is done for.
-        let drive = game.at_wheel.and_then(|car| cars.get(car).ok()).map(|(pedals, vehicle, stalled, unstarted)| Drive {
-            throttle: pedals.drive.max(0.0),
-            brake: (-pedals.drive).max(0.0),
-            engine_off: stalled || unstarted,
-            wrecked: vehicle.shape <= 0.2,
+        let drive = game.at_wheel.and_then(|car| cars.get(car).ok()).map(|(pedals, vehicle, body, stalled, unstarted)| {
+            let speed = body.velocity.length();
+            let brake = (-pedals.drive).max(0.0);
+            Drive {
+                throttle: pedals.drive.max(0.0),
+                brake,
+                engine_off: stalled || unstarted,
+                wrecked: vehicle.shape <= 0.2,
+                speed,
+                // The game has no wheels to lock: hard braking at speed, or the handbrake at speed, is taken as the wheels locking.
+                locked: speed > 6.0 && (brake >= 0.9 || pedals.handbrake),
+                surface: town.as_ref().map_or(Surface::Road, |t| surface(oc_sound::steps::ground(&t.city, body.at))),
+            }
         });
         let health = healths.get(game.me).map(|h| if h.full > 0.0 { (h.now / h.full).clamp(0.0, 1.0) } else { 1.0 }).unwrap_or(1.0);
         let scene = Scene { hand, drive, health, wanted: wanted.is_some_and(|w| w.stars > 0 && w.seen) };
@@ -121,6 +149,20 @@ pub fn drive(
         feel::output(&scene, level, settings.controller_light, !settings.no_flash, &pulses, now, settings.feel as f32 / 10.0)
     };
     pad.set(output);
+    // The voice coils play on the pad's own audio device, and only while the setting is on. Paused, they are silent.
+    if settings.fine {
+        let coils = if paused { Default::default() } else { mixed.mix };
+        fine.0.get_or_insert_with(Fine::open).set(coils);
+    } else {
+        fine.0 = None;
+    }
+}
+
+/// Nothing to play: the coils go quiet at once, and the device stays open only while the setting is on.
+fn silence(fine: &mut FinePad) {
+    if let Some(f) = fine.0.as_ref() {
+        f.set(Default::default());
+    }
 }
 
 /// At exit the pad goes back to its own lights and loose triggers: the link is dropped, which waits for the thread to write that.
@@ -136,6 +178,7 @@ impl Plugin for DualSenseJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PadLink>()
             .init_resource::<Shakes>()
+            .init_resource::<FinePad>()
             .add_systems(Update, open)
             .add_systems(Update, drive.in_set(Phase::Show).before(rumble::rumble))
             .add_systems(Last, leave);
