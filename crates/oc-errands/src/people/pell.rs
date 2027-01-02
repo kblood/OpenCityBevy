@@ -9,7 +9,7 @@ pub static PELL: Person = Person {
     id: "pell",
     name: "Pell Marchetti",
     seed: 7312,
-    looks: Looks { top: INK, legs: INK, hat: None },
+    looks: Looks { top: INK, legs: INK, hat: None, hair: None },
     about: "Writes the obituaries for the paper.",
     hail: "Hold still a moment. No. You're not on my list. Good for you.",
     hello: [

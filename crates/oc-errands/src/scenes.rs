@@ -49,7 +49,7 @@ pub const fn extra(
     does: Does,
     says: &'static [&'static str],
 ) -> Extra {
-    Extra { name, seed, looks: Looks { top, legs, hat: None }, at, yaw, does, says }
+    Extra { name, seed, looks: Looks { top, legs, hat: None, hair: None }, at, yaw, does, says }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

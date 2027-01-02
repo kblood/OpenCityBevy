@@ -378,6 +378,8 @@ fn dressed(seed: u32, made: &Made) -> Option<Looks> {
         return None;
     }
     let mut looks = Looks::new(Figure::Civilian, seed);
+    // A file that dresses them names the whole outfit: no cap from the seed unless the file names one.
+    let dressed_in = [top, legs, hat, coat].iter().any(Option::is_some);
     if let Some(coat) = coat {
         (looks.top, looks.cloth, looks.under) = (Top::Coat, coat, top.unwrap_or(looks.under));
     } else if let Some(top) = top {
@@ -385,7 +387,11 @@ fn dressed(seed: u32, made: &Made) -> Option<Looks> {
     }
     looks.leg_cloth = legs.unwrap_or(looks.leg_cloth);
     looks.hair = hair.unwrap_or(looks.hair);
-    looks.hat = hat.map_or(looks.hat, |colour| Some(Hat { shape: HatShape::Cap, colour, band: colour }));
+    looks.hat = match hat {
+        Some(colour) => Some(Hat { shape: HatShape::Cap, colour, band: colour }),
+        None if dressed_in => None,
+        None => looks.hat,
+    };
     Some(looks)
 }
 
@@ -785,14 +791,15 @@ fn give_back(
 // ---- what stands on the screen, and what is heard -------------------------------------------------------------------------
 
 fn show(
-    (showing, curtain, asleep): (Res<Showing>, Res<Curtain>, Res<oc_economy::wants::Dark>),
+    (showing, curtain, asleep, newcomer): (Res<Showing>, Res<Curtain>, Res<oc_economy::wants::Dark>, Option<Res<crate::net::Newcomer>>),
     mut film: ResMut<hud::Film>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
     for (name, at) in &showing.sounds {
         sounds.write(PlaySound { name: name.clone(), at: *at, volume: 1.0, pitch: 1.0 });
     }
-    let black = if curtain.black > 0.0 { 1.0 } else { showing.black.max(asleep.0) };
+    let came = newcomer.map_or(0.0, |n| n.dark());
+    let black = if curtain.black > 0.0 { 1.0 } else { showing.black.max(asleep.0).max(came) };
     if !showing.on && !film.on && black == 0.0 && film.black == 0.0 {
         return;
     }

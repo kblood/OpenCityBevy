@@ -15,6 +15,7 @@ pub mod model;
 pub mod people;
 pub mod pose;
 pub mod shape;
+pub mod street;
 pub mod tasks;
 pub mod wants;
 pub mod zoo;

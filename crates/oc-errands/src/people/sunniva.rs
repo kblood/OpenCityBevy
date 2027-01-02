@@ -11,7 +11,7 @@ pub static SUNNIVA: Person = Person {
     id: "sunniva",
     name: "Sunniva Drake",
     seed: 7914,
-    looks: Looks { top: OIL, legs: NAVY, hat: None },
+    looks: Looks { top: OIL, legs: NAVY, hat: None, hair: None },
     about: "Keeps the lamp on Gannet Light. Gets seasick.",
     hail: "You! Does the ground move here, or is that me? I've come by boat.",
     hello: [

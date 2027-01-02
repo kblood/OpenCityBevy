@@ -9,7 +9,7 @@ pub static AGATHA: Person = Person {
     id: "agatha",
     name: "Agatha Crewe",
     seed: 9402,
-    looks: Looks { top: 0x6b4f7a, legs: 0x3c3f46, hat: None },
+    looks: Looks { top: 0x6b4f7a, legs: 0x3c3f46, hat: None, hair: Some(0xb4b2ae) },
     about: "Retired from teaching. Walks a tortoise called Mr Dunstable, who is not allowed out alone.",
     hail: "Oh, thank goodness, a sensible face! Have you seen a tortoise? Don't answer, I know.",
     hello: [

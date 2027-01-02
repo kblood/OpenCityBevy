@@ -1,0 +1,35 @@
+# The guest's half of coop-part-join: it plays alone beside the place until its own street is full, then joins.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+unseen
+place 262 262 90
+wait 25
+shot join-before
+join 127.0.0.1:48731
+shot join-00
+wait 1
+shot join-01
+wait 1
+shot join-02
+wait 1
+shot join-03
+wait 1
+shot join-04
+wait 1
+shot join-05
+wait 1
+shot join-06
+wait 1
+shot join-07
+wait 1
+shot join-08
+wait 1
+shot join-09
+wait 1
+shot join-10
+say g-done
+wait 3

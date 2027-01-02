@@ -11,7 +11,7 @@ pub static MINA: Person = Person {
     id: "mina",
     name: "Mina Takko",
     seed: 7514,
-    looks: Looks { top: TEAL, legs: 0x39404a, hat: Some(0xe0a02c) },
+    looks: Looks { top: TEAL, legs: 0x39404a, hat: Some(0xe0a02c), hair: None },
     about: "Mechanic at the airfield. Hears everything. Has never flown.",
     hail: "Stop! Your left front wheel is unhappy. I heard it from the gate.",
     hello: [

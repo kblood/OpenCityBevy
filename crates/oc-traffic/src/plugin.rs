@@ -124,6 +124,8 @@ impl Plugin for TrafficPlugin {
             // Waits come first in Think, so a stop asked for last frame is in force before think judges a freed car.
             .add_systems(Update, (waits, holds, see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
             .add_systems(Update, place.in_set(Phase::Move).run_if(resource_exists::<Traffic>))
+            // Only a game with friends has a turf; alone nothing is marked.
+            .add_systems(Update, crossing.in_set(Phase::React).run_if(resource_exists::<Traffic>.and_then(resource_exists::<Turf>)))
             .add_systems(Update, (hear, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>))
             .add_systems(Update, judge.in_set(Phase::React).run_if(resource_exists::<Traffic>.and_then(resource_exists::<Town>)));
     }
@@ -1583,6 +1585,24 @@ fn place(
         }
     }
     *taking += began.elapsed();
+}
+
+/// Marks the cars that are in no state to change hands.
+fn crossing(traffic: Res<Traffic>, marked: Query<(), With<Crossing>>, mut commands: Commands) {
+    for a in &traffic.autos {
+        let want = matches!(a.state, State::Lane(id) if !traffic.street.settled(id));
+        if want != marked.contains(a.car) {
+            match (want, commands.get_entity(a.car)) {
+                (true, Ok(mut car)) => {
+                    car.insert(Crossing);
+                }
+                (false, Ok(mut car)) => {
+                    car.remove::<Crossing>();
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// The height a car stands at: on a road at ground level, the ground as it always was; on a raised road (a slope or a

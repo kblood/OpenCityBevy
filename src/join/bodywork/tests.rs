@@ -535,3 +535,20 @@ fn which_models_have_a_bonnet_panel() {
         assert_eq!(shape(m).plan.panels[BONNET].is_some(), bonnet, "{id} has a bonnet panel: {bonnet}");
     }
 }
+
+/// A real bonnet opens 45 to 60 degrees and its front edge ends 1.5 to 1.8 m over the ground. Checked on mote_hatch and linden_saloon.
+#[test]
+fn the_bonnets_of_mote_hatch_and_linden_saloon_open_like_real_ones() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let models = crate::game::read_fleet(&dir).unwrap();
+    for id in ["mote_hatch", "linden_saloon"] {
+        let m = models.iter().find(|m| m.id == id).unwrap();
+        let sh = shape(m);
+        let panel = sh.plan.panels[BONNET].as_ref().expect("a bonnet panel");
+        let front = (panel.middle - panel.pivot) * 2.0;
+        let a = panel.open.abs();
+        let edge = panel.pivot.y + front.y * a.cos() + front.z * a.sin();
+        assert!((45.0..=60.0).contains(&a.to_degrees()), "{id} opens {:.1} degrees", a.to_degrees());
+        assert!((1.5..=1.8).contains(&edge), "{id}: the front edge ends {edge:.2} m over the ground");
+    }
+}

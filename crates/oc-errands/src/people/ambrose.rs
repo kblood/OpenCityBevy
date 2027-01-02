@@ -12,7 +12,7 @@ pub static AMBROSE: Person = Person {
     id: "ambrose",
     name: "Ambrose Tulley",
     seed: 9401,
-    looks: Looks { top: 0xc9b48a, legs: 0x2e3440, hat: Some(0x7a1f1f) },
+    looks: Looks { top: 0xc9b48a, legs: 0x2e3440, hat: Some(0x7a1f1f), hair: None },
     about: "Rents out deckchairs on the Larkhaven front. Has never once sat in one.",
     hail: "Deckchairs! A dollar a sit. Mind the wet one, a gull has had a sit in it.",
     hello: [

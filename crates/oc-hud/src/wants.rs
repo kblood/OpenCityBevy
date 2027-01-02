@@ -399,3 +399,7 @@ pub struct PhotoMode {
 /// a place. **The HUD answers it.**
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SetMarker(pub Option<Vec2>);
+
+/// Holds back the notices of the HUD while it is set, as a play's pictures need them to: the play verb `quiet` sets it. It is not saved.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hush(pub bool);

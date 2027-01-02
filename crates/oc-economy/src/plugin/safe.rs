@@ -154,10 +154,10 @@ pub(super) fn models(safes: Res<Safes>, town: Res<Town>, mut drawn: Local<Vec<&'
     }
     for id in &now {
         let floor = strongbox::spot(id).map_or(0.0, |s| ground(&town, s.at));
-        if !drawn.contains(id) {
-            if let Some(s) = strongbox::spot(id) {
-                info!("money box {id} at {:.2} {floor:.2} {:.2} facing {:.2}", s.at.x, s.at.y, s.yaw);
-            }
+        if !drawn.contains(id)
+            && let Some(s) = strongbox::spot(id)
+        {
+            info!("money box {id} at {:.2} {floor:.2} {:.2} facing {:.2}", s.at.x, s.at.y, s.yaw);
         }
         blocks.write(wants::Blocks { key: format!("safe/{id}"), blocks: strongbox::blocks(id, floor) });
     }

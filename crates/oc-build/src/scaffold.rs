@@ -93,7 +93,8 @@ fn deck(env: [f32; 4], j: u8) -> Vec<Piece> {
     }
     // Posts at the corners of the band's centre line and at the middle of each side, down to the ground, each with a base plate,
     // and a ledger tube at every metre of height below the deck on the outer edge of each side.
-    let m = BAND_MID;
+    // The posts stand on the outer edge, where the rail, the toe board and the ledgers are fixed to them.
+    let m = BAND_OUT;
     let mu = (u0 + u1) / 2.0;
     let mv = (v0 + v1) / 2.0;
     for [x, z] in
@@ -101,7 +102,7 @@ fn deck(env: [f32; 4], j: u8) -> Vec<Piece> {
     {
         out.push(Piece {
             tag,
-            part: block(Role::Trim, [x - POST_HALF, x + POST_HALF], [0.0, top - BOARD], [z - POST_HALF, z + POST_HALF]),
+            part: block(Role::Trim, [x - POST_HALF, x + POST_HALF], [0.0, top + RAIL_H], [z - POST_HALF, z + POST_HALF]),
         });
         out.push(Piece {
             tag,
@@ -136,12 +137,15 @@ fn tower(corner: [f32; 2], j: u8) -> Vec<Piece> {
     let mut push = |part: Part| out.push(Piece { tag, part });
     // The floor landing at the foot of the storey.
     push(at(Role::Stair, [0.0, LANDING], [zb, zd], [base - BOARD, base]));
+    // Each tread and landing stands on a stringer down to the ground, on its outer edge (the carrier of the step, as in a steel stair).
+    let stringer = |x: [f32; 2], z: [f32; 2], top: f32| at(Role::Trim, x, [z[0], z[0] + STRIP], [0.0, top]);
     // Flight A: treads from the floor up to the half landing, on the outer edge.
     let a_end = LANDING + TREADS_A as f32 * RUN_A;
     for k in 0..TREADS_A {
         let x0 = LANDING + k as f32 * RUN_A;
         let top = base + (k + 1) as f32 * rise;
         push(at(Role::Stair, [x0, x0 + RUN_A], [zb, za], [top - BOARD, top]));
+        push(stringer([x0, x0 + RUN_A], [zb, za], top - BOARD));
     }
     // The half landing, and the flight B treads from it back to the next floor.
     let mid = base + TREADS_A as f32 * rise;
@@ -150,6 +154,7 @@ fn tower(corner: [f32; 2], j: u8) -> Vec<Piece> {
         let x1 = a_end - k as f32 * RUN_B;
         let top = mid + (k + 1) as f32 * rise;
         push(at(Role::Stair, [x1 - RUN_B, x1], [zc, zd], [top - BOARD, top]));
+        push(stringer([x1 - RUN_B, x1], [zd - STRIP, zd], top - BOARD));
     }
     // Posts down the outer edges of the flights and the landing.
     for (x, z) in [

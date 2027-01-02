@@ -13,7 +13,7 @@ pub static EMERIC: Person = Person {
     id: "emeric",
     name: "Emeric Stout",
     seed: 8145,
-    looks: Looks { top: MOSS, legs: 0x4a4238, hat: None },
+    looks: Looks { top: MOSS, legs: 0x4a4238, hat: None, hair: None },
     about: "Keeps pigeons in Midrise. They've had prizes.",
     hail: "Don't move! There's one behind you. ... Too late. You've met the Duchess.",
     hello: [
