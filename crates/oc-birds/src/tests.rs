@@ -142,6 +142,8 @@ fn perches_lie_on_what_the_city_has() {
     let prop = |kind: &str, x: f32| Prop { kind: kind.into(), x, y: 0.1, z: -40.0, yaw: 0.0 };
     let bounds = Bounds { min_x: -200.0, min_z: -200.0, max_x: 200.0, max_z: 200.0 };
     let tile = Tile {
+        houses: Vec::new(),
+        known: Vec::new(),
         key: "0,0".into(),
         bounds,
         roads: vec![],

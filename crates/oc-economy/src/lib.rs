@@ -20,6 +20,7 @@ pub mod robbery;
 pub mod save;
 pub mod shelves;
 pub mod shops;
+pub mod strongbox;
 #[cfg(feature = "game")]
 pub mod wants;
 

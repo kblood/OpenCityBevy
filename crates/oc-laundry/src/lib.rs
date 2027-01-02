@@ -81,6 +81,9 @@ pub struct Laundry {
     /// The dirty purse. The wallet keeps it (`Wallet.dirty`): the plugin copies it in and out each frame, so it is not saved twice.
     #[serde(skip)]
     pub dirty: i64,
+    /// Whose purse this is: the local player today (see `stash::PLAYER`). Stashes and bags name their owners too.
+    #[serde(default = "stash::player")]
+    pub purse_owner: String,
     /// A play may fix whether the next bribe is refused (`true`) or paid (`false`). Never saved.
     #[serde(skip)]
     pub next_refusal: Option<bool>,
@@ -121,6 +124,7 @@ impl Laundry {
             dice: Dice(seed),
             day: 0,
             dirty: 0,
+            purse_owner: stash::PLAYER.into(),
             next_refusal: None,
             places: places::catalogue(),
             fronts: Vec::new(),
@@ -243,6 +247,7 @@ pub enum Event {
 pub enum Refusal {
     NoPlace(String),
     NotOwned(String),
+    NotYours(String),
     AlreadyOwned,
     NotCleared,
     NoKeyMoney { need: i64, have: i64 },
@@ -285,6 +290,7 @@ impl Refusal {
                 format!("The fit-out is {}, in clean money. You have {}.", dollars(*need), dollars(*have))
             }
             Refusal::NoFront(name) => format!("{name} is not a business you own."),
+            Refusal::NotYours(name) => format!("{name} is not yours."),
             Refusal::Closed(name) => format!("{name} is closed after a raid for now."),
             Refusal::Full(name) => format!("{name} has used up its wash for today. Try tomorrow."),
             Refusal::Empty => "Nothing in the pool to collect.".into(),

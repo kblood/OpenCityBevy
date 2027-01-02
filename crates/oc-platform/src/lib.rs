@@ -69,17 +69,33 @@ pub mod task {
         block_on(work)
     }
 
+    /// The result of the work, once it is done; `None` while it is not. It never waits.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn ready<T>(work: &mut Task<T>) -> Option<T> {
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match std::pin::Pin::new(work).poll(&mut cx) {
+            std::task::Poll::Ready(value) => Some(value),
+            std::task::Poll::Pending => None,
+        }
+    }
+
     /// With one thread nobody could do the work while the game waits for it, so it is done when it begins.
     #[cfg(target_arch = "wasm32")]
-    pub struct Task<T>(T);
+    pub struct Task<T>(Option<T>);
 
     #[cfg(target_arch = "wasm32")]
     pub fn begin<T>(work: impl Future<Output = T>) -> Task<T> {
-        Task(block_on(work))
+        Task(Some(block_on(work)))
     }
 
     #[cfg(target_arch = "wasm32")]
     pub fn wait<T>(work: Task<T>) -> T {
-        work.0
+        work.0.expect("the work was taken already")
+    }
+
+    /// On wasm the work is done at once, so it is ready when it is first asked for.
+    #[cfg(target_arch = "wasm32")]
+    pub fn ready<T>(work: &mut Task<T>) -> Option<T> {
+        work.0.take()
     }
 }

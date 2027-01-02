@@ -1,0 +1,108 @@
+# Home doors in Port Wren. Every home there has an entrance on its drawn wall (the known entrance): residents walk to it, go through, and it is seen to open.
+# `street x z metres` finds the nearest door to (x, z) (a hung street door, or a known entrance) within 8 m and puts the player `metres` out
+# in front of it, facing the wall: 6 m for the front, 2.5 m for the close-up. `resident out 5` stands 5 m from a door where a resident is
+# coming out; the shots every half second follow them.
+# Larkhaven homes have no door in the street (their residents come out only while nobody sees the door), so no step is given for them here.
+# Run from the packaged exe (it has the city data):
+#   OPENCITY_MUTE=1 <exe> --play scripts/play/home-doors.txt --draw --size 960x540 --out test-results/home-doors --limit 1500
+films off
+new-game
+wait 2
+# The Controls box covers the first pictures: close it.
+tap backspace 3
+wait 1
+weather clear
+
+# The series, one drawn resident at a time, a picture every half second: out through the door (shut, open, threshold, pavement,
+# shut), and in again (pavement, open, inside, shut). The step judges each door and fails when it did not go so.
+# Each watch waits up to five minutes for a drawn resident at the door; three tries, so the series can come in any of them.
+hour 7.5
+street -166.2 33.1 6
+wait 1
+resident watch out pw-series-out
+resident watch out pw-series-out-2
+resident watch out pw-series-out-3
+hour 17.5
+street -244.4 81.3 6
+wait 1
+resident watch in pw-series-in
+resident watch in pw-series-in-2
+resident watch in pw-series-in-3
+
+# Port Wren, 07:30: people leave for work. Stand at a home and follow the one who comes out.
+hour 7.5
+street -166.2 33.1 6
+resident out 5
+wait 0.5
+shot pw-0730-leaves-0
+wait 0.5
+shot pw-0730-leaves-1
+wait 0.5
+shot pw-0730-leaves-2
+wait 0.5
+shot pw-0730-leaves-3
+resident home 5
+wait 2
+shot pw-0730-leaves-end
+street -166.2 33.1 2.5
+wait 2
+shot pw-0730-keylime-close
+street -244.4 343.5 6
+wait 2
+shot pw-0730-egret-flats-front
+street 28.2 -120.3 6
+wait 2
+shot pw-0730-suburb-b0_4.11-front
+
+# Port Wren, 17:30
+hour 17.5
+street -244.4 81.3 6
+wait 2
+shot pw-1730-gulfstar-front
+street -244.4 81.3 2.5
+wait 2
+shot pw-1730-gulfstar-close
+resident out 5
+wait 0.5
+shot pw-1730-leaves-0
+wait 0.5
+shot pw-1730-leaves-1
+wait 0.5
+shot pw-1730-leaves-2
+wait 0.5
+shot pw-1730-leaves-3
+wait 0.5
+shot pw-1730-leaves-4
+wait 0.5
+shot pw-1730-leaves-5
+resident home 5
+wait 2
+shot pw-1730-goes-in
+
+# Knock: at 1 m from a door, the prompt shows; E knocks. One knock in four stays quiet, so the knock is repeated up to four times
+# with a picture each time; the answer line is in the log if one comes.
+hour 17.5
+street -166.2 33.1 1.0
+wait 1
+shot pw-knock-prompt
+tap e
+wait 3
+shot pw-knock-answer-1
+wait 4
+tap e
+wait 3
+shot pw-knock-answer-2
+wait 4
+tap e
+wait 3
+shot pw-knock-answer-3
+wait 4
+tap e
+wait 3
+shot pw-knock-answer-4
+
+# Frame time at one busy corner, doors as the run was started (`OPENCITY_NO_STREET_DOORS=1` for the off run). Run with q.py --alone.
+street -166.2 33.1 6
+wait 2
+fast 5
+shot pw-corner-after-fast

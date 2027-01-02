@@ -1,0 +1,531 @@
+# The scaffold going up on Cellar Street, the house, the scaffold coming down, and the finished house: the camera is placed by `cam`
+# (whole house from the pavement) and by `cam-at hand` (4 m to the side of the nearest crew member who is on the ladder or the deck).
+# Pictures: H-front-HHMM (the whole house) and H-hand-HHMM (the nearest hand up high), H being the day from 1 on.
+# Needs OPENCITY_EARLY=1 in the environment: the building is only in the game with it (the `early` step says so if it is not set).
+#   OPENCITY_EARLY=1 OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/build-scaffold-close.txt --out test-results/build-scaffold-close --limit 2400
+# Sign of Cellar Street at (54.8, 234.8); the plot's front door at (36, 228.6); the front edge is at z 236, the street lies on its +z side.
+title off
+tap backspace
+guard
+no calls
+no tips
+weather clear
+early
+hour 7.5
+wait 2
+
+# ---- buy the plot and start a small shell with a pitched roof (`plot-start`: the menu's Start the work, without the sign)
+wait 6
+plot-start
+wait 2
+tap backspace
+place 36 246 0
+wait 2
+
+hour 7.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0765
+cam-at hand 12
+wait 0.3
+shot 1-hand-0765
+
+hour 8.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0825
+cam-at hand 12
+wait 0.3
+shot 1-hand-0825
+
+hour 8.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0885
+cam-at hand 12
+wait 0.3
+shot 1-hand-0885
+
+hour 9.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0945
+cam-at hand 12
+wait 0.3
+shot 1-hand-0945
+
+hour 10.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1005
+cam-at hand 12
+wait 0.3
+shot 1-hand-1005
+
+hour 10.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1065
+cam-at hand 12
+wait 0.3
+shot 1-hand-1065
+
+hour 11.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1125
+cam-at hand 12
+wait 0.3
+shot 1-hand-1125
+
+hour 11.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1185
+cam-at hand 12
+wait 0.3
+shot 1-hand-1185
+
+hour 12.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1245
+cam-at hand 12
+wait 0.3
+shot 1-hand-1245
+
+hour 13.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1305
+cam-at hand 12
+wait 0.3
+shot 1-hand-1305
+
+hour 13.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1365
+cam-at hand 12
+wait 0.3
+shot 1-hand-1365
+
+hour 14.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1425
+cam-at hand 12
+wait 0.3
+shot 1-hand-1425
+
+hour 14.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1485
+cam-at hand 12
+wait 0.3
+shot 1-hand-1485
+
+hour 15.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1545
+cam-at hand 12
+wait 0.3
+shot 1-hand-1545
+
+hour 16.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1605
+cam-at hand 12
+wait 0.3
+shot 1-hand-1605
+
+hour 16.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1665
+cam-at hand 12
+wait 0.3
+shot 1-hand-1665
+
+hour 17.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1725
+cam-at hand 12
+wait 0.3
+shot 1-hand-1725
+
+hour 17.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1785
+cam-at hand 12
+wait 0.3
+shot 1-hand-1785
+
+hour 6.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0690
+cam-at hand 12
+wait 0.3
+shot 2-hand-0690
+
+hour 7.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0750
+cam-at hand 12
+wait 0.3
+shot 2-hand-0750
+
+hour 8.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0810
+cam-at hand 12
+wait 0.3
+shot 2-hand-0810
+
+hour 8.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0870
+cam-at hand 12
+wait 0.3
+shot 2-hand-0870
+
+hour 9.30
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0930
+cam-at hand 12
+wait 0.3
+shot 2-hand-0930
+
+hour 9.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0990
+cam-at hand 12
+wait 0.3
+shot 2-hand-0990
+
+hour 10.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1050
+cam-at hand 12
+wait 0.3
+shot 2-hand-1050
+
+hour 11.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1110
+cam-at hand 12
+wait 0.3
+shot 2-hand-1110
+
+hour 11.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1170
+cam-at hand 12
+wait 0.3
+shot 2-hand-1170
+
+hour 12.30
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1230
+cam-at hand 12
+wait 0.3
+shot 2-hand-1230
+
+hour 12.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1290
+cam-at hand 12
+wait 0.3
+shot 2-hand-1290
+
+hour 13.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1350
+cam-at hand 12
+wait 0.3
+shot 2-hand-1350
+
+hour 14.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1410
+cam-at hand 12
+wait 0.3
+shot 2-hand-1410
+
+hour 14.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1470
+cam-at hand 12
+wait 0.3
+shot 2-hand-1470
+
+hour 15.30
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1530
+cam-at hand 12
+wait 0.3
+shot 2-hand-1530
+
+hour 15.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1590
+cam-at hand 12
+wait 0.3
+shot 2-hand-1590
+
+hour 16.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1650
+cam-at hand 12
+wait 0.3
+shot 2-hand-1650
+
+hour 17.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1710
+cam-at hand 12
+wait 0.3
+shot 2-hand-1710
+
+hour 17.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1770
+cam-at hand 12
+wait 0.3
+shot 2-hand-1770
+
+hour 6.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-0690
+cam-at hand 12
+wait 0.3
+shot 3-hand-0690
+
+hour 7.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-0750
+cam-at hand 12
+wait 0.3
+shot 3-hand-0750
+
+hour 8.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-0810
+cam-at hand 12
+wait 0.3
+shot 3-hand-0810
+
+hour 8.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-0870
+cam-at hand 12
+wait 0.3
+shot 3-hand-0870
+
+hour 9.30
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-0930
+cam-at hand 12
+wait 0.3
+shot 3-hand-0930
+
+hour 9.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-0990
+cam-at hand 12
+wait 0.3
+shot 3-hand-0990
+
+hour 10.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1050
+cam-at hand 12
+wait 0.3
+shot 3-hand-1050
+
+hour 11.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1110
+cam-at hand 12
+wait 0.3
+shot 3-hand-1110
+
+hour 11.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1170
+cam-at hand 12
+wait 0.3
+shot 3-hand-1170
+
+hour 12.30
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1230
+cam-at hand 12
+wait 0.3
+shot 3-hand-1230
+
+hour 12.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1290
+cam-at hand 12
+wait 0.3
+shot 3-hand-1290
+
+hour 13.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1350
+cam-at hand 12
+wait 0.3
+shot 3-hand-1350
+
+hour 14.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1410
+cam-at hand 12
+wait 0.3
+shot 3-hand-1410
+
+hour 14.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1470
+cam-at hand 12
+wait 0.3
+shot 3-hand-1470
+
+hour 15.30
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1530
+cam-at hand 12
+wait 0.3
+shot 3-hand-1530
+
+hour 15.90
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1590
+cam-at hand 12
+wait 0.3
+shot 3-hand-1590
+
+hour 16.50
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1650
+cam-at hand 12
+wait 0.3
+shot 3-hand-1650
+
+hour 17.10
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1710
+cam-at hand 12
+wait 0.3
+shot 3-hand-1710
+
+hour 17.70
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 3-front-1770
+cam-at hand 12
+wait 0.3
+shot 3-hand-1770
+
+cam off
+hour 18.2
+wait 2
