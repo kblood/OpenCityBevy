@@ -113,7 +113,10 @@ pub fn hands(at: Vec3, yaw: f32) -> Vec3 {
     Vec3::new(at.x + f.x, at.y + HAND_UP, at.z + f.y)
 }
 
-#[derive(Resource)]
+/// Him, from the first frame with a town. The resource is there when the app is built: one put in later changes the order of everybody
+/// (`LATE` in tests/same_run.rs).
+#[derive(Resource, Default)]
+struct Him(Option<Dunstable>);
 struct Dunstable {
     street: Street,
     tree: Vec3,
@@ -130,6 +133,7 @@ pub struct DunstableJoin;
 impl Plugin for DunstableJoin {
     fn build(&self, app: &mut App) {
         let ready = resource_exists::<Town>.and_then(resource_exists::<Prompt>);
+        app.init_resource::<Him>();
         app.add_systems(Update, tend.in_set(Phase::Think).run_if(ready));
         app.add_systems(Update, clothe.run_if(resource_exists::<Stage>));
     }
@@ -155,11 +159,11 @@ fn tend(
     mut pressed: ResMut<Pressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     shell: Query<&Mesh3d, With<Shell>>,
-    dunstable: Option<ResMut<Dunstable>>,
+    mut him: ResMut<Him>,
 ) {
-    let Some(mut dunstable) = dunstable else {
+    let Some(dunstable) = &mut him.0 else {
         let tree = Vec3::new(TREE.x, town.solids.ground(TREE, 0.6, 0.0), TREE.y);
-        commands.insert_resource(Dunstable { street: Street::new(tree, 0.0), tree, hold: Hold::Tree, last: None });
+        him.0 = Some(Dunstable { street: Street::new(tree, 0.0), tree, hold: Hold::Tree, last: None });
         commands.spawn((
             Shell,
             Mesh3d(meshes.add(mesh_of(Batch::default()))),
