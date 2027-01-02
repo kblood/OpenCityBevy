@@ -590,10 +590,29 @@ fn rows(l: &Laundry, screen: &Screen, presence: &Presence) -> Vec<Row> {
             let room = l.front(front).map_or(0, |f| f.room(l.day));
             let name = name_of(l, front);
             let paid = format!("{name}. Clean money is paid out tomorrow, less 30 %.");
+            let dirty = l.dirty;
+            // A row that cannot be done says why, and does nothing when chosen.
+            let put = |label: &str, amount: i64| {
+                if room <= 0 {
+                    text(label, "", "No more room today. It is back tomorrow.", Act::Note)
+                } else if dirty <= 0 {
+                    text(label, "", "The dirty purse is empty.", Act::Note)
+                } else if dirty < amount {
+                    text(label, "", format!("Not enough dirty money in the purse: {} there.", dollars(dirty)), Act::Note)
+                } else {
+                    text(label, "", paid.clone(), Act::Put(front.clone(), amount))
+                }
+            };
             vec![
-                text("Put $100 through the books", "", paid.clone(), Act::Put(front.clone(), 100)),
-                text("Put $500 through the books", "", paid, Act::Put(front.clone(), 500)),
-                text("Put all that fits", dollars(l.dirty.min(room)), format!("{name}. The room left today is {}.", dollars(room)), Act::Put(front.clone(), 0)),
+                put("Put $100 through the books", 100),
+                put("Put $500 through the books", 500),
+                if room <= 0 {
+                    text("Put all that fits", "", "No more room today. It is back tomorrow.", Act::Note)
+                } else if dirty <= 0 {
+                    text("Put all that fits", "$0", "The dirty purse is empty.", Act::Note)
+                } else {
+                    text("Put all that fits", dollars(dirty.min(room)), format!("{name}. The room left today is {}.", dollars(room)), Act::Put(front.clone(), 0))
+                },
             ]
         }
         Screen::Officers => vec![
@@ -960,5 +979,55 @@ mod first_dirty_tests {
         app.world_mut().resource_mut::<Holdings>().0.tills.insert("barber".into(), 300);
         app.update();
         assert!(!app.world().resource::<Blips>().0.contains_key(FOR_SALE));
+    }
+}
+
+#[cfg(test)]
+mod put_rows_tests {
+    use super::*;
+
+    /// A front of ours (the Volt) with the given dirty money in the purse.
+    fn with_front(dirty: i64) -> Laundry {
+        let mut l = Laundry::default();
+        l.set_fronts(&[crate::fronts::Business { id: "volt".into(), name: "Volt".into(), place: "Port Wren".into(), takings: 2000 }]);
+        l.dirty = dirty;
+        l
+    }
+
+    fn put_page(l: &Laundry) -> Vec<Row> {
+        rows(l, &Screen::Put("volt".into()), &Presence::default())
+    }
+
+    #[test]
+    fn a_put_row_with_too_little_dirty_money_says_so_and_does_nothing() {
+        let rows = put_page(&with_front(50));
+        assert_eq!(rows[0].3, Act::Note, "$100 is not offered");
+        assert!(rows[0].2.starts_with("Not enough dirty money"), "{}", rows[0].2);
+        assert_eq!(rows[2].3, Act::Put("volt".into(), 0), "all that fits still works");
+    }
+
+    #[test]
+    fn an_empty_purse_says_so_on_every_put_row() {
+        let rows = put_page(&with_front(0));
+        assert!(rows.iter().all(|r| r.3 == Act::Note), "{rows:?}");
+        assert_eq!(rows[0].2, "The dirty purse is empty.");
+    }
+
+    #[test]
+    fn a_full_front_says_no_more_room_today_and_does_nothing() {
+        let mut l = with_front(1200);
+        let front = l.fronts.iter_mut().find(|f| f.id == "volt").expect("ours");
+        front.washed = front.capacity();
+        let rows = put_page(&l);
+        assert!(rows.iter().all(|r| r.3 == Act::Note), "{rows:?}");
+        assert!(rows.iter().all(|r| r.2.starts_with("No more room today")), "{rows:?}");
+    }
+
+    #[test]
+    fn a_purse_with_enough_money_offers_the_amounts() {
+        let rows = put_page(&with_front(1200));
+        assert_eq!(rows[0].3, Act::Put("volt".into(), 100));
+        assert_eq!(rows[1].3, Act::Put("volt".into(), 500));
+        assert_eq!(rows[2].3, Act::Put("volt".into(), 0));
     }
 }
