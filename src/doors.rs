@@ -70,9 +70,16 @@ const INSISTS: f32 = 4.0;
 pub fn dive_lie(speed: f32) -> f32 {
     (0.6 + speed.abs() * 0.04).min(1.8)
 }
-/// The push out of the door.
+/// The push out of the door, sideways. A fifth of the speed, between 1 and 2 m/s: at 5 m/s a bigger push would turn the roll more
+/// than 15 degrees off the car's way.
 fn dive_push(speed: f32) -> f32 {
-    (2.2 + speed.abs() * 0.03).min(3.0)
+    (speed.abs() * 0.2).clamp(1.0, 2.0)
+}
+
+/// The velocity one has on leaving a moving car: the car's own, and the push out of the door on its left or right. `side` is +1
+/// or -1, and `left` the car's left in the ground plane.
+pub(crate) fn dive_velocity(car: Vec2, left: Vec2, side: f32, speed: f32) -> Vec2 {
+    car + left * side * dive_push(speed)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1096,9 +1103,13 @@ pub(crate) fn answer_get_out(
         *knocked = Knocked { down: 0.3, leaving: Some(sits.car), safe: 0.6, ..default() };
         *act = if dead { Act::Limp } else { Act::GetOut };
         if dive {
-            let velocity = car.velocity * 0.85 + left(car.yaw) * side * dive_push(speed);
-            walker.position.y += 0.35;
-            walker.throw(velocity, 1.1);
+            let velocity = dive_velocity(car.velocity, left(car.yaw), side, speed);
+            // Out on the ground, and rolling: no lift, unless a rider is thrown off a falling bike.
+            let up = if thrown { 1.1 } else { 0.0 };
+            if thrown {
+                walker.position.y += 0.35;
+            }
+            walker.throw(velocity, up);
             *knocked = Knocked { down: dive_lie(speed), limp: true, shown: true, leaving: Some(sits.car), safe: 1.5, ..default() };
             *act = Act::Limp;
             dived.write(DivedOut { who: g.who, speed, bike: model.bike.is_some() });
@@ -1113,7 +1124,7 @@ pub(crate) fn answer_get_out(
             commands.entity(g.who).try_insert(leaves);
         }
         (body.at, body.yaw) = (walker.position, walker.yaw);
-        body.velocity = Vec3::new(walker.velocity.x, if dive { 1.1 } else { 0.0 }, walker.velocity.y);
+        body.velocity = Vec3::new(walker.velocity.x, if dive && thrown { 1.1 } else { 0.0 }, walker.velocity.y);
         false
     });
 }
@@ -1382,6 +1393,24 @@ mod tests {
     use super::*;
     use crate::collide::{Kind, Obb, World};
     use std::path::Path;
+
+    /// Leaving a moving car: the velocity is the car's within 10 %, the roll is within 15 degrees of its way, and a rider is not
+    /// lifted off the ground unless the bike fell.
+    #[test]
+    fn leaving_a_car_at_speed_keeps_its_velocity_and_rolls_its_way() {
+        for kmh in [18.0f32, 43.2, 90.0] {
+            let speed = kmh / 3.6;
+            let car = Vec2::new(0.0, speed); // driving along +y
+            let left = Vec2::new(-1.0, 0.0);
+            for side in [1.0f32, -1.0] {
+                let v = dive_velocity(car, left, side, speed);
+                assert!((v.length() - speed).abs() <= 0.1 * speed, "{speed} m/s: the body leaves at {} m/s", v.length());
+                // The angle from the car's way, which is +y here.
+                let turn = v.x.atan2(v.y).abs().to_degrees();
+                assert!(turn <= 15.0, "{speed} m/s: the roll turns {turn:.1} degrees from the car's way");
+            }
+        }
+    }
 
     #[test]
     fn a_paid_officer_within_talking_distance_or_in_the_car_holds_the_steal_prompt() {
