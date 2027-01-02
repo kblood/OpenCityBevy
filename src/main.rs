@@ -132,7 +132,9 @@ fn main() -> ExitCode {
     }
     let seed = value("--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
     if flag("--bot") {
-        app.add_plugins(bot::BotPlugin { seed, pace: flag("--pace") });
+        // `--spot x,z`: the pace walk goes to the kerb nearest that point, for every seed alike.
+        let spot = value("--spot").and_then(|s| s.split_once(',')).and_then(|(x, z)| Some(glam::Vec2::new(x.parse().ok()?, z.parse().ok()?)));
+        app.add_plugins(bot::BotPlugin { seed, pace: flag("--pace"), spot });
         if !bare && !offscreen {
             app.add_plugins(smoke::PacePlugin);
         }

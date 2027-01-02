@@ -41,6 +41,8 @@ pub struct Bot {
     odd: f32,
     /// `--pace`: on foot only, back and forth along the kerb 20 m either way from where it started.
     pub pace: bool,
+    /// `--spot`: where the pace walk is, instead of a kerb from the dice.
+    pub spot: Option<Vec2>,
     origin: Option<Vec2>,
     leg: u32,
     /// What it did, for the report.
@@ -63,6 +65,7 @@ impl Bot {
             back_off: 0.0,
             odd: 3.0,
             pace: false,
+            spot: None,
             origin: None,
             leg: 0,
             did: BTreeMap::new(),
@@ -320,7 +323,8 @@ fn play(
                     Some(o) => o,
                     None => {
                         let way = Vec2::from_angle(bot.dice.between(0.0, 2.0 * PI)) * bot.dice.between(15.0, 45.0);
-                        let o = game.nearest_lane(p + way).map_or(p + way, |l| l.0);
+                        let at = bot.spot.unwrap_or(p + way);
+                        let o = game.nearest_lane(at).map_or(at, |l| l.0);
                         bot.origin = Some(o);
                         o
                     }
@@ -363,12 +367,14 @@ fn play(
 pub struct BotPlugin {
     pub seed: u64,
     pub pace: bool,
+    pub spot: Option<Vec2>,
 }
 
 impl Plugin for BotPlugin {
     fn build(&self, app: &mut App) {
         let mut bot = Bot::new(self.seed);
         bot.pace = self.pace;
+        bot.spot = self.spot;
         app.insert_resource(bot).add_systems(Update, play.after(Phase::Input).before(oc_camera::plugin::Hands));
     }
 }

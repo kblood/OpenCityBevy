@@ -11,7 +11,10 @@ use crate::{
     world::{Kind, Lives, Place, WALK},
 };
 use glam::Vec2;
-use oc_people::{population::Visitor, streets::Streets};
+use oc_people::{
+    population::{Tally, Visitor},
+    streets::Streets,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The town a point is in: 0 Port Wren, 1 Larkhaven.
@@ -122,6 +125,8 @@ pub struct Residents {
     held: BTreeMap<u32, f32>,
     /// Residents who have come out of their door this day, by (day, number): once a day, and their day is not moved for it.
     departed: BTreeSet<(u32, u32)>,
+    /// The diagnostic counts of each hour (OC_CHAIN).
+    pub tally: Tally,
 }
 
 impl Residents {
@@ -140,6 +145,7 @@ impl Residents {
             watched: HashSet::new(),
             held: BTreeMap::new(),
             departed: BTreeSet::new(),
+            tally: Tally::default(),
         }
     }
 
@@ -192,6 +198,31 @@ impl Residents {
     /// A home with no door: nobody comes out of it or goes into it in the street.
     fn hidden(&self, id: u32) -> bool {
         self.lives.street_shown && self.lives.place(id).kind == Kind::Home && self.door(id).is_none()
+    }
+
+    /// The diagnostic line of each hour (OC_CHAIN): what the plans want in the hour that begins, and where the player stands.
+    fn chain(&mut self, centre: Vec2, day: u32, hour: f32) {
+        let Some((done, counts)) = self.tally.turn(hour) else { return };
+        let homes60 = self.lives.places.iter().filter(|p| p.door.distance(centre) <= 60.0).count();
+        eprintln!("CHAIN feed hour {done} player {:.0},{:.0} homes60 {homes60} {counts}", centre.x, centre.y);
+        let start = hour.rem_euclid(24.0).floor();
+        let (lives, plans) = (&self.lives, self.near.plans_for(&self.lives, day));
+        let (mut wanted_out, mut wanted_in, mut trips120) = (0, 0, 0);
+        for (_, it) in plans {
+            let mut near = false;
+            for l in it.legs.iter().filter(|l| l.walk) {
+                let (from, to) = (lives.place(l.start).door, lives.place(l.end).door);
+                near |= from.distance(centre) <= 120.0;
+                if (start..start + 1.0).contains(&l.from) {
+                    wanted_out += usize::from(from.distance(centre) <= 120.0);
+                    wanted_in += usize::from(to.distance(centre) <= 120.0);
+                }
+            }
+            trips120 += usize::from(near);
+        }
+        self.tally.add("wanted_out", wanted_out);
+        self.tally.add("wanted_in", wanted_in);
+        self.tally.add("trips120", trips120);
     }
 
     /// The new person, if any, this call: at most one. A resident the player has never been near, with a trip out of, or home to, a
@@ -257,6 +288,7 @@ impl Residents {
             break;
         }
         if let Some((n, shift, arrival)) = pick {
+            self.tally.add(if arrival.is_some() { "picked_in" } else { "picked_out" }, 1);
             self.shifts.insert(n, shift);
             if let Some(a) = arrival {
                 self.arrival.insert(n, a);
@@ -305,15 +337,31 @@ impl Residents {
         let mut out = Vec::new();
         for (n, it) in self.near.plans_for(lives, day) {
             if self.departed.contains(&(day, *n)) {
+                self.tally.add("dep_done_today", 1);
                 continue;
             }
             for l in it.legs.iter().filter(|l| l.walk && l.from <= h && h < l.from + DEPART) {
-                if !near_door(l.start) || lives.place(l.end).town != town || watched_unseen(l.start) || watched_unseen(l.end) {
+                if !near_door(l.start) {
+                    continue;
+                }
+                if lives.place(l.end).town != town {
+                    self.tally.add("dep_other_town", 1);
+                    continue;
+                }
+                if watched_unseen(l.start) || watched_unseen(l.end) {
+                    self.tally.add("dep_unseen_watched", 1);
                     continue;
                 }
                 let (origin, dest) = (lives.place(l.start), lives.place(l.end));
-                let Some(route) = lives.town(l.start).links(origin.node, dest.node).filter(|r| !r.is_empty()) else { continue };
-                let Some(door) = door_at(doors, lives, l.start) else { continue };
+                let Some(route) = lives.town(l.start).links(origin.node, dest.node).filter(|r| !r.is_empty()) else {
+                    self.tally.add("dep_no_route", 1);
+                    continue;
+                };
+                let Some(door) = door_at(doors, lives, l.start) else {
+                    self.tally.add("dep_no_door", 1);
+                    continue;
+                };
+                self.tally.add("dep_out", 1);
                 out.push(Visitor {
                     number: *n,
                     seed: roll(lives.seed, *n, salt::LOOK),
@@ -372,6 +420,9 @@ impl oc_people::population::Feed for Residents {
         if self.off {
             return Vec::new();
         }
+        if std::env::var_os("OC_CHAIN").is_some() {
+            self.chain(centre, day, hour);
+        }
         let town = town_at(centre);
         // No door event for 45 seconds: the next new person is one.
         let h = hour.rem_euclid(24.0);
@@ -384,11 +435,22 @@ impl oc_people::population::Feed for Residents {
         // The crowd takes its new residents from the front of the list: those due out of a door, then the newcomers, then the walkers.
         let (events, rest): (Vec<_>, Vec<_>) =
             walking.into_iter().partition(|(_, _, from, _, along)| *along <= OUT && self.door(*from).is_some());
+        let before = events.len();
         let events: Vec<_> = events.into_iter().filter(|&(n, _, from, _, along)| !self.held(n, from, along, h)).collect();
+        self.tally.add("walk_held", before - events.len());
         let mut out: Vec<Visitor> = if (6.0..22.0).contains(&h) { self.departures(centre, day, h) } else { Vec::new() };
-        out.extend(events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
-        out.extend(self.arrivals(h, &numbers));
-        out.extend(rest.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)));
+        let (n_events, n_rest) = (events.len(), rest.len());
+        let got: Vec<Visitor> =
+            events.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect();
+        self.tally.add("walk_refused", n_events - got.len());
+        out.extend(got);
+        let arriving = self.arrivals(h, &numbers);
+        self.tally.add("arrivals", arriving.len());
+        out.extend(arriving);
+        let got: Vec<Visitor> =
+            rest.into_iter().filter_map(|(n, at, from, to, along)| self.visitor(streets, town, n, at, from, to, along)).collect();
+        self.tally.add("walk_refused", n_rest - got.len());
+        out.extend(got);
         // Nobody is offered twice in one frame: a resident who has come out of their door is not also a walker in the street.
         let mut once = HashSet::new();
         out.retain(|v| once.insert(v.number));

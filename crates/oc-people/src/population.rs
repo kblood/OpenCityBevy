@@ -179,6 +179,32 @@ pub struct Birth {
     pub visit: Option<Visitor>,
 }
 
+/// Counts per game hour, for the diagnostic log (OC_CHAIN): what was wanted, offered, refused and made, hour by hour.
+#[derive(Default)]
+pub struct Tally {
+    hour: Option<i64>,
+    counts: std::collections::BTreeMap<&'static str, usize>,
+}
+
+impl Tally {
+    pub fn add(&mut self, key: &'static str, n: usize) {
+        if n > 0 {
+            *self.counts.entry(key).or_default() += n;
+        }
+    }
+
+    /// The hour now. In a new hour, the one before is given back with its counts, and the counts start again.
+    pub fn turn(&mut self, hour: f32) -> Option<(i64, String)> {
+        let now = hour.rem_euclid(24.0).floor() as i64;
+        if self.hour == Some(now) {
+            return None;
+        }
+        let before = self.hour.replace(now);
+        let counts = std::mem::take(&mut self.counts);
+        before.map(|h| (h, counts.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")))
+    }
+}
+
 pub struct Population {
     /// How many are about where and when it is fullest: one of [`LEVELS`].
     pub full: f32,
@@ -218,6 +244,8 @@ pub struct Population {
     visiting: Vec<Visit>,
     /// Residents who died in the street: they do not come back.
     dead: BTreeSet<u32>,
+    /// The diagnostic counts of each hour (OC_CHAIN).
+    pub tally: Tally,
 }
 
 /// How far inside their door a resident coming out is born, metres: out of sight behind the glass, and no farther than 1 m from the
@@ -256,6 +284,7 @@ impl Population {
             day: 0,
             visiting: Vec::new(),
             dead: BTreeSet::new(),
+            tally: Tally::default(),
         }
     }
 
@@ -299,6 +328,7 @@ impl Population {
                 }
             }
         }
+        self.tally.add("feed_given", out.len());
         out.retain(|v| !v.route.is_empty() && !self.dead.contains(&v.number) && !self.visiting.iter().any(|x| x.number == v.number));
         out
     }
@@ -312,6 +342,12 @@ impl Population {
     pub fn step(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye) -> Vec<Birth> {
         let centre = s.player.at;
         let dbg = std::env::var_os("OC_DOORS").is_some();
+        if std::env::var_os("OC_CHAIN").is_some()
+            && let Some((h, counts)) = self.tally.turn(s.hour)
+        {
+            let near = |r: f32| crowd.minds.iter().filter(|m| !m.criminal && !m.dead() && self.away(s.player.at, m.at) <= r).count();
+            eprintln!("CHAIN step hour {h} near60 {} near120 {} {counts}", near(60.0), near(120.0));
+        }
         if self.last.is_none_or(|last| last.distance(centre) > 50.0) {
             (self.fill, self.next, self.music_at) = (s.now + 1.5, s.now, s.now);
         }
@@ -371,12 +407,21 @@ impl Population {
         // The nearest doors first: the ones the player can see.
         offered.sort_by(|a, b| a.at.distance_squared(centre).total_cmp(&b.at.distance_squared(centre)));
         for mut v in offered {
+            self.tally.add(
+                match (v.leaving, v.door.is_some()) {
+                    (true, _) => "offered_out",
+                    (false, true) => "offered_in",
+                    (false, false) => "offered_walk",
+                },
+                1,
+            );
             // Somebody coming out of their door is born a little way inside it, where the glass does not show them: they walk out in sight.
             if let (true, Some((out, inside))) = (v.leaving, v.door) {
                 v.at = inside + (inside - out).normalize_or_zero() * LEAVE_DEEP;
             }
             // Somebody coming out of their own door is not held back by the allowance for those walking in: they are few, and the player sees them.
             if !v.leaving && births.iter().filter(|b| b.visit.is_some()).count() >= homes {
+                self.tally.add("refused_cap", 1);
                 if dbg && v.door.is_some() {
                     eprintln!(
                         "OFFER in seed {} reason 1 hour {:.2} player {:.1} homes {homes} near {visiting_near}",
@@ -421,7 +466,18 @@ impl Population {
                     v.at.distance(centre)
                 );
             }
+            self.tally.add(
+                match reason {
+                    2 => "refused_crowd",
+                    3 => "refused_trouble",
+                    4 => "refused_solid",
+                    5 => "refused_sight",
+                    _ => "",
+                },
+                1,
+            );
             if reason == 0 {
+                self.tally.add(if v.leaving { "made_out" } else { "made_in" }, 1);
                 let yaw = yaw_of(streets.link(v.route[0]).way);
                 let (leaving, number, seed) = (v.leaving, v.number, v.seed);
                 let door_out = v.door.map(|d| d.0).unwrap_or(v.at);
@@ -647,6 +703,14 @@ impl Population {
         }
         for id in gone {
             if let Some(m) = crowd.get(id) {
+                let key = if m.entry.as_ref().is_some_and(|e| e.done.is_some()) {
+                    "left_went_in"
+                } else if self.away(s.player.at, m.at) > GONE {
+                    "left_far"
+                } else {
+                    "left_other"
+                };
+                self.tally.add(key, 1);
                 let theirs = friends.iter().map(|f| Vec2::new(f.x, f.z).distance(m.at)).fold(f32::MAX, f32::min);
                 if theirs <= GONE {
                     let here = m.at.distance(s.player.at);
