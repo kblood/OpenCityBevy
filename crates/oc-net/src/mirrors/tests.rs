@@ -761,6 +761,23 @@ fn players_who_are_together_leave_the_street_to_one_master() {
 }
 
 #[test]
+fn a_car_in_a_junction_changes_hands_when_it_is_through() {
+    let mut net = Net::new(&[x(0.0), x(20.0)]);
+    let driven = car(net.app(1), x(35.0));
+    let driver = person(net.app(1), x(35.0));
+    sit(net.app(1), driver, driven, 0);
+    net.app(1).world_mut().get_mut::<Vehicle>(driven).unwrap().keeper = Keeper::Civilian;
+    net.app(1).world_mut().entity_mut(driven).insert((Motion::Guided, Owner("traffic"), oc_contract::Crossing));
+    net.run(4);
+    net.1 = true;
+    net.run(8);
+    assert_eq!(of::<Owner>(net.app(1), driven).0, "traffic");
+    net.app(1).world_mut().entity_mut(driven).remove::<oc_contract::Crossing>();
+    net.run(6);
+    assert_eq!(of::<Owner>(net.app(1), driven).0, NET);
+}
+
+#[test]
 fn far_things_are_told_less_often_and_players_closely() {
     let others = [(1, x(0.0))];
     let every = |d: f32, player| interval(&others, x(d), 0b10, player);

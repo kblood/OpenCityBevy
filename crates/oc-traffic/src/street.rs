@@ -2723,18 +2723,28 @@ impl Street {
 
     /// Takes a car that drove by itself back into the lanes, where it stands. `None` when it is not in a lane, or not free.
     pub fn put(&mut self, model: usize, at: Vec2, forward: Vec2, speed: f32) -> Option<u32> {
-        let (lane, s, side) = self.graph.nearest(at, Some(forward), 1.2)?;
-        let e = &self.graph.edges[lane];
-        let half = MODELS[model].half.1;
-        let straight = e.path.sample(s).1.dot(forward) > 0.85;
-        if !straight || s < half || e.length() - s - half < 1.0 + speed * speed / 5.0 {
-            return None;
-        }
+        let (lane, s, side) = self.gap_for(model, at, forward, speed)?;
         let id = self.insert(model, lane, s, at, forward, speed);
         if let Some(c) = self.car_mut(id) {
             c.aside = Some(Aside { start: f32::NEG_INFINITY, full: f32::NEG_INFINITY, back: c.half.y, end: c.half.y + 8.0, by: side });
         }
         Some(id)
+    }
+
+    /// The lane, metre and side at which [`Street::put`] would take a car.
+    fn gap_for(&self, model: usize, at: Vec2, forward: Vec2, speed: f32) -> Option<(usize, f32, f32)> {
+        let (lane, s, side) = self.graph.nearest(at, Some(forward), 1.2)?;
+        let e = &self.graph.edges[lane];
+        let half = MODELS[model].half.1;
+        let straight = e.path.sample(s).1.dot(forward) > 0.85;
+        (e.lane && straight && s >= half && e.length() - s - half >= 1.0 + speed * speed / 5.0).then_some((lane, s, side))
+    }
+
+    /// Whether another street could take this car over where it is, without losing its lane or its way: not in a junction
+    /// and not so near one that it has begun on it.
+    pub fn settled(&self, id: u32) -> bool {
+        let Some(c) = self.car(id) else { return true };
+        c.turn.is_none() && self.gap_for(c.model, c.at, c.forward, c.speed).is_some()
     }
 
     fn insert(&mut self, model: usize, lane: usize, s: f32, at: Vec2, forward: Vec2, speed: f32) -> u32 {
@@ -2875,6 +2885,25 @@ mod tests {
         let half = if matches!(kind, Kind::Walker | Kind::Player) { Vec2::splat(0.3) } else { Vec2::new(1.0, 2.1) };
         Thing { id: 9, kind, at, forward, half, velocity: Vec2::ZERO, siren: false, on_road: true, light: false, empty: false, y: 0.0 }
     }
+    #[test]
+    fn a_car_in_or_just_before_a_junction_is_not_settled() {
+        let mut s = street(5);
+        let long = |e: &&crate::graph::Edge| e.lane && e.length() > 40.0;
+        let on = s.graph.edges.iter().position(|e| long(&e)).unwrap();
+        let (at, way) = s.graph.edges[on].path.sample(s.graph.edges[on].length() / 2.0);
+        let id = s.put(0, at, way, 0.0).unwrap();
+        assert!(s.settled(id));
+        // Across a junction, and fast towards the next one.
+        let through = s.graph.edges.iter().position(|e| !e.lane && e.turn == Turn::Straight).unwrap();
+        let (cross, along) = s.graph.edges[through].path.sample(s.graph.edges[through].length() / 2.0);
+        let c = s.car_mut(id).unwrap();
+        (c.at, c.forward) = (cross, along);
+        assert!(!s.settled(id));
+        let c = s.car_mut(id).unwrap();
+        (c.at, c.forward, c.speed) = (at, way, 30.0);
+        assert!(!s.settled(id));
+    }
+
     #[test]
     fn a_body_far_from_the_way_ahead_is_passed_over_and_no_other() {
         let mut s = street(5);
