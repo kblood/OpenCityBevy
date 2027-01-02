@@ -1178,3 +1178,65 @@ fn washed_of(events: &[Event]) -> (i64, i64, i64) {
         })
         .expect("a wash")
 }
+
+/// The raid's state machine, at rule level: ten varied starts (who is present, when the crew reach the door and get back to the
+/// cars, and one crew that never gets back). Every raid ends once: five stages in order, one Leave, the cars released,
+/// and the loss applied once, exactly as the Seized event says.
+#[test]
+fn a_raid_always_ends_with_the_crew_back_and_the_books_applied_once_over_ten_starts() {
+    for seed in 0..10u64 {
+        let mut l = Laundry::new(seed + 1);
+        l.set_fronts(&[biz("volt", 1200)]);
+        own(&mut l, "net-shed");
+        for p in l.places.iter_mut().filter(|p| p.id == "net-shed") {
+            p.pool = 300 + 50 * seed as i64;
+        }
+        l.books.made += 300 + 50 * seed as i64;
+        let c = l.hire_courier();
+        l.day(&quiet());
+        l.plan("net-shed", "volt", &[18], Some(c)).unwrap();
+        let door_at = (seed % 4) as u8 * 3;
+        let back_at = door_at + 1 + (seed % 3) as u8 * 2;
+        let stuck = seed % 5 == 4;
+        let player = (seed % 2 == 0).then(|| "volt".to_string());
+        let taken_before = l.books.taken;
+        let i = l.front_index("volt").expect("volt");
+        let mut events = Vec::new();
+        l.start_raid(i, &Sight { player_at: player.clone(), ..Sight::default() }, &mut events);
+        for h in 0..48u8 {
+            let sight = Sight {
+                crew_at_door: if h >= door_at { vec!["volt".into()] } else { vec![] },
+                crew_back: if !stuck && h >= back_at { vec!["volt".into()] } else { vec![] },
+                player_at: player.clone(),
+                ..Sight::default()
+            };
+            events.extend(l.hour(h, &sight));
+            events.extend(l.raid_back(&sight));
+            invariant(&l);
+        }
+        let stages: Vec<Stage> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Raid { front, stage } if front == "volt" => Some(*stage),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stages, Stage::ALL.to_vec(), "seed {seed}: each stage once, in order, and the raid ends");
+        assert!(l.police.raids.is_empty(), "seed {seed}: no raid is left running");
+        assert!(l.fronts[i].closed(l.day), "seed {seed}: the front is closed after the raid");
+        let seized: Vec<i64> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Seized { dirty, .. } => Some(*dirty),
+                _ => None,
+            })
+            .collect();
+        if player.is_some() {
+            assert!(seized.is_empty(), "seed {seed}: the player was there, nothing is seized");
+        } else {
+            assert_eq!(seized.len(), 1, "seed {seed}: the loss is applied once");
+            assert_eq!(l.books.taken - taken_before, seized[0], "seed {seed}: the books take what the event says");
+        }
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Raid { stage: Stage::Leave, .. })).count(), 1, "seed {seed}: one Leave");
+    }
+}
