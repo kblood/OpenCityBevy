@@ -716,25 +716,25 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
     }
     let mut did = Did::default();
     let mut b = b;
-    b.read(FOOT, [&held(&["W", "Shift", "F"], &["F"], &[]), &held(&["Pad.RT"], &["Pad.RT"], &[])], &mut did);
+    b.read(FOOT, [&held(&["W", "Shift", "F"], &["F"], &[]), &held(&["Pad.RT"], &["Pad.RT"], &[])], &mut did, 0.0);
     assert_eq!((did.down.len(), did.just.len()), (4, 2), "{did:?}");
     assert!(did.is("forward") && did.is("run") && did.now("enter") && did.now("fire"));
-    b.read(CAR, [&held(&[], &[], &[]), &held(&["Pad.RT"], &["Pad.RT"], &[])], &mut did);
+    b.read(CAR, [&held(&[], &[], &[]), &held(&["Pad.RT"], &["Pad.RT"], &[])], &mut did, 0.0);
     assert_eq!(did.just, ["gas"]);
-    b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did);
+    b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did, 0.0);
     assert!(did.now("cancel") && did.now("pause") && !did.is("enter"));
     // Shift runs on foot, sprints on a bicycle, and burns the boost of a car that has one.
     let none = Controls::default();
     for (place, does) in [(FOOT, "run"), (SWIM, "run"), (RIDE, "sprint"), (CAR, "boost")] {
-        b.read(place, [&held(&["Shift"], &["Shift"], &[]), &none], &mut did);
+        b.read(place, [&held(&["Shift"], &["Shift"], &[]), &none], &mut did, 0.0);
         assert_eq!(did.down.join(" "), does);
     }
-    b.read(RIDE, [&none, &held(&["Pad.LB", "Pad.South"], &["Pad.South"], &[])], &mut did);
+    b.read(RIDE, [&none, &held(&["Pad.LB", "Pad.South"], &["Pad.South"], &[])], &mut did, 0.0);
     assert!(did.is("sprint") && did.now("handbrake"), "it hops in a sprint: {did:?}");
     // Two at once: the lamp's button does not change the weapon, and Start with X does not pause.
-    b.read(SWIM, [&none, &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did);
+    b.read(SWIM, [&none, &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did, 0.0);
     assert_eq!(did.just, ["gun-lamp"]);
-    b.read(CAR, [&none, &held(&["Pad.West", "Pad.Start"], &["Pad.Start"], &[])], &mut did);
+    b.read(CAR, [&none, &held(&["Pad.West", "Pad.Start"], &["Pad.Start"], &[])], &mut did, 0.0);
     assert_eq!(did.just, ["unstick"]);
 }
 
@@ -848,14 +848,14 @@ fn two_keys_together_win_over_one() {
     let mut did = Did::default();
     assert!(b.set("phone", Side::Keys, Chord::parse("Ctrl+F").unwrap()));
     assert!(b.set("crouch", Side::Keys, Chord::parse("Ctrl").unwrap()));
-    b.read(FOOT, [&held(&["Ctrl"], &["Ctrl"], &[]), &none], &mut did);
+    b.read(FOOT, [&held(&["Ctrl"], &["Ctrl"], &[]), &none], &mut did, 0.0);
     assert!(!did.now("crouch"), "it may still become Ctrl+F");
-    b.read(FOOT, [&held(&["Ctrl", "F"], &["F"], &[]), &none], &mut did);
+    b.read(FOOT, [&held(&["Ctrl", "F"], &["F"], &[]), &none], &mut did, 0.0);
     assert_eq!(did.just, ["phone"], "not enter, although F is its key");
-    b.read(FOOT, [&held(&[], &[], &["Ctrl"]), &none], &mut did);
+    b.read(FOOT, [&held(&[], &[], &["Ctrl"]), &none], &mut did, 0.0);
     assert!(did.just.is_empty(), "letting go after a chord does nothing");
-    b.read(FOOT, [&held(&["Ctrl"], &["Ctrl"], &[]), &none], &mut did);
-    b.read(FOOT, [&held(&[], &[], &["Ctrl"]), &none], &mut did);
+    b.read(FOOT, [&held(&["Ctrl"], &["Ctrl"], &[]), &none], &mut did, 0.0);
+    b.read(FOOT, [&held(&[], &[], &["Ctrl"]), &none], &mut did, 0.0);
     assert_eq!(did.just, ["crouch"], "a tap alone counts");
 
     b.set("horn", Side::Keys, Chord::parse("L").unwrap());
@@ -883,6 +883,32 @@ fn a_new_key_is_caught() {
     assert_eq!(c.step([&none, &held(&[], &[], &["Pad.RB"])]), Caught::Chord(Chord::parse("Pad.RB").unwrap()));
     let mut c = Capture::new("horn", Side::Pad);
     assert_eq!(c.step([&held(&["Escape"], &["Escape"], &[]), &none]), Caught::Cancelled);
+}
+
+/// Every footer and prompt, with the pad in use, names the pad's buttons, and the keys again once a key is pressed.
+#[test]
+fn every_footer_and_prompt_names_the_pad_while_it_is_in_use() {
+    let b = Bindings::default();
+    // The footers as the menus write them: placeholders, said for the side that is in use.
+    let footers = [
+        "{accept}: choose  {cancel}: back",
+        "Left, right: change  {cancel}: back",
+        "{accept}: change  {clear}: clear  {cancel}: back  {page-up}, {page-down}: page",
+        "{accept}: yes  {cancel}: no",
+    ];
+    let keys_words = ["Enter", "Esc", "Space", "Shift", "Ctrl", "Mouse", "Wheel", "Arrows", "WASD", "Click", "PageUp", "PageDown"];
+    for footer in footers {
+        let pad = b.say(footer, Side::Pad);
+        assert!(keys_words.iter().all(|w| !pad.contains(w)), "the pad footer names a key: {pad}");
+        assert!(!pad.contains('{'), "every placeholder is named: {pad}");
+    }
+    assert_eq!(b.say(footers[0], Side::Pad), "A: choose  B: back");
+    assert_eq!(b.say(footers[0], Side::Keys), "Enter: choose  Esc: back", "back again after a key press");
+    // The prompts other systems write with the first keys, as the player's own: E, F, Space.
+    assert_eq!(b.rekey("E  TALK TO AGATHA", Side::Pad, FOOT), "B  TALK TO AGATHA");
+    assert_eq!(b.rekey("Space  CLIMB", Side::Pad, FOOT), "A  CLIMB");
+    assert_eq!(b.rekey("HOLD F  JACK THE VAN", Side::Pad, FOOT), "HOLD Y  JACK THE VAN");
+    assert_eq!(b.rekey("E  TALK TO AGATHA", Side::Keys, FOOT), "E  TALK TO AGATHA", "the keys' own prompt stays as written");
 }
 
 #[test]
@@ -942,11 +968,11 @@ fn hints_name_the_buttons_of_the_pad_in_use() {
 fn an_aircraft_has_keys_of_its_own() {
     let mut b = Bindings::default();
     let mut did = Did::default();
-    b.read(AIR, [&held(&["Space", "E"], &["E"], &[]), &held(&["Pad.West"], &["Pad.West"], &[])], &mut did);
+    b.read(AIR, [&held(&["Space", "E"], &["E"], &[]), &held(&["Pad.West"], &["Pad.West"], &[])], &mut did, 0.0);
     assert!(did.is("fly-up") && did.now("fly-right") && did.is("air-aim"), "{did:?}");
     assert!(!did.is("jump") && !did.is("interact") && !did.is("handbrake"));
     // X with the left thumb is something else.
-    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did);
+    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did, 0.0);
     assert_eq!(did.just, ["signal-left"]);
 }
 
@@ -955,9 +981,9 @@ fn a_pad_hides_a_tip_and_shows_the_car_keys_with_x() {
     let mut b = Bindings::default();
     let mut did = Did::default();
     // X and B hide the tip on foot; X and Y show the car's keys in a car.
-    b.read(FOOT, [&Controls::default(), &held(&["Pad.West", "Pad.East"], &["Pad.East"], &[])], &mut did);
+    b.read(FOOT, [&Controls::default(), &held(&["Pad.West", "Pad.East"], &["Pad.East"], &[])], &mut did, 0.0);
     assert_eq!(did.just, ["hide-tip"], "{did:?}");
-    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.North"], &["Pad.North"], &[])], &mut did);
+    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.North"], &["Pad.North"], &[])], &mut did, 0.0);
     assert_eq!(did.just, ["car-keys"], "{did:?}");
 }
 

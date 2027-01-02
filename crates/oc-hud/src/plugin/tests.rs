@@ -1081,3 +1081,77 @@ fn the_pad_and_the_keys_take_turns_for_the_prompts() {
     push_pad(&mut app, pad, GamepadButton::South);
     assert!(app.world().resource::<OnPad>().0, "and back to the pad");
 }
+
+/// Holds `button` for `frames` updates and reads each one; returns the first frame on which `action` is `now`, if any.
+fn first_said(app: &mut App, pad: Entity, button: GamepadButton, action: Action, frames: u32) -> Option<u32> {
+    let mut said = None;
+    for frame in 1..=frames {
+        hold(app, pad, &[button]);
+        if said.is_none() && app.world().resource::<Pressed>().now(action) {
+            said = Some(frame);
+        }
+    }
+    hold(app, pad, &[]);
+    said
+}
+
+#[test]
+fn a_held_x_for_reload_is_said_within_a_tenth_of_a_second_not_only_on_release() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    // Frames are 50 ms in the tests: the wait is two frames, so the reload is said by the third, with X still held.
+    assert_eq!(first_said(&mut app, pad, GamepadButton::West, Action::Reload, 6), Some(3));
+}
+
+#[test]
+fn a_quick_x_tap_for_reload_is_said_on_the_release() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let said = tap_read_at_release(&mut app, pad, GamepadButton::West);
+    assert!(said.now(Action::Reload));
+}
+
+#[test]
+fn x_with_a_chord_does_not_say_reload() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    hold(&mut app, pad, &[GamepadButton::West]);
+    hold(&mut app, pad, &[GamepadButton::West, GamepadButton::East]);
+    for _ in 0..4 {
+        hold(&mut app, pad, &[GamepadButton::West, GamepadButton::East]);
+        assert!(!app.world().resource::<Pressed>().now(Action::Reload), "X with B is the chord, not a reload");
+    }
+    hold(&mut app, pad, &[]);
+    assert!(!app.world().resource::<Pressed>().now(Action::Reload));
+}
+
+#[test]
+fn a_held_x_for_a_hold_action_starts_on_the_press() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    hold(&mut app, pad, &[GamepadButton::West]);
+    assert!(app.world().resource::<Pressed>().is(Action::Reload), "a hold is down on the first frame, never waits");
+}
+
+#[test]
+fn the_shoulders_and_lt_are_said_on_the_press() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    assert_eq!(first_said(&mut app, pad, GamepadButton::LeftTrigger, Action::Run, 3), Some(1));
+    assert_eq!(first_said(&mut app, pad, GamepadButton::RightTrigger, Action::Block, 3), Some(1));
+    assert_eq!(first_said(&mut app, pad, GamepadButton::LeftTrigger2, Action::Aim, 3), Some(1));
+}
+
+/// What the games and the lists read, each with the pad's button for it: A jumps and leaves a car, B uses and leaves a game, Y gets
+/// in or out, RT fires and LT aims (held), and X reloads: a one-off of a button a chord also uses, so it is said at once or after 100 ms.
+#[test]
+fn the_games_and_lists_have_a_pad_button_for_everything_they_read() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    assert!(push_pad(&mut app, pad, GamepadButton::South).now(Action::Jump), "A jumps: the pairs table and the darts line take it");
+    assert!(push_pad(&mut app, pad, GamepadButton::East).now(Action::Interact), "B uses, and leaves a game");
+    assert!(push_pad(&mut app, pad, GamepadButton::North).now(Action::EnterCar), "Y gets in or out");
+    assert!(push_pad(&mut app, pad, GamepadButton::RightTrigger2).now(Action::Fire), "RT throws, fires and plays the pairs' main key");
+    assert_eq!(first_said(&mut app, pad, GamepadButton::LeftTrigger2, Action::Aim, 3), Some(1), "LT aims and steadies, said at once");
+    assert!(tap_read_at_release(&mut app, pad, GamepadButton::West).now(Action::Reload), "X is the pool's other key and the fish let go");
+}
