@@ -1,0 +1,76 @@
+# Jumping out of a moving car at 18, 43 and 90 km/h, on the road west from the city: six pictures over the first 1.5 s after each
+# jump, from the side. The body must tumble, not slide on its back, and it must land standing or be rolling, never in a wall.
+#   OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/dive-speeds.txt --out test-results/dive-speeds
+hour 14
+weather clear
+tap backspace 3
+# ---- 18 km/h (5 m/s)
+place 153 60 0
+wait 2
+steal parked
+wait 1
+drive 240 -301.7 5 through 40
+side 90 5
+dive
+wait 0.25
+state
+shot jump-5-a
+wait 0.25
+shot jump-5-b
+wait 0.25
+shot jump-5-c
+wait 0.25
+shot jump-5-d
+wait 0.25
+shot jump-5-e
+wait 0.25
+shot jump-5-f
+side off
+wait 3
+# ---- 43 km/h (12 m/s)
+place 153 60 0
+wait 2
+steal parked
+wait 1
+drive 240 -301.7 12 through 40
+side 90 5
+dive
+wait 0.25
+state
+shot jump-12-a
+wait 0.25
+shot jump-12-b
+wait 0.25
+shot jump-12-c
+wait 0.25
+shot jump-12-d
+wait 0.25
+shot jump-12-e
+wait 0.25
+shot jump-12-f
+side off
+wait 3
+# ---- 90 km/h (25 m/s)
+place 153 60 0
+wait 2
+steal parked
+wait 1
+drive 240 -301.7 25 through 40
+side 90 5
+dive
+wait 0.25
+state
+shot jump-25-a
+wait 0.25
+shot jump-25-b
+wait 0.25
+shot jump-25-c
+wait 0.25
+shot jump-25-d
+wait 0.25
+shot jump-25-e
+wait 0.25
+shot jump-25-f
+side off
+wait 3
+state
