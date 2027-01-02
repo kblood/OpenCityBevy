@@ -207,8 +207,15 @@ fn a_full_game_and_another_version_say_why() {
     assert_eq!(side(&apps[4]), Side::Alone);
     assert_eq!(log(&apps[0]).came.len(), 3);
 
-    // Guests of 0.5.86 or earlier, of 0.5.87, of the protocol before this one, and one from later on: all are told at once.
-    let older = [(1, "you have 0.5.86 or earlier"), (2, "you have 0.5.87"), (PROTOCOL - 1, "you have an older one")];
+    // Guests of 0.5.86 or earlier, of 0.5.87, 0.5.88 or 0.5.89, of 0.5.90, of 0.5.91 (the protocol before this one), and one from later on:
+    // all are told at once, each by its own version.
+    let older = [
+        (1, "you have 0.5.86 or earlier"),
+        (2, "you have 0.5.87"),
+        (3, "you have 0.5.88 or 0.5.89"),
+        (4, "you have 0.5.90"),
+        (PROTOCOL - 1, "you have 0.5.91"),
+    ];
     for (protocol, yours) in older.into_iter().chain([(PROTOCOL + 1, "you have a newer one")]) {
         let (hub, mut apps) = game(0, None);
         apps[0].world_mut().resource_mut::<WireSettings>().game = "0.5.87".into();
