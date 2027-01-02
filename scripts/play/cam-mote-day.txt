@@ -1,0 +1,55 @@
+# The mote_hatch stopped from the phone, at noon, pictured with `cam`: the camera stands 4 m from the front-left corner of the
+# car, at eye height 1.6 m, and holds still for all shots. Tips and subtitles are off (`quiet`), so that the street's remarks
+# do not cover the picture. Shots: the stopped car, the driver at the open bonnet, and the driver a few seconds later.
+# The car drives off after about 33 s of play, so the shots end before then.
+# The camera is at (152.05, 1.6, 246.85), yaw -0.6 degrees, pitch 6.7 degrees down, aimed at the bonnet.
+#   node scripts/smoke.mjs --play scripts/play/cam-mote-day.txt --out <dir> --limit 900 (OPENCITY_EARLY=1 OPENCITY_MUTE=1; no --exe)
+
+title off
+tap backspace 3
+guard
+no calls
+quiet
+unseen
+weather clear
+hour 12
+cash 9000
+dirty 200
+place 159.8 262 0
+wait 2
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: cars
+wait 1
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+tap escape
+wait 0.5
+tap escape
+near mote_hatch 4 driven
+tap backspace
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose mote hatch
+until menu 3
+choose stop
+solve
+wait 6
+stopped-log
+place 140 236 0
+cam 152.05 1.6 246.85 -0.6 6.7
+wait 0.5
+shot 01-cam-stopped
+wait 1
+shot 02-cam-driver-out
+wait 2
+shot 03-cam-driver-out-later
+cam off

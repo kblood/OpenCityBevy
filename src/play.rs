@@ -4544,6 +4544,19 @@ fn act(
             }
             done = Some(near.is_some());
         }
+        "quiet" => {
+            // `quiet`: no subtitles and no tip cards for the rest of the play, so that the street's remarks do not cover a picture.
+            // `quiet on` again shows them. Change detection is bypassed, so the player's saved settings are not written.
+            let on = word(1) != "off";
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                world.resource_mut::<oc_hud::wants::Hush>().0 = on;
+                let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
+                let settings = settings.bypass_change_detection();
+                settings.subtitles = !on;
+                settings.tips = !on;
+            });
+            done = Some(true);
+        }
         "no" => {
             // `no calls`: the phone does not ring for the rest of the play (a picture of a house is not a call).
             if let Some(phone) = look.phone.as_deref_mut().filter(|_| word(1) == "calls") {

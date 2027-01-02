@@ -1,0 +1,54 @@
+# A parked mote_hatch on the street, unlocked by day, pictured with `cam` from 4 m off its front-left corner at eye height 1.6 m.
+# The car is set at (146.0, 262.0), yaw 0; the camera is at (149.83, 1.6, 266.86), yaw -132.8 degrees, pitch 6.5 degrees down.
+# Tips and subtitles are off (`quiet`). It is locked and alarmed at first, the Cars software and the field handset are bought, and
+# the first connection unlocks it ("Done."); the picture is then taken with the doors unlocked, by day.
+#   node scripts/smoke.mjs --play scripts/play/cam-doors-day.txt --out <dir> --limit 900 (OPENCITY_EARLY=1 OPENCITY_MUTE=1; no --exe)
+
+title off
+tap backspace 3
+guard
+no calls
+quiet
+unseen
+weather clear
+hour 12
+cash 9000
+place 152.24 260.28 0
+wait 2
+set car 146.0 262.0 0 mote_hatch c8482e parked
+theft lock mote_hatch 1
+wait 1
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: cars
+wait 1
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose mote hatch
+until menu 3
+choose unlock
+solve
+wait 2
+place 140 236 0
+cam 149.83 1.6 266.86 -132.8 6.5
+wait 0.5
+shot 01-cam-unlocked-day
+wait 1
+shot 02-cam-unlocked-day-b
+cam off

@@ -71,7 +71,7 @@ tap t
 until menu 5
 choose hacking
 until menu 3
-choose mote hatch, engine off
+choose mote hatch
 until menu 3
 choose start the engine
 solve

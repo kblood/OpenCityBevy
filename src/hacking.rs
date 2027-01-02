@@ -17,7 +17,7 @@ use oc_figures::wants::Glance;
 use oc_hacking::{
     cameras::Camera as HackCamera,
     gear::Tool,
-    plugin::{Blocked, Hacks, Installation, Installed, Open, Summon, act_name},
+    plugin::{Blocked, HELD_REACH, Hacks, Installation, Installed, Open, Summon, act_name},
     session::Told,
     target::{Act, Axis as HackAxis, Kind, Target},
     world::What,
@@ -34,6 +34,8 @@ const APP: &str = "hacking";
 const NEAR: f32 = 30.0;
 /// How far a car with somebody at the wheel is still named in the menu, greyed, when it cannot be stopped from here.
 const LOOKS_FROM: f32 = 40.0;
+/// How squarely a car must be in front of the player to be in sight: the cosine of about 57 degrees either side of the way they face.
+const SIGHT: f32 = 0.55;
 /// Metres from a lamp that is hacked within which the lamps are out with it.
 pub const BLOCK: f32 = 45.0;
 /// Seconds a car's boot is held open for the player, and a crossing kept to a hack's light.
@@ -302,13 +304,13 @@ fn watch_driver(
 ) {
     let now = clock.seconds;
     for m in gets_in.read() {
-        info!("driver watch {now:.2} s: GetIn {:?} into {:?} seat {} force {}", m.who, m.car, m.seat, m.force);
+        debug!("driver watch {now:.2} s: GetIn {:?} into {:?} seat {} force {}", m.who, m.car, m.seat, m.force);
     }
     for m in gets_out.read() {
-        info!("driver watch {now:.2} s: GetOut {:?} dive {}", m.who, m.dive);
+        debug!("driver watch {now:.2} s: GetOut {:?} dive {}", m.who, m.dive);
     }
     for m in releases.read() {
-        info!("driver watch {now:.2} s: Release {:?} to {:?}", m.entity, m.to);
+        debug!("driver watch {now:.2} s: Release {:?} to {:?}", m.entity, m.to);
     }
     let Some(car) = last.0 else { return };
     let Ok((body, vehicle, motion, owner)) = vehicles.get(car) else { return };
@@ -328,7 +330,7 @@ fn watch_driver(
         vehicle.seats[0],
     );
     if *before != line {
-        info!("driver watch {now:.2} s: {line}");
+        debug!("driver watch {now:.2} s: {line}");
         *before = line;
     }
 }
@@ -427,6 +429,8 @@ pub struct Near {
     cars: Vec<(u32, Entity)>,
     /// The phone was open or a connection ran last frame.
     busy: bool,
+    /// The cars the list listed when it opened: they stay listed out to [`HELD_REACH`] while they are in sight.
+    held: Vec<Entity>,
 }
 
 /// The car the last car stop landed on, so that the play scripts can watch that one and no other.
@@ -481,11 +485,23 @@ fn nearby(
     near.added = 0;
     near.cars.clear();
     hacks.blocked.clear();
+    if !busy {
+        near.held.clear();
+        hacks.held.clear();
+    }
     if !(opened || hacks.open || hacks.session.is_some() || hacks.watching.is_some()) {
         return;
     }
     let Ok(body) = player.single() else { return };
     let here = Vec2::new(body.at.x, body.at.z);
+    let ahead = Vec2::new(body.yaw.sin(), body.yaw.cos());
+    hacks.facing = ahead;
+    let held_cars = near.held.clone();
+    // A car the list listed when it opened stays listed, and in reach, out to HELD_REACH while it is in sight.
+    let held_in_sight = |entity: &Entity, at: Vec2| {
+        let to = at - here;
+        held_cars.contains(entity) && here.distance(at) <= HELD_REACH && (to.length_squared() < 1e-6 || to.normalize().dot(ahead) >= SIGHT)
+    };
     let mut street = Vec::new();
     let mut found = Vec::new();
     // One car on the road is the one a stop is for: the nearest that is moving with its driver at the wheel.
@@ -493,8 +509,11 @@ fn nearby(
         vehicle.keeper != Keeper::Player && **motion == Motion::Guided && vehicle.seats[0].is_some()
     };
     let distance = |body: &Body| here.distance(Vec2::new(body.at.x, body.at.z));
-    let stopping =
-        cars.iter().filter(|c| on_the_road(c) && distance(c.1) <= NEAR).min_by(|a, b| distance(a.1).total_cmp(&distance(b.1))).map(|c| c.0);
+    let stopping = cars
+        .iter()
+        .filter(|c| on_the_road(c) && (distance(c.1) <= NEAR || held_in_sight(&c.0, Vec2::new(c.1.at.x, c.1.at.z))))
+        .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
+        .map(|c| c.0);
     // The nearest car with somebody at the wheel, on the road or not, within `LOOKS_FROM`: when it cannot be stopped, its row says why.
     let nearest_driven = cars
         .iter()
@@ -503,9 +522,11 @@ fn nearby(
         .map(|c| c.0);
     let mut not_on_road = Vec::new();
 
+    let mut kept: Vec<u32> = Vec::new();
     for (entity, body, vehicle, motion, guard, unstarted) in &cars {
         let at = Vec2::new(body.at.x, body.at.z);
-        if vehicle.keeper == Keeper::Player || here.distance(at) > NEAR {
+        let held = held_in_sight(&entity, at);
+        if vehicle.keeper == Keeper::Player || (here.distance(at) > NEAR && !held) {
             continue;
         }
         let seated = vehicle.seats.iter().any(Option::is_some);
@@ -539,6 +560,9 @@ fn nearby(
         }
         for (sub, kind, lvl, state) in offers {
             let id = CARS.wrapping_add(entity.index().index().wrapping_mul(8)).wrapping_add(sub);
+            if held {
+                kept.push(id);
+            }
             if let Some(why) = blocked_now {
                 not_on_road.push((id, why));
             }
@@ -592,6 +616,12 @@ fn nearby(
 
     near.added = street.len();
     installed.0.extend(street);
+    // The cars the list lists as it opens are the ones it holds: those nearest, at that moment.
+    if opened {
+        near.held = found.iter().map(|(_, e)| *e).collect();
+        near.held.dedup();
+    }
+    hacks.held = kept;
     near.cars = found;
     // A guest cannot change the host's city for now: every installation is refused with the reason, and the rest are as found here.
     let guest = matches!(side.as_deref(), Some(oc_net::seam::Side::Guest(_)));
