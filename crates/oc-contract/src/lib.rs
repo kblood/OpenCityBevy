@@ -1814,3 +1814,13 @@ mod sign_prompt_tests {
         assert_eq!(prompt.line(), "E  BUY CELLAR STREET PLOT - $2,500", "the order of the offers does not matter");
     }
 }
+
+/// How long the player has to press each arrow of a key sequence, in seconds: the next one is shown, and a late or wrong key is a slip.
+/// `f32::INFINITY` is no limit. **Core** copies it from the settings every frame; the default is 1.5 s.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct KeyTime(pub f32);
+impl Default for KeyTime {
+    fn default() -> KeyTime {
+        KeyTime(1.5)
+    }
+}

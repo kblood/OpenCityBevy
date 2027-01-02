@@ -133,15 +133,41 @@ fn device_reaches_grow_with_the_gear() {
 // ---- puzzle ---------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_run_is_three_to_six_arrows_and_three_to_ten_seconds_by_level() {
+fn a_run_is_three_to_six_arrows_and_each_arrow_has_the_key_time() {
     for level in 1..=LEVELS {
         let p = Puzzle::new(level, 42);
         assert_eq!(p.steps().len(), puzzle::length(level));
         assert!((3..=6).contains(&p.steps().len()));
-        assert!((3.0..=10.0).contains(&p.limit()));
+        assert_eq!(p.limit(), puzzle::KEY, "the same time for every arrow, whatever the level");
     }
-    assert!(puzzle::limit(4) < puzzle::limit(1), "harder means less time");
     assert!(puzzle::length(4) > puzzle::length(1), "harder means more arrows");
+}
+
+#[test]
+fn the_time_is_for_one_arrow_and_starts_again_with_each_one() {
+    let mut p = Puzzle::new(2, 5).with_limit(1.5);
+    assert!(!p.tick(1.0));
+    let want = p.next().unwrap();
+    assert_eq!(p.press(want), Reply::Step);
+    assert_eq!(p.left(), 1.5, "the next arrow has its own time");
+    assert!(!p.tick(1.4), "in time");
+    assert!(p.tick(0.2), "the next one ran out");
+}
+
+#[test]
+fn a_late_arrow_is_a_slip_and_the_same_arrow_stays_up_with_a_new_time() {
+    let mut p = Puzzle::new(1, 3).with_limit(1.0);
+    let want = p.next().unwrap();
+    assert!(p.tick(1.0));
+    assert_eq!(p.late(), Reply::Miss);
+    assert_eq!((p.misses, p.next(), p.left()), (1, Some(want), 1.0));
+}
+
+#[test]
+fn no_time_limit_never_runs_out() {
+    let mut p = Puzzle::new(3, 2).with_limit(f32::INFINITY);
+    assert!(!p.tick(10_000.0));
+    assert!(p.left().is_infinite());
 }
 
 #[test]
@@ -182,11 +208,7 @@ fn a_wrong_arrow_is_a_miss_and_keeps_the_step() {
 }
 
 #[test]
-fn time_runs_out_and_only_then_the_run_is_over() {
-    let mut p = Puzzle::new(4, 1);
-    assert!(!p.tick(p.limit() - 0.5));
-    assert!(p.tick(1.0), "ran out");
-    assert_eq!(p.left(), 0.0);
+fn the_run_is_over_only_when_every_arrow_is_pressed() {
     let mut q = Puzzle::new(4, 1);
     for a in q.steps().to_vec() {
         q.press(a);
@@ -324,16 +346,29 @@ fn leaving_or_running_out_of_time_goes_out_with_nothing_done() {
     assert_eq!(s.leave(), Some(Outcome::Out));
     assert_eq!(s.report().unwrap().breach, Breach::None);
 
-    let mut t = Session::new(tg(1, Kind::Door, 4, Some(1)), Act::Unlock, 2).unwrap();
+    // Late is a slip: the connection goes on, with the same arrow up and the trace rising.
+    let mut t = Session::new(tg(1, Kind::Door, 1, Some(1)), Act::Unlock, 2).unwrap();
+    into_puzzle(&mut t);
     let mut out = None;
-    for _ in 0..400 {
+    for _ in 0..(4.0 / 0.05) as usize {
         out = t.tick(0.05);
         if out.is_some() {
             break;
         }
     }
-    assert_eq!(out, Some(Outcome::Out), "time ran out");
-    assert!(t.trace.value < FULL, "running out is not a trace");
+    assert_ne!(out, Some(Outcome::Out), "running late is not a way out");
+    assert!(t.puzzle().is_some_and(|p| p.misses >= 1), "a late arrow is counted");
+    assert!(t.trace.value > 0.0, "a late arrow raises the trace");
+}
+
+#[test]
+fn a_session_takes_the_key_time_from_the_settings_for_the_arrows_that_come() {
+    let mut s = Session::new(tg(1, Kind::Door, 2, Some(1)), Act::Unlock, 4).unwrap();
+    s.set_key_time(f32::INFINITY);
+    into_puzzle(&mut s);
+    assert!(s.puzzle().unwrap().limit().is_infinite());
+    let mut run = s.puzzle().cloned().unwrap();
+    assert!(!run.tick(500.0), "no limit: no slip");
 }
 
 #[test]

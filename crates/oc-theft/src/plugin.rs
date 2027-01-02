@@ -5,7 +5,7 @@
 
 use crate::{
     Dice,
-    games::{Ease, Game, Keys, RAISED, Word},
+    games::{Ease, Game, Keys, RAISED, SWING, Word},
     kit::{Kit, Tool},
     locks::Tracker,
     wants::*,
@@ -174,7 +174,7 @@ fn work(
                 (None, all, loud)
             }
         };
-        let (work, blow) = (Game::Hold { done: 0.0, all }, Game::Blow { up: 0.0 });
+        let (work, blow) = (Game::Hold { done: 0.0, all }, Game::Swing { up: 0.0 });
         t.job = Some(Job { car: at.car, place: at.place, tool, work, blow, pulled: 0.0, loud, cough: 0.0 });
         t.fresh = false;
         pressed.focus = Focus::Play;
@@ -263,7 +263,11 @@ fn work(
         }
         return;
     }
-    let raised = if let Game::Blow { up } = job.blow { (up / RAISED).min(1.0) } else { 0.0 };
+    let raised = match job.blow {
+        Game::Blow { up } => (up / RAISED).min(1.0),
+        Game::Swing { up } => (up / SWING).min(1.0),
+        _ => 0.0,
+    };
     let tool = if raised > 0.0 { Some(Tool::Blow) } else { job.tool };
     let title = match (door, job.tool) {
         (true, _) => guard.locked_how(),

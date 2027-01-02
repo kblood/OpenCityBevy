@@ -925,6 +925,8 @@ pub struct Shown {
     pub ring: Option<RingShown>,
     /// Gas in the eyes, 0 to 5. It lies under everything.
     pub veil: u8,
+    /// The picture goes black, 0 to 8: a cut between two places. It lies under everything too.
+    pub fade: u8,
     /// Names over friends and the score. They lie under everything else too.
     pub party: PartyShown,
 }
@@ -1117,6 +1119,9 @@ const SIGHT: f32 = 0.45;
 /// What lies under all parts, in one of their places: the round sight picture of the glass, black round it, with a cross that is
 /// thick outside and open in the middle; and the gas in the eyes, thinner where the player looks.
 fn draw_under(c: &mut Canvas, a: Area, s: &Shown) {
+    if s.fade > 0 {
+        c.rect(a, [0, 0, 0, (s.fade.min(8) as u32 * 255 / 8) as u8]);
+    }
     draw_party(c, a, &s.party);
     if !s.aim.scope && s.veil == 0 {
         return;

@@ -38,7 +38,7 @@ impl Plugin for ArmsJoin {
             Update,
             (blasts, flying, burning, parts, own_cars, boot, locker, cabinet, sold, clothes, room, looked).in_set(Between::Begin),
         )
-        .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
+        .add_systems(Update, (glass, wheel, breath, gas, fade).in_set(Between::Begin))
         .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
         .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
@@ -180,6 +180,13 @@ fn breath(now: Res<combat::Breathing>, mut bars: ResMut<hud::Bars>) {
 fn gas(now: Res<combat::Choked>, mut veil: ResMut<hud::Veil>) {
     if now.is_changed() {
         veil.set_if_neq(hud::Veil(now.0));
+    }
+}
+
+/// A cut between two holes of the golf: the leisure game says how dark the picture is.
+fn fade(now: Res<oc_leisure::wants::Fade>, mut shown: ResMut<hud::Fade>) {
+    if now.is_changed() {
+        shown.set_if_neq(hud::Fade(now.0));
     }
 }
 

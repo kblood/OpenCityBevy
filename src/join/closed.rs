@@ -29,7 +29,7 @@ const RANK: u8 = 19;
 const REACH: f32 = 1.3;
 /// Seconds of ringing until the police know.
 const RINGS: f32 = 12.0;
-const EMPTIES: f32 = 3.0;
+const EMPTIES: f32 = 1.0;
 /// So much of what a stickup brings is left in the till over night.
 const LEFT: f32 = 0.4;
 
@@ -218,7 +218,7 @@ fn work(
         } else if let Some((&i, _)) = s.entered.iter().find(|(i, e)| !e.emptied && rooms.0[**i].holds(my)) {
             let at_till = shops_in(&rooms.0[i]).any(|c| c.counter.distance(my) < shops::REACH);
             if at_till && asks("E  EMPTY THE TILL") {
-                begin = Some((Task::Till(i), Game::Hold { done: 0.0, all: EMPTIES }));
+                begin = Some((Task::Till(i), Game::Timed { done: 0.0, all: EMPTIES }));
             }
         }
         let Some((task, game)) = begin else { return };

@@ -1,0 +1,76 @@
+# F1 and F2 together. Part 1, by day on the quay: the last fire bottle is thrown and the hands are empty (no grey box), from the
+# shoulder too; then the pistol and the bat come back. Part 2, the night torches of the police (as tactics-night.txt). Part 3: the
+# player dies and wakes up. Look at: 1 empty hands after the bottle, in the picture and from the eyes; 2 the torches in the
+# officers' left hands, and that they stay in hand when they move; 3 after death and wake-up, no box in the hand.
+#   node scripts/smoke.mjs --play scripts/play/fb-f2-torch.txt --out test-results/fb-f2-torch
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+give firebottle 1
+give bat 1
+give pistol 24
+place 126 74 -90
+wait 1
+arm firebottle
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 1.2
+shot fb-thrown
+wait 1.5
+shot fb-empty-hands
+cam 125.5 1.65 74 -90 0
+wait 0.5
+shot fb-first-empty
+cam off
+wait 2
+shot fb-burns
+arm pistol
+wait 1
+shot fb-pistol
+arm bat
+wait 1
+shot fb-bat
+state
+stars 0
+title off
+wait 2
+tap backspace 3
+hour 23
+weather clear
+guard
+place -260 116.4 90
+wait 1
+stars 2
+run -213.4 116.4
+run -213.4 163.2
+run -219.6 163.2
+put -220.95 1.96 164.3 90
+wait 1
+turn 90 0.4
+wait 10
+wait 5
+shot tactics-night-1-torches
+put -223.75 1.96 162.05 90
+wait 6
+turn 120 0.5
+shot tactics-night-2-below
+put -220.95 1.96 164.3 90
+stars 0
+place -213.4 118 180
+stars 2
+wait 8
+shot tactics-night-3-street
+state
+stars 0
+guard off
+die
+wait 2
+shot fb-dead
+wait 25
+shot fb-woke
+state

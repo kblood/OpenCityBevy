@@ -26,6 +26,9 @@ fn older_or_newer(theirs: u32, ours: u32) -> &'static str {
         1 => "0.5.86 or earlier",
         2 => "0.5.87",
         3 => "0.5.88 or 0.5.89",
+        4 => "0.5.90",
+        5 => "0.5.91",
+        6 => "0.5.92",
         t if t < ours => "an older one",
         _ => "a newer one",
     }

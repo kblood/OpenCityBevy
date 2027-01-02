@@ -1,0 +1,29 @@
+# Quick things (0.5.92): the glass of the shop is broken with one press, and the till is emptied with one press that runs for about
+# 1 s by itself. The jeweller of Sandpiper Plaza, as in robbery-jeweller.txt up to the till's take, which was a 3 s hold before.
+#   node scripts/smoke.mjs --play scripts/play/fb-quick-till.txt --out <dir>
+# Expect: "TAKE WHAT IS IN IT" after the glass; one tap of E starts it; the pawnbroker pays within about 1.5 s of the tap; no FAILED line.
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+place -207.8 -580 0
+wait 3
+place -207.8 -550.5 0
+wait 1
+walk -207.8 -545.8
+turn 0 0.12
+wait 0.5
+wait 8
+walk -210 -543.9
+face -210.84 1.1 -543.79
+wait 0.5
+reads 3 E  BREAK THE GLASS
+tap e
+wait 1
+shot 01-broken
+reads 3 E  TAKE WHAT IS IN IT
+tap e
+wait 2
+shot 02-taken
+state

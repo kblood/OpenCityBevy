@@ -560,7 +560,7 @@ fn both_go_round_the_six_holes_on_foot() {
     t.tap(Action::Interact, 1);
     assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, 0));
     t.get_mut::<Messages<Teleport>>().clear();
-    let (mut both, mut put) = (0, 0);
+    let (mut both, mut put, mut dark) = (0, 0, 0.0f32);
     let mut last = flat(t.app.world().get::<Body>(t.me).unwrap().at);
     for n in 0..60_000 {
         assert!(n < 59_999, "it never ends");
@@ -580,14 +580,20 @@ fn both_go_round_the_six_holes_on_foot() {
         } else {
             t.run(1)
         }
-        put += t.get_mut::<Messages<Teleport>>().drain().count();
-        // Nobody hops: a step in a frame, and no more.
+        let moved = t.get_mut::<Messages<Teleport>>().drain().count();
+        put += moved;
+        dark = dark.max(t.app.world().resource::<crate::wants::Fade>().0);
+        // Nobody hops: a step in a frame, and no more. Only a cut to the next tee puts them somewhere else, in the dark.
         let at = flat(t.app.world().get::<Body>(t.me).unwrap().at);
-        assert!(at.distance(last) < 4.3 * DT, "from {last} to {at}");
+        if moved == 0 {
+            assert!(at.distance(last) < 4.3 * DT, "from {last} to {at}");
+        }
         last = at;
     }
-    assert!(both > 200 && put == 0, "{both} {put}");
+    assert!(both > 200, "{both}");
+    assert!((2..=12).contains(&put) && dark > 0.9, "{put} teleports, dark {dark}");
     t.run(1);
+    assert_eq!(t.app.world().resource::<crate::wants::Fade>().0, 0.0);
     assert!([0, FEE, 3 * FEE].contains(&t.get::<Wallet>().cash));
 }
 
