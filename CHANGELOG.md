@@ -4,6 +4,21 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.90 · 2 January 2027
+
+The year has seasons now, and friends see further when they play together.
+
+- **Everybody needs 0.5.90 to play together.** It cannot play with 0.5.89 or older.
+- Spring, summer, autumn and winter: in spring some trees blossom, in autumn they turn orange, and in winter they stand bare. Summer days are longer and winter days shorter. The beach is full in summer; in autumn and winter the towels, parasols and swimmers are gone and only the walkers remain.
+- The Christmas lights go up in the shopping streets on the last three days of winter, with the bulbs lit after dark. Two Christmas trees stand on open walking places in town.
+- A new game starts in spring. An old one keeps its day, so it may already be summer or winter in it.
+- Settings has a Season choice: *Automatic* follows the calendar, or pick Spring, Summer, Autumn or Winter to keep one. It snows only in winter, and *Off* in Snow means no snow in any season.
+- Playing together: people are seen 200 m away and cars 250 m away.
+- Playing together: where you are within about 220 m of each other, one of you runs the people and cars for both, so that you see the same.
+- Playing together: you are in the same season and weather as the host. Your own Season and Snow settings come back when you leave.
+- Playing together: dog walks and shop visitors are not cleared away in front of a friend, and friends wear jackets of their own colour.
+- Cost, honestly: alone, on Middle each picture takes about 0.6 ms longer (5.55 to 6.19 ms on the owner's PC) because of the extra people and cars further out. On High it is about 0.8 ms longer, and on Low there is no change. Two players send the host 27 to 28 kB/s instead of 23 to 27.
+
 ## 0.5.89 · 1 January 2027
 
 What you asked for after playing: look up, shoot helicopters down, a menu for everything in a vehicle, and games that can be played with the mouse.

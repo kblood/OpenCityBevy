@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use oc_economy::save::Store;
 use std::path::PathBuf;
 
-/// The sea's swell for the season, every frame: 1 while the seasons are off (see `early()`).
+/// The sea's swell for the season, every frame: 1 while the seasons are off (see `SeasonsOn`).
 fn season_swell(ease: Option<Res<oc_sky::plugin::SeasonEase>>, mut swell: ResMut<oc_water::plugin::SeaSwell>) {
     let value = ease.map_or(1.0, |e| e.0.shown().swell);
     if swell.0 != value {
@@ -23,7 +23,7 @@ pub fn played(
     oc_net::protocol::played_by(*side?, *host?)
 }
 
-/// The beach's share of the usual crowd for the season, every frame: 1 while the seasons are off (see `early()`).
+/// The beach's share of the usual crowd for the season, every frame: 1 while the seasons are off (see `SeasonsOn`).
 fn season_beach(
     clock: Res<oc_contract::Clock>,
     on: Res<oc_hud::settings::SeasonsOn>,
@@ -263,11 +263,12 @@ impl Plugin for SystemsPlugin {
     fn build(&self, app: &mut App) {
         timetable::claim(app, "core");
         app.insert_resource(oc_hud::wants::GameVersion(env!("CARGO_PKG_VERSION").into()));
-        // The seasons are in the released game (0.5.90): on in every build. Off, the sky is the old one.
-        let on = true;
-        app.insert_resource(oc_hud::settings::SeasonsOn(on))
+        // The seasons are in the released game (0.5.90): on in every build. Off, the sky is the old one. Only these follow the seasons;
+        // what is not ready for players (the hacking, the laundry and the building plots) follows `early_in` below.
+        let seasons = true;
+        app.insert_resource(oc_hud::settings::SeasonsOn(seasons))
             .init_resource::<oc_hud::settings::HostShows>()
-            .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
+            .insert_resource(oc_sky::plugin::Seasons { on: seasons, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
             .init_resource::<ChristmasCount>()
             .add_systems(
@@ -322,7 +323,8 @@ impl Plugin for SystemsPlugin {
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
         // The hacking is switched on by `OPENCITY_EARLY=1` until it has been looked at; until then the robbery reads its default state.
-        hacking(app, on);
+        let early = early_in(app);
+        hacking(app, early);
         add!(oc_workshop::plugin::WorkshopPlugin);
         add!(oc_theft::plugin::TheftPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
@@ -339,7 +341,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_cycling::plugin::CyclingPlugin);
         add!(oc_fuel::plugin::FuelPlugin);
         add!(oc_cash::plugin::CashPlugin);
-        if on {
+        if early {
             add!(oc_laundry::plugin::LaundryPlugin);
         } else {
             // Others write and read these whether the laundry is there or not.
@@ -417,7 +419,7 @@ mod tests {
 
     #[test]
     fn the_host_tells_its_season_and_snow_choices() {
-        use super::{host_choices, season_lock};
+        use super::host_choices;
         use oc_net::protocol::Choices;
         let mut app = App::new();
         app.insert_resource(oc_hud::settings::Settings { season: 3, snow: 2, ..Default::default() })
