@@ -1021,6 +1021,71 @@ mod city_tests {
         println!("wrote {written} fronts to {}", file.display());
     }
 
+    /// Looks for the raid's camera on the real city. For every front: a spot on foot 8 to 16 m out from its door, up to 60 degrees to
+    /// either side of the door's outward normal, with the eye 2 to 4 m up, out in the open (no room and no roof over it), and a clear
+    /// line from the eye to the door and to the car's stop. Prints the best five, with the yaw that faces the door.
+    /// Run by hand: `cargo test -p opencity-bevy --lib find_the_raid_camera -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "looks for the raid camera on the real city, by hand"]
+    fn find_the_raid_camera() {
+        let Some(c) = the_city() else { return };
+        let mut best: Vec<(f32, String)> = Vec::new();
+        for (id, front) in all_fronts(&c) {
+            let Some(front) = front else { continue };
+            let Some(shop) = SHOPS.iter().find(|s| s.id == id) else { continue };
+            let door = *front.path.last().expect("a way ends at the door");
+            let Some(normal) = (door - shop.counter).try_normalize() else { continue };
+            let door3 = Vec3::new(door.x, c.solids.ground(door, 4.0, 0.3) + 1.2, door.y);
+            let stop3 = Vec3::new(front.stop.x, c.solids.ground(front.stop, 4.0, 0.3) + 1.2, front.stop.y);
+            for d in 8..=16 {
+                let d = d as f32;
+                for k in -12..=12 {
+                    let turn = k as f32 * 5.0_f32.to_radians();
+                    let p = door + Vec2::from_angle(normal.to_angle() + turn) * d;
+                    if rooms().iter().any(|r| r.holds(p)) || !c.solids.walks(p, 0.3) {
+                        continue;
+                    }
+                    let ground = c.solids.ground(p, 4.0, 0.3);
+                    for h in [2.0_f32, 3.0, 4.0] {
+                        let eye = Vec3::new(p.x, ground + h, p.y);
+                        // Open sky over it: no room, no roof, no awning.
+                        if c.solids.ceiling(p, ground + 0.5) < eye.y + 0.5 {
+                            continue;
+                        }
+                        let clear = |to: Vec3| {
+                            let v = to - eye;
+                            let len = v.length();
+                            len < 0.1 || c.solids.sweep(eye, v / len, len, 0.1) > len - 0.1
+                        };
+                        if !clear(door3) || !clear(stop3) {
+                            continue;
+                        }
+                        let yaw = (door.x - p.x).atan2(door.y - p.y).to_degrees();
+                        let score = (d - 12.0).abs() + turn.to_degrees().abs() / 10.0 + (h - 2.0);
+                        best.push((
+                            score,
+                            format!(
+                                "{id}: at ({:.1}, {:.1}) d {d:.0} m turn {:.0} deg eye {h:.0} m up, yaw {yaw:.0}",
+                                p.x,
+                                p.y,
+                                turn.to_degrees()
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+        best.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!("{} spots in all; the best five:", best.len());
+        for (score, line) in best.iter().take(5) {
+            println!("score {score:.2}: {line}");
+        }
+        println!("the barber's best five:");
+        for (score, line) in best.iter().filter(|(_, l)| l.starts_with("barber:")).take(5) {
+            println!("score {score:.2}: {line}");
+        }
+    }
+
     /// Walks from each front's counter to its car and back: no point of the way lies in another shop's room, for every front on the
     /// real city. The walker goes out of his own shop by its door, and does not cut through the next one.
     #[test]

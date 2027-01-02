@@ -739,7 +739,7 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
 }
 
 /// What a pad has no button for, and how its player gets there all the same.
-const NO_BUTTON: [(&str, &str); 19] = [
+const NO_BUTTON: [(&str, &str); 18] = [
     ("forward", "stick"),
     ("back", "stick"),
     ("left", "stick"),
@@ -758,10 +758,9 @@ const NO_BUTTON: [(&str, &str); 19] = [
     ("car-last-weapon", "wheel"),
     ("save", "pause menu"),
     ("load", "pause menu"),
-    ("car-keys", "the list of controls in the pause menu"),
 ];
 /// These are left to the keyboard: comfort, and nothing one needs.
-const KEYS_ONLY: [&str; 5] = ["full-screen", "hide-tip", "wheel-up", "wheel-down", "click"];
+const KEYS_ONLY: [&str; 4] = ["full-screen", "wheel-up", "wheel-down", "click"];
 
 #[test]
 fn everything_has_a_key_and_a_way_on_a_pad() {
@@ -949,6 +948,17 @@ fn an_aircraft_has_keys_of_its_own() {
     // X with the left thumb is something else.
     b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did);
     assert_eq!(did.just, ["signal-left"]);
+}
+
+#[test]
+fn a_pad_hides_a_tip_and_shows_the_car_keys_with_x() {
+    let mut b = Bindings::default();
+    let mut did = Did::default();
+    // X and B hide the tip on foot; X and Y show the car's keys in a car.
+    b.read(FOOT, [&Controls::default(), &held(&["Pad.West", "Pad.East"], &["Pad.East"], &[])], &mut did);
+    assert_eq!(did.just, ["hide-tip"], "{did:?}");
+    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.North"], &["Pad.North"], &[])], &mut did);
+    assert_eq!(did.just, ["car-keys"], "{did:?}");
 }
 
 #[test]

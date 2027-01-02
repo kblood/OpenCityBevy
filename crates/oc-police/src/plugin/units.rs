@@ -13,7 +13,9 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Pitch, Role, Seated, Town, Turf, Vehicle, View};
+use oc_contract::{
+    Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Pitch, PlayGroup, Role, Seated, Town, Turf, Vehicle, View,
+};
 
 const PATROLS: usize = 2;
 /// How far a car may be from the lane it drives on and still be on it.
@@ -99,7 +101,7 @@ pub fn dispatch(
     mut commands: Commands,
     clock: Res<Clock>,
     town: Res<Town>,
-    (view, turf): (Option<Res<View>>, Option<Res<Turf>>),
+    (view, turf, group): (Option<Res<View>>, Option<Res<Turf>>, Option<Res<PlayGroup>>),
     mut police: ResMut<Police>,
     mut out: Out,
     mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner, Has<Overturned>)>,
@@ -144,6 +146,19 @@ pub fn dispatch(
                 p.next_patrol = now + PATROL_LOST;
             }
             (unit.duty, unit.since, unit.out) = (Duty::Lost, now, true);
+        }
+        // No stars: a leaving car goes back on patrol before it is looked at for removal, so that a patrol is never taken back as a leaver.
+        if unit.duty == Duty::Leave && stars == 0 && p.busted.is_none() {
+            unit.out = false;
+            if patrols < PATROLS {
+                unit.duty = Duty::Patrol;
+                if unit.handed_at.is_some() {
+                    info!(
+                        "{now:.1} police car {} goes back on patrol at {:.0},{:.0} (no stars, {patrols} patrols)",
+                        unit.number, at.x, at.y
+                    );
+                }
+            }
         }
         // Out of the way as soon as nobody looks.
         let far = match unit.duty {
@@ -212,17 +227,27 @@ pub fn dispatch(
                 unit.handed_at = None;
             }
         }
-        if unit.duty == Duty::Leave && stars == 0 && p.busted.is_none() {
-            unit.out = false;
-            if patrols < PATROLS {
-                unit.duty = Duty::Patrol;
-                if unit.handed_at.is_some() {
-                    info!(
-                        "{now:.1} police car {} goes back on patrol at {:.0},{:.0} (no stars, {patrols} patrols)",
-                        unit.number, at.x, at.y
-                    );
-                }
-            }
+        // Logging only: a car handed over by the raid and standing still says what it is doing, for the raid's stop checks.
+        if unit.handed_since > 0.0 && unit.speed >= 0.5 && !unit.moved_logged && now - unit.handed_since < 120.0 {
+            unit.moved_logged = true;
+            info!(
+                "{now:.1} police car {} moves off, {:.1} s after its hand-over at {:.0},{:.0}",
+                unit.number,
+                now - unit.handed_since,
+                at.x,
+                at.y
+            );
+        }
+        if now - unit.handed_since < 60.0 && unit.handed_since > 0.0 && unit.speed < 0.5 && now - unit.stood_log >= 2.0 {
+            unit.stood_log = now;
+            let from = match unit.handed_at {
+                Some(h) => format!("{:.0} m from its hand-over", at.distance(h)),
+                None => "past 60 m from its hand-over".to_string(),
+            };
+            info!(
+                "{now:.1} police car {} stands still {from}: duty {:?}, out {}, speed {:.2} m/s, path s {:.1}, in line {}, patience {:.1} s, held at a light {:.1} s, junction {:.1} s",
+                unit.number, unit.duty, unit.out, unit.speed, unit.go.s, unit.go.in_line, unit.go.patience, unit.held, unit.stand.seconds
+            );
         }
         match unit.duty {
             Duty::Respond => live += 1,
@@ -332,7 +357,7 @@ pub fn dispatch(
         p.next_patrol = now + PATROL_AGAIN;
         let mut dice = p.dice;
         // Only a patrol asks the turf: whoever is hunted gets their own police, wherever friends are.
-        let ours = |at: Vec2| Turf::fills_flat(turf.as_deref(), at);
+        let ours = |at: Vec2| PlayGroup::fills_flat(group.as_deref(), turf.as_deref(), at);
         let usable = |at, yaw| ours(at) && vacant(&p.cars, &town.solids, eye, forward, at, yaw);
         let place = force::entry(&p.roads, here, usable, || dice.unit());
         p.dice = dice;

@@ -33,6 +33,7 @@ pub mod shade;
 pub mod sim;
 pub mod smoke;
 pub mod stage;
+pub mod stair_tower;
 pub mod start;
 pub mod stream;
 pub mod systems;

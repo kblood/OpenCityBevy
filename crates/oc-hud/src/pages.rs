@@ -190,6 +190,7 @@ enum Set {
     Rumble,
     Adaptive,
     ControllerLight,
+    FineVibration,
     Feel,
     ToggleRun,
     ToggleAim,
@@ -213,7 +214,7 @@ enum Set {
     Season,
     Replays,
 }
-const SETS: [Set; 42] = [
+const SETS: [Set; 43] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -234,6 +235,7 @@ const SETS: [Set; 42] = [
     Set::Rumble,
     Set::Adaptive,
     Set::ControllerLight,
+    Set::FineVibration,
     Set::Feel,
     Set::ToggleRun,
     Set::ToggleAim,
@@ -261,9 +263,8 @@ fn section(set: Set) -> Section {
     use Set::*;
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
-        Mouse | Stick | Dead | Invert | Rumble | Adaptive | ControllerLight | ToggleRun | ToggleAim | ToggleCrouch | Locks => {
-            Section::Hands
-        }
+        Mouse | Stick | Dead | Invert | Rumble | Adaptive | ControllerLight | FineVibration | ToggleRun | ToggleAim | ToggleCrouch
+        | Locks => Section::Hands,
         Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
         | Season | Replays => Section::Comfort,
         _ => Section::Picture,
@@ -1137,6 +1138,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Rumble => ("Gamepad shakes", on(s.rumble), None),
         Set::Adaptive => ("Adaptive triggers", ADAPTIVE[s.adaptive].into(), None),
         Set::ControllerLight => ("Controller light", on(s.controller_light), None),
+        Set::FineVibration => ("Fine vibration", on(s.fine), None),
         Set::Feel => ("Controller feel", String::new(), Some(s.feel as f32 / 10.0)),
         Set::ToggleRun => ("Run", toggle(s.toggle_run), None),
         Set::ToggleAim => ("Aim", toggle(s.toggle_aim), None),
@@ -1208,6 +1210,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Rumble => flip(&mut s.rumble, step),
         Set::Adaptive => pick(&mut s.adaptive, step, ADAPTIVE.len()),
         Set::ControllerLight => flip(&mut s.controller_light, step),
+        Set::FineVibration => flip(&mut s.fine, step),
         Set::Feel => slide(&mut s.feel, step, 0, 10),
         Set::ToggleRun => flip(&mut s.toggle_run, step),
         Set::ToggleAim => flip(&mut s.toggle_aim, step),
