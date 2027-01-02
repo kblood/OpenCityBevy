@@ -892,6 +892,76 @@ mod tests {
 
     /// A finished house has no scaffold left: not a part, and so no collider and no walk spot. The scaffold comes down after the walls
     /// and the roof, and before the fittings and the garden, which are made inside and after it.
+    /// Whether a box placed now has something under it: the ground, the top of another standing box it overlaps, or (for a trim, a
+    /// window or a door) the face of a wall or a scaffold part it is fixed to.
+    fn resting(part: &Part, standing: &[Piece]) -> bool {
+        const TOUCH: f32 = 0.05;
+        let overlap = |a0: f32, a1: f32, b0: f32, b1: f32| a1.min(b1) - a0.max(b0);
+        if part.min[1] <= 0.01 {
+            return true;
+        }
+        let under = standing.iter().any(|q| {
+            (q.part.max[1] - part.min[1]).abs() <= TOUCH
+                && overlap(q.part.min[0], q.part.max[0], part.min[0], part.max[0]) > 0.01
+                && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01
+        });
+        if under {
+            return true;
+        }
+        // A wall over an opening is held up by the walls at its two ends, as a lintel is by its jambs.
+        let jamb = |end: f32, q: &Piece| (q.part.max[0] - end).abs() <= TOUCH || (q.part.min[0] - end).abs() <= TOUCH;
+        if part.role == Role::Wall {
+            let ends = |at: f32| {
+                standing.iter().any(|q| {
+                    matches!(q.part.role, Role::Wall | Role::Door)
+                        && jamb(at, q)
+                        && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01
+                        && q.part.min[1] <= part.min[1] + 0.01
+                        && q.part.max[1] >= part.max[1] - 0.01
+                })
+            };
+            if ends(part.min[0]) && ends(part.max[0]) {
+                return true;
+            }
+        }
+        let fixed = matches!(part.role, Role::Trim | Role::Window | Role::Door);
+        fixed
+            && standing.iter().any(|q| {
+                let side_u = (q.part.max[0] - part.min[0]).abs() <= TOUCH || (q.part.min[0] - part.max[0]).abs() <= TOUCH;
+                let side_v = (q.part.max[2] - part.min[2]).abs() <= TOUCH || (q.part.min[2] - part.max[2]).abs() <= TOUCH;
+                let backed = matches!(q.part.role, Role::Wall | Role::Door) || matches!(q.tag, Tag::Scaffold(_));
+                backed
+                    && part.min[1] >= q.part.min[1] - 0.01
+                    && part.max[1] <= q.part.max[1] + 0.01
+                    && ((side_u && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01)
+                        || (side_v && overlap(q.part.min[0], q.part.max[0], part.min[0], part.max[0]) > 0.01))
+            })
+    }
+
+    /// Diagnostic, known to fail: every box, as it goes up, rests on the ground, on another box, or is fixed to a wall face. Walls go
+    /// up course by course, so that nothing is placed over an empty space. Run with `--ignored` to see the first failures.
+    #[test]
+    #[ignore = "known failing: walls are not yet laid course by course, so boxes hang over empty space"]
+    fn every_box_rests_on_something_as_it_goes_up() {
+        let p = plot("cellar-street");
+        let work = plan(&p, &Build::default(), &full());
+        let mut standing: Vec<Piece> = Vec::new();
+        let mut hanging: Vec<String> = Vec::new();
+        for st in &work.steps {
+            // The hoarding stands on its own posts round the plot, not on the house: it is not part of the house's rule.
+            if st.add && st.stage != Stage::Hoarding {
+                if !resting(&st.piece.part, &standing) {
+                    hanging.push(format!("{:?} {:?} {:?}", st.stage, st.piece.part.role, st.piece.part.min));
+                }
+                standing.push(st.piece.clone());
+            } else if let Some(k) = standing.iter().position(|q| *q == st.piece) {
+                standing.remove(k);
+            }
+        }
+        eprintln!("{} boxes placed with nothing under them; first: {:?}", hanging.len(), hanging.iter().take(8).collect::<Vec<_>>());
+        assert!(hanging.is_empty(), "{} boxes hang in the air as they go up", hanging.len());
+    }
+
     #[test]
     fn the_scaffold_is_gone_from_a_finished_house_and_comes_down_before_the_fittings() {
         let p = plot("cellar-street");
