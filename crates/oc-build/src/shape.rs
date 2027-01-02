@@ -176,6 +176,8 @@ pub enum Fit {
     Stool,
     Sofa,
     Sideboard,
+    /// A ceiling light or a lamp by a door: fitted last, hung from the ceiling or fixed to the wall beside it.
+    Light,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -383,6 +385,13 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
             push(&mut pieces, Tag::Garden, part);
         }
     }
+    // A light holds to the ceiling or the wall it hangs from. Where nothing does (over the stair well, or where the stair comes
+    // through the ceiling), it is not put up at all: a lamp in the air is a fault of the shape.
+    let keep: Vec<bool> = (0..pieces.len())
+        .map(|i| !matches!(pieces[i].tag, Tag::Fitting(Fit::Light)) || crate::stages::holders(i, &pieces).is_some())
+        .collect();
+    let mut k = keep.iter();
+    pieces.retain(|_| *k.next().unwrap_or(&true));
     Shape { pieces, places, spaces }
 }
 
@@ -498,11 +507,13 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
     // The front step, a path to it from the pavement, and a letter box by the door.
     push(out, Tag::Ground, Part::new(Role::Slab, [-0.7, 0.7], [0.0, 0.15], [vf - 0.8, vf], STONE_C));
     push(out, Tag::Ground, Part::new(Role::Trim, [-0.45, 0.45], [0.0, 0.03], [-plot.deep / 2.0, vf - 0.8], STONE_C));
-    push(out, Tag::Ground, Part::new(Role::Trim, [0.25, 0.45], [1.0, 1.1], [vf - 0.05, vf + 0.02], BRASS_C));
+    // The letter box is fixed to the door's leaf, flush with its outer face.
+    push(out, Tag::Ground, Part::new(Role::Trim, [0.25, 0.45], [1.0, 1.1], [vf + 0.02, vf + 0.07], BRASS_C));
     // A small roof over the front door, on two brackets against the wall, so that the door reads from the street.
     push(out, Tag::Ground, Part::new(Role::Roof, [-0.95, 0.95], [2.35, 2.5], [vf - 0.9, vf + 0.02], ROOF_C));
-    push(out, Tag::Ground, Part::new(Role::Trim, [-0.95, -0.85], [1.9, 2.35], [vf - 0.05, vf + 0.02], TRIM_C));
-    push(out, Tag::Ground, Part::new(Role::Trim, [0.85, 0.95], [1.9, 2.35], [vf - 0.05, vf + 0.02], TRIM_C));
+    // The brackets are walls in little: they carry the roof, and the roof holds to them.
+    push(out, Tag::Ground, Part::new(Role::Wall, [-0.95, -0.85], [1.9, 2.35], [vf - 0.05, vf + 0.02], TRIM_C));
+    push(out, Tag::Ground, Part::new(Role::Wall, [0.85, 0.95], [1.9, 2.35], [vf - 0.05, vf + 0.02], TRIM_C));
     // Stairs: the first flight rises from the ground floor in the back room's left corner; the second in the right corner from the first storey.
     if build.floors >= 1 {
         let f = stair_footprint(iu0, iu1, b0, 0);
@@ -520,11 +531,13 @@ fn house(plot: &Plot, shell: Shell, build: &Build, out: &mut Vec<Piece>, places:
     }
     // Roof: flat, or stepped in four layers to read as pitched.
     let tag = Tag::Roof;
+    // The slab reaches the fascia round its edge (below), so that the fascia is fixed to it.
+    let (ou, ov) = (hw + 0.45, [vf - 0.05, vb + 0.45]);
     match build.roof {
-        Some(Roof::Flat) => push(out, tag, Part::new(Role::Roof, [-hw - 0.2, hw + 0.2], [top - SLAB, top], [vf - 0.2, vb + 0.2], ROOF_C)),
+        Some(Roof::Flat) => push(out, tag, Part::new(Role::Roof, [-ou, ou], [top - SLAB, top], ov, ROOF_C)),
         Some(Roof::Pitched) => {
             // The ceiling of the top storey, as under a flat roof: without it the pitched layers leave a gap over the walls.
-            push(out, tag, Part::new(Role::Roof, [-hw - 0.2, hw + 0.2], [top - SLAB, top], [vf - 0.2, vb + 0.2], CEIL_C));
+            push(out, tag, Part::new(Role::Roof, [-ou, ou], [top - SLAB, top], ov, CEIL_C));
             for k in 0..4 {
                 let inset = 0.5 * k as f32;
                 let y = top + 0.4 * k as f32;
@@ -681,7 +694,7 @@ fn trim(out: &mut Vec<Piece>, f: &Frame) {
     push(out, ground, Part::new(Role::Trim, [g[1] - 0.2, g[1] - 0.14], [0.98, 1.08], [face - 0.05, face], BRASS_C));
     // A lamp on the wall by the door, its head flush with the wall, so that nothing of the house stands out past the front.
     let post = g[1] + 0.8;
-    push(out, ground, Part::new(Role::Trim, [post - 0.16, post + 0.16], [2.3, 2.5], [vf - 0.05, vf + 0.05], LAMP_C));
+    push(out, Tag::Fitting(Fit::Light), Part::new(Role::Trim, [post - 0.16, post + 0.16], [2.3, 2.5], [vf - 0.05, vf + 0.05], LAMP_C));
     // A fascia round the roof, outside the walls, so that the edge reads as a roof and not as a box.
     let (y, t) = ([f.top - 0.3, f.top], 0.06);
     let (ou, ov) = (hw + 0.45, [vf - 0.05, vb + 0.45]);
@@ -724,10 +737,11 @@ fn trim(out: &mut Vec<Piece>, f: &Frame) {
         let bulb =
             |u: f32, v: f32| Part::new(Role::Trim, [u - 0.16, u + 0.16], [y0 + HIGH - 0.2, y0 + HIGH - 0.05], [v - 0.16, v + 0.16], LAMP_C);
         let (lmid, rmid) = ((lw[0] + lw[1]) / 2.0, (rw[0] + rw[1]) / 2.0);
-        push(out, tag, bulb(0.0, iv0 + 2.5));
-        push(out, tag, bulb(lmid, iv0 + 3.0));
-        push(out, tag, bulb(rmid, iv0 + 3.0));
-        push(out, tag, bulb(0.0, f.b0 + 2.5));
+        let light = Tag::Fitting(Fit::Light);
+        push(out, light, bulb(0.0, iv0 + 2.5));
+        push(out, light, bulb(lmid, iv0 + 3.0));
+        push(out, light, bulb(rmid, iv0 + 3.0));
+        push(out, light, bulb(0.0, f.b0 + 2.5));
     }
 }
 

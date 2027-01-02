@@ -10,7 +10,7 @@ use crate::shells::Build;
 use crate::stages::route_on;
 
 /// The colour of the scaffold steel, and of the wooden planks on the deck and the treads.
-const STEEL_C: u32 = 0x8a9096;
+pub const STEEL_C: u32 = 0x8a9096;
 const WOOD_C: u32 = 0x9c7a4e;
 /// Thickness of a deck plank or a tread, and half the width of a steel tube (about 7 cm across).
 const BOARD: f32 = 0.05;

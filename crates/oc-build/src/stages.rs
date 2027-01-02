@@ -498,10 +498,21 @@ fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
     a1.min(b1) - a0.max(b0)
 }
 
+/// Whether a box can bear another: floors, walls, doors (a panel or a knob is fixed to its leaf), stairs, roofs, the stone boundary,
+/// the legs and frames of fittings, and the steel of the scaffold (its posts and rails). Trim, glass, lamps and garden things hold
+/// nothing; a lamp's own holder is the ceiling or the wall it hangs from.
+fn bears(part: &Part) -> bool {
+    match part.role {
+        Role::Slab | Role::Stair | Role::Wall | Role::Boundary | Role::Roof | Role::Door | Role::Fitting => true,
+        Role::Trim => part.colour == crate::scaffold::STEEL_C,
+        _ => false,
+    }
+}
+
 /// What holds a box up. Each requirement is a list of boxes, one of which must already stand: the ground (no requirement), the boxes
 /// under it, the wall boxes it is fixed to (a trim, a window, a door, a canopy), or the two walls at its ends (a wall over an opening).
 /// `None` when nothing in `pieces` holds it: a fault in the shape.
-fn holders(me: usize, pieces: &[Piece]) -> Option<Vec<Vec<usize>>> {
+pub(crate) fn holders(me: usize, pieces: &[Piece]) -> Option<Vec<Vec<usize>>> {
     const TOUCH: f32 = 0.05;
     let part = &pieces[me].part;
     if part.min[1] <= 0.01 {
@@ -511,6 +522,7 @@ fn holders(me: usize, pieces: &[Piece]) -> Option<Vec<Vec<usize>>> {
     let under: Vec<usize> = others()
         .filter(|&j| {
             let q = &pieces[j].part;
+            bears(q) &&
             // Strictly lower: two boxes that each touch the other from above and below could hold each other up.
             q.min[1] < part.min[1] - 0.01
                 && (q.max[1] - part.min[1]).abs() <= TOUCH
@@ -545,13 +557,13 @@ fn holders(me: usize, pieces: &[Piece]) -> Option<Vec<Vec<usize>>> {
             return Some(vec![left, right]);
         }
     }
-    if matches!(part.role, Role::Trim | Role::Window | Role::Door | Role::Slab) {
+    if matches!(part.role, Role::Trim | Role::Window | Role::Door | Role::Slab | Role::Wall) {
         // Fixed to another box it touches or overlaps: the gap is small on every axis, and there is a real contact face. A lamp is held
         // by its post, a board by the posts at its edge, a trim by its wall.
         let side: Vec<usize> = others()
             .filter(|&j| {
                 let q = &pieces[j].part;
-                (0..3).all(|k| gap(q, k) <= TOUCH) && (0..3).filter(|&k| overlaps(q, k)).count() >= 2
+                bears(q) && (0..3).all(|k| gap(q, k) <= TOUCH) && (0..3).filter(|&k| overlaps(q, k)).count() >= 2
             })
             .collect();
         if !side.is_empty() {
@@ -916,7 +928,8 @@ mod tests {
                 far.push(format!("{:?} {:?} at {:.1} m", s.stage, b.role, nearest));
             }
         }
-        assert_eq!(checked, 298, "the full build has 298 pieces to put up");
+        // 294, not 298: four ceiling lights over the stair well hang from nothing and are not put up (see `shape`).
+        assert_eq!(checked, 294, "the full build has 294 pieces to put up");
         // The plan's count, from the spots of the box in hand: 204 of 298. It was 276, measured with spots inside the walls, which a
         // crew cannot stand in, so that number was not a fair ratchet. It fell from 218 to 204 when a spot was kept 1.25 m inside the
         // reach, so that a crew member who stops 0.75 m short of it is still in reach. The rest are above reach from the ground (upper
@@ -1001,51 +1014,57 @@ mod tests {
     /// and the roof, and before the fittings and the garden, which are made inside and after it.
     /// Every box, as it goes up, has what holds it standing: the ground, a box under it, the wall it is fixed to, or the two walls at
     /// its ends. The house, and its scaffold, from the plan's own steps, as the crew builds them.
-    /// Ignored until the shape is fixed: six ceiling lamps (0.32 m trims at 2.50 m and 5.40 m) are hung from a ceiling that is placed
-    /// after them, so they go up with nothing holding them yet. Run with `--ignored` to list them.
     #[test]
-    #[ignore = "six ceiling lamps go up before the ceiling that holds them; shape fix pending"]
     fn every_box_rests_on_something_as_it_goes_up() {
-        let p = plot("cellar-street");
-        let work = plan(&p, &Build::default(), &full());
-        let mut standing: Vec<Piece> = Vec::new();
-        let mut hanging: Vec<String> = Vec::new();
-        for st in &work.steps {
-            // The hoarding stands on its own posts round the plot, not on the house: it is not part of the house's rule.
-            if st.add && st.stage != Stage::Hoarding {
-                let mut with = standing.clone();
-                with.push(st.piece.clone());
-                let me = with.len() - 1;
-                let held = match holders(me, &with) {
-                    None => false,
-                    Some(reqs) => reqs.iter().all(|alts| alts.iter().any(|&j| j < standing.len())),
-                };
-                if !held {
-                    hanging.push(format!("{:?} {:?} {:?}", st.stage, st.piece.part.role, st.piece.part.min));
+        for p in PLOTS.iter() {
+            let work = plan(p, &Build::default(), &full());
+            let mut standing: Vec<Piece> = Vec::new();
+            let mut hanging: Vec<String> = Vec::new();
+            for st in &work.steps {
+                // The hoarding stands on its own posts round the plot, not on the house: it is not part of the house's rule.
+                if st.add && st.stage != Stage::Hoarding {
+                    let mut with = standing.clone();
+                    with.push(st.piece.clone());
+                    let me = with.len() - 1;
+                    let held = match holders(me, &with) {
+                        None => false,
+                        Some(reqs) => reqs.iter().all(|alts| alts.iter().any(|&j| j < standing.len())),
+                    };
+                    if !held {
+                        hanging.push(format!("{:?} {:?} {:?}", st.stage, st.piece.part.role, st.piece.part.min));
+                    }
+                    standing.push(st.piece.clone());
+                } else if let Some(k) = standing.iter().position(|q| *q == st.piece) {
+                    standing.remove(k);
                 }
-                standing.push(st.piece.clone());
-            } else if let Some(k) = standing.iter().position(|q| *q == st.piece) {
-                standing.remove(k);
             }
+            assert!(
+                hanging.is_empty(),
+                "{}: {} boxes go up with nothing holding them; first: {:?}",
+                p.id,
+                hanging.len(),
+                &hanging[..hanging.len().min(8)]
+            );
         }
-        assert!(
-            hanging.is_empty(),
-            "{} boxes go up with nothing holding them; first: {:?}",
-            hanging.len(),
-            &hanging[..hanging.len().min(8)]
-        );
     }
 
     /// A box that nothing in the shape could hold is a fault in the shape itself (a tread in the air, a lintel over an empty opening).
     #[test]
     fn every_box_of_the_house_has_a_holder_in_the_shape() {
-        let p = plot("cellar-street");
-        let pieces = shape(&p, &full()).pieces;
-        let unheld: Vec<String> = (0..pieces.len())
-            .filter(|&i| holders(i, &pieces).is_none() && pieces[i].part.min[1] > 0.01)
-            .map(|i| format!("{:?} {:?} {:?}", pieces[i].tag, pieces[i].part.role, pieces[i].part.min))
-            .collect();
-        assert!(unheld.is_empty(), "{} boxes of the shape are held by nothing: {:?}", unheld.len(), &unheld[..unheld.len().min(8)]);
+        for p in PLOTS.iter() {
+            let pieces = shape(p, &full()).pieces;
+            let unheld: Vec<String> = (0..pieces.len())
+                .filter(|&i| holders(i, &pieces).is_none() && pieces[i].part.min[1] > 0.01)
+                .map(|i| format!("{:?} {:?} {:?}", pieces[i].tag, pieces[i].part.role, pieces[i].part.min))
+                .collect();
+            assert!(
+                unheld.is_empty(),
+                "{}: {} boxes of the shape are held by nothing: {:?}",
+                p.id,
+                unheld.len(),
+                &unheld[..unheld.len().min(8)]
+            );
+        }
     }
 
     #[test]
