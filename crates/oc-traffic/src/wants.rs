@@ -137,11 +137,14 @@ pub struct CallWalk {
 
 /// Somebody has a word with the driver, such as to get in: a car in its lane brakes and waits there for so long. Written by core,
 /// answered by traffic. Cars that are not in a lane do not hear it.
+///
+/// With `hazards` the car also shows its hazard lights for the whole wait, and traffic puts them out when the wait is over.
 #[cfg(feature = "game")]
 #[derive(bevy::prelude::Message, Clone, Copy, Debug)]
 pub struct WaitThere {
     pub car: bevy::prelude::Entity,
     pub seconds: f32,
+    pub hazards: bool,
 }
 
 /// Somebody holds the lights of a crossing: the cluster of the crossing nearest `at` keeps to `hold` for `seconds`, whatever waits. Written
