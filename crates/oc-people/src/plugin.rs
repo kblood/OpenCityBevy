@@ -329,6 +329,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
                 way: Vec2::new(body.yaw.sin(), body.yaw.cos()),
                 velocity: flat(body.velocity),
                 half: flat(body.half),
+                roof: body.half.y * 2.0,
             }
             .opened(open.copied().unwrap_or_default())
         })
@@ -731,7 +732,10 @@ impl Around<'_, '_> {
                 _ => return None,
             };
             let way = Vec2::new(body.yaw.sin(), body.yaw.cos());
-            Some(Prize { car: Car { id: id.to_bits(), at, way, velocity: Vec2::ZERO, half: flat(body.half) }, driven })
+            Some(Prize {
+                car: Car { id: id.to_bits(), at, way, velocity: Vec2::ZERO, half: flat(body.half), roof: body.half.y * 2.0 },
+                driven,
+            })
         };
         self.cars.iter().filter_map(prize).collect()
     }
@@ -1020,6 +1024,17 @@ fn hear(
             loud: crime.kind == CrimeKind::ShotFired && !quiet.contains(crime.by),
             trifle: crime.kind == CrimeKind::CarTheft
                 && riders.get(crime.by).ok().and_then(|s| vehicles.get(s.car).ok()).is_some_and(Vehicle::pedalled),
+            // A shot is over in a blink; a lock being picked takes a while, and a witness needs a while to take it in.
+            span: match crime.kind {
+                CrimeKind::ShotFired => 0.4,
+                CrimeKind::CarTheft | CrimeKind::Burglary => 1.5,
+                _ => 1.0,
+            },
+            need: match crime.kind {
+                CrimeKind::CarTheft | CrimeKind::Burglary => 1.0,
+                _ => 0.3,
+            },
+            unaimed: crime.kind == CrimeKind::WeaponShown,
         };
         // Whoever was pulled out of the car reports it once they are on their feet.
         let waits = people.joining.iter_mut().find(|j| Some(j.who) == crime.victim);

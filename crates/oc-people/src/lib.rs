@@ -13,6 +13,7 @@ pub mod streets;
 pub mod temper;
 pub mod thief;
 pub mod trouble;
+pub mod witness;
 
 #[cfg(feature = "game")]
 pub mod plugin;

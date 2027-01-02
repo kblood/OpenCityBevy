@@ -1,10 +1,12 @@
 //! Everybody of the street together: they take turns to think, and answer what happens around them.
 
 use crate::{
+    lights::Car,
     mind::{Call, Ctx, Deed, Doing, Id, Luck, Mind, Near, Nudge, Player, Scene, Someone, Speech, sees},
     streets::{Streets, in_solid, right},
     temper::{Fright, Outcome, Reaction, Shoved, Sort, held_up, hits_back, react, shoved},
     trouble::{BLAST, SHOT, Trouble},
+    witness,
 };
 use glam::Vec2;
 use oc_city::collide::World;
@@ -27,6 +29,12 @@ pub struct Seen {
     pub loud: bool,
     /// A stolen bicycle: only those near it look up, and half of them shrug.
     pub trifle: bool,
+    /// Seconds the deed lasts: a witness needs it long enough to follow (see [`witness`]).
+    pub span: f32,
+    /// Seconds a witness must have it in view to follow it.
+    pub need: f32,
+    /// A gun held but not aimed at anybody: most walk on, and few phone.
+    pub unaimed: bool,
 }
 
 /// The player holds somebody up.
@@ -36,6 +44,14 @@ struct HoldUp {
     aimed: f64,
     lost: f64,
     up: bool,
+}
+
+/// Share of the people who would call about a gun held but not aimed.
+const UNAIMED: f32 = 0.33;
+
+/// Whether `m` sees a deed at `event` at height `y`, within `range`.
+fn seen_from(solids: &World, cars: &[Car], m: &Mind, event: Vec2, y: f32, range: f32) -> bool {
+    m.at.distance(event) <= range && witness::in_view(m.facing, m.at, event) && witness::line(solids, cars, m.at, m.y, event, y)
 }
 
 #[derive(Default)]
@@ -63,6 +79,20 @@ pub struct Crowd {
     last: f64,
     luck: Luck,
     last_alarm: Option<(Fright, Vec2, f64)>,
+    /// The cars as they are now, and how dark it is (see [`witness`]).
+    cars: Vec<Car>,
+    dark: f32,
+    /// Witnesses who only heard a deed: they become callers once they have a clear view of it.
+    heard: Vec<Heard>,
+}
+
+/// Somebody who heard a deed and has not seen it yet: they look for it, and are witnesses once they see it.
+#[derive(Clone, Copy, Debug)]
+pub struct Heard {
+    pub id: Id,
+    pub crime: Seen,
+    pub range: f32,
+    pub until: f64,
 }
 
 impl Default for Luck {
@@ -132,6 +162,15 @@ impl Crowd {
         self.band.clear();
         self.hero = (s.player.id, s.player.at);
         self.trouble.step(s.now);
+        self.cars.clear();
+        self.cars.extend_from_slice(s.cars);
+        self.dark = witness::dark(s.hour);
+        for m in &mut self.minds {
+            if m.velocity.length_squared() > 0.09 {
+                m.facing = m.velocity.normalize();
+            }
+        }
+        self.hear_again(s.now, s.solids);
         for m in &self.minds {
             self.near.add(m.someone());
             match m.doing {
@@ -358,9 +397,10 @@ impl Crowd {
         let sight = matches!(fright, Fright::Crash | Fright::RunOver | Fright::Body) && self.trouble.around(at, 20.0).is_none();
         let filming = self.minds.iter().filter(|m| matches!(m.doing, Doing::Film(p) if p.distance(at) < 15.0)).count();
         let mut room = if sight { FILMERS.saturating_sub(filming) } else { 0 };
+        let (cars, range) = (&self.cars, witness::reach(reach, self.dark));
         for m in &mut self.minds {
             let distance = m.at.distance(at);
-            if distance > reach || by == Some(m.id) || m.doing == Doing::Down {
+            if distance > range || by == Some(m.id) || m.doing == Doing::Down {
                 continue;
             }
             let known = by.filter(|_| lasting(fright));
@@ -376,8 +416,8 @@ impl Crowd {
             if reaction as i32 <= m.doing.rank() && !again {
                 continue;
             }
-            let hidden = || !sees(solids, m.at, m.y, at, y);
-            if fright.needs_sight() && hidden() || distance > reach * 0.5 && hidden() {
+            let unseen = !seen_from(solids, cars, m, at, y, range);
+            if fright.needs_sight() && unseen || distance > reach * 0.5 && !sees(solids, m.at, m.y, at, y) {
                 continue;
             }
             if let Some(who) = known {
@@ -388,7 +428,7 @@ impl Crowd {
                 Sort::Regular => 0.35,
                 _ => 0.0,
             };
-            let films = room > 0 && reaction == Reaction::Look && !m.jogs && !m.on_crossing(streets) && m.luck.unit() < curious;
+            let films = room > 0 && !unseen && reaction == Reaction::Look && !m.jogs && !m.on_crossing(streets) && m.luck.unit() < curious;
             if films {
                 m.film(at, solids, streets, now);
                 if room == FILMERS {
@@ -540,30 +580,68 @@ impl Crowd {
             return;
         }
         let (reach, care) = if c.trifle { (WITNESS * 0.4, 0.5) } else { (WITNESS, 1.0) };
-        let mut witnesses: Vec<(f32, usize, bool)> = Vec::new();
+        let range = witness::reach(reach, self.dark);
+        let long = witness::long_enough(c.span, c.need);
+        let mut witnesses: Vec<(f32, usize)> = Vec::new();
         for (i, m) in self.minds.iter().enumerate() {
             let distance = m.at.distance(c.at);
-            if distance > reach || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
+            if distance > range || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
                 continue;
             }
-            let seen = sees(solids, m.at, m.y, c.at, c.y);
-            if seen || c.loud && distance < WITNESS * 0.5 {
-                witnesses.push((distance, i, seen));
+            if long && seen_from(solids, &self.cars, m, c.at, c.y, range) {
+                witnesses.push((distance, i));
+            } else if c.loud && distance < WITNESS * 0.5 && !self.heard.iter().any(|h| h.id == m.id && h.crime.number == c.number) {
+                // Heard only: they look for it, and call once they have a clear view.
+                self.heard.push(Heard { id: m.id, crime: *c, range, until: now + 30.0 });
             }
         }
         witnesses.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (distance, i, seen) in witnesses {
+        for (distance, i) in witnesses {
             if busy >= CALLERS {
                 break;
             }
             let m = &mut self.minds[i];
-            if m.luck.unit() < m.sort.calls() * care {
+            // A gun held but not aimed: only a few phone, and only from a safe distance.
+            let (share, safe) = if c.unaimed { (UNAIMED, distance >= 8.0) } else { (1.0, true) };
+            if safe && m.luck.unit() < m.sort.calls() * care * share {
                 let (a, b, far) = (m.luck.unit(), m.luck.unit(), distance / WITNESS);
-                let heard = if seen { 0.0 } else { 0.4 };
-                m.call = call(1.1 + 0.8 * a + far + heard, 1.4 + 0.6 * a + c.talk + 1.2 * b + 1.5 * far);
+                m.call = call(1.1 + 0.8 * a + far, 1.4 + 0.6 * a + c.talk + 1.2 * b + 1.5 * far);
                 busy += 1;
             }
         }
+    }
+
+    /// Heard-only witnesses who now have a clear view of the deed become callers, from then on.
+    fn hear_again(&mut self, now: f64, solids: &World) {
+        let mut heard = std::mem::take(&mut self.heard);
+        heard.retain(|h| {
+            if now > h.until {
+                return false;
+            }
+            let Some(&i) = self.index.get(&h.id) else { return false };
+            let m = &mut self.minds[i];
+            if m.call.is_some() || m.doing == Doing::Down || m.doing == Doing::Call {
+                return true;
+            }
+            if !seen_from(solids, &self.cars, m, h.crime.at, h.crime.y, h.range) {
+                return true;
+            }
+            let (a, b) = (m.luck.unit(), m.luck.unit());
+            if m.luck.unit() < m.sort.calls() {
+                let c = h.crime;
+                m.call = Some(Call {
+                    crime: c.number,
+                    by: c.by,
+                    grave: c.grave,
+                    at: c.at,
+                    ready: now + f64::from(1.1 + 0.8 * a),
+                    seconds: 1.4 + 0.6 * a + c.talk + 1.2 * b,
+                    begun: false,
+                });
+            }
+            false
+        });
+        self.heard = heard;
     }
 
     /// The caller nearest to `p` within `reach`.

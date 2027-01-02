@@ -23,6 +23,8 @@ pub struct Car {
     pub velocity: Vec2,
     /// Half width and half length.
     pub half: Vec2,
+    /// The height of the roof: a van blocks a sight line, a car does not.
+    pub roof: f32,
 }
 impl Car {
     /// As large as it is with its doors and its boot open. (The game only: its type is a Bevy component.)

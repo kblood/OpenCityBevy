@@ -402,6 +402,8 @@ pub struct Mind {
     pub at: Vec2,
     pub y: f32,
     pub velocity: Vec2,
+    /// Which way they face, from where they last moved.
+    pub facing: Vec2,
     pub link: u32,
     pub route: VecDeque<u32>,
     /// Which part of the pavement they like, -1 left to 1 right.
@@ -499,6 +501,7 @@ impl Mind {
             at,
             y,
             velocity: Vec2::ZERO,
+            facing: Vec2::Y,
             link,
             route: VecDeque::new(),
             // People keep right, more or less.

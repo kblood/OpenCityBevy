@@ -124,6 +124,11 @@ impl Sim {
     fn sort(&mut self, at: Vec2, sort: Sort) -> Id {
         self.add(at, |m| m.sort == sort, false)
     }
+    /// Turns them to face `toward`: the witness rule needs the deed in their view.
+    fn face(&mut self, id: Id, toward: Vec2) {
+        let m = self.crowd.get_mut(id).unwrap();
+        m.facing = (toward - m.at).normalize_or_zero();
+    }
     fn fill(&mut self, count: usize) {
         let mut luck = Luck(4);
         while self.crowd.minds.len() < count {
@@ -177,7 +182,11 @@ impl Sim {
         self.crowd.alarm(self.now, &self.solids, &self.streets, fright, at, 0.0, by, 80.0);
     }
     fn crime(&mut self, by: Id, victim: Option<Id>, at: Vec2, loud: bool) {
-        self.crowd.crime(self.now, &self.solids, &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud, trifle: false });
+        self.crowd.crime(
+            self.now,
+            &self.solids,
+            &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud, trifle: false, span: 1.0, need: 0.3, unaimed: false },
+        );
     }
     fn doing(&self, id: Id) -> Doing {
         self.crowd.get(id).unwrap().doing
@@ -243,7 +252,7 @@ fn ten_minutes_in_the_street() {
 fn somebody_in_the_road_walks_round_the_car_beside_them() {
     for x in [34.2, 35.6] {
         let mut s = Sim::new();
-        let car = Car { id: 77, at: Vec2::new(35.0, 3.0), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(1.0, 2.1) };
+        let car = Car { id: 77, at: Vec2::new(35.0, 3.0), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(1.0, 2.1), roof: 1.5 };
         s.cars.push(car);
         let id = s.add(Vec2::new(x, 1.6), |_| true, false);
         for _ in 0..240 {
@@ -305,6 +314,7 @@ fn crossings_wait_for_the_light_and_for_cars() {
             way,
             velocity: way * 10.0,
             half: Vec2::new(0.9, 2.2),
+            roof: 1.5,
             id: 1,
         }
     };
@@ -497,6 +507,7 @@ fn a_drawn_weapon_is_noticed_once() {
     let mut s = Sim::new();
     let id = s.sort(Vec2::new(30.0, -8.5), Sort::Commuter);
     s.player = Player { at: Vec2::new(24.0, -8.5), on_foot: true, armed: true, ..s.player };
+    s.face(id, s.player.at);
     s.run(1.0);
     assert!(matches!(s.doing(id), Doing::BackOff(_)), "{:?}", s.doing(id));
     let behind_the_house = s.sort(Vec2::new(30.0, 78.5), Sort::Shopper);
@@ -512,6 +523,7 @@ fn a_witness_calls_after_a_while_and_can_be_stopped() {
     s.player = Player { at: Vec2::new(20.0, -8.5), on_foot: true, ..s.player };
     let willing = |m: &Mind| m.sort == Sort::Shopper && Luck(m.luck.0).unit() < 0.9;
     let id = s.add(Vec2::new(34.0, -8.5), willing, false);
+    s.face(id, s.player.at);
     s.crime(HERO, None, s.player.at, false);
     s.run(1.0);
     assert!(s.deeds.iter().all(|d| !matches!(d, Deed::Phones { .. })), "nobody phones at once");
@@ -538,7 +550,8 @@ fn nobody_calls_about_what_nobody_saw() {
     assert!(s.crowd.minds.iter().all(|m| m.call.is_none()));
     // Out in the open two call, not three.
     for x in [20.0, 25.0, 27.0, 30.0, 32.0, 40.0, 45.0, 48.0] {
-        s.sort(Vec2::new(x, 9.5), Sort::Shopper);
+        let id = s.sort(Vec2::new(x, 9.5), Sort::Shopper);
+        s.face(id, Vec2::new(35.0, 11.5));
     }
     s.crime(HERO, None, Vec2::new(35.0, 11.5), false);
     assert_eq!(s.crowd.minds.iter().filter(|m| m.call.is_some()).count(), 2);
@@ -554,7 +567,21 @@ fn few_people_call_about_a_bicycle() {
             let id = s.add(Vec2::new(x, 9.5), |m| m.sort == Sort::Shopper, false);
             s.crowd.get_mut(id).unwrap().luck = Luck(seed * 977 + 5);
             let at = Vec2::new(35.0, 11.5);
-            let theft = Seen { number: 1, by: HERO, victim: None, at, y: 0.0, grave: 2, talk: 3.4, loud: false, trifle };
+            s.face(id, at);
+            let theft = Seen {
+                number: 1,
+                by: HERO,
+                victim: None,
+                at,
+                y: 0.0,
+                grave: 2,
+                talk: 3.4,
+                loud: false,
+                trifle,
+                span: 1.0,
+                need: 0.3,
+                unaimed: false,
+            };
             s.crowd.crime(s.now, &s.solids, &theft);
             *calls += s.crowd.minds.iter().filter(|m| m.call.is_some()).count();
         }
@@ -658,7 +685,7 @@ fn muggers_rob_passers_by_but_not_beside_a_policeman() {
 fn people_jump_aside_for_a_car() {
     let mut s = Sim::new();
     let id = s.sort(Vec2::new(30.0, 2.0), Sort::Commuter);
-    s.cars.push(Car { id: 77, at: Vec2::new(12.0, 1.8), way: Vec2::X, velocity: Vec2::X * 12.0, half: Vec2::new(0.9, 2.2) });
+    s.cars.push(Car { id: 77, at: Vec2::new(12.0, 1.8), way: Vec2::X, velocity: Vec2::X * 12.0, half: Vec2::new(0.9, 2.2), roof: 1.5 });
     let mut gap = f32::MAX;
     for _ in 0..90 {
         s.step(1.0 / 30.0);
@@ -1108,7 +1135,8 @@ fn some_film_an_accident_and_nobody_films_a_gunfight() {
         let mut s = Sim::new();
         let at = Vec2::new(35.0, 1.0);
         for i in 0..12 {
-            s.sort(Vec2::new(18.0 + i as f32 * 3.0, 9.8), Sort::Student);
+            let id = s.sort(Vec2::new(18.0 + i as f32 * 3.0, 9.8), Sort::Student);
+            s.face(id, at);
         }
         if shots {
             s.crowd.trouble.note(s.now, at, SHOT);
@@ -1368,7 +1396,7 @@ fn thief_and_car(z: f32) -> (Sim, Thefts, Id) {
     let mut s = Sim::new();
     s.player.at = Vec2::new(70.0, -8.5);
     let id = s.add(Vec2::new(30.0, -8.5), |_| true, true);
-    s.cars.push(Car { id: TAKEN, at: Vec2::new(34.0, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) });
+    s.cars.push(Car { id: TAKEN, at: Vec2::new(34.0, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2), roof: 1.5 });
     let mut t = Thefts::new(5);
     t.soon();
     (s, t, id)
@@ -1435,7 +1463,8 @@ fn no_car_is_stolen_while_the_player_has_other_things_to_do_or_there_is_trouble(
 #[test]
 fn nobody_steals_a_car_that_cannot_get_out_of_its_row() {
     // Along +x, 4.4 m long, with one before and one behind it that have the same length.
-    let car = |id: u64, x: f32, z: f32| Car { id, at: Vec2::new(x, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) };
+    let car =
+        |id: u64, x: f32, z: f32| Car { id, at: Vec2::new(x, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2), roof: 1.5 };
     let row = |before: f32, behind: f32| [car(1, 0.0, 0.0), car(2, 4.4 + before, 0.1), car(3, -4.4 - behind, -0.1)];
     for (before, behind, out) in [(0.8, 0.8, true), (0.2, 1.5, true), (1.5, 0.2, true), (0.6, 0.6, false), (0.2, 0.9, false)] {
         let row = row(before, behind);
@@ -1536,7 +1565,7 @@ fn cars_are_stolen_seldom() {
 #[cfg(feature = "game")]
 #[test]
 fn open_doors_make_a_car_larger_on_their_side() {
-    let car = Car { id: 1, at: Vec2::new(10.0, 20.0), way: Vec2::Y, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) };
+    let car = Car { id: 1, at: Vec2::new(10.0, 20.0), way: Vec2::Y, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2), roof: 1.5 };
     let r = right(Vec2::Y);
     let (behind, ahead) = (car.at - Vec2::Y * 2.7, car.at + Vec2::Y * 2.7);
     let open = car.opened(crate::wants::Opened { right: 0.8, left: 0.0, behind: 0.7 });
@@ -2117,4 +2146,83 @@ fn a_leaver_from_a_glass_door_comes_out_when_the_player_looks_away() {
     let (born, _) = live_with(&mut s, &mut population, &away, 20.0, |_| {});
     let out = born.iter().filter(|b| b.visit.is_some() && b.seed == SEED).count();
     assert!(out >= 1, "nobody came out of the glass door once the player looked away");
+}
+
+/// The witness rule: who sees a deed, and who only hears it.
+fn deed_at(at: Vec2, loud: bool, unaimed: bool) -> Seen {
+    Seen { number: 7, by: HERO, victim: None, at, y: 0.0, grave: 5, talk: 3.6, loud, trifle: false, span: 1.0, need: 0.3, unaimed }
+}
+
+/// How many of 40 shoppers at `at`, facing `facing`, call about the deed: they differ in luck only.
+fn callers(at: Vec2, facing: Vec2, deed: Seen, setup: impl Fn(&mut Sim)) -> usize {
+    let mut n = 0;
+    for seed in 0..40 {
+        let mut s = Sim::new();
+        let id = s.sort(at, Sort::Shopper);
+        let m = s.crowd.get_mut(id).unwrap();
+        m.luck = Luck(seed * 977 + 5);
+        m.facing = facing;
+        setup(&mut s);
+        s.run(0.1);
+        // Walking turns them to the way they go: they keep the facing the test gave them.
+        s.crowd.get_mut(id).unwrap().facing = facing;
+        s.crowd.crime(s.now, &s.solids, &deed);
+        n += s.crowd.minds.iter().filter(|m| m.call.is_some()).count();
+    }
+    n
+}
+
+fn van(at: Vec2) -> Car {
+    Car { id: 77, at, way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2), roof: 2.95 }
+}
+
+#[test]
+fn a_back_turned_at_ten_metres_does_not_see_the_deed() {
+    let (at, deed) = (Vec2::new(30.0, 0.0), Vec2::new(20.0, 0.0));
+    assert_eq!(callers(at, Vec2::X, deed_at(deed, false, false), |_| {}), 0, "their back is to it");
+    assert!(callers(at, Vec2::NEG_X, deed_at(deed, false, false), |_| {}) >= 30, "facing it they see it");
+}
+
+#[test]
+fn a_van_blocks_the_view_and_a_car_bonnet_does_not() {
+    let (at, deed) = (Vec2::new(30.0, 0.0), Vec2::new(20.0, 0.0));
+    let in_the_way = |roof: f32| move |s: &mut Sim| s.cars.push(Car { roof, ..van(Vec2::new(25.0, 0.0)) });
+    assert_eq!(callers(at, Vec2::NEG_X, deed_at(deed, false, false), in_the_way(2.95)), 0, "a van blocks");
+    assert!(callers(at, Vec2::NEG_X, deed_at(deed, false, false), in_the_way(1.48)) >= 30, "a car's bonnet does not");
+}
+
+#[test]
+fn one_who_only_heard_a_shot_becomes_a_witness_once_they_see_it() {
+    let (at, deed) = (Vec2::new(30.0, 0.0), Vec2::new(20.0, 0.0));
+    let (mut before, mut after) = (0, 0);
+    for seed in 0..40 {
+        let mut s = Sim::new();
+        let id = s.sort(at, Sort::Shopper);
+        let m = s.crowd.get_mut(id).unwrap();
+        m.luck = Luck(seed * 977 + 5);
+        m.facing = Vec2::NEG_X;
+        s.cars.push(van(Vec2::new(25.0, 0.0)));
+        s.run(0.1);
+        let m = s.crowd.get_mut(id).unwrap();
+        (m.facing, m.velocity) = (Vec2::NEG_X, Vec2::ZERO);
+        s.crowd.crime(s.now, &s.solids, &deed_at(deed, true, false));
+        before += s.crowd.minds.iter().filter(|m| m.call.is_some()).count();
+        // The van drives off: now they have a clear view of where the shot was.
+        s.cars.clear();
+        let m = s.crowd.get_mut(id).unwrap();
+        (m.facing, m.velocity) = (Vec2::NEG_X, Vec2::ZERO);
+        s.run(1.0 / 30.0);
+        after += s.crowd.minds.iter().filter(|m| m.id == id && m.call.is_some()).count();
+    }
+    assert_eq!(before, 0, "heard through a van, nobody calls at once");
+    assert!(after >= 30, "{after} of 40 call once they see it");
+}
+
+#[test]
+fn a_gun_held_but_not_aimed_is_phoned_by_few_and_never_from_close_by() {
+    let aimed = callers(Vec2::new(30.0, 0.0), Vec2::NEG_X, deed_at(Vec2::new(20.0, 0.0), false, false), |_| {});
+    let unaimed = callers(Vec2::new(30.0, 0.0), Vec2::NEG_X, deed_at(Vec2::new(20.0, 0.0), false, true), |_| {});
+    assert!((3..=25).contains(&unaimed) && unaimed < aimed, "{unaimed} of 40 unaimed, {aimed} aimed");
+    let close = callers(Vec2::new(25.0, 0.0), Vec2::NEG_X, deed_at(Vec2::new(20.0, 0.0), false, true), |_| {});
+    assert_eq!(close, 0, "five metres off is no safe place");
 }
