@@ -193,6 +193,9 @@ pub struct Scene {
     /// Whether a crew member can stand within reach of the box in hand from the ground. False for what is above reach (upper-floor trim
     /// before a scaffold), which goes up on the clock.
     pub reachable: bool,
+    /// Where the crew stands for the box after the one in hand, from what stands now: a hand who is not needed for the box in hand
+    /// goes there beforehand, so that the next box is in reach when its minutes begin.
+    pub next: Vec<[f32; 2]>,
     pub machines: Vec<Part>,
     pub workers: Vec<Worker>,
     pub stage: Option<Stage>,
@@ -610,8 +613,14 @@ pub fn scene_at(plot: &Plot, plan: &Plan, minute: u32) -> Scene {
             workers.push(Worker { at: found.get(i).copied().unwrap_or_else(|| spot(plot, i)), activity });
         }
     }
-    let in_hand = plan.steps.iter().find(|s| s.start <= minute && minute < s.start + s.minutes).map(|s| s.piece.part.clone());
-    Scene { standing, in_hand, reachable, machines, workers, stage, clock: working.then(|| clock(minute)) }
+    let current = plan.steps.iter().position(|s| s.start <= minute && minute < s.start + s.minutes);
+    let in_hand = current.map(|i| plan.steps[i].piece.part.clone());
+    // The next box's spots, from what stands before the box in hand (its own footprint is not up yet).
+    let next = match (current, stage) {
+        (Some(i), Some(stage)) if i + 1 < plan.steps.len() => spots_near(plot, &standing, &plan.steps[i + 1].piece.part, stage.workers()),
+        _ => Vec::new(),
+    };
+    Scene { standing, in_hand, reachable, next, machines, workers, stage, clock: working.then(|| clock(minute)) }
 }
 
 #[cfg(test)]

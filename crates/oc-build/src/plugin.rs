@@ -638,10 +638,13 @@ fn walk_to_spot(
 /// scene has none.
 /// Where crew member `index` works from, now: where they stand, if they are within reach of the box in hand (they need not walk round to
 /// the scene's spot for it, which may be on the far side of the house), else the spot the scene gives them.
-fn work_goal(yard: &Yard, plot: &Plot, index: usize, at: Vec3) -> [f32; 2] {
-    let in_hand = yard.save.scene(plot).and_then(|s| s.in_hand);
-    match in_hand {
+/// A hand who is not needed for the box in hand, because another hand is in reach of it (`others`), goes to the next box's spot
+/// beforehand, so that the next box is in reach when its minutes begin.
+fn work_goal(yard: &Yard, plot: &Plot, index: usize, at: Vec3, others: bool) -> [f32; 2] {
+    let scene = yard.save.scene(plot);
+    match scene.as_ref().and_then(|s| s.in_hand.clone()) {
         Some(b) if in_reach(plot, &b, at) => plot.local(Vec2::new(at.x, at.z)),
+        _ if others => scene.as_ref().and_then(|s| s.next.get(index).copied()).unwrap_or_else(|| work_spot(yard, plot, index)),
         _ => work_spot(yard, plot, index),
     }
 }
@@ -1127,7 +1130,18 @@ fn crew(
     }
 
     // The people on foot, and in the van.
+    // Which plots' boxes in hand a crew member stands in reach of, and how many: a hand whose box is covered by another may go on ahead.
+    let in_hand_of: BTreeMap<usize, shape::Part> =
+        PLOTS.iter().enumerate().filter_map(|(i, p)| yard.save.scene(p).and_then(|s| s.in_hand).map(|b| (i, b))).collect();
+    let mut covered: BTreeMap<usize, usize> = BTreeMap::new();
+    for (_, hand, body, _, _) in hands.iter() {
+        if hand.van == Entity::PLACEHOLDER && in_hand_of.get(&hand.plot).is_some_and(|b| in_reach(&PLOTS[hand.plot], b, body.at)) {
+            *covered.entry(hand.plot).or_default() += 1;
+        }
+    }
     for (entity, mut hand, body, mut walk, seated) in hands.iter_mut() {
+        let here_in_reach = in_hand_of.get(&hand.plot).is_some_and(|b| in_reach(&PLOTS[hand.plot], b, body.at));
+        let others = covered.get(&hand.plot).copied().unwrap_or(0) > usize::from(here_in_reach);
         *walk = Walk::default();
         if hand.van == Entity::PLACEHOLDER {
             // Crew on foot: they walk to their spot and work there; when the work is over they walk back out of sight and are gone.
@@ -1168,7 +1182,7 @@ fn crew(
             match hand.stance {
                 Stance::Walking => {
                     let (standing, machines) = yard.save.scene(&PLOTS[plot]).map(|s| (s.standing, s.machines)).unwrap_or_default();
-                    let goal = work_goal(&yard, &PLOTS[plot], hand.index, body.at);
+                    let goal = work_goal(&yard, &PLOTS[plot], hand.index, body.at, others);
                     if walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[plot], goal, &standing, &machines, now) < REACHED {
                         hand.stance = Stance::Working;
                         hand.progress = f32::MAX;
@@ -1178,7 +1192,7 @@ fn crew(
                 }
                 Stance::Working => {
                     // The piece in hand has moved out of reach: the crew walks to its new spot.
-                    let spot = ground(&PLOTS[plot], work_goal(&yard, &PLOTS[plot], hand.index, body.at));
+                    let spot = ground(&PLOTS[plot], work_goal(&yard, &PLOTS[plot], hand.index, body.at, others));
                     if Vec2::new(body.at.x - spot.x, body.at.z - spot.z).length() > REACHED {
                         hand.stance = Stance::Walking;
                     }
@@ -1219,7 +1233,7 @@ fn crew(
                 } else if !leaving && {
                     let (standing, machines) = yard.save.scene(&PLOTS[hand.plot]).map(|s| (s.standing, s.machines)).unwrap_or_default();
                     let pl = hand.plot;
-                    let goal = work_goal(&yard, &PLOTS[pl], hand.index, body.at);
+                    let goal = work_goal(&yard, &PLOTS[pl], hand.index, body.at, others);
                     walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[pl], goal, &standing, &machines, now) < REACHED
                 } {
                     hand.stance = Stance::Working;
@@ -1235,7 +1249,7 @@ fn crew(
                 if leaving {
                     hand.stance = Stance::Boarding;
                 } else {
-                    let spot = ground(&PLOTS[hand.plot], work_goal(&yard, &PLOTS[hand.plot], hand.index, body.at));
+                    let spot = ground(&PLOTS[hand.plot], work_goal(&yard, &PLOTS[hand.plot], hand.index, body.at, others));
                     if Vec2::new(body.at.x - spot.x, body.at.z - spot.z).length() > REACHED {
                         hand.stance = Stance::Walking;
                     }
@@ -2095,9 +2109,9 @@ mod tests {
             "a builder in reach for {with_builder} of {went_up} pieces as they appear (the clock gave up {gave_up} times)"
         );
         // The time near the player is the real cost of the crew walking to each box (a builder at hand for every piece). Measured at
-        // +52 % after the reach-based gate (1098 s against 720 s on the clock). The limit is set at that cost with a little room, 1.6,
-        // so that a change that makes the walk longer is seen. The 15 % of the first brief was a guess, and was not held to.
-        assert!(near <= far * 1.6, "near the player the house takes {near:.1} s, more than 1.6 times the clock's {far:.1} s");
+        // +44 % with a pre-positioned idle hand (1034 s against 720 s on the clock; +52 % before it). The limit follows that result with
+        // a little room, 1.5, so that a change that makes the walk longer is seen. The 15 % of the first brief was a guess, and was not held to.
+        assert!(near <= far * 1.5, "near the player the house takes {near:.1} s, more than 1.5 times the clock's {far:.1} s");
     }
 
     #[test]
