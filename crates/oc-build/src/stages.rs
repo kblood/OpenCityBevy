@@ -375,7 +375,9 @@ pub fn spots_near(plot: &Plot, standing: &[Piece], b: &Part, n: usize) -> Vec<[f
             if boxed {
                 continue;
             }
-            cands.push((d, p));
+            // Among the spots at the same reach, the nearest to the middle of the piece: the crew stand by their piece, not at its ends.
+            let mid = [(b.min[0] + b.max[0]) / 2.0, (b.min[2] + b.max[2]) / 2.0];
+            cands.push((d + 0.1 * ((p[0] - mid[0]).powi(2) + (p[1] - mid[1]).powi(2)).sqrt(), p));
         }
     }
     cands.sort_by(|a, c| a.0.total_cmp(&c.0));
@@ -738,6 +740,52 @@ mod tests {
         // Step 1 of the crew plan: 276 of 298 at the first computed spots. The rest are above reach from the ground (roof, upper trim)
         // or in places with no free point within 2 m; the scaffold step raises this number. The test only ratchets upwards.
         assert!(checked - far.len() >= 276, "{} of {checked} pieces have a builder within 2 m; the rest: {far:?}", checked - far.len());
+    }
+
+    #[test]
+    fn plot_local_inverts_at_on_every_plot_and_turn() {
+        for base in PLOTS.iter() {
+            for turn in 0..4u8 {
+                let mut p = *base;
+                p.turn = turn;
+                for &(u, v) in &[(0.0f32, 0.0f32), (3.5, -7.25), (-9.0, 11.0), (1.25, 0.5)] {
+                    let w = p.at(u, v);
+                    let back = p.local(w);
+                    assert!((back[0] - u).abs() < 1e-4 && (back[1] - v).abs() < 1e-4, "{} turn {turn}: ({u}, {v}) came back as {back:?}", p.id);
+                }
+            }
+        }
+    }
+
+    /// Every station of the full build has a way on the ground from the gate to each of its spots, at the moment it starts. A spot with
+    /// no way is a crew member who would stand still.
+    #[test]
+    fn every_station_has_a_way_from_the_gate_to_each_spot() {
+        for base in PLOTS.iter() {
+            let p = *base;
+            let work = plan(&p, &Build::default(), &full());
+            let gate = [0.0, -p.deep / 2.0 - 0.5];
+            let mut starts: Vec<u32> = Vec::new();
+            let mut last: Option<(Stage, i32, i32, i32)> = None;
+            for s in &work.steps {
+                let k = station_key(s);
+                if last != Some(k) {
+                    starts.push(s.start);
+                    last = Some(k);
+                }
+            }
+            let mut none: Vec<String> = Vec::new();
+            for m in starts {
+                let sc = scene_at(&p, &work, m);
+                for (i, w) in sc.workers.iter().enumerate() {
+                    if route_on(&p, &sc.standing, gate, w.at).is_empty() {
+                        none.push(format!("{} minute {m} worker {i} at {:?} stage {:?}", p.id, w.at, sc.stage));
+                    }
+                }
+            }
+            eprintln!("no way: {} stations-workers on {}: {none:?}", none.len(), p.id);
+            assert!(none.is_empty(), "{} spots have no way from the gate: {none:?}", none.len());
+        }
     }
 
     #[test]

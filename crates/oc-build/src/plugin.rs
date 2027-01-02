@@ -559,6 +559,20 @@ fn walk_to_spot(
     }
     let spot = ground(plot, goal);
     let target = hand.path.first().map_or(spot, |&w| ground(plot, w));
+    if std::env::var("OC_HAND_LOG").is_ok() && ((now * 10.0).round() as i64) % 10 == 0 {
+        eprintln!(
+            "HAND plot {} idx {} at {:.2},{:.2} goal {:?} path {} next {:?} dist_spot {:.2} now {:.1}",
+            plot.id,
+            hand.index,
+            at.x,
+            at.z,
+            goal,
+            hand.path.len(),
+            hand.path.first(),
+            Vec2::new(at.x - spot.x, at.z - spot.z).length(),
+            now
+        );
+    }
     route(hand, walk, at, target, WALK_SPEED, now);
     Vec2::new(at.x - spot.x, at.z - spot.z).length()
 }
