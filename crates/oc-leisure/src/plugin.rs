@@ -72,6 +72,7 @@ impl Plugin for LeisurePlugin {
             .init_resource::<wants::FriendGoes>()
             .init_resource::<wants::Doors>()
             .init_resource::<wants::Arms>()
+            .init_resource::<wants::Fade>()
             .init_resource::<wants::Errand>()
             .init_resource::<OnPhone>()
             .init_resource::<Lamps>()
@@ -130,6 +131,8 @@ pub(crate) struct Session {
     faces: Option<f32>,
     /// Seconds they have been on the way there.
     waited: f32,
+    /// Seconds into a cut to the next hole, while one goes on: see `golf`.
+    cut: Option<f32>,
     /// Seconds the other player has been at it.
     idle: f32,
     /// What the player's body does.
@@ -161,6 +164,7 @@ impl Session {
             spot: None,
             faces: None,
             waited: 0.0,
+            cut: None,
             idle: 0.0,
             pose: Act::Move,
             word: Word::default(),
@@ -288,6 +292,7 @@ struct Out<'w> {
     effect: MessageWriter<'w, Effect>,
     teleport: MessageWriter<'w, Teleport>,
     friendly: MessageWriter<'w, wants::Friendly>,
+    fade: ResMut<'w, wants::Fade>,
 }
 impl Out<'_> {
     /// A game against a friend is over, and nobody pays: what is said of it.
@@ -325,7 +330,7 @@ fn caught(act: &Act) -> bool {
 }
 
 /// The keys belong to the running game, after a pause as before it. A menu of somebody else ends the game.
-fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut l: ResMut<Leisure>, mut ours: Local<bool>) {
+fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut l: ResMut<Leisure>, mut ours: Local<bool>, mut fade: ResMut<wants::Fade>) {
     if l.session.is_none() && !*ours {
         return;
     }
@@ -334,7 +339,10 @@ fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut l: ResMut<Leisure>, m
         // The HUD's pause page is open.
         Focus::Paused => return,
         Focus::Game | Focus::Play if free => {}
-        _ => l.session = None,
+        _ => {
+            l.session = None;
+            fade.set_if_neq(wants::Fade(0.0));
+        }
     }
     if l.session.is_some() {
         (pressed.focus, *ours) = (Focus::Play, true);

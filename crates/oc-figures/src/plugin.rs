@@ -75,6 +75,10 @@ impl Drawn {
     pub fn looks(&self) -> &Looks {
         &self.figure.looks
     }
+    /// See [`Figure::held_place`]: where a thing in hand `i` is now, as this person was last drawn.
+    pub fn held_place(&self, i: usize) -> Affine3A {
+        self.figure.held_place(i)
+    }
     /// See [`Figure::head_over_the_seat`].
     pub fn head_over_the_seat(&self) -> Vec3 {
         self.figure.head_over_the_seat()

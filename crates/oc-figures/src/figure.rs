@@ -1508,6 +1508,12 @@ impl Figure {
         prop.hold.gun().then(|| self.tool_place().transform_point3(prop.tip) + self.moved_to_the_eye())
     }
 
+    /// Where a thing held in hand `i` is, in the world: the hand closed round its middle, as a tool is. It moves with the arm, the crouch and
+    /// the fall, so whatever hangs from a hand goes with it.
+    pub fn held_place(&self, i: usize) -> Affine3A {
+        self.bones[ARM[i] + 2] * Affine3A::from_translation(Vec3::NEG_Y * self.grasp(i))
+    }
+
     pub fn draw(&self, near: bool, out: &mut Batch) {
         let fists = self.own.and_then(|_| self.closed());
         let own = self.own.and(fists.as_ref().map(|f| f.0).or(self.headless.as_ref()));
@@ -1631,5 +1637,41 @@ mod hands_tests {
         assert!(figure.tool.is_none(), "bare hands must not hold the unknown box, got {:?}", figure.tool.as_ref().map(|t| &t.0));
         hold(&mut figure, &solids, "pistol");
         assert!(figure.tool.is_some(), "a new weapon is in the hand again");
+    }
+
+    fn stand(figure: &mut Figure, solids: &World, crouch: bool) {
+        for _ in 0..40 {
+            figure.update(&Now {
+                at: Vec3::ZERO,
+                yaw: 0.0,
+                velocity: Vec3::ZERO,
+                doing: Doing::Move,
+                wields: "",
+                crouch,
+                lean: 0.0,
+                seat: None,
+                gun: None,
+                water: None,
+                load: None,
+                pulled: None,
+                target: None,
+                own: None,
+                dt: 1.0 / 60.0,
+                solids,
+                cars: &[],
+            });
+        }
+    }
+
+    #[test]
+    fn a_torch_in_the_left_hand_goes_down_when_they_crouch() {
+        let solids = World::default();
+        let mut figure = Figure::new(Looks::new(Kind::Civilian, 3), 3.0);
+        stand(&mut figure, &solids, false);
+        let up = figure.held_place(0).translation;
+        assert!((0.5..1.2).contains(&up.y), "held at the height of a hanging hand: {up}");
+        stand(&mut figure, &solids, true);
+        let down = figure.held_place(0).translation;
+        assert!(up.y - down.y > 0.15, "crouching, the hand with the torch goes down: {up} -> {down}");
     }
 }
