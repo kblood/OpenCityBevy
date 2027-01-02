@@ -4,6 +4,7 @@
 use super::*;
 use crate::{
     dialog::Row,
+    estate::HOMES,
     shops::REACH,
     strongbox::{self, Spot},
 };
@@ -70,11 +71,10 @@ pub(super) fn doors(
         return;
     }
     let at = flat(body.at);
-    let near = safes
-        .owned
-        .iter()
-        .copied()
-        .find(|id| strongbox::spot(id).is_some_and(|s: Spot| s.at.distance(at) < REACH && body.at.y < ground(&town, at) + 1.5));
+    let near = safes.owned.iter().copied().find(|id| {
+        strongbox::spot(id)
+            .is_some_and(|s: Spot| s.at.distance(at) < REACH && body.at.y < ground(&town, at) + 1.5 && faces(body.yaw, at, s.at))
+    });
     let Some(id) = near else { return };
     let text = "E  MONEY BOX";
     prompt.offer(counter::RANK, text);
@@ -135,4 +135,57 @@ pub(super) fn refresh(safes: Res<Safes>, mut desk: ResMut<Desk>, mut menu: ResMu
     let held = safes.boxes.get(id).copied().unwrap_or_default();
     dialog.refresh(rows(&held));
     draw(dialog, wallet.funds(), &mut menu);
+}
+
+/// Whether a player at `from` looks towards `to`, within about 60 degrees: the prompt of a box shows only then.
+fn faces(yaw: f32, from: Vec2, to: Vec2) -> bool {
+    let d = to - from;
+    d.length() < 0.3 || Vec2::new(yaw.sin(), yaw.cos()).dot(d.normalize()) > 0.5
+}
+
+/// The steel case of each box he owns stands on its floor, and is solid; the boxes he does not own are taken away again.
+pub(super) fn models(safes: Res<Safes>, town: Res<Town>, mut drawn: Local<Vec<&'static str>>, mut blocks: MessageWriter<wants::Blocks>) {
+    let now: Vec<&'static str> = if safes.on { safes.owned.clone() } else { Vec::new() };
+    if *drawn == now {
+        return;
+    }
+    for id in drawn.iter().filter(|id| !now.contains(id)) {
+        blocks.write(wants::Blocks { key: format!("safe/{id}"), blocks: Vec::new() });
+    }
+    for id in &now {
+        let floor = strongbox::spot(id).map_or(0.0, |s| ground(&town, s.at));
+        if !drawn.contains(id) {
+            if let Some(s) = strongbox::spot(id) {
+                info!("money box {id} at {:.2} {floor:.2} {:.2} facing {:.2}", s.at.x, s.at.y, s.yaw);
+            }
+        }
+        blocks.write(wants::Blocks { key: format!("safe/{id}"), blocks: strongbox::blocks(id, floor) });
+    }
+    *drawn = now;
+}
+
+/// A home for sale has a `$` on the map at its door; one he owns has none. Only with the boxes (`early()`), and logged when it changes.
+pub(super) fn sale_marks(
+    safes: Res<Safes>,
+    (holdings, end): (Res<Holdings>, Res<wants::StoryEnd>),
+    town: Res<Town>,
+    mut blips: ResMut<Blips>,
+    mut shown: Local<usize>,
+) {
+    if !safes.on {
+        return;
+    }
+    for h in HOMES.iter().filter(|h| h.price > 0) {
+        let key = format!("economy/sale/{}", h.id);
+        if holdings.0.has(h, end.0) {
+            blips.0.remove(&key);
+        } else {
+            blips.0.insert(key, Blip { at: grounded(&town, h.door), icon: BlipIcon::Cash, far: false });
+        }
+    }
+    let now = blips.0.keys().filter(|k| k.starts_with("economy/sale/")).count();
+    if now != *shown {
+        info!("for sale: {now} homes with a $ mark");
+        *shown = now;
+    }
 }
