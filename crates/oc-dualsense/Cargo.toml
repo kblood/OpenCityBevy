@@ -11,10 +11,13 @@ publish = false
 [features]
 # Finds the pad and writes to it, over USB and Bluetooth, on Windows and Linux. Never for the web.
 hid = ["dep:hidapi"]
+# The fine haptics on the pad's own audio device (its 3rd and 4th channels): native only, through the same cpal the game already uses.
+audio = ["dep:cpal"]
 
 [dependencies]
 # Without the default C part for Linux, which needs libudev and its headers both where it is built and where it is played.
 hidapi = { version = "2", optional = true, default-features = false, features = ["linux-native-basic-udev"] }
+cpal = { version = "0.17", optional = true }
 
 [[example]]
 name = "feel"

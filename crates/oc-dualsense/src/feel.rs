@@ -66,13 +66,38 @@ pub struct Hand {
     pub loaded: u32,
 }
 
-/// In a car on its wheels: the pedals (0 to 1), and whether the engine is off (no fuel, or nobody has started it) or the car is wrecked.
+/// The ground under the wheels, as the game's footsteps know it. Each kind shakes the wheel in its own way (see `surface_rumble`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Surface {
+    #[default]
+    Road,
+    Pavement,
+    Grass,
+    /// Planks of a jetty or a deck: the joints are felt as a knock.
+    Wood,
+}
+
+/// Metres a second at which the pedals and the surfaces have their full feel: the fastest a city car should go.
+const TOP: f32 = 40.0;
+
+/// In a car on its wheels: the pedals (0 to 1), whether the engine is off (no fuel, or nobody has started it) or the car is wrecked,
+/// its speed in metres a second, whether the wheels are locking (hard braking at speed, or the handbrake at speed), and the ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drive {
     pub throttle: f32,
     pub brake: f32,
     pub engine_off: bool,
     pub wrecked: bool,
+    pub speed: f32,
+    pub locked: bool,
+    pub surface: Surface,
+}
+
+impl Drive {
+    /// Speed as a share of `TOP`, 0 to 1.
+    fn pace(&self) -> f32 {
+        (self.speed.abs() / TOP).clamp(0.0, 1.0)
+    }
 }
 
 /// What the game knows about the player at this moment.
@@ -116,10 +141,11 @@ fn to_byte(v: f32) -> u8 {
 pub fn triggers(scene: &Scene, level: Level) -> (Trigger, Trigger) {
     let (right, left) = match (scene.hand, scene.drive) {
         (_, Some(d)) if d.engine_off || d.wrecked => (Trigger::Off, Trigger::Off),
-        (_, Some(_)) => (
-            // The accelerator is lightly springy; the brake is firmer, and nothing more than that: no speed is known here yet.
-            Trigger::Feedback { zone: 6, strength: 2 },
-            Trigger::Feedback { zone: 4, strength: 4 },
+        (_, Some(d)) => (
+            // The accelerator is lightly springy, a little heavier at high revs (the fastest); the brake is firmer, more so the faster
+            // the car goes. Light caps both (see `soften`).
+            Trigger::Feedback { zone: 6, strength: (2.0 + d.pace()).round() as u8 },
+            Trigger::Feedback { zone: 4, strength: (4.0 + 3.0 * d.pace()).round() as u8 },
         ),
         (Some(Hand { weapon: Some(w), loaded }), None) => {
             // An empty magazine is slack: the trigger goes loose, as a gun does when it clicks on nothing.
@@ -146,6 +172,37 @@ fn soften(t: Trigger) -> Trigger {
         Trigger::Vibration { zone, amplitude, frequency } => Trigger::Vibration { zone, amplitude: amplitude.min(2), frequency },
         other => other,
     }
+}
+
+/// The wheels locking: a light, quick buzz in the weak motor, ten times a second while it lasts, and nothing when they roll.
+pub fn wheel_lock(drive: &Drive, now: f32) -> u8 {
+    if !drive.locked || drive.engine_off || drive.wrecked {
+        return 0;
+    }
+    let on = now.rem_euclid(0.1) < 0.05;
+    to_byte(if on { 0.35 } else { 0.0 })
+}
+
+/// The road under the wheels, by what it is: a smooth road hums faintly, a kerb or flags knock at each joint, grass sways softly, and
+/// planks knock harder. The rhythm follows the speed, so a faster car knocks faster. Zero when still.
+pub fn surface_rumble(drive: &Drive, now: f32) -> (u8, u8) {
+    let pace = drive.pace();
+    if pace <= 0.0 || drive.engine_off || drive.wrecked {
+        return (0, 0);
+    }
+    // One joint in the flags, or one plank, about every metre and a half (a joint every 0.6 s at 2.5 m/s is about a walk).
+    let joints = |metres: f32| {
+        let hertz = drive.speed.abs() / metres;
+        let knock = (now * hertz).rem_euclid(1.0) < 0.12;
+        knock as u8 as f32
+    };
+    let (weak, strong) = match drive.surface {
+        Surface::Road => (0.02 * pace, 0.0),
+        Surface::Pavement => (0.25 * joints(1.5) * pace, 0.05 * joints(1.5) * pace),
+        Surface::Grass => (0.05 * pace * (0.5 + 0.5 * (now * 6.0).sin().max(0.0)), 0.0),
+        Surface::Wood => (0.3 * joints(2.5) * pace, 0.2 * joints(2.5) * pace),
+    };
+    (to_byte(weak), to_byte(strong))
 }
 
 /// The steady buzz of a bad state: a heartbeat when hurt. Silent above 30 per cent of health; a faster and stronger beat the lower it goes.
@@ -197,6 +254,11 @@ pub fn output(scene: &Scene, level: Level, light_on: bool, flashing_allowed: boo
     let (w, s) = heartbeat(scene.health, now);
     weak = weak.max(w);
     strong = strong.max(s);
+    if let Some(d) = &scene.drive {
+        let (rw, rs) = surface_rumble(d, now);
+        weak = weak.max(rw).max(wheel_lock(d, now));
+        strong = strong.max(rs);
+    }
     Output {
         weak: (weak as f32 * k).round() as u8,
         strong: (strong as f32 * k).round() as u8,
@@ -231,7 +293,12 @@ mod tests {
     }
 
     fn car(throttle: f32, brake: f32, engine_off: bool, wrecked: bool) -> Scene {
-        Scene { drive: Some(Drive { throttle, brake, engine_off, wrecked }), health: 1.0, ..Scene::default() }
+        let drive = Drive { throttle, brake, engine_off, wrecked, speed: 0.0, locked: false, surface: Surface::Road };
+        Scene { drive: Some(drive), health: 1.0, ..Scene::default() }
+    }
+
+    fn moving(speed: f32, brake: f32, locked: bool, surface: Surface) -> Drive {
+        Drive { throttle: 0.0, brake, engine_off: false, wrecked: false, speed, locked, surface }
     }
 
     #[test]
@@ -249,6 +316,61 @@ mod tests {
         let (accelerator, brake) = triggers(&car(0.0, 0.0, false, false), Level::Full);
         assert!(matches!(accelerator, Trigger::Feedback { strength: 2, .. }));
         assert!(matches!(brake, Trigger::Feedback { strength: 4, .. }));
+    }
+
+    #[test]
+    fn the_brake_is_firmer_and_the_throttle_heavier_the_faster_the_car_goes() {
+        let at = |speed: f32| {
+            let scene = Scene { drive: Some(moving(speed, 1.0, false, Surface::Road)), health: 1.0, ..Scene::default() };
+            triggers(&scene, Level::Full)
+        };
+        let (slow_go, slow_stop) = at(2.0);
+        let (fast_go, fast_stop) = at(TOP);
+        let strength = |t: Trigger| match t {
+            Trigger::Feedback { strength, .. } => strength,
+            other => panic!("not a spring: {other:?}"),
+        };
+        assert!(strength(fast_stop) > strength(slow_stop), "brake: {slow_stop:?} then {fast_stop:?}");
+        assert!(strength(fast_go) > strength(slow_go), "throttle: {slow_go:?} then {fast_go:?}");
+        assert!(strength(fast_stop) <= 7 && strength(fast_go) <= 3, "never heavier than the pad's spring allows here");
+        assert_eq!(
+            triggers(&Scene { drive: Some(moving(TOP, 1.0, false, Surface::Road)), health: 1.0, ..Scene::default() }, Level::Light).1,
+            Trigger::Feedback { zone: 4, strength: 2 }
+        );
+    }
+
+    #[test]
+    fn locked_wheels_buzz_a_little_and_rolling_wheels_do_not() {
+        let locked = moving(20.0, 1.0, true, Surface::Road);
+        let buzz = (0..100).filter(|i| wheel_lock(&locked, *i as f32 / 1000.0) > 0).count();
+        assert!((40..=60).contains(&buzz), "about half of each tenth of a second: {buzz} of 100 samples");
+        assert!((0..100).all(|i| wheel_lock(&moving(20.0, 1.0, false, Surface::Road), i as f32 / 1000.0) == 0));
+        assert!(wheel_lock(&Drive { engine_off: true, ..locked }, 0.01) == 0, "a dead engine locks nothing");
+    }
+
+    #[test]
+    fn each_kind_of_road_shakes_in_its_own_way_and_a_still_car_shakes_not_at_all() {
+        let shake = |surface: Surface, speed: f32| {
+            let mut total = 0u32;
+            for i in 0..1000 {
+                let (weak, strong) = surface_rumble(&moving(speed, 0.0, false, surface), i as f32 / 1000.0);
+                total += (weak as u32) + (strong as u32);
+            }
+            total
+        };
+        assert_eq!(shake(Surface::Road, 0.0), 0, "still is still");
+        let (road, grass, pavement, wood) =
+            (shake(Surface::Road, 15.0), shake(Surface::Grass, 15.0), shake(Surface::Pavement, 15.0), shake(Surface::Wood, 15.0));
+        assert!(
+            wood > pavement && pavement > road,
+            "planks knock harder than flags, which knock harder than tarmac: {wood} {pavement} {road}"
+        );
+        assert!(grass > road && grass < pavement, "grass sways between: {grass} {road} {pavement}");
+        // The rhythm follows the speed: twice as fast, about twice as many knocks.
+        let knocks =
+            |speed: f32| (0..1000).filter(|i| surface_rumble(&moving(speed, 0.0, false, Surface::Wood), *i as f32 / 1000.0).1 > 0).count();
+        let (slow, fast) = (knocks(5.0), knocks(10.0));
+        assert!(fast > slow && fast < slow * 3, "{slow} then {fast} knocks a second");
     }
 
     #[test]
