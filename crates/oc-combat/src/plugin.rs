@@ -103,8 +103,15 @@ impl Plugin for CombatPlugin {
         );
         app.add_systems(
             Update,
-            (boot::page, wheel::turn, throw::grab).chain().after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>),
+            (boot::page, wheel::turn, throw::grab)
+                .chain()
+                .after(Phase::Input)
+                .after(RingSet::Input)
+                .before(Phase::Think)
+                .run_if(resource_exists::<Town>),
         );
+        app.add_systems(Update, wheel::offer_weapons.in_set(RingSet::Offer).run_if(ring_open).run_if(resource_exists::<Town>));
+        app.add_systems(Update, wheel::take_weapon.after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(
             Update,
             (

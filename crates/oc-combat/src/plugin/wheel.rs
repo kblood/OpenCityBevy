@@ -9,7 +9,10 @@ use crate::{
     weapons::Weapon,
     wheel::{Choice, FIELDS, Wheel, by_key},
 };
-use oc_contract::Action;
+use oc_contract::{
+    Action, Chose, Entry, RingOffers,
+    ring::{GROUP_GUNS, GROUP_LARGE, GROUP_MELEE, GROUP_THROW},
+};
 
 /// The key for the next weapon opens the wheel when it is held this long: a pad has no button left for it.
 const LONG: f64 = 0.3;
@@ -64,7 +67,8 @@ pub fn turn(
         Some(since) if !keys.now(Action::NextWeapon) => Some(since),
         _ => Some(now),
     };
-    let open = keys.is(Action::Wheel) || hand.since.is_some_and(|t| now - t >= LONG);
+    // With the one ring (F6) on, the old wheel never opens: the ring takes Tab and the hold, and the number keys stay as they were.
+    let open = !oc_contract::ring::trial() && (keys.is(Action::Wheel) || hand.since.is_some_and(|t| now - t >= LONG));
 
     let number = keys.just.iter().find_map(|a| if let Action::Weapon(key) = a { Some(*key) } else { None });
 
@@ -141,6 +145,62 @@ pub fn turn(
     }
 }
 
+/// The group of the ring a weapon's field is in (F6): guns, large guns, melee, throwables.
+fn group_of(field: usize) -> &'static str {
+    match field {
+        1 => GROUP_MELEE,
+        7 => GROUP_THROW,
+        4..=6 => GROUP_LARGE,
+        _ => GROUP_GUNS,
+    }
+}
+
+/// The weapons the player carries, as leaves of the one ring (F6), and the hands on the top ring. A weapon in a car's window is
+/// greyed when it is not one-handed. The one in the hand is lit.
+pub fn offer_weapons(me: Query<(&Combatant, Option<&Seated>), With<Player>>, mut offers: ResMut<RingOffers>) {
+    let Ok((f, seated)) = me.single() else { return };
+    let held = f.arms.held().map(|c| c.weapon.id);
+    offers.offer(Entry::top("weapon:hands", "Hands").lit(held.is_none()));
+    for field in 1..FIELDS {
+        for c in Wheel::lie(&f.arms, field) {
+            let w = c.weapon;
+            let mut e = Entry::within(group_of(field), format!("weapon:{}", w.id), w.name)
+                .state(format!("{} / {}", c.rounds.loaded, c.rounds.spare))
+                .lit(held == Some(w.id));
+            if seated.is_some() && !w.one_handed() {
+                e = e.disabled();
+            }
+            offers.offer(e);
+        }
+    }
+}
+
+/// Draws the weapon that the ring chose (F6), as the wheel drew it: the hands, or a weapon that fits here.
+pub fn take_weapon(mut chose: MessageReader<Chose>, clock: Res<Clock>, mut me: Me, mut out: Out) {
+    let now = clock.seconds;
+    let Ok((mut f, body, seated, dead, busy)) = me.single_mut() else {
+        chose.read().for_each(drop);
+        return;
+    };
+    for c in chose.read() {
+        let Some(id) = c.key.strip_prefix("weapon:") else { continue };
+        if dead || busy {
+            continue;
+        }
+        let held = f.arms.held().map(|c| c.weapon.id);
+        let fits = |w: &Weapon| seated.is_none() || w.one_handed();
+        let next = match id {
+            "hands" => None,
+            _ => find(id).filter(|w| fits(w)).map_or(held, |w| Some(w.id)),
+        };
+        if next != held {
+            f.arms.draw(next, now);
+            (f.raised, f.press_until, f.stowed) = (0.0, 0.0, None);
+            out.sound("weapon_draw", body.at, 0.5);
+        }
+    }
+}
+
 fn view(wheel: &Wheel, arms: &Arms) -> WheelView {
     let mut fields = [None; FIELDS];
     for (at, field) in fields.iter_mut().enumerate() {
@@ -155,4 +215,34 @@ fn view(wheel: &Wheel, arms: &Arms) -> WheelView {
         });
     }
     WheelView { at: wheel.at, fields }
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_fields_go_to_their_groups_and_the_weapons_are_offered_there() {
+        assert_eq!(group_of(1), GROUP_MELEE);
+        assert_eq!(group_of(2), GROUP_GUNS);
+        assert_eq!(group_of(3), GROUP_GUNS);
+        assert_eq!(group_of(5), GROUP_LARGE);
+        assert_eq!(group_of(6), GROUP_LARGE);
+        assert_eq!(group_of(7), GROUP_THROW);
+
+        let mut app = App::new();
+        app.init_resource::<RingOffers>();
+        let mut f = Combatant::default();
+        f.arms.give(find("pistol").expect("a pistol"), 12);
+        f.arms.give(find("rifle").expect("a rifle"), 30);
+        app.world_mut().spawn((Player, f));
+        app.world_mut().run_system_once(offer_weapons).expect("runs");
+        let offers = app.world().resource::<RingOffers>().clone();
+        let pistol = offers.find("weapon:pistol").expect("the pistol is on the ring");
+        assert_eq!(pistol.place, GROUP_GUNS);
+        assert!(pistol.enabled && pistol.state.contains(" / "), "state: {:?}", pistol.state);
+        assert_eq!(offers.find("weapon:rifle").expect("the rifle").place, GROUP_LARGE);
+        assert!(offers.find("weapon:hands").expect("the hands").lit, "nothing in the hand: the hands are lit");
+    }
 }

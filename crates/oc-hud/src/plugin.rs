@@ -2072,8 +2072,10 @@ fn one_ring_open(mut hud: ResMut<Hud>, mut pressed: ResMut<Pressed>, mut open: R
     let act = !back && (did.now("fire") || did.now("car-fire") || did.now("interact") || pad_south);
     let step = did.now("forward") as i32 + did.now("right") as i32 - did.now("back") as i32 - did.now("left") as i32;
     let input = crate::one_ring::Input { look: hud.one_look, step, act, back };
-    pressed.down.retain(|a| *a == Action::Pause);
-    pressed.just.retain(|a| *a == Action::Pause);
+    // The number keys and the wheel of the mouse keep working: they choose weapons, and the ring shows them.
+    let kept = |a: &Action| matches!(a, Action::Pause | Action::Weapon(_) | Action::NextWeapon | Action::LastWeapon);
+    pressed.down.retain(kept);
+    pressed.just.retain(kept);
     pressed.step = Vec2::ZERO;
     pressed.look = Vec2::ZERO;
     hud.one_input = input;
