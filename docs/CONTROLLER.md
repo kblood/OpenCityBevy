@@ -88,6 +88,12 @@ a chord, which is the pad's way.
 - X is a modifier (a chord key), so a solo press is said on its release: the test reads that frame (`tap_read_at_release`).
 - Not covered by a fake pad yet: the shops' own lists, the card table's pairs, and a whole game played from start to end. The co-op
   text fields can be written with a pad (up and down turn the letters, Right adds one, as the hint says), but no test presses that yet.
+- Stopping at once (`src/join/dualsense.rs`, pure decision `plan` checked against `Pad::fake()`, which writes to a channel and no HID
+  device): paused, lost window focus, death, unplugged, leaving the car, and closing the game each send the rest state and drop the queued
+  shakes (`paused_the_pad_goes_to_rest_and_the_shakes_stop` and the five tests after it). The coils go silent on the same frames
+  (`Plan.coils`). What is not tested: the Bevy system `drive` itself reads these flags from the world; that wiring is checked only by the
+  owner-only check 1 below, not by a test.
+- Not yet measured: how long a press takes to act for X (and LB, RB, LT) on a release. Read on release is the cost of a chord key.
 - The byte reports (triggers, rumble, light) are tested in `crates/oc-dualsense` against the layout in `DUALSENSE.md`.
 - The fine haptics' device (`crates/oc-dualsense/src/audio.rs`) is tested with a fake list of devices and a fake buffer; no test opens a
   device.

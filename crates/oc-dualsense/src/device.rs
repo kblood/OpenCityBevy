@@ -42,6 +42,22 @@ impl Pad {
         Pad { tx, thread, connected, last: None }
     }
 
+    /// A pad that writes nowhere, for tests: what is set comes out of the returned receiver, and the rest state comes last when it is
+    /// dropped, as it does for a real pad. No HID device is opened.
+    pub fn fake() -> (Pad, mpsc::Receiver<Output>) {
+        let (tx, rx) = mpsc::channel::<Message>();
+        let (out, seen) = mpsc::channel();
+        let thread = thread::spawn(move || {
+            for message in rx {
+                match message {
+                    Message::Set(o) if out.send(o).is_ok() => {}
+                    _ => break,
+                }
+            }
+        });
+        (Pad { tx, thread: Some(thread), connected: Arc::new(AtomicBool::new(true)), last: None }, seen)
+    }
+
     /// Whether a DualSense is there now, as far as the thread knows.
     pub fn connected(&self) -> bool {
         self.connected.load(Ordering::Relaxed)
