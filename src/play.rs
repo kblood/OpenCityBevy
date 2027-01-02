@@ -647,6 +647,12 @@ pub(crate) struct Play {
     made: Vec<Entity>,
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
+    /// `cam x y z yaw pitch`: the picture is taken from this point, in this direction, whoever is where (`cam off` ends it).
+    cam: Option<(Vec3, Vec3)>,
+    /// `cam-at hand`: the camera follows the nearest crew member who is up on the ladder or the deck, from 4 m to the side.
+    cam_hand: bool,
+    /// Set once the camera has found such a crew member.
+    cam_found: bool,
     /// `door 25 4`: the picture shows an officer behind the open door of their car, from so many degrees towards its bonnet
     /// and so many metres out.
     door: Option<(f32, f32, Option<Entity>)>,
@@ -2517,6 +2523,41 @@ fn act(
                 _ => false,
             });
         }
+        "plot-start" => {
+            // Play only: buys the Cellar Street plot if it is not bought, and starts a small shell with a pitched roof through the same
+            // call as the menu's Start the work, so that the crew comes and the work is seen going up.
+            let house = oc_build::shells::Build {
+                shell: Some(oc_build::shells::Shell::S),
+                floors: 1,
+                roof: Some(oc_build::shells::Roof::Pitched),
+                fitting: Some(oc_build::shells::Use::Home),
+                ..Default::default()
+            };
+            let plot = oc_build::plots::PLOTS.iter().find(|p| p.id == "cellar-street");
+            done = Some(match (look.built.as_deref_mut(), plot) {
+                (Some(yard), Some(p)) => {
+                    if !yard.save.owned(p) {
+                        yard.save.buy(p);
+                    }
+                    match yard.save.start(p, house) {
+                        Ok(_) => true,
+                        Err(e) => {
+                            play.say(now, format!("plot-start refused: {e:?}"));
+                            false
+                        }
+                    }
+                }
+                (None, _) => {
+                    play.say(now, "building is off: set OPENCITY_EARLY=1");
+                    play.steps.clear();
+                    false
+                }
+                (Some(_), None) => {
+                    play.say(now, "building is off: no Cellar Street plot");
+                    false
+                }
+            });
+        }
         "plot" => {
             // `plot NAME` puts the player in the named place of the plot being built, and looks at the farthest wall of its room.
             let name = line.strip_prefix("plot ").unwrap_or_default().trim();
@@ -4250,6 +4291,30 @@ fn act(
             play.side = (word(1) != "off").then(|| (number(1, 90.0).to_radians(), number(2, 2.6)));
             done = Some(true);
         }
+        "cam" => {
+            play.cam = (word(1) != "off").then(|| {
+                let (yaw, pitch) = (number(4, 0.0).to_radians(), number(5, 0.0).to_radians());
+                let forward = Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
+                (Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0)), forward)
+            });
+            play.cam_hand = false;
+            done = Some(true);
+        }
+        "cam-at" => {
+            // `cam-at hand 20`: waits up to that many seconds for someone of the crew to be on the ladder or the deck, then follows them.
+            if first {
+                (play.cam_hand, play.cam_found) = (word(1) == "hand", false);
+            }
+            done = if word(1) != "hand" {
+                Some(false)
+            } else if play.cam_found {
+                Some(true)
+            } else if t >= number(2, 20.0) {
+                Some(false)
+            } else {
+                None
+            };
+        }
         "hour" => {
             send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
             done = Some(true);
@@ -4964,7 +5029,27 @@ fn look_aside(
     hangar: Option<Res<Hangar>>,
     mut game: ResMut<Game>,
     mut view: ResMut<View>,
+    crew: Query<(&oc_build::plugin::Hand, &Transform)>,
 ) {
+    if play.cam_hand {
+        // Up on the ladder or the deck: the height the hand last reached is above the ground, and they are still at work there or
+        // on the way up or down the tower (`level` keeps its last height after they are back on the ground, so the path counts too).
+        let up =
+            crew.iter().find(|(hand, _)| hand.level > 0.05 && (hand.stance == oc_build::plugin::Stance::Working || !hand.path.is_empty()));
+        if let Some((_, at)) = up {
+            let aim = at.translation + Vec3::Y * 0.9;
+            let eye = aim + Vec3::X * 4.0 + Vec3::Y * 0.5;
+            play.cam = Some((eye, (aim - eye).normalize()));
+            play.cam_found = true;
+        }
+    }
+    if let Some((eye, forward)) = play.cam {
+        game.eye.place = eye;
+        game.eye.own = None;
+        (game.eye.yaw, game.eye.pitch) = (forward.x.atan2(forward.z), -forward.y.asin());
+        *view = View { eye, forward };
+        return;
+    }
     if let Some((from, near, who)) = play.door {
         let me = game.eye.place;
         let nearest = || doors.iter().min_by(|a, b| a.1.at.distance(me).total_cmp(&b.1.at.distance(me)));
@@ -5153,6 +5238,9 @@ impl Plugin for PlayPlugin {
             .insert_resource(Play {
                 steps: steps(&script, &|name| fs::read_to_string(self.script.with_file_name(format!("{name}.txt"))).unwrap_or_default()),
                 mark: None,
+                cam: None,
+                cam_hand: false,
+                cam_found: false,
                 t: 0.0,
                 first: true,
                 depth: None,
