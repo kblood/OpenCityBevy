@@ -86,6 +86,9 @@ const SPOT_TRIES: usize = 12;
 pub const OWNER: &str = "laundry";
 const COURIER_CAR: &str = "linden_saloon";
 const COURIER_PAINT: u32 = 0x9aa7b2;
+/// The books, as the officers carry them out: a ledger box in both arms.
+const BOOKS_SIZE: Vec3 = Vec3::new(0.42, 0.16, 0.3);
+const BOOKS_COLOUR: u32 = 0x5b4a36;
 const POLICE_CAR: &str = "police_saloon";
 const POLICE_PAINT: u32 = 0x1f2a44;
 
@@ -295,6 +298,8 @@ struct Patrol {
     siren_sounded: bool,
     /// When the car first stood held by something ahead, and has stood so since (see `ARRIVAL_HELD`).
     held_since: Option<f64>,
+    /// Whether each officer carries the books (a box) he has come out with.
+    carrying: [bool; 2],
 }
 
 /// A raid on a front. Its stage is the one the rules have reached.
@@ -319,6 +324,8 @@ struct Raid {
 pub struct Runs {
     couriers: Vec<Courier>,
     raids: Vec<Raid>,
+    /// The stage of the first raid on the road, for the play (`until raid:<stage>`); None with no raid.
+    pub now: Option<Stage>,
     /// Whether this frame's one search for a way on foot is still free. `new_frame` frees it; a walker who needs a search takes it, and
     /// waits for the next frame when it is taken.
     may_plan: bool,
@@ -500,6 +507,7 @@ fn start(
                         given_up: false,
                         siren_sounded: false,
                         held_since: None,
+                        carrying: [false; 2],
                         spot: door,
                         yaw: 0.0,
                         line: vec![],
@@ -886,6 +894,7 @@ fn raid(
     }
     let mut gone_raids = vec![];
     let runs = &mut *runs;
+    runs.now = runs.raids.first().map(|r| r.stage);
     // Everything standing on the street: cars and people, and whether each is a person.
     let bodies: Vec<(Entity, Vec2, bool)> = things.iter().map(|(e, b, person)| (e, flat(b.at), person)).collect();
     for (ri, raid) in runs.raids.iter_mut().enumerate() {
@@ -1252,6 +1261,11 @@ fn raid(
                         } else {
                             // Each officer goes on his own duty: the rules' stage only says when the raid leaves.
                             let out = matches!(stage, Stage::CarryOut | Stage::Leave);
+                            // Out of the door with the books: a box in both arms, until the officer gets in the car (it goes in with him).
+                            if out && !p.carrying[k] && matches!(p.duty[k], Duty::Out | Duty::ToCar) {
+                                p.carrying[k] = true;
+                                commands.entity(who).try_insert(Carries { size: BOOKS_SIZE, colour: BOOKS_COLOUR });
+                            }
                             match p.duty[k] {
                                 Duty::ToDoor => match walk_on_foot(
                                     &mut p.ways[k],
@@ -1333,6 +1347,10 @@ fn raid(
                                 ) {
                                     Walked::Arrived => {
                                         p.stuck_since[k] = None;
+                                        if p.carrying[k] {
+                                            p.carrying[k] = false;
+                                            commands.entity(who).try_remove::<Carries>();
+                                        }
                                         if ask {
                                             asked = true;
                                             get_in.write(GetIn { who, car, seat, force: false });
