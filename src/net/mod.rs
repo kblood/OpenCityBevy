@@ -13,7 +13,7 @@ mod twins;
 use crate::game::Game;
 use bevy::prelude::*;
 use oc_contract::{Body, Fixture, Notice, Owner, Person, PlayGroup, Player, SaveRequest, Seated, Teleport, Town, Turf, Vehicle, View};
-use oc_economy::plugin::Disk;
+use oc_economy::{plugin::Disk, wants::SaveSlot};
 use oc_hud::{
     party::{Party, PartyOrder, PartyPlayer, PartyState},
     settings::Settings,
@@ -71,7 +71,7 @@ impl Plugin for NetPlugin {
             homing::HomingPlugin,
             newcomer::NewcomerPlugin,
         ));
-        app.add_message::<Teleport>();
+        app.add_message::<Teleport>().add_message::<SaveSlot>();
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(oc_net::wire::WirePlugin).add_systems(Update, slow.run_if(not(seam::alone)));
         #[cfg(not(target_arch = "wasm32"))]
@@ -181,6 +181,7 @@ fn orders(
     mut title: ResMut<AtTitle>,
     (mut open, mut join, mut leave, mut give): (MessageWriter<Open>, MessageWriter<Join>, MessageWriter<Leave>, MessageWriter<GiveMoney>),
     mut chat: MessageWriter<Chat>,
+    mut keep: MessageWriter<SaveSlot>,
 ) {
     for order in asked.read() {
         let name = settings.as_ref().map_or_else(String::new, |s| s.player_name.clone());
@@ -198,6 +199,10 @@ fn orders(
                 if !address.is_empty() {
                     party.trouble.clear();
                     party.state = PartyState::Looking;
+                    // A game being played is put away first: the money and all else are there again after the visit.
+                    if !title.0 {
+                        keep.write(SaveSlot { slot: 0, load: false });
+                    }
                     join.write(Join { address, name });
                 }
             }

@@ -7,8 +7,6 @@ use std::collections::BTreeMap;
 
 /// The key in [`SaveParts`]: installations, or names where none is known, to cash, account and dirty money.
 pub const PURSES: &str = "coop.purses";
-/// What a new guest begins with.
-pub const NEW_PURSE: i64 = 500;
 
 fn all(parts: &SaveParts) -> BTreeMap<String, Vec<i64>> {
     parts.0.get(PURSES).and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default()
@@ -20,10 +18,15 @@ pub(super) fn key(installs: &Installs, number: u8, name: &str) -> String {
 }
 
 pub(super) fn of(parts: &SaveParts, name: &str) -> Wallet {
-    let Some(purse) = all(parts).remove(name) else { return Wallet { cash: NEW_PURSE, ..Default::default() } };
+    let Some(purse) = all(parts).remove(name) else { return Wallet::default() };
     // A saved game from before the dirty money has two numbers only.
     let part = |n: usize| purse.get(n).copied().unwrap_or(0);
     Wallet { cash: part(0), account: part(1), dirty: part(2), ..Default::default() }
+}
+
+/// Whether the host has a purse under this name.
+pub(super) fn known(parts: &SaveParts, name: &str) -> bool {
+    all(parts).contains_key(name)
 }
 
 /// The purses as the host has them.
@@ -56,10 +59,24 @@ impl Purses<'_> {
         let name = key(&self.installs, number, &self.name(number));
         let mut purse = of(&self.parts, &name);
         let done = what(&mut purse);
+        self.keep(name, purse);
+        Some(done)
+    }
+    fn keep(&mut self, name: String, purse: Wallet) {
         let mut purses = all(&self.parts);
         purses.insert(name, vec![purse.cash, purse.account, purse.dirty]);
         self.parts.0.insert(PURSES.into(), serde_json::json!(purses));
-        Some(done)
+    }
+    /// A guest's first coming: its purse begins with what it brings. Nothing is given, and one who comes back finds the purse.
+    fn begin(&mut self, number: u8, cash: i64, account: i64, dirty: i64) {
+        if number == 0 || self.rules.shared_purse || !self.there(number) {
+            return;
+        }
+        let name = key(&self.installs, number, &self.name(number));
+        if !known(&self.parts, &name) {
+            let own = Wallet { cash: cash.max(0), account: account.max(0), dirty: dirty.max(0), ..Default::default() };
+            self.keep(name, own);
+        }
     }
     /// A line on one player's screen.
     fn tell(&mut self, number: u8, text: String) {
@@ -127,6 +144,7 @@ pub(super) fn hear(mut heard: MessageReader<HeardWord>, mut given: MessageReader
                 purses.with(h.from, |w| w.dirty = w.dirty.saturating_add(amount).max(0));
             }
             Word::Give { to, amount } => purses.give(h.from, to, amount),
+            Word::Brings { cash, account, dirty } => purses.begin(h.from, cash, account, dirty),
             Word::Install(id) => {
                 purses.installs.0.insert(h.from, id);
             }

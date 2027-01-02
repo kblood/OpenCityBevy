@@ -20,7 +20,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 use std::collections::{BTreeMap, HashSet};
 
-pub use purse::{NEW_PURSE, PURSES};
+pub use purse::PURSES;
 pub use talk::{Chat, Chatted};
 
 /// How many stars each of the others has, by player number. Those with none are left out.

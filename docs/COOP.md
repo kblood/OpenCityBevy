@@ -23,8 +23,8 @@ Two to four players in one city: one opens their game, the others join it. Every
 4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
    behind while a friend still looks at it.
 5. **The host keeps what there is only one of:** time, weather, the rules, missions, businesses, and the saved game. It also keeps
-   everybody's purse: each player has their own, and the host saves the guests' by their names. A new guest begins with $500, and one
-   who comes back finds theirs again. With the rule `shared_purse` all use the host's. The guest's own saved game is never touched.
+   everybody's purse: each player has their own, and the host saves the guests' by their names. A guest's purse begins with what the guest brings
+   (`Word::Brings`), so joining gives nothing; one who comes back finds it again. With the rule `shared_purse` all use the host's. The guest's own saved game is never touched; a game being played is autosaved before it joins.
    If the host closes the game, it is over for all.
 6. **Everybody is believed.** Friends play together, so nobody guards against cheating, nothing is predicted and nothing is rolled back.
    Everybody has their own stars, and their own machine runs the police that hunt them.

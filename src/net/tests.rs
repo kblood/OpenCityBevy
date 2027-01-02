@@ -227,3 +227,17 @@ fn what_the_game_laid_out_for_good_is_not_told_of_and_anothers_is_drawn_without_
     assert!(app.world().get::<Pickup>(other).is_none() && app.world().get::<oc_figures::wants::Loose>(other).is_some());
     assert!(app.world().get::<Pickup>(given).is_none(), "what was given away cannot be walked over here");
 }
+
+#[test]
+fn a_game_in_progress_is_saved_before_it_joins_a_friend() {
+    let saved = |at_title: bool| {
+        let mut app = app();
+        app.insert_resource(AtTitle(at_title)).insert_resource(Settings { join_address: "127.0.0.1:1".into(), ..default() });
+        app.add_message::<PartyOrder>();
+        app.world_mut().write_message(PartyOrder::Join);
+        app.update();
+        !app.world().resource::<Messages<oc_economy::wants::SaveSlot>>().is_empty()
+    };
+    assert!(saved(false));
+    assert!(!saved(true), "at the title page there is nothing of the player's going on");
+}

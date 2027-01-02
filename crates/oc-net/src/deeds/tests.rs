@@ -40,6 +40,9 @@ fn games(count: u8, apart: f32) -> Vec<Game> {
             app.insert_resource(Clock { seconds: 100.0, dt: DT, day: 1, hour: 12.0 });
             app.init_resource::<Time<Real>>().init_resource::<Weather>().init_resource::<Wallet>();
             app.init_resource::<Goal>().init_resource::<Blips>().init_resource::<Wanted>();
+            if number > 0 {
+                app.world_mut().resource_mut::<Wallet>().cash = OWN;
+            }
             keep::<Hurt>(&mut app);
             keep::<Crash>(&mut app);
             keep::<Fired>(&mut app);
@@ -257,7 +260,8 @@ fn what_is_near_a_friend_is_shown_there_once_and_not_sent_back() {
     assert_eq!((all[1].take::<Fired>().len(), all[1].take::<PlaySound>().len(), all[1].take::<Effect>().len()), (1, 1, 1));
     frames(&mut all, 3);
     assert!(all[1].said.iter().all(|s| !matches!(s.what, Word::Shot { .. } | Word::Sound { .. } | Word::Effect { .. })), "no echo");
-    assert!(all[2].said.is_empty());
+    // Its own money, said once as it joined, is all it has had to say.
+    assert!(all[2].said.iter().all(|s| matches!(s.what, Word::Brings { .. })), "no echo");
 }
 
 #[test]
@@ -550,6 +554,9 @@ fn the_guest_pays_out_of_the_shared_purse_and_is_refused_when_it_is_empty() {
     assert!(all[1].take::<Notice>().iter().any(|n| n.text.starts_with("The shared purse")));
 }
 
+/// What a guest of these tests has when it comes.
+const OWN: i64 = 500;
+
 fn wallet(game: &mut Game) -> Mut<'_, Wallet> {
     game.app.world_mut().resource_mut::<Wallet>()
 }
@@ -563,7 +570,7 @@ fn everybody_has_a_purse_of_their_own_that_the_host_keeps() {
     let mut all = games(3, 5.0);
     wallet(&mut all[0]).cash = 9000;
     frames(&mut all, 10);
-    assert_eq!([0, 1, 2].map(|n| wallet(&mut all[n]).cash), [9000, NEW_PURSE, NEW_PURSE]);
+    assert_eq!([0, 1, 2].map(|n| wallet(&mut all[n]).cash), [9000, OWN, OWN]);
     wallet(&mut all[1]).cash -= 200;
     // Into the bank at a cash machine, and some of it out again.
     let mut w = wallet(&mut all[2]);
@@ -602,7 +609,7 @@ fn a_guests_dirty_money_is_kept_apart_and_saved() {
     wallet(&mut all[1]).dirty -= 300;
     frames(&mut all, 40);
     let kept = saved(&all[0], "F1");
-    assert_eq!((kept.dirty, kept.cash, wallet(&mut all[0]).dirty), (600, NEW_PURSE, 70));
+    assert_eq!((kept.dirty, kept.cash, wallet(&mut all[0]).dirty), (600, OWN, 70));
     assert_eq!(wallet(&mut all[1]).dirty, 600);
     let parts = all[0].app.world().resource::<SaveParts>().clone();
     let mut again = games(2, 5.0);
@@ -624,7 +631,7 @@ fn money_is_given_from_one_player_to_another() {
     all[1].tell(GiveMoney { to: 0, amount: 5000 });
     all[1].tell(GiveMoney { to: 0, amount: -5 });
     frames(&mut all, 40);
-    assert_eq!([0, 1, 2].map(|n| wallet(&mut all[n]).cash), [120, NEW_PURSE - 200 + 30, NEW_PURSE + 200 - 50]);
+    assert_eq!([0, 1, 2].map(|n| wallet(&mut all[n]).cash), [120, OWN - 200 + 30, OWN + 200 - 50]);
     assert!(all[2].take::<Notice>().iter().any(|n| n.text == "F1 gave you $200."));
     assert!(all[1].take::<Notice>().iter().any(|n| n.text == "You have not got $5000 to give."));
 }
@@ -697,4 +704,24 @@ fn alone_nothing_is_said() {
     all[0].app.world_mut().resource_mut::<Wanted>().stars = 2;
     frames(&mut all, 30);
     assert!(all[0].said.is_empty());
+}
+
+#[test]
+fn a_guest_brings_its_own_money_and_coming_again_gives_nothing() {
+    let mut all = games(2, 5.0);
+    let mut own = wallet(&mut all[1]);
+    (own.cash, own.account, own.dirty) = (350, 40, 7);
+    frames(&mut all, 40);
+    let guest = wallet(&mut all[1]);
+    assert_eq!((guest.cash, guest.account, guest.dirty), (350, 40, 7), "what is on the screen does not change");
+    assert_eq!(saved(&all[0], "F1").cash, 350);
+    wallet(&mut all[1]).cash -= 300;
+    frames(&mut all, 40);
+    // Leaves, and comes again with its own saved game's money: the purse is as it was left, and nothing is added to it.
+    let parts = all[0].app.world().resource::<SaveParts>().clone();
+    let mut again = games(2, 5.0);
+    again[0].app.insert_resource(parts);
+    wallet(&mut again[1]).cash = 900;
+    frames(&mut again, 40);
+    assert_eq!((wallet(&mut again[1]).cash, saved(&again[0], "F1").cash), (50, 50));
 }

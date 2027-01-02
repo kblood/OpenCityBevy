@@ -10,7 +10,9 @@ use oc_vehicles::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 7;
+/// [`SharedState::cash`] of a guest the host has no purse for yet: the guest keeps what it has and says so with [`Word::Brings`].
+pub const NO_PURSE: i64 = -1;
 /// The host is 0, the guests are 1 to 3.
 pub const MOST_GUESTS: u8 = 3;
 
@@ -254,6 +256,12 @@ pub enum Word {
     Score {
         rows: Vec<(u8, String)>,
         seconds_left: Option<f32>,
+    },
+    /// To the host, from a guest it has no purse for: the guest's own money, which that purse begins with.
+    Brings {
+        cash: i64,
+        account: i64,
+        dirty: i64,
     },
     /// To the host: dirty money put into the sender's purse, or taken out of it when negative.
     Dirty {

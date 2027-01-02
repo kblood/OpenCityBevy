@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::{
-    protocol::SharedState,
+    protocol::{NO_PURSE, SharedState},
     seam::{Came, Friends, Installs, Scoreboard},
 };
 
@@ -100,6 +100,7 @@ pub(super) fn hear(
     mut rules: ResMut<Rules>,
     mut host: ResMut<HostChoices>,
     mut score: ResMut<Scoreboard>,
+    mut send: MessageWriter<SendWord>,
 ) {
     for h in heard.read() {
         if h.from != 0 || !matches!(*side, Side::Guest(_)) {
@@ -109,8 +110,13 @@ pub(super) fn hear(
             Word::Shared(state) => {
                 (shared.clock, shared.hours) = (state.clock, hours(state.day, state.hour));
                 if let Some(wallet) = &mut wallet {
-                    (wallet.cash, wallet.account, wallet.dirty) = (state.cash, state.account, state.dirty);
-                    shared.purse = Some((state.cash, state.account, state.dirty));
+                    if state.cash == NO_PURSE {
+                        let (cash, account, dirty) = (wallet.cash, wallet.account, wallet.dirty);
+                        word(&mut send, Some(0), Word::Brings { cash, account, dirty });
+                    } else {
+                        (wallet.cash, wallet.account, wallet.dirty) = (state.cash, state.account, state.dirty);
+                        shared.purse = Some((state.cash, state.account, state.dirty));
+                    }
                 }
                 rules.set_if_neq(state.rules);
                 if matches!(*side, Side::Guest(_)) {
@@ -216,7 +222,8 @@ pub(super) fn tell(
         let purse = if rules.shared_purse {
             wallet.as_deref().copied().unwrap_or_default()
         } else {
-            purse::of(&parts, &purse::key(&installs, friend.number, &friend.name))
+            let name = purse::key(&installs, friend.number, &friend.name);
+            if purse::known(&parts, &name) { purse::of(&parts, &name) } else { Wallet { cash: NO_PURSE, ..default() } }
         };
         let state = SharedState { cash: purse.cash, account: purse.account, dirty: purse.dirty, ..state.clone() };
         shared.since[n] += time.delta_secs();
