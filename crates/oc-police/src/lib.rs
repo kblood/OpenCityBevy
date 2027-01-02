@@ -30,6 +30,7 @@ pub mod stops;
 pub mod turn;
 pub mod walks;
 pub mod wanted;
+pub mod worn;
 
 #[cfg(feature = "game")]
 pub mod plugin;
