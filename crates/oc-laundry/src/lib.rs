@@ -15,6 +15,7 @@ pub mod places;
 pub mod plugin;
 pub mod police;
 pub mod purse;
+pub mod stash;
 #[cfg(test)]
 mod tests;
 pub mod ways;
@@ -48,6 +49,8 @@ pub struct Sight {
     pub patrols: Vec<String>,
     /// Fronts where a raid's officers stand at the door, ready to go in (see `police.rs`, [`HOLD_HOURS`](police::HOLD_HOURS)).
     pub crew_at_door: Vec<String>,
+    /// Fronts where a raid's officers are back in their cars with the books: the car leaves at once (see `police.rs`).
+    pub crew_back: Vec<String>,
 }
 
 /// Running totals, for the tests and the phone page. Every dollar of dirty money is in one of: the purse, a pool, or one of these.
@@ -96,6 +99,14 @@ pub struct Laundry {
     pub bags: Vec<Bag>,
     /// The last bag number given.
     pub last_bag: u32,
+    /// Whether the player has been told how dirty money is washed: the first time it is carried. Saved, so it is told once.
+    pub told_first: bool,
+    /// Stashes: homes the player owns, with dirty money kept in them. Saved.
+    pub stashes: Vec<stash::Stash>,
+    /// The bookkeeper, once hired. Saved.
+    pub bookkeeper: Option<stash::Bookkeeper>,
+    /// What happened today, for the day book. Reset each morning.
+    pub today: stash::DayBook,
 }
 
 impl Default for Laundry {
@@ -122,6 +133,10 @@ impl Laundry {
             barn_today: (0, 0),
             bags: Vec::new(),
             last_bag: 0,
+            told_first: false,
+            stashes: Vec::new(),
+            bookkeeper: None,
+            today: stash::DayBook::default(),
         }
     }
 
@@ -139,12 +154,16 @@ impl Laundry {
         self.settle_heat(sight, &mut events);
         self.warn(&mut events);
         self.day += 1;
+        self.today = stash::DayBook { day: self.day, ..Default::default() };
         self.returns(&mut events);
-        let wages = self.wages() + self.guard_wages();
+        self.pay_tills(&mut events);
+        let wages = self.wages() + self.guard_wages() + self.book_wage();
+        self.today.wages += wages;
         if wages > 0 {
             events.push(Event::Wages { amount: wages });
         }
         self.produce(&mut events);
+        self.plan_books(&mut events);
         self.chief_leak(sight, &mut events);
         events
     }
@@ -169,6 +188,10 @@ pub enum Event {
     Produced { place: String, amount: i64, full: bool },
     /// A wash: `clean` goes to the account at once.
     Washed { front: String, dirty: i64, clean: i64, loss: i64 },
+    /// Dirty money put through the books at a front: `clean` waits in its till until `Paid` (the next morning).
+    Put { front: String, dirty: i64, clean: i64, loss: i64 },
+    /// A front's till is paid out into the account.
+    Paid { front: String, clean: i64 },
     /// A route starts: a courier or the player drives it with `dirty` in the bag. The world acts it out where the player can see it.
     /// `bag` is the courier's bag, which stays on the road until it is delivered; the player's own route has none and washes at once.
     Sent { from: String, to: String, dirty: i64, courier: bool, bag: Option<u32> },
@@ -211,6 +234,8 @@ pub enum Event {
     Burned { front: String, clean: i64 },
     /// An officer searched the pocket, and took this much dirty money.
     Searched { dirty: i64 },
+    /// The bookkeeper stopped a front at its highest heat: its routes there are moved on.
+    Halted { front: String, heat: i64 },
 }
 
 /// Why something cannot be done. [`Refusal::text`] says it in plain words.
@@ -239,6 +264,10 @@ pub enum Refusal {
     NotYet,
     NoDetective,
     NoWarrant,
+    NothingToStore,
+    AlreadyHired,
+    BadWage,
+    NoBookkeeper,
 }
 
 impl Refusal {
@@ -248,7 +277,7 @@ impl Refusal {
             Refusal::NoPlace(id) => format!("There is no place called {id}."),
             Refusal::NotOwned(name) => format!("{name} is not yours yet."),
             Refusal::AlreadyOwned => "You already run this place.".into(),
-            Refusal::NotCleared => "The group is still in there. Clear the hideout first.".into(),
+            Refusal::NotCleared => "Somebody still holds it. Drive them out first: it is marked on the map.".into(),
             Refusal::NoKeyMoney { need, have } => {
                 format!("The key money is {}, all in dirty cash. You have {}.", dollars(*need), dollars(*have))
             }
@@ -275,6 +304,10 @@ impl Refusal {
             Refusal::NotYet => "The chief will not talk yet. Two warrants, or the mission first.".into(),
             Refusal::NoDetective => "No detective will come until the heat is at 60.".into(),
             Refusal::NoWarrant => "Nothing to burn yet. The books are only worth burning once a warrant is out.".into(),
+            Refusal::NothingToStore => "There is no dirty money in the purse to put away.".into(),
+            Refusal::AlreadyHired => "You already have a bookkeeper.".into(),
+            Refusal::BadWage => "A bookkeeper asks between $60 and $400 a day.".into(),
+            Refusal::NoBookkeeper => "Nobody keeps the books for you yet.".into(),
         }
     }
 }

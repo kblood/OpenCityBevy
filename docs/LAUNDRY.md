@@ -20,7 +20,13 @@ scripts `scripts/play/laundry-*.txt`. Nothing in oc-economy or oc-cash was edite
 - **Return of the group.** A place taken over comes back to its old group 4–8 days later (`back_on`, a fixed formula, no dice), and
   the place and its pool are lost, unless a guard is posted (`guard(id, on)`, $150 a day from clean money).
 - **Fronts.** `set_fronts(&[Business])` gives every legal business the player owns: `id`, `name`, `place`, `takings`. A front washes at
-  most 50 % of its takings a day; 30 % of the washed money is lost; the rest is clean and goes to the account at once.
+  most 50 % of its takings a day; 30 % of the washed money is lost. Two ways in:
+  - **Put through the books** (the player, at the counter of a business they own, E; or The Books > Put through the books > the
+    front, $100, $500 or all that fits). `wash_from_purse` takes from the purse, the clean money goes into the front's `till`, and
+    `Event::Put` says so. The next morning `pay_tills` pays every till into the account (`Event::Paid`, "from the till is on the
+    account"). The till and the room left today are shown per front on The Books.
+  - **Routes** (couriers and the player's own routes from a criminal place). The clean money goes to the account at once (`Event::Washed`).
+  Nothing moves money from the purse by itself: until the player puts it through, it stays in the purse.
 - **Couriers and routes.** `hire_courier()` ($60 a day, drives from the next day). `plan(from, to, hours, courier)` refuses with a reason
   (not yours, no front, closed, duplicate, courier busy with two routes, hours not 10 or 18, courier not ready). A courier drives at 10
   and at 18 by itself; the player may `run(index, true, sight)` any time.
@@ -159,3 +165,54 @@ rule; 200 random days (conservation of dirty money and clean money against the 3
 raids, warrants, bribes, planning refusals, return and guard, burning, search, car barn, and cleared places.
 `cargo test -p oc-laundry --all-features` runs the same set with the `game` feature. The root test filter is
 `cargo test -p opencity-bevy laundry`. The play scripts are listed under "Play script" above.
+
+## Co-op: a guest who puts money through
+
+Nothing of the laundry crosses the network. Each machine runs its own `Laundering` (fronts, till, books, couriers) and its own `Wallet` (purse and account), and `saves` writes both into that machine's own save (`SaveParts`). A guest who puts $X through the books therefore takes $X out of their own purse and into their own till, on their own machine, in one step and one save: the put itself neither loses nor doubles money. The next morning's payout (less 30%) goes into that machine's account. Nothing in `src/net` or `src/join/saves.rs` writes a guest's purse to the host by name, so COOP.md point 5 (the host keeps guests' purses) is not implemented for the laundry. Before co-op is switched on this must be closed: if the host starts to keep a guest's purse while the guest's till and books stay on the guest's machine, the same money can be counted on both sides or lost when one of the two saves is restored. Until the laundry state is keyed by player name in the host's save, a guest's laundering stays local and the host must not keep that guest's purse.
+
+## Before it is switched on
+
+Still open. Nothing here is a rules bug: these are picture, wording and discovery faults seen on the eleven plays (`scripts/play/list.txt`,
+release build of origin/try/090, `OPENCITY_EARLY=1`).
+
+- **Raid, in.** Moved. The raid is at Cask & Crown Liquor (the barber had no outdoor spot that sees the door). The camera is on
+  the pavement opposite, 12 m out at (78.97, 126.5), found by `find_the_raid_camera` in `src/join/laundry_road.rs`. Pictures
+  `laundry-bag-5-raid-caught` show the police on their way, police cars arriving at the door, the "E PAY THE OFFICER $200" prompt
+  and the books carried out. Leave comes at once when the officers are back in their cars with the books (`Sight::crew_back`,
+  reported by the join as `CrewBack`; `Laundry::raid_back` runs each frame), and one game hour after the carry-out at most when they
+  are not (`LEAVE_HOLD_HOURS`). The cars are handed to the police in the same moment as the drive-off. A car can still stop for
+  about 15 s near 60 m after hand-over; the cause is not yet identified (no log of what blocks it). The 10-seed headless test for
+  "crew seated -> both cars out of the block in 30 s" is NOT written.
+- **Bribe, paid.** Done in code: the paid officer's car gets `Duty::Leave` and the officer walks back to it through the existing
+  board path, then the car drives off. A paid officer is not chased again for the same crime; a new star clears the mark. Gaps:
+  a blocked car is not handled specifically (the officer walks away on foot through the lost path); bribable officers not yet paid
+  are not in the steal guard (the bribe prompt at priority 40 covers them while the player has 1-2 stars). The payment is in
+  pictures: the "E PAY THE OFFICER $200" prompt, then the "-$200" notice in the frame after E, dirty money $5,000 -> $4,800
+  (`laundry-bag-4-bribe-yes`, run `final-bribe`). After the payment the leave pictures show no police car in view; the drive-off
+  itself is not measured in a picture frame.
+- **Books empty.** Shown in pictures: the purse is $200 before and $0 after the bribe (`laundry-bag-6-books-empty`).
+  Closed: the purse goes through the books at the front's counter (E, "Put $X through the books", room per day). The till
+  is paid out the next morning less 30 %. Play `laundry-bag-7-put-through`: dirty $1,200 -> $1,050 at the counter, The Books
+  show Barber till $105 and room $0, and "$105 from the till is on the account" on the next day.
+- **Steal prompt.** Hidden while a paid officer is within 3 m of the player or sits in the car being stolen (`guarded_by_paid` in
+  `src/doors.rs`).
+- **Nobody to pay.** Re-run in `laundry-bag-4-nobody` (run `final-nobody`): dirty money stays at $5,000 and the stars stay at 1
+  over three seconds. The frame shows the barber "Closed while you're wanted", which is the nobody-to-pay case.
+- **$ mark centred on the front: fix in code, not yet played.** The map's `period` key moved to the next mark nearest first, and the
+  cycle only visited marks inside the city's reach box (`places` clamped to `hud.city.reach`). The clamp is removed
+  (`crates/oc-hud/src/plugin.rs`), so marks beyond the reach box are in the cycle. No release play has shown the centring yet.
+- **Where to buy a front.** Partly done: once the player carries $500 of dirty money, a phone message from Bertrand Loom says the
+  small business to buy is for sale, a $ mark goes on the map at the nearest one, and The Books say "No business yet." with a
+  pointer to the $ marks while no front is owned. The message names the district, not a street: the data has no street names.
+- **Clearing a hideout.** Done: the refusal now says "Somebody still holds it. Drive them out first: it is marked on the map."
+- **Removals after a hand-over.** The 260 m, 110 m and stars rules are pinned by three App tests in oc-police
+  (`plugin::tests::a_patrol_car_*`, `a_leaving_car_*`). The first-front message is pinned by three tests in oc-laundry
+  (`plugin::first_dirty_tests`). The eleven plays passed on the release build before the last clippy-only edits; they have not
+  been re-run since those edits.
+
+Would I switch it on? **Not yet.** Open: the $ mark centring is not played yet, the 15 s stop near 60 m after hand-over has no
+cause yet, the raid collapse (Leave at once when the crew is back) is played once (`laundry-bag-5-raid-proof.txt`, checker PASS: crew back to
+first police car moving 0.1 s; car 14 at 60 m 4.1 s later), the 15 s stop near 60 m is not reproduced (cause not found; Follower does not
+expose the obstacle), the bribe drive-off is not measured in a frame, the 10-seed raid test is not written, and the $ mark centring on a
+business for sale is not played yet (the cycle reaches cash marks beyond the old chart; the for-sale $ is not reached in the play).
+Put-through is played and passes.
