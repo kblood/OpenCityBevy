@@ -245,7 +245,7 @@ fn a_lost_connection_is_noticed_on_both_sides() {
 
     // The other guest is told who went, also when nothing was said.
     let (_hub, mut apps) = game(2, None);
-    drop(apps.remove(1));
+    let _ = apps.remove(1);
     until(&mut apps, 25.0, "the other guest hears", |apps| log(&apps[1]).went == [1]);
 
     let (_hub, mut apps) = game(1, None);

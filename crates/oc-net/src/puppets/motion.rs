@@ -16,8 +16,14 @@ pub const CARRY: f64 = 0.25;
 pub const SLIDE: f32 = 0.2;
 /// An error or a step longer than this is taken at once.
 pub const JUMP: f32 = 8.0;
-/// Places farther apart in time than this are not blended over all of it: the thing stood still.
+/// Places farther apart in time than this are not blended over all of it, if it stood at the first: it stood still until the
+/// second. A moving thing's gap this long is a place that got lost, and is blended over, up to [`LOST`].
 const PAUSE: f64 = 0.4;
+const LOST: f64 = 1.5;
+/// Slower than this it stands, in metres a second.
+const STANDS: f32 = 0.5;
+/// So many of the latest gaps say how often it is heard of.
+const LATEST: usize = 8;
 const KEPT: usize = 32;
 
 /// Faster than this no vehicle goes, in metres a second.
@@ -61,12 +67,12 @@ impl Track {
         self.places.push_back(place);
     }
 
-    /// The usual time between two places while it moves.
+    /// The time between two places while it moves, of late: the longer ones count, as what is drawn must wait for those.
     pub fn interval(&self) -> f64 {
-        let mut gaps = [0.0; KEPT];
+        let mut gaps = [0.0; LATEST];
         let mut n = 0;
-        for (a, b) in self.places.iter().zip(self.places.iter().skip(1)) {
-            if b.when - a.when < PAUSE {
+        for (b, a) in self.places.iter().rev().zip(self.places.iter().rev().skip(1)) {
+            if n < LATEST && b.when - a.when < PAUSE {
                 gaps[n] = b.when - a.when;
                 n += 1;
             }
@@ -75,7 +81,7 @@ impl Track {
             return 0.05;
         }
         gaps[..n].sort_by(f64::total_cmp);
-        gaps[n / 2].min(0.25)
+        gaps[n * 3 / 4].min(0.35)
     }
 
     /// How fast it was when last heard of.
@@ -98,7 +104,7 @@ impl Track {
         }
         let next = self.places.partition_point(|p| p.when <= when);
         let (mut a, b) = (self.places[next - 1], self.places[next]);
-        if b.when - a.when > PAUSE {
+        if b.when - a.when > LOST || b.when - a.when > PAUSE && a.velocity.length() < STANDS {
             a.velocity = Vec3::ZERO;
             a.when = b.when - 0.1;
             if when <= a.when {
@@ -245,6 +251,22 @@ mod tests {
         let t = track(&[place(1.0, 0.0, 0.0), place(11.0, 1.0, 10.0), place(7.0, 50.0, 0.0)]);
         assert_eq!(t.at(5.0).unwrap().at, Vec3::ZERO);
         assert!(t.at(10.99).unwrap().at.x > 0.5);
+    }
+
+    #[test]
+    fn a_lost_place_of_a_moving_car_is_blended_over_and_not_dashed_through() {
+        let t = track(&[place(1.0, 0.0, 14.0), place(1.6, 8.4, 14.0)]);
+        for n in 0..36 {
+            let when = 1.0 + f64::from(n) / 60.0;
+            assert!((t.at(when).unwrap().at.x - 14.0 * (when - 1.0) as f32).abs() < 1e-3, "{when}");
+        }
+    }
+
+    #[test]
+    fn the_wait_follows_the_latest_rate() {
+        let mut places: Vec<Place> = (0..20).map(|n| place(f64::from(n) * 0.05, 0.0, 10.0)).collect();
+        places.extend((1..=8).map(|n| place(0.95 + f64::from(n) * 0.3, 0.0, 10.0)));
+        assert!((track(&places).interval() - 0.3).abs() < 1e-6);
     }
 
     #[test]
