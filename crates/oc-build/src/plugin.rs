@@ -425,11 +425,9 @@ fn work(mut yard: ResMut<Yard>, clock: Res<Clock>, clearing: Res<Clearing>, view
             let in_hand = scene.as_ref().and_then(|s| s.in_hand.clone());
             // A box nobody can reach from the ground (above reach, before the scaffold) goes up on the clock, and is counted.
             let unreachable = scene.as_ref().is_some_and(|s| !s.reachable);
-            if let (true, Some(b)) = (unreachable, in_hand.as_ref()) {
-                if yard.unreached_box.get(&i) != Some(b) {
-                    yard.unreached += 1;
-                    yard.unreached_box.insert(i, b.clone());
-                }
+            if let Some(b) = in_hand.as_ref().filter(|_| unreachable && yard.unreached_box.get(&i) != in_hand.as_ref()) {
+                yard.unreached += 1;
+                yard.unreached_box.insert(i, b.clone());
             }
             let manned = unreachable
                 || hands.iter().any(|(h, body)| {
@@ -2092,7 +2090,10 @@ mod tests {
         let (far, _, _, _) = build_house_timed(false);
         let (near, with_builder, went_up, gave_up) = build_house_timed(true);
         assert!(went_up > 0, "the house goes up");
-        assert!(with_builder as f32 >= 0.95 * went_up as f32, "a builder in reach for {with_builder} of {went_up} pieces as they appear");
+        assert!(
+            with_builder as f32 >= 0.95 * went_up as f32,
+            "a builder in reach for {with_builder} of {went_up} pieces as they appear (the clock gave up {gave_up} times)"
+        );
         // The time near the player is the real cost of the crew walking to each box (a builder at hand for every piece). Measured at
         // +52 % after the reach-based gate (1098 s against 720 s on the clock). The limit is set at that cost with a little room, 1.6,
         // so that a change that makes the walk longer is seen. The 15 % of the first brief was a guess, and was not held to.
