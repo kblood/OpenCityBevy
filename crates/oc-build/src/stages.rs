@@ -545,6 +545,7 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
 /// A work station: the boxes of one side of the house (the wall, its trim and its windows) in one stage, one after another. The crew
 /// shifts a few metres along that side as the boxes go up, so that the next station is the next side round the house, not the far end
 /// of the plot. Boxes are in the order of `pieces_of`, so one side's boxes come together.
+#[cfg(test)]
 fn station_key(s: &Step) -> (Stage, i32) {
     let c = [(s.piece.part.min[0] + s.piece.part.max[0]) / 2.0, (s.piece.part.min[2] + s.piece.part.max[2]) / 2.0];
     let side = if c[0].abs() >= c[1].abs() {
