@@ -45,7 +45,6 @@ pub enum Breach {
     Burglary,
     Robbery,
     CarTheft,
-    CarJacking,
 }
 
 /// Who comes or is told. The game turns these into messages: a keeper's call, an alarm, the owner's phone, a patrol.
@@ -161,13 +160,13 @@ impl Session {
     }
 }
 
-/// The crime an act is, when it goes in.
+/// The crime an act is, when it goes in. A stop on the road is no crime: nothing is taken, and the car's driver is let back in. The patrol
+/// that comes for it is told by `told`, and that is not a report of a carjacking.
 pub fn breach(act: Act) -> Breach {
     match act {
         Act::Unlock | Act::AlarmOff => Breach::Burglary,
         Act::Payout => Breach::Robbery,
         Act::Start | Act::OpenBoot => Breach::CarTheft,
-        Act::Stop => Breach::CarJacking,
         _ => Breach::None,
     }
 }

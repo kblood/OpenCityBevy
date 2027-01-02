@@ -4,7 +4,8 @@
 
 use bevy::prelude::*;
 use oc_contract::{Act, Keeper, Role};
-use oc_net::protocol::{Kept, NetId, PROTOCOL, Place, SeenBy, ShownPerson, ShownVehicle, Word};
+use oc_figures::looks::{Kind, Looks};
+use oc_net::protocol::{Bond, Kept, NetId, PROTOCOL, Place, SeenBy, ShownPerson, ShownThing, ShownTie, ShownVehicle, ThingKind, Word};
 use oc_net::seam::{Came, Cut, Friends, HeardWord, Join, Leave, Open, SendWord, Side, Went};
 use oc_net::wire::{Conditioner, MemoryHub, WirePlugin, WireSettings};
 use std::time::{Duration, Instant};
@@ -206,8 +207,9 @@ fn a_full_game_and_another_version_say_why() {
     assert_eq!(side(&apps[4]), Side::Alone);
     assert_eq!(log(&apps[0]).came.len(), 3);
 
-    // Guests of 0.5.86 or earlier and of 0.5.87, and one from later on: both are told what each has, at once.
-    for (protocol, yours) in [(1, "you have 0.5.86 or earlier"), (2, "you have 0.5.87"), (PROTOCOL + 1, "you have a newer one")] {
+    // Guests of 0.5.86 or earlier, of 0.5.87, of the protocol before this one, and one from later on: all are told at once.
+    let older = [(1, "you have 0.5.86 or earlier"), (2, "you have 0.5.87"), (PROTOCOL - 1, "you have an older one")];
+    for (protocol, yours) in older.into_iter().chain([(PROTOCOL + 1, "you have a newer one")]) {
         let (hub, mut apps) = game(0, None);
         apps[0].world_mut().resource_mut::<WireSettings>().game = "0.5.87".into();
         apps.push(app(&hub, None));
@@ -255,6 +257,33 @@ fn a_lost_connection_is_noticed_on_both_sides() {
     assert!(start.elapsed() < Duration::from_millis(21500), "{:?}", start.elapsed());
     assert!(log(&apps[1]).cut[0].contains("lost"));
     assert_eq!(side(&apps[1]), Side::Alone);
+}
+
+/// A stretcher with somebody on it from the host, a bag on somebody's back from the guest.
+#[test]
+fn what_is_carried_or_lain_on_is_told_both_ways() {
+    let (_hub, mut apps) = game(1, None);
+    let stretcher = ShownThing {
+        kind: ThingKind::Stretcher { covered: false },
+        tie: Some(ShownTie {
+            bond: Bond::Lies,
+            who: Some(id(0, 7)),
+            share: ShownTie::WHOLE,
+            looks: Some(Box::new(Looks::new(Kind::Civilian, 3))),
+        }),
+    };
+    let bag = ShownThing {
+        kind: ThingKind::Loose("bag".into()),
+        tie: Some(ShownTie { bond: Bond::Carries, who: Some(id(0, 7)), share: ShownTie::WHOLE, looks: None }),
+    };
+    for (n, thing) in [(0, &stretcher), (1, &bag)] {
+        apps[n].world_mut().spawn((id(n as u8, 1), Kept(n as u8), place(3.0, 1.0), thing.clone(), SeenBy(0b11 & !(1 << n))));
+    }
+    until(&mut apps, 3.0, "both are told", |apps| {
+        part::<ShownThing>(&mut apps[1], id(0, 1)).is_some() && part::<ShownThing>(&mut apps[0], id(1, 1)).is_some()
+    });
+    assert_eq!(part::<ShownThing>(&mut apps[1], id(0, 1)), Some(stretcher));
+    assert_eq!(part::<ShownThing>(&mut apps[0], id(1, 1)), Some(bag));
 }
 
 #[test]

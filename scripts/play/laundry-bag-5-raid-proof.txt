@@ -1,0 +1,133 @@
+# RAID PROOF (raid-proof): the raid-quiet raid, with pictures at the stages. Passing this script is not enough: scripts/play/check-raid.mjs
+# reads the log and fails unless every stage happened in order (Arrive, GoIn, Search, CarryOut, Leave), the cars were handed over and the
+# police car moved off. Run both: see docs/LAUNDRY.md.
+tap backspace 3
+title off
+weather clear
+hour 9
+wait 3
+shot stage-h9
+cash 4000
+dirty 0
+wait 1
+
+# ---- the liquor shop (Cask & Crown Liquor)s, bought as the first front; the player stands outside it, facing the door and the road
+place 78.97 131.0 0
+hurry
+wait 2
+unseen on
+walk 78.97 138.2
+walk 78.97 152.5 120
+turn 0 0.1
+reads 20 business for sale, $3,500
+tap e
+wait 0.3
+choose business
+reads 2 for $3,500?
+tap enter
+reads 3 YOURS
+shot 01-front-bought
+wait 1
+# ---- out through the door on foot, to the pavement north of the door, and a test picture: the camera must be outside
+tap backspace 2
+walk 78.97 126.5 200
+wait 3
+turn 0 0.1
+shot 02-outside-test
+wait 1
+
+# The arrival: the player walks to the street spot west of the stops (70,128), outdoors, and turns east down the road to the two cars.
+# The walk is a real walk from the pavement by the door; the camera is never placed inside a room.
+walk 78.97 126.5 200
+turn 0 0.1
+mark
+heat 100
+hour 11
+wait 3
+shot stage-h11
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+wait 2
+# The walk to the door: the far side of the building. Hours are spaced so each stage happens with the officers on their way.
+walk 78.97 126.5 240
+turn 0 0.1
+hour 12
+wait 3
+shot stage-h12
+wait 8
+wait 8
+wait 8
+wait 8
+hour 13
+wait 3
+shot stage-h13
+wait 8
+wait 8
+wait 8
+wait 8
+hour 14
+wait 3
+shot stage-h14
+wait 8
+wait 8
+wait 8
+wait 8
+# The way back to the cars: the officers come out and get in; the cars leave once all four are in.
+# The camera stands at the street spot west of the stops (70,128), about 17-25 m from the cars, facing them (yaw 90 looks along +x).
+walk 78.97 126.5 240
+turn 0 0.1
+hour 15
+wait 3
+shot stage-h15
+wait 10
+shot leave-01
+wait 10
+shot leave-02
+wait 10
+shot leave-03
+wait 10
+shot leave-04
+wait 10
+shot leave-05
+wait 10
+shot leave-06
+wait 10
+shot leave-07
+wait 10
+shot leave-08
+wait 10
+shot leave-09
+wait 10
+shot leave-10
+wait 10
+shot leave-11
+wait 10
+shot leave-12
+wait 10
+shot leave-13
+wait 10
+shot leave-14
+expect stars same 0
+walk 78.97 126.5 120
+wait 40
+shot away
+wait 40
+shot away-2
+shot end

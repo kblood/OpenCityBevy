@@ -1,0 +1,50 @@
+# A moving car with its driver, on the road, stopped from the phone: the Cars software is bought, the field handset and the ruggedised rig
+# (a car on the road is the third level), and the act "stop" is solved. The car stands at the kerb's edge, its hazard lights go on, and
+# its driver gets out, walks to the bonnet, looks at the engine and gets back in; then the hazards go out. Asserted with `hazards`:
+# on with the driver out, and off with the driver back in. No FAILED line.
+#   the release build: OPENCITY_MUTE=1 OPENCITY_EARLY=1 OpenCityBevy.exe --play scripts/play/hack-car-stop.txt --draw --size 960x540 --out test-results/hack-car-stop
+# Look at: the car on the road with its hazards flashing and the driver walking to the bonnet, then the same car after the driver is back.
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 12
+cash 9000
+dirty 200
+place 159.8 262 0
+wait 2
+near driven 4 driven
+wait 1
+tap t
+until menu 5
+choose hacking
+until menu 3
+shot 01-moving-car
+choose Shop
+wait 1
+choose buy software: cars
+wait 1
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose on the road
+until menu 3
+choose stop
+solve
+wait 1
+hazards on
+shot 02-hazards-driver-out
+hazards off
+shot 03-driver-back-hazards-off

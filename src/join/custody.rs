@@ -24,7 +24,7 @@ const LEADS: figure::Holds = figure::Holds { hands: [Vec3::new(0.38, 1.12, 0.17)
 const PAD: figure::Carries = figure::Carries { size: Vec3::new(0.15, 0.02, 0.21), colour: 0xe9e6dc };
 
 fn halts(mut asked: MessageReader<police::HoldCar>, mut wait: MessageWriter<WaitThere>) {
-    wait.write_batch(asked.read().map(|h| WaitThere { car: h.car, seconds: h.seconds }));
+    wait.write_batch(asked.read().map(|h| WaitThere { car: h.car, seconds: h.seconds, hazards: false }));
 }
 
 fn strolls(mut free: MessageReader<police::WalkOn>, mut stroll: MessageWriter<people::StrollOn>) {

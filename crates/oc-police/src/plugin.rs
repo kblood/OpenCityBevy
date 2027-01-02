@@ -102,6 +102,8 @@ impl Plugin for PolicePlugin {
             .add_message::<oc_contract::ArrestWish>()
             .add_message::<oc_contract::ArrestEnd>()
             .add_message::<oc_contract::TakeOver>()
+            .add_message::<oc_contract::Bribed>()
+            .add_systems(Update, officers::paid_off.in_set(Phase::Think).before(officers::act).run_if(resource_exists::<Town>))
             .add_systems(Update, (arrest_wish, arrest_end, take_over).in_set(Phase::Think))
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
@@ -466,6 +468,10 @@ struct Unit {
     /// When it was handed over, and whether its first 20 s were logged (how far it got).
     handed_since: f64,
     handed_20: bool,
+    /// When a "stands still" line was last logged for this car (logging only).
+    stood_log: f64,
+    /// Whether the "moves off" line was logged for this car (logging only).
+    moved_logged: bool,
 }
 
 /// Nobody is led further than this to a car that came for them.
@@ -678,6 +684,8 @@ fn unit_for(number: u32, duty: Duty, crew: Vec<Entity>, at: Vec2, now: f64, out_
         handed_at: None,
         handed_since: 0.0,
         handed_20: false,
+        stood_log: 0.0,
+        moved_logged: false,
     }
 }
 

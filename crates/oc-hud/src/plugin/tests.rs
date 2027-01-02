@@ -982,3 +982,102 @@ fn a_sequence_plays_over_the_title_page_and_without_subtitles() {
     app.update();
     assert!(matches!(screen(&app), Screen::Sheet(s) if s.look == Look::Title));
 }
+
+/// Presses one button, reads what the frame says, and lets it go again.
+fn push_pad(app: &mut App, pad: Entity, button: GamepadButton) -> Pressed {
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(button);
+    app.update();
+    let said = app.world().resource::<Pressed>().clone();
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    there.digital_mut().clear();
+    there.digital_mut().release(button);
+    app.update();
+    said
+}
+
+/// Presses and lets go, and reads the frame of the letting go: a button that may be held for a chord (X, the shoulders, LT) is
+/// only said on its release.
+fn tap_read_at_release(app: &mut App, pad: Entity, button: GamepadButton) -> Pressed {
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(button);
+    app.update();
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    there.digital_mut().clear();
+    there.digital_mut().release(button);
+    app.update();
+    let said = app.world().resource::<Pressed>().clone();
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().clear();
+    said
+}
+
+#[test]
+fn a_pad_alone_plays_darts_pool_tables_and_fishing() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    // On foot: the trigger throws, the left trigger steadies the aim, X lets a fish go or reloads, and B leaves.
+    for _ in 0..3 {
+        let p = push_pad(&mut app, pad, GamepadButton::RightTrigger2);
+        assert!(p.now(Action::Fire), "each dart is one press of the trigger: {p:?}");
+    }
+    hold(&mut app, pad, &[GamepadButton::LeftTrigger2]);
+    assert!(app.world().resource::<Pressed>().is(Action::Aim), "the steady hold");
+    hold(&mut app, pad, &[]);
+    assert!(tap_read_at_release(&mut app, pad, GamepadButton::West).now(Action::Reload), "the fish goes with X");
+    assert!(push_pad(&mut app, pad, GamepadButton::East).now(Action::Interact), "B leaves the game");
+}
+
+#[test]
+fn a_pad_alone_opens_the_phone_pauses_and_moves_the_menus() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    assert!(push_pad(&mut app, pad, GamepadButton::DPadUp).now(Action::Phone), "the phone is up on the cross");
+    push_pad(&mut app, pad, GamepadButton::Start);
+    assert!(matches!(screen(&app), Screen::Sheet(s) if s.title == "Paused"));
+    // A page takes its own presses: the game hears none of them while it is open.
+    let chosen = |app: &App| {
+        let page = app.world().resource::<PageNow>().clone();
+        page.rows[page.chosen].0.clone()
+    };
+    let first = chosen(&app);
+    let said = push_pad(&mut app, pad, GamepadButton::DPadDown);
+    assert!(said.focus == Focus::Paused && said.just.is_empty(), "{said:?}");
+    assert_ne!(chosen(&app), first, "the cross moves down the list");
+    push_pad(&mut app, pad, GamepadButton::East);
+    assert!(matches!(screen(&app), Screen::Play(_)), "B goes back to the game");
+}
+
+#[test]
+fn a_pad_alone_drives_a_boat_and_flies_an_aircraft() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let boat = app.world_mut().spawn(Vehicle::default()).id();
+    app.world_mut().entity_mut(player).insert(Seated { car: boat, seat: 0 });
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+    assert_eq!(app.world().resource::<Pressed>().step.y, 1.0, "the throttle is the right trigger");
+    hold(&mut app, pad, &[GamepadButton::LeftTrigger2]);
+    assert_eq!(app.world().resource::<Pressed>().step.y, -1.0, "the brake is the left trigger");
+    assert!(push_pad(&mut app, pad, GamepadButton::South).now(Action::Handbrake));
+    assert!(push_pad(&mut app, pad, GamepadButton::LeftThumb).now(Action::Horn));
+    // The same player in the air: the triggers climb and descend, the shoulders turn.
+    app.world_mut().resource_mut::<Flight>().0 = Some(Instruments::default());
+    hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+    assert_eq!(app.world().resource::<Pressed>().fly.y, 1.0, "up");
+    hold(&mut app, pad, &[GamepadButton::LeftTrigger2]);
+    assert_eq!(app.world().resource::<Pressed>().fly.y, -1.0, "down");
+    hold(&mut app, pad, &[GamepadButton::RightTrigger]);
+    assert_eq!(app.world().resource::<Pressed>().fly.x, 1.0, "the right shoulder turns right");
+    assert!(push_pad(&mut app, pad, GamepadButton::South).now(Action::Fire), "A fires from the air");
+    assert!(push_pad(&mut app, pad, GamepadButton::East).now(Action::Interact), "B uses the craft");
+}
+
+#[test]
+fn the_pad_and_the_keys_take_turns_for_the_prompts() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    push_pad(&mut app, pad, GamepadButton::South);
+    assert!(app.world().resource::<OnPad>().0, "a button of the pad: the prompts name the pad's buttons");
+    strike(&mut app, KeyCode::KeyW);
+    assert!(!app.world().resource::<OnPad>().0, "a key: the prompts name the keys again");
+    push_pad(&mut app, pad, GamepadButton::South);
+    assert!(app.world().resource::<OnPad>().0, "and back to the pad");
+}
