@@ -755,9 +755,10 @@ mod tests {
                 phone.point_row(row, &facts);
                 assert_eq!(phone.screen(&facts).chosen, row, "the mouse reaches row {row} with {n} apps");
             }
-            // The mouse reaches each app by name too, the last one included.
-            for (i, app) in facts.apps.iter().enumerate() {
-                phone.point_row(5 + i, &facts);
+            // The mouse reaches each app by its name too, the last one included.
+            for app in &facts.apps {
+                let row = phone.screen(&facts).rows.iter().position(|r| r.0 == app.name).expect("the app is on the page");
+                phone.point_row(row, &facts);
                 let shown = phone.screen(&facts);
                 assert_eq!(shown.rows[shown.chosen].0, app.name, "the mouse reaches {} with {n} apps", app.name);
             }

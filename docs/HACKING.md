@@ -218,7 +218,7 @@ Which car models have a bonnet panel the code can open. Read from the shapes (`c
 
 Still open:
 
-- The bonnet pictures: see the sheet note below (pictures of a car with a bonnet, and of one without).
+- The bonnet pictures are not done. The stop play for bobbin_city (no bonnet) passes with the camera 6 m in front and 4 m to the side. For a model with a bonnet, the plays `near mote_hatch` and `near linden_saloon` (driven) find no car the phone offers "on the road" for: the nearest car is not moving with its driver, so the stop is not offered. The cause is not found yet (traffic's state for that car, `oc-traffic` line ~766 sets `Guided` only when the car is not stopped). The hacking sheet is not rebuilt.
 
 5. Fixed in these plays: the city lamps play now passes all six gauges. The first run measured a lit office window, not the lamp, so the gauge never moved; the lamp head (1020 160 1090 200) and the sidewalk under it (930 690 1040 750) drop to about 19 and 42 after the hack and come back at the end. The car stop's driver no longer leaves the car about 5 s after being seated: traffic cleared the driver when a release arrived before the stop was in force.
 
