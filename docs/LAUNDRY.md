@@ -166,6 +166,10 @@ raids, warrants, bribes, planning refusals, return and guard, burning, search, c
 `cargo test -p oc-laundry --all-features` runs the same set with the `game` feature. The root test filter is
 `cargo test -p opencity-bevy laundry`. The play scripts are listed under "Play script" above.
 
+## Co-op: a guest who puts money through
+
+Nothing of the laundry crosses the network. Each machine runs its own `Laundering` (fronts, till, books, couriers) and its own `Wallet` (purse and account), and `saves` writes both into that machine's own save (`SaveParts`). A guest who puts $X through the books therefore takes $X out of their own purse and into their own till, on their own machine, in one step and one save: the put itself neither loses nor doubles money. The next morning's payout (less 30%) goes into that machine's account. Nothing in `src/net` or `src/join/saves.rs` writes a guest's purse to the host by name, so COOP.md point 5 (the host keeps guests' purses) is not implemented for the laundry. Before co-op is switched on this must be closed: if the host starts to keep a guest's purse while the guest's till and books stay on the guest's machine, the same money can be counted on both sides or lost when one of the two saves is restored. Until the laundry state is keyed by player name in the host's save, a guest's laundering stays local and the host must not keep that guest's purse.
+
 ## Before it is switched on
 
 Still open. Nothing here is a rules bug: these are picture, wording and discovery faults seen on the eleven plays (`scripts/play/list.txt`,
