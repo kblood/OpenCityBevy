@@ -44,6 +44,8 @@ const STOP_WAIT: f32 = 90.0;
 const GETS_OUT: f64 = 4.0;
 const LOOKS_AT_ENGINE: f64 = 6.0;
 const GETS_IN: f64 = 8.0;
+/// Seconds the driver waits for the bonnet to shut before getting in, at most (it shuts in about `HAND` s once let go).
+const SHUTS_FOR: f64 = 3.0;
 /// A car stopped on the road brakes on its own: nothing drives it once its driver is out, and a free car with nobody at the wheel
 /// only coasts. Its speed falls off by this rate a second (from 4 m/s it stands in about 3 s), for `BRAKES_FOR` seconds at most.
 const BRAKE_RATE: f32 = 1.2;
@@ -91,6 +93,8 @@ enum Leave {
     Out,
     ToEngine,
     Look,
+    /// Waits for the bonnet to shut, if it was open, before getting in.
+    Shut,
     Back,
 }
 
@@ -101,6 +105,8 @@ struct Driver {
     who: Entity,
     stage: Leave,
     until: f64,
+    /// The model has a bonnet panel: the driver opens it and looks at the engine. Otherwise they look at a front tyre.
+    bonnet: bool,
 }
 
 #[derive(Resource, Default)]
@@ -122,6 +128,20 @@ impl Stopping {
 /// The point in front of the car where its driver stands to look at the engine.
 pub fn bonnet(car: Vec2, yaw: f32) -> Vec2 {
     car + flat_ahead(yaw) * 2.5
+}
+
+/// Where the driver stands to look at a car that has no bonnet to open: round the front corner, by the near wheel.
+fn corner(car: Vec2, yaw: f32) -> Vec2 {
+    car + flat_ahead(yaw) * 2.2 + side(yaw) * 1.2
+}
+
+/// The front tyre on the driver's side, which the driver looks at from the corner when there is no bonnet.
+fn tyre(car: Vec2, yaw: f32) -> Vec2 {
+    car + flat_ahead(yaw) * 1.4 + side(yaw) * 0.9
+}
+
+fn side(yaw: f32) -> Vec2 {
+    Vec2::new(yaw.cos(), -yaw.sin())
 }
 
 fn flat_ahead(yaw: f32) -> Vec2 {
@@ -772,6 +792,7 @@ fn honk(
 }
 
 /// A car stopped on the road: its driver gets out, walks to the bonnet, looks at the engine, and gets back in.
+/// A car with no bonnet to open is looked at from the front corner instead: the driver looks at a tyre, and nothing opens.
 /// The car stands meanwhile. Its hazard lights are traffic's to show, for as long as the stop lasts (`WaitThere::hazards`).
 fn driver_out(
     mut stops: MessageReader<CarStopped>,
@@ -779,6 +800,8 @@ fn driver_out(
     clock: Res<Clock>,
     vehicles: Query<&Vehicle>,
     bodies: Query<&Body>,
+    cars_panels: Query<&oc_bodywork::wants::Panels>,
+    shapes: Option<Res<oc_bodywork::wants::Shapes>>,
     mut releases: MessageWriter<Release>,
     mut get_out: MessageWriter<GetOut>,
     mut get_in: MessageWriter<GetIn>,
@@ -794,10 +817,12 @@ fn driver_out(
         if stopping.0.is_some() {
             continue;
         }
-        let Some(who) = vehicles.get(s.car).ok().and_then(|v| v.seats[0]) else { continue };
+        let Ok(vehicle) = vehicles.get(s.car) else { continue };
+        let Some(who) = vehicle.seats[0] else { continue };
+        let bonnet = shapes.as_deref().and_then(|sh| sh.0.get(&vehicle.model)).is_some_and(|sh| sh.plan.panels[BONNET].is_some());
         get_out.write(GetOut { who, dive: false });
         releases.write(Release { entity: who, to: WALKER });
-        stopping.0 = Some(Driver { car: s.car, who, stage: Leave::Out, until: now + GETS_OUT });
+        stopping.0 = Some(Driver { car: s.car, who, stage: Leave::Out, until: now + GETS_OUT, bonnet });
     }
     let Some(mut d) = stopping.0 else { return };
     let Ok((body, mut walk)) = walks.get_mut(d.who) else {
@@ -823,20 +848,37 @@ fn driver_out(
             }
         }
         Leave::ToEngine => {
-            let to = bonnet(car, yaw);
+            let to = if d.bonnet { bonnet(car, yaw) } else { corner(car, yaw) };
             if walk_to(at, to, &mut walk) < 0.5 {
                 *walk = Walk::default();
                 d.stage = Leave::Look;
                 d.until = now + LOOKS_AT_ENGINE;
-                commands.entity(d.who).try_insert(Glance { at: Vec3::new(car.x, 0.8, car.y), lag: 0.2 });
+                let eye = if d.bonnet {
+                    Vec3::new(car.x, 0.8, car.y)
+                } else {
+                    let t = tyre(car, yaw);
+                    Vec3::new(t.x, 0.4, t.y)
+                };
+                commands.entity(d.who).try_insert(Glance { at: eye, lag: 0.2 });
                 glances.until.push((d.who, now + LOOKS_AT_ENGINE));
-                // The bonnet is up while the driver looks at the engine, and stays up until the driver is back at the wheel.
-                panels.write(OpenPanel { car: d.car, slot: BONNET, seconds: (LOOKS_AT_ENGINE + GETS_IN) as f32 });
+                // The bonnet is up only while the driver looks at the engine: it shuts once they step back.
+                if d.bonnet {
+                    panels.write(OpenPanel { car: d.car, slot: BONNET, seconds: LOOKS_AT_ENGINE as f32 });
+                }
             }
         }
         Leave::Look => {
             *walk = Walk::default();
             if now >= d.until {
+                d.stage = Leave::Shut;
+                d.until = now + SHUTS_FOR;
+            }
+        }
+        Leave::Shut => {
+            *walk = Walk::default();
+            // The driver does not get in over an open bonnet: they wait for it to shut, or for SHUTS_FOR to run out.
+            let open = d.bonnet && cars_panels.get(d.car).is_ok_and(|p| p.all[BONNET].angle > 0.0 || p.all[BONNET].held > 0.0);
+            if !open || now >= d.until {
                 get_in.write(GetIn { who: d.who, car: d.car, seat: 0, force: false });
                 d.stage = Leave::Back;
                 d.until = now + GETS_IN;
@@ -860,7 +902,8 @@ fn brake_stops(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(Entit
             commands.entity(car).remove::<StopBrake>();
             continue;
         }
-        // A car in its lane is slowed by its lane, and a car that is steered by its owner is the owner's to move.
+        // Only a `Free` car is braked here: a car in its lane is slowed by its lane, and a car that is steered by its owner is the owner's to move.
+        // Nothing else drives a `Free` car once its driver is out, so this is the only thing that stops it.
         if *motion != Motion::Free {
             continue;
         }
@@ -1206,6 +1249,81 @@ mod tests {
         app.world_mut().resource_mut::<Stopping>().0.as_mut().expect("the driver is out").stage = Leave::Back;
         app.update();
         assert!(app.world().resource::<Stopping>().0.is_none(), "the driver is done");
+    }
+
+    #[derive(Resource, Default)]
+    struct Opened(Vec<OpenPanel>);
+
+    fn note_opened(mut asked: MessageReader<OpenPanel>, mut opened: ResMut<Opened>) {
+        opened.0.extend(asked.read().copied());
+    }
+
+    fn driver_app() -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_message::<CarStopped>()
+            .add_message::<Release>()
+            .add_message::<GetOut>()
+            .add_message::<GetIn>()
+            .add_message::<OpenPanel>()
+            .init_resource::<Stopping>()
+            .init_resource::<Clock>()
+            .init_resource::<Glances>()
+            .init_resource::<Opened>()
+            .add_systems(Update, (driver_out, note_opened.after(driver_out)));
+        let driver = app.world_mut().spawn((Body::default(), Walk::default())).id();
+        let car = app.world_mut().spawn((Body::default(), Vehicle { seats: [Some(driver), None, None, None], ..default() })).id();
+        app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
+        app.world_mut().write_message(CarStopped { car });
+        app.update();
+        (app, driver, car)
+    }
+
+    /// Walks the driver to `at` and runs the look to its end: the stage after the look is the one the test checks.
+    fn finish_the_look(app: &mut App, driver: Entity, at: Vec3) {
+        let now = app.world().resource::<Clock>().seconds + GETS_OUT + 0.1;
+        app.world_mut().resource_mut::<Clock>().seconds = now;
+        app.update();
+        app.world_mut().entity_mut(driver).insert(Body { at, ..default() });
+        app.update();
+        let look = app.world().resource::<Clock>().seconds + LOOKS_AT_ENGINE + 0.1;
+        app.world_mut().resource_mut::<Clock>().seconds = look;
+    }
+
+    #[test]
+    fn a_car_with_no_bonnet_is_looked_at_from_the_corner_and_no_panel_opens() {
+        let (mut app, driver, _car) = driver_app();
+        // Car at the origin, facing +z: the corner by the near wheel is (1.2, 2.2).
+        finish_the_look(&mut app, driver, Vec3::new(1.2, 0.0, 2.2));
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Look), "the driver is at the corner, looking");
+        assert!(app.world().resource::<Opened>().0.is_empty(), "nothing is opened on a car with no bonnet");
+        // The look is over, and there is no bonnet to wait for: the driver gets back in.
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Shut));
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Back), "back to the car without waiting");
+        assert!(app.world().resource::<Opened>().0.is_empty());
+    }
+
+    #[test]
+    fn a_car_with_a_bonnet_has_it_opened_for_the_look_and_the_driver_waits_for_it_to_shut() {
+        let (mut app, driver, car) = driver_app();
+        app.world_mut().resource_mut::<Stopping>().0.as_mut().expect("the driver is out").bonnet = true;
+        app.world_mut().entity_mut(car).insert(oc_bodywork::wants::Panels::default());
+        // The bonnet point is 2.5 m ahead of the car: (0, 2.5).
+        finish_the_look(&mut app, driver, Vec3::new(0.0, 0.0, 2.5));
+        let opened = app.world().resource::<Opened>().0.clone();
+        assert_eq!(opened.len(), 1, "the bonnet is opened once for the look");
+        assert_eq!((opened[0].car, opened[0].slot), (car, BONNET));
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Look));
+        // The look ends, and the bonnet is still up: the driver waits at it rather than getting in.
+        app.world_mut().entity_mut(car).get_mut::<oc_bodywork::wants::Panels>().expect("panels").all[BONNET].angle = 0.6;
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Shut), "not in over an open bonnet");
+        // The bonnet is shut: the driver gets in.
+        app.world_mut().entity_mut(car).get_mut::<oc_bodywork::wants::Panels>().expect("panels").all[BONNET].angle = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Back), "in once the bonnet is shut");
     }
 
     #[test]

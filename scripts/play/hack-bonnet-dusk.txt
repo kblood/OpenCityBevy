@@ -45,7 +45,7 @@ choose stop
 solve
 wait 6
 stopped-log
-beside front stopped 3 4
+beside front stopped 6 4
 wait 0.5
 stopped-log
 shot 01-bonnet-dusk-a

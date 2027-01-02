@@ -750,6 +750,17 @@ mod tests {
                 let shown = phone.screen(&facts);
                 assert_eq!(shown.rows[shown.chosen].0, app.name, "{} with {n} apps", app.name);
             }
+            // With the mouse, every row of the screen is pointed at by its number, from wherever the phone is.
+            for row in 0..total {
+                phone.point_row(row, &facts);
+                assert_eq!(phone.screen(&facts).chosen, row, "the mouse reaches row {row} with {n} apps");
+            }
+            // The mouse reaches each app by name too, the last one included.
+            for (i, app) in facts.apps.iter().enumerate() {
+                phone.point_row(5 + i, &facts);
+                let shown = phone.screen(&facts);
+                assert_eq!(shown.rows[shown.chosen].0, app.name, "the mouse reaches {} with {n} apps", app.name);
+            }
         }
     }
 

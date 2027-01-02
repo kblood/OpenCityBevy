@@ -190,11 +190,43 @@ Done since (a783cb9b, f8c97244):
 6. A car stopped on the road brakes to a stand on its own. Nothing drove it once its driver was out, so it only coasted (4 m/s was 34 s to a stop). It now stands about 3 s after the stop lands (`StopBrake`, `BRAKE_RATE`, in `src/hacking.rs`). The driver walks to the front, looks for about 6 s, and gets back in at about 37 s on the clock, with the car at a stand from about 27 s.
 7. The phone lost its camera rows (Camera, Pictures, Windowsill) whenever The Books was on the phone: the laundry wrote the whole app list each frame. Every app writer now puts in its own rows in place (`PhoneApps::put`). `every_app_on_the_first_page_is_reached_with_9_12_and_15_apps` checks the first page.
 
+8. The driver looks at the car the way the model allows. A model with a bonnet panel has its bonnet opened for the look (`OpenPanel`, held for the look only) and the driver waits at it until it is shut before getting in (`Leave::Shut`, at most 3 s). A model without one has no bonnet opened at all: the driver walks to the front corner by the near wheel and looks at the front tyre. Checked by `a_car_with_no_bonnet_is_looked_at_from_the_corner_and_no_panel_opens` and `a_car_with_a_bonnet_has_it_opened_for_the_look_and_the_driver_waits_for_it_to_shut`.
+9. The phone's mouse reaches every row of the first page, and each app by its name, with 9, 12 and 15 apps (`point_row` in the same test as the arrow keys).
+10. The brake in `src/hacking.rs` touches only a `Free` car, as the code now says. A car in its lane is slowed by its lane, and a car its owner steers is the owner's.
+
+## Bonnets
+
+Which car models have a bonnet panel the code can open. Read from the shapes (`cut.rs` gives none where the driver sits over the engine), and checked by the test `which_models_have_a_bonnet_panel`:
+
+| Model | Bonnet | Model | Bonnet |
+|---|---|---|---|
+| ambulance_van | yes | marlow_cabrio | no |
+| army_scout | no | merrow_sedan | yes |
+| army_tracked | no | mote_hatch | yes |
+| army_truck | no | police_saloon | yes |
+| bobbin_city | no | sirel_sport | no |
+| brannock_muscle | yes | skarv_gt | yes |
+| burdock_tractor | no | tarn_offroad | yes |
+| carter_van | no | tolvan_box | no |
+| city_bus | no | tow_truck | no |
+| city_taxi | yes | vireo_coupe | yes |
+| dray_box | no | | |
+| fire_engine | no | | |
+| halden_suv | yes | | |
+| harrow_pickup | yes | | |
+| linden_saloon | yes | | |
+
 Still open:
 
-- The bonnet is not opened for the model of the stop play (bobbin_city): its shape has no bonnet panel (`cut.rs` gives none where the nose is too high or too short). The driver looks at the front with the bonnet shut. Which models have a bonnet is not yet listed.
-- The bonnet pictures (`hack-bonnet-day`, `hack-bonnet-dusk`) show the player's view of the stop, not yet framed on the driver at the front; the pictures need a second look before they go in the sheet.
+- The bonnet pictures: see the sheet note below (pictures of a car with a bonnet, and of one without).
 
 5. Fixed in these plays: the city lamps play now passes all six gauges. The first run measured a lit office window, not the lamp, so the gauge never moved; the lamp head (1020 160 1090 200) and the sidewalk under it (930 690 1040 750) drop to about 19 and 42 after the hack and come back at the end. The car stop's driver no longer leaves the car about 5 s after being seated: traffic cleared the driver when a release arrived before the stop was in force.
 
-Co-op: not checked yet. What a friend sees of a hacked car or light is still to be written down.
+Co-op, read from the code (not played on two machines): a guest's hack changes only the guest's own copy of the city, and the host
+does not see it. No hack has a word on the wire: `crates/oc-net/src/protocol.rs` has none, and `SharedState` carries the clock,
+weather, money and map marks, not lights, locks, alarms or a car's stop. The signals (`Signals`), the locks and the alarms, and the
+hacks themselves (`Hacks`, `Installed`) are resources of each machine, and `src/net/` does not mirror them. A car stop reaches only a
+car in the guest's own traffic (`waits` in `oc-traffic` looks up `Traffic.autos`); a puppet car, which the host keeps, is not there,
+so on the guest's side nothing stops either. Nobody decides for the other player: the host's city is unchanged by a guest's car stop,
+lights or doors, and the other player sees nothing. This is not switched on for players: a hack in a shared city must be sent as a
+word, applied on the host (who keeps the city's traffic, signals and locks) and mirrored back to the guests.
