@@ -493,15 +493,123 @@ fn ring_angle(p: &Piece) -> f32 {
     w.atan2(u)
 }
 
+/// Whether two intervals overlap, by how much (negative when they do not).
+fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
+    a1.min(b1) - a0.max(b0)
+}
+
+/// What holds a box up. Each requirement is a list of boxes, one of which must already stand: the ground (no requirement), the boxes
+/// under it, the wall boxes it is fixed to (a trim, a window, a door, a canopy), or the two walls at its ends (a wall over an opening).
+/// `None` when nothing in `pieces` holds it: a fault in the shape.
+fn holders(me: usize, pieces: &[Piece]) -> Option<Vec<Vec<usize>>> {
+    const TOUCH: f32 = 0.05;
+    let part = &pieces[me].part;
+    if part.min[1] <= 0.01 {
+        return Some(Vec::new());
+    }
+    let others = || (0..pieces.len()).filter(move |&j| j != me);
+    let under: Vec<usize> = others()
+        .filter(|&j| {
+            let q = &pieces[j].part;
+            // Strictly lower: two boxes that each touch the other from above and below could hold each other up.
+            q.min[1] < part.min[1] - 0.01
+                && (q.max[1] - part.min[1]).abs() <= TOUCH
+                && overlap(q.min[0], q.max[0], part.min[0], part.max[0]) > 0.01
+                && overlap(q.min[2], q.max[2], part.min[2], part.max[2]) > 0.01
+        })
+        .collect();
+    if !under.is_empty() {
+        return Some(vec![under]);
+    }
+    // The box's own extent along each axis, and the gap to another box along each (negative where they overlap).
+    let gap = |q: &Part, k: usize| (q.min[k] - part.max[k]).max(part.min[k] - q.max[k]);
+    let overlaps = |q: &Part, k: usize| overlap(q.min[k], q.max[k], part.min[k], part.max[k]) > 0.01;
+    if part.role == Role::Wall {
+        // A wall runs along the longer of u and v; its openings are along that axis, so its jambs are the walls at its two ends.
+        let along = if part.max[2] - part.min[2] > part.max[0] - part.min[0] { 2 } else { 0 };
+        let across = 2 - along;
+        let jamb = |at: f32| -> Vec<usize> {
+            others()
+                .filter(|&j| {
+                    let q = &pieces[j].part;
+                    matches!(q.role, Role::Wall | Role::Door)
+                        && ((q.max[along] - at).abs() <= TOUCH || (q.min[along] - at).abs() <= TOUCH)
+                        && overlap(q.min[across], q.max[across], part.min[across], part.max[across]) > 0.01
+                        && part.min[1] >= q.min[1] - 0.01
+                        && part.max[1] <= q.max[1] + 0.01
+                })
+                .collect()
+        };
+        let (left, right) = (jamb(part.min[along]), jamb(part.max[along]));
+        if !left.is_empty() && !right.is_empty() {
+            return Some(vec![left, right]);
+        }
+    }
+    if matches!(part.role, Role::Trim | Role::Window | Role::Door | Role::Slab) {
+        // Fixed to another box it touches or overlaps: the gap is small on every axis, and there is a real contact face. A lamp is held
+        // by its post, a board by the posts at its edge, a trim by its wall.
+        let side: Vec<usize> = others()
+            .filter(|&j| {
+                let q = &pieces[j].part;
+                (0..3).all(|k| gap(q, k) <= TOUCH) && (0..3).filter(|&k| overlaps(q, k)).count() >= 2
+            })
+            .collect();
+        if !side.is_empty() {
+            return Some(vec![side]);
+        }
+    }
+    None
+}
+
+/// The order in which the boxes go up. A box goes up only once what holds it is standing. Of those ready, the lowest goes first, and
+/// then the one nearest to the last box round the house, so that the walls rise course by course round the house. A box that nothing
+/// holds goes last, in list order: `holders` reports it.
+fn supported_order(pieces: Vec<Piece>) -> Vec<Piece> {
+    let needs: Vec<Option<Vec<Vec<usize>>>> = (0..pieces.len()).map(|i| holders(i, &pieces)).collect();
+    let mut placed = vec![false; pieces.len()];
+    let mut left: Vec<usize> = (0..pieces.len()).collect();
+    let mut order: Vec<Piece> = Vec::with_capacity(pieces.len());
+    let mut last: Option<f32> = None;
+    let ready = |i: usize, placed: &[bool]| match &needs[i] {
+        None => false,
+        Some(reqs) => reqs.iter().all(|alts| alts.iter().any(|&j| placed[j])),
+    };
+    loop {
+        // The lowest ready box by stage, then height, then the angle from the last box. A box that is not ready (held by nothing
+        // placed yet: a fault in the shape, or a cycle) goes ahead of it only when its stage comes first, so that the stuck part of a
+        // house keeps its place in the build rather than coming last.
+        let key = |i: usize| {
+            let turn = match last {
+                Some(l) => {
+                    let d = (ring_angle(&pieces[i]) - l).abs();
+                    d.min(std::f32::consts::TAU - d)
+                }
+                None => 0.0,
+            };
+            (Stage::of(pieces[i].tag).rank(), (pieces[i].part.min[1] * 1000.0).round() as i64, turn)
+        };
+        let by_key = |a: &usize, b: &usize| {
+            let (ka, kb) = (key(*a), key(*b));
+            ka.0.cmp(&kb.0).then(ka.1.cmp(&kb.1)).then(ka.2.total_cmp(&kb.2))
+        };
+        let ready_best = left.iter().copied().filter(|&i| ready(i, &placed)).min_by(by_key);
+        let stuck_best = left.iter().copied().filter(|&i| !ready(i, &placed)).min_by(by_key);
+        let best = match (ready_best, stuck_best) {
+            (Some(r), Some(s)) if key(s).0 < key(r).0 => Some(s),
+            (Some(r), _) => Some(r),
+            (None, s) => s,
+        };
+        let Some(i) = best else { break };
+        placed[i] = true;
+        last = Some(ring_angle(&pieces[i]));
+        left.retain(|&j| j != i);
+        order.push(pieces[i].clone());
+    }
+    order
+}
+
 fn pieces_of(plot: &Plot, build: &Build) -> Vec<Piece> {
-    let mut v = shape(plot, build).pieces;
-    let angle = ring_angle;
-    // Within a stage, the floors and stairs go first, so that the walls above them have something to stand on.
-    let floor_first = |p: &Piece| !matches!(p.part.role, Role::Slab | Role::Stair);
-    v.sort_by(|a, b| {
-        Stage::of(a.tag).rank().cmp(&Stage::of(b.tag).rank()).then(floor_first(a).cmp(&floor_first(b))).then(angle(a).total_cmp(&angle(b)))
-    });
-    v
+    supported_order(shape(plot, build).pieces)
 }
 
 /// Minutes for each item, in order: the stage's minutes spread over its boxes, at least a minute each.
@@ -545,8 +653,7 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
     // The crew's scaffold goes up before the house is touched, and comes down once the walls and the roof are on: the fittings and the
     // garden are made inside and after it, with no scaffold left standing round the finished house.
     // Round the house within each level, as the house's own boxes, so that the crew does not walk across the plot between boards.
-    let mut scaf: Vec<(Stage, Piece)> = crate::scaffold::pieces(plot, to).iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
-    scaf.sort_by(|a, b| a.0.cmp(&b.0).then(ring_angle(&a.1).total_cmp(&ring_angle(&b.1))));
+    let scaf: Vec<(Stage, Piece)> = supported_order(crate::scaffold::pieces(plot, to)).into_iter().map(|p| (Stage::of(p.tag), p)).collect();
     let add: Vec<(Stage, Piece)> = added.iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
     let (inner, outer): (Vec<(Stage, Piece)>, Vec<(Stage, Piece)>) =
         add.into_iter().partition(|(stage, _)| matches!(stage, Stage::Fittings | Stage::Garden));
@@ -892,56 +999,12 @@ mod tests {
 
     /// A finished house has no scaffold left: not a part, and so no collider and no walk spot. The scaffold comes down after the walls
     /// and the roof, and before the fittings and the garden, which are made inside and after it.
-    /// Whether a box placed now has something under it: the ground, the top of another standing box it overlaps, or (for a trim, a
-    /// window or a door) the face of a wall or a scaffold part it is fixed to.
-    fn resting(part: &Part, standing: &[Piece]) -> bool {
-        const TOUCH: f32 = 0.05;
-        let overlap = |a0: f32, a1: f32, b0: f32, b1: f32| a1.min(b1) - a0.max(b0);
-        if part.min[1] <= 0.01 {
-            return true;
-        }
-        let under = standing.iter().any(|q| {
-            (q.part.max[1] - part.min[1]).abs() <= TOUCH
-                && overlap(q.part.min[0], q.part.max[0], part.min[0], part.max[0]) > 0.01
-                && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01
-        });
-        if under {
-            return true;
-        }
-        // A wall over an opening is held up by the walls at its two ends, as a lintel is by its jambs.
-        let jamb = |end: f32, q: &Piece| (q.part.max[0] - end).abs() <= TOUCH || (q.part.min[0] - end).abs() <= TOUCH;
-        if part.role == Role::Wall {
-            let ends = |at: f32| {
-                standing.iter().any(|q| {
-                    matches!(q.part.role, Role::Wall | Role::Door)
-                        && jamb(at, q)
-                        && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01
-                        && q.part.min[1] <= part.min[1] + 0.01
-                        && q.part.max[1] >= part.max[1] - 0.01
-                })
-            };
-            if ends(part.min[0]) && ends(part.max[0]) {
-                return true;
-            }
-        }
-        let fixed = matches!(part.role, Role::Trim | Role::Window | Role::Door);
-        fixed
-            && standing.iter().any(|q| {
-                let side_u = (q.part.max[0] - part.min[0]).abs() <= TOUCH || (q.part.min[0] - part.max[0]).abs() <= TOUCH;
-                let side_v = (q.part.max[2] - part.min[2]).abs() <= TOUCH || (q.part.min[2] - part.max[2]).abs() <= TOUCH;
-                let backed = matches!(q.part.role, Role::Wall | Role::Door) || matches!(q.tag, Tag::Scaffold(_));
-                backed
-                    && part.min[1] >= q.part.min[1] - 0.01
-                    && part.max[1] <= q.part.max[1] + 0.01
-                    && ((side_u && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01)
-                        || (side_v && overlap(q.part.min[0], q.part.max[0], part.min[0], part.max[0]) > 0.01))
-            })
-    }
-
-    /// Diagnostic, known to fail: every box, as it goes up, rests on the ground, on another box, or is fixed to a wall face. Walls go
-    /// up course by course, so that nothing is placed over an empty space. Run with `--ignored` to see the first failures.
+    /// Every box, as it goes up, has what holds it standing: the ground, a box under it, the wall it is fixed to, or the two walls at
+    /// its ends. The house, and its scaffold, from the plan's own steps, as the crew builds them.
+    /// Ignored until the shape is fixed: six ceiling lamps (0.32 m trims at 2.50 m and 5.40 m) are hung from a ceiling that is placed
+    /// after them, so they go up with nothing holding them yet. Run with `--ignored` to list them.
     #[test]
-    #[ignore = "known failing: walls are not yet laid course by course, so boxes hang over empty space"]
+    #[ignore = "six ceiling lamps go up before the ceiling that holds them; shape fix pending"]
     fn every_box_rests_on_something_as_it_goes_up() {
         let p = plot("cellar-street");
         let work = plan(&p, &Build::default(), &full());
@@ -950,7 +1013,14 @@ mod tests {
         for st in &work.steps {
             // The hoarding stands on its own posts round the plot, not on the house: it is not part of the house's rule.
             if st.add && st.stage != Stage::Hoarding {
-                if !resting(&st.piece.part, &standing) {
+                let mut with = standing.clone();
+                with.push(st.piece.clone());
+                let me = with.len() - 1;
+                let held = match holders(me, &with) {
+                    None => false,
+                    Some(reqs) => reqs.iter().all(|alts| alts.iter().any(|&j| j < standing.len())),
+                };
+                if !held {
                     hanging.push(format!("{:?} {:?} {:?}", st.stage, st.piece.part.role, st.piece.part.min));
                 }
                 standing.push(st.piece.clone());
@@ -958,8 +1028,24 @@ mod tests {
                 standing.remove(k);
             }
         }
-        eprintln!("{} boxes placed with nothing under them; first: {:?}", hanging.len(), hanging.iter().take(8).collect::<Vec<_>>());
-        assert!(hanging.is_empty(), "{} boxes hang in the air as they go up", hanging.len());
+        assert!(
+            hanging.is_empty(),
+            "{} boxes go up with nothing holding them; first: {:?}",
+            hanging.len(),
+            &hanging[..hanging.len().min(8)]
+        );
+    }
+
+    /// A box that nothing in the shape could hold is a fault in the shape itself (a tread in the air, a lintel over an empty opening).
+    #[test]
+    fn every_box_of_the_house_has_a_holder_in_the_shape() {
+        let p = plot("cellar-street");
+        let pieces = shape(&p, &full()).pieces;
+        let unheld: Vec<String> = (0..pieces.len())
+            .filter(|&i| holders(i, &pieces).is_none() && pieces[i].part.min[1] > 0.01)
+            .map(|i| format!("{:?} {:?} {:?}", pieces[i].tag, pieces[i].part.role, pieces[i].part.min))
+            .collect();
+        assert!(unheld.is_empty(), "{} boxes of the shape are held by nothing: {:?}", unheld.len(), &unheld[..unheld.len().min(8)]);
     }
 
     #[test]
