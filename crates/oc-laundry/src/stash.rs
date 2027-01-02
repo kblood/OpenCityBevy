@@ -22,7 +22,15 @@ pub const BOOK_MIN_HEAT: i64 = 20;
 /// The extra heat each route the bookkeeper drives adds each day, over the player's own route: it does not watch for patrols.
 pub const BOOK_EXTRA_HEAT: i64 = 1;
 
-/// A home the player owns, with the dirty money kept there.
+/// The one kind of owner there is so far: the local player. Every stash, purse and bag names its owner, so that co-op can give
+/// each one to a player later (COOP.md point 5) without changing the saves.
+pub const PLAYER: &str = "player";
+/// What an old save without an owner means.
+pub fn player() -> String {
+    PLAYER.into()
+}
+
+/// A home or garage the player owns, with the dirty money kept there.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Stash {
@@ -31,6 +39,9 @@ pub struct Stash {
     pub name: String,
     /// Dirty money kept here.
     pub pool: i64,
+    /// The player who owns it. An old save has none: it is the local player's.
+    #[serde(default = "player")]
+    pub owner: String,
 }
 
 /// The bookkeeper: hired for a wage, and set to a highest heat.
@@ -92,13 +103,23 @@ impl Laundry {
         if self.stash_index(id).is_some() {
             return false;
         }
-        self.stashes.push(Stash { id: id.into(), name: name.into(), pool: 0 });
+        self.stashes.push(Stash { id: id.into(), name: name.into(), pool: 0, owner: PLAYER.into() });
         true
+    }
+
+    /// Whether a stash is its owner's: money goes in and out only from the purse of the same owner.
+    fn owned_by_purse(&self, s: usize) -> Result<(), Refusal> {
+        if self.stashes[s].owner == self.purse_owner {
+            Ok(())
+        } else {
+            Err(Refusal::NotYours(self.stashes[s].name.clone()))
+        }
     }
 
     /// Puts dirty money from the purse into a stash, as much as `amount` and the stash's room allow. Returns how much went in.
     pub fn deposit(&mut self, id: &str, amount: i64) -> Result<i64, Refusal> {
         let s = self.stash_index(id).ok_or_else(|| Refusal::NoPlace(id.into()))?;
+        self.owned_by_purse(s)?;
         let room = STASH_CAPACITY - self.stashes[s].pool;
         if room <= 0 {
             return Err(Refusal::Full(self.stashes[s].name.clone()));
@@ -115,6 +136,7 @@ impl Laundry {
     /// Takes dirty money out of a stash back into the purse, up to `amount`. Returns how much came out.
     pub fn withdraw(&mut self, id: &str, amount: i64) -> Result<i64, Refusal> {
         let s = self.stash_index(id).ok_or_else(|| Refusal::NoPlace(id.into()))?;
+        self.owned_by_purse(s)?;
         let take = amount.min(self.stashes[s].pool);
         if take <= 0 {
             return Err(Refusal::Empty);
