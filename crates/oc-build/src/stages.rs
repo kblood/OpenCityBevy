@@ -548,7 +548,8 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
     let mut scaf: Vec<(Stage, Piece)> = crate::scaffold::pieces(plot, to).iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
     scaf.sort_by(|a, b| a.0.cmp(&b.0).then(ring_angle(&a.1).total_cmp(&ring_angle(&b.1))));
     let add: Vec<(Stage, Piece)> = added.iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
-    let (inner, outer): (Vec<(Stage, Piece)>, Vec<(Stage, Piece)>) = add.into_iter().partition(|(stage, _)| matches!(stage, Stage::Fittings | Stage::Garden));
+    let (inner, outer): (Vec<(Stage, Piece)>, Vec<(Stage, Piece)>) =
+        add.into_iter().partition(|(stage, _)| matches!(stage, Stage::Fittings | Stage::Garden));
 
     let mut steps = Vec::new();
     let mut t = 0;

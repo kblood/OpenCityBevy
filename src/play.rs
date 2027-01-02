@@ -5034,7 +5034,8 @@ fn look_aside(
     if play.cam_hand {
         // Up on the ladder or the deck: the height the hand last reached is above the ground, and they are still at work there or
         // on the way up or down the tower (`level` keeps its last height after they are back on the ground, so the path counts too).
-        let up = crew.iter().find(|(hand, _)| hand.level > 0.05 && (hand.stance == oc_build::plugin::Stance::Working || !hand.path.is_empty()));
+        let up =
+            crew.iter().find(|(hand, _)| hand.level > 0.05 && (hand.stance == oc_build::plugin::Stance::Working || !hand.path.is_empty()));
         if let Some((_, at)) = up {
             let aim = at.translation + Vec3::Y * 0.9;
             let eye = aim + Vec3::X * 4.0 + Vec3::Y * 0.5;
