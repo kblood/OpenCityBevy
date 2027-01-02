@@ -118,14 +118,8 @@ impl Laundry {
             return Err(Refusal::NothingToWash);
         }
         self.dirty -= amount;
-        let loss = amount * LOSS_PCT / 100;
-        let clean = amount - loss;
-        let f = &mut self.fronts[i];
-        f.washed += amount;
-        f.till += clean;
-        self.books.washed += amount;
-        self.books.loss += loss;
-        Ok(vec![Event::Put { front: f.id.clone(), dirty: amount, clean, loss }])
+        let (clean, loss) = self.wash(i, amount);
+        Ok(vec![Event::Put { front: self.fronts[i].id.clone(), dirty: amount, clean, loss }])
     }
 
     /// The morning after: every till is paid out, and the clean money is the books' clean money from now on.
@@ -134,19 +128,24 @@ impl Laundry {
             if f.till > 0 {
                 let clean = std::mem::take(&mut f.till);
                 self.books.clean += clean;
+                self.today.account += clean;
                 events.push(Event::Paid { front: f.id.clone(), clean });
             }
         }
     }
 
-    /// Washes `amount` dirty money at front `i`. The caller has taken it out of the purse or a pool already, and has checked the room.
-    pub(crate) fn wash(&mut self, i: usize, amount: i64, events: &mut Vec<Event>) {
+    /// Washes `amount` dirty money at front `i`: the clean money (less the 30 %) waits in the front's till until the morning.
+    /// The caller has taken the money out of the purse or a pool already, and has checked the room. Returns (clean, loss).
+    pub(crate) fn wash(&mut self, i: usize, amount: i64) -> (i64, i64) {
         let loss = amount * LOSS_PCT / 100;
         let clean = amount - loss;
-        self.fronts[i].washed += amount;
+        let f = &mut self.fronts[i];
+        f.washed += amount;
+        f.till += clean;
         self.books.washed += amount;
         self.books.loss += loss;
-        self.books.clean += clean;
-        events.push(Event::Washed { front: self.fronts[i].id.clone(), dirty: amount, clean, loss });
+        self.today.washed += amount;
+        self.today.loss += loss;
+        (clean, loss)
     }
 }

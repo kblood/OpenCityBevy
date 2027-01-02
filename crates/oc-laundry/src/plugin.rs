@@ -292,6 +292,7 @@ fn words(l: &Laundry, event: &Event) -> Option<String> {
     Some(match event {
         Event::Owned { name, .. } => format!("{name} is yours. It makes dirty money every day."),
         Event::Produced { place, full: true, .. } => format!("{} is full. It waits until you empty it.", name_of(l, place)),
+        Event::Halted { front, heat } => format!("The bookkeeper stopped {}: its heat is {heat}. Its routes go to another front.", name_of(l, front)),
         Event::Produced { .. } | Event::Idle { .. } | Event::Wages { .. } | Event::Burned { .. } | Event::Sent { .. } => return None,
         Event::Washed { front, dirty, clean, loss } => {
             format!(

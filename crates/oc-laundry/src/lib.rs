@@ -11,6 +11,7 @@ pub mod couriers;
 pub mod dice;
 pub mod fronts;
 pub mod places;
+pub mod stash;
 #[cfg(feature = "game")]
 pub mod plugin;
 pub mod police;
@@ -100,6 +101,12 @@ pub struct Laundry {
     pub last_bag: u32,
     /// Whether the player has been told how dirty money is washed: the first time it is carried. Saved, so it is told once.
     pub told_first: bool,
+    /// Stashes: homes the player owns, with dirty money kept in them. Saved.
+    pub stashes: Vec<stash::Stash>,
+    /// The bookkeeper, once hired. Saved.
+    pub bookkeeper: Option<stash::Bookkeeper>,
+    /// What happened today, for the day book. Reset each morning.
+    pub today: stash::DayBook,
 }
 
 impl Default for Laundry {
@@ -127,6 +134,9 @@ impl Laundry {
             bags: Vec::new(),
             last_bag: 0,
             told_first: false,
+            stashes: Vec::new(),
+            bookkeeper: None,
+            today: stash::DayBook::default(),
         }
     }
 
@@ -144,13 +154,16 @@ impl Laundry {
         self.settle_heat(sight, &mut events);
         self.warn(&mut events);
         self.day += 1;
+        self.today = stash::DayBook { day: self.day, ..Default::default() };
         self.returns(&mut events);
         self.pay_tills(&mut events);
-        let wages = self.wages() + self.guard_wages();
+        let wages = self.wages() + self.guard_wages() + self.book_wage();
+        self.today.wages += wages;
         if wages > 0 {
             events.push(Event::Wages { amount: wages });
         }
         self.produce(&mut events);
+        self.plan_books(&mut events);
         self.chief_leak(sight, &mut events);
         events
     }
@@ -221,6 +234,8 @@ pub enum Event {
     Burned { front: String, clean: i64 },
     /// An officer searched the pocket, and took this much dirty money.
     Searched { dirty: i64 },
+    /// The bookkeeper stopped a front at its highest heat: its routes there are moved on.
+    Halted { front: String, heat: i64 },
 }
 
 /// Why something cannot be done. [`Refusal::text`] says it in plain words.
@@ -249,6 +264,10 @@ pub enum Refusal {
     NotYet,
     NoDetective,
     NoWarrant,
+    NothingToStore,
+    AlreadyHired,
+    BadWage,
+    NoBookkeeper,
 }
 
 impl Refusal {
@@ -285,6 +304,10 @@ impl Refusal {
             Refusal::NotYet => "The chief will not talk yet. Two warrants, or the mission first.".into(),
             Refusal::NoDetective => "No detective will come until the heat is at 60.".into(),
             Refusal::NoWarrant => "Nothing to burn yet. The books are only worth burning once a warrant is out.".into(),
+            Refusal::NothingToStore => "There is no dirty money in the purse to put away.".into(),
+            Refusal::AlreadyHired => "You already have a bookkeeper.".into(),
+            Refusal::BadWage => "A bookkeeper asks between $60 and $400 a day.".into(),
+            Refusal::NoBookkeeper => "Nobody keeps the books for you yet.".into(),
         }
     }
 }

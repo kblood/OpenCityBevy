@@ -94,7 +94,10 @@ impl Laundry {
 
     /// Dirty money in the purse and in all pools together.
     pub fn dirty_total(&self) -> i64 {
-        self.dirty + self.places.iter().map(|p| p.pool).sum::<i64>() + self.bags.iter().map(|b| b.dirty).sum::<i64>()
+        self.dirty
+            + self.places.iter().map(|p| p.pool).sum::<i64>()
+            + self.stashes.iter().map(|s| s.pool).sum::<i64>()
+            + self.bags.iter().map(|b| b.dirty).sum::<i64>()
     }
 
     /// Takes a place over after its hideout is cleared (`cleared`, from `oc-hideouts`). Key money comes from the dirty purse, the

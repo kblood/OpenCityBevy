@@ -150,7 +150,7 @@ impl Laundry {
             .map(|f| {
                 let load = if f.takings > 0 { LOAD_GAIN * f.washed.min(f.takings) / f.takings } else { 0 };
                 let tip = sight.stars > 0 && sight.near.contains(&f.id);
-                let heat = load - LOAD_BASE + ROUTE_HEAT * self.routes_into(f) + if tip { TIP_HEAT } else { 0 };
+                let heat = load - LOAD_BASE + ROUTE_HEAT * self.routes_into(f) + self.book_heat(&f.id) + if tip { TIP_HEAT } else { 0 };
                 (heat, tip)
             })
             .collect();
@@ -266,6 +266,8 @@ impl Laundry {
         for r in self.routes.iter().filter(|r| r.to == id).cloned().collect::<Vec<_>>() {
             if let Some(p) = self.place_index(&r.from) {
                 dirty += std::mem::take(&mut self.places[p].pool);
+            } else if let Some(s) = self.stashes.iter().position(|s| s.id == r.from) {
+                dirty += std::mem::take(&mut self.stashes[s].pool);
             }
         }
         self.books.taken += dirty;
@@ -285,6 +287,9 @@ impl Laundry {
         let id = f.id.clone();
         let (gone, kept): (Vec<_>, Vec<_>) = self.routes.drain(..).partition(|r| r.to == id);
         self.routes = kept;
+        for c in gone.iter().filter(|r| r.by_book).filter_map(|r| r.courier) {
+            self.couriers.retain(|x| x.id != c);
+        }
         events.extend(gone.into_iter().map(|r| Event::RouteGone { from: r.from, to: r.to }));
     }
 
