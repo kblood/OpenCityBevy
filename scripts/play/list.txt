@@ -434,3 +434,7 @@ play/radio-boat.txt 90
 play/radio-motorbike.txt 90
 play/radio-stolen.txt 90
 play/menu-season-probe.txt 120
+play/murals-round3.txt 120
+play/flicker-mural-round3.txt 120
+play/flicker-quay-round3.txt 120
+play/flicker-painting-round3.txt 120
