@@ -785,14 +785,15 @@ fn give_back(
 // ---- what stands on the screen, and what is heard -------------------------------------------------------------------------
 
 fn show(
-    (showing, curtain, asleep): (Res<Showing>, Res<Curtain>, Res<oc_economy::wants::Dark>),
+    (showing, curtain, asleep, newcomer): (Res<Showing>, Res<Curtain>, Res<oc_economy::wants::Dark>, Option<Res<crate::net::Newcomer>>),
     mut film: ResMut<hud::Film>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
     for (name, at) in &showing.sounds {
         sounds.write(PlaySound { name: name.clone(), at: *at, volume: 1.0, pitch: 1.0 });
     }
-    let black = if curtain.black > 0.0 { 1.0 } else { showing.black.max(asleep.0) };
+    let came = newcomer.map_or(0.0, |n| n.dark());
+    let black = if curtain.black > 0.0 { 1.0 } else { showing.black.max(asleep.0).max(came) };
     if !showing.on && !film.on && black == 0.0 && film.black == 0.0 {
         return;
     }

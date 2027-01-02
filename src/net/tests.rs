@@ -162,6 +162,8 @@ fn a_guest_who_comes_clears_the_street_it_made_alone_and_follows_the_host_at_onc
     assert!([walker, driver, car].iter().all(|&e| app.world().get_entity(e).is_err()));
     assert!([officer, mine, me].iter().all(|&e| app.world().get_entity(e).is_ok()));
     assert!(app.world().resource::<PlayGroup>().follows);
+    // Behind a dark screen.
+    assert_eq!(app.world().resource::<super::Newcomer>().dark(), 1.0);
 }
 
 #[test]
@@ -181,4 +183,28 @@ fn a_car_core_keeps_round_the_start_does_not_stand_twice_for_a_guest() {
     let world = app.world();
     assert!(world.get_entity(mine).is_err());
     assert!([beside, theirs].iter().all(|&e| world.get_entity(e).is_ok()));
+}
+
+#[test]
+fn a_guest_who_comes_wanted_keeps_its_police_and_is_seen_where_it_lands() {
+    let mut app = app();
+    player(&mut app, 0.0);
+    app.insert_resource(oc_contract::Wanted { stars: 2, ..default() });
+    let world = app.world_mut();
+    let officer = world.spawn((Person { role: oc_contract::Role::Officer, seed: 2 }, Owner("police"))).id();
+    let cruiser = world.spawn((Vehicle { seats: [Some(officer), None, None, None], ..default() }, Owner("police"))).id();
+    app.update();
+    app.insert_resource(Side::Guest(1)).insert_resource(Friends(vec![friend(0, "Ann", 500.0), friend(1, "Ben", 0.0)]));
+    app.update();
+    assert!(app.world().get_entity(cruiser).is_ok());
+    let seen = |app: &App| !app.world().resource::<Messages<oc_police::wants::Spotted>>().is_empty();
+    assert!(!seen(&app));
+    for _ in 0..40 {
+        app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_millis(100));
+        app.update();
+        if seen(&app) {
+            return;
+        }
+    }
+    panic!("the police were never told where it is");
 }

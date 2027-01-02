@@ -1,0 +1,15 @@
+# The guest's half of coop-part-wire.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+unseen
+wait 6
+friend beside 7
+friend face 1
+wait 10
+friend wire 60
+say g-done
+wait 3

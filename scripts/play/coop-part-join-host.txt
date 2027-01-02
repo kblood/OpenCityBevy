@@ -1,0 +1,38 @@
+# The host stands in a busy street while a guest joins out of its own game: a picture every second on both screens.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+unseen
+place 250 260 90
+wait 6
+shot host-00
+wait 1
+shot host-01
+wait 1
+shot host-02
+friend seen 240
+shot host-03
+wait 1
+shot host-04
+wait 1
+shot host-05
+wait 1
+shot host-06
+wait 1
+shot host-07
+wait 1
+shot host-08
+wait 1
+shot host-09
+wait 1
+shot host-10
+wait 1
+shot host-11
+wait 1
+shot host-12
+wait 1
+shot host-13
+told g-done 120
