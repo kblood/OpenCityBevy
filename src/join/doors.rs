@@ -40,8 +40,8 @@ impl Plugin for DoorsJoin {
             .add_systems(Update, swing.in_set(Between::Answer).after(super::rooms::solids).run_if(resource_exists::<Town>))
             // The street doors join the doors once the residents are in: after the lives' attach and watch (both before Think, which asks
             // the same residents), and before Think, so that `swing` (Answer) and `knock` (Think) see them.
-            .add_systems(Update, street.after(crate::lives::watch).before(Phase::Think).run_if(resource_exists::<Shared>))
-            .add_systems(Update, knock.in_set(Phase::Think).run_if(resource_exists::<Shared>));
+            .add_systems(Update, street.after(crate::lives::watch).before(Phase::Think).run_if(crate::lives::is_loaded))
+            .add_systems(Update, knock.in_set(Phase::Think).run_if(crate::lives::is_loaded));
     }
 }
 /// Hangs them in the picture.
@@ -201,7 +201,8 @@ fn street(mut doors: ResMut<Doors>, shared: Res<Shared>, mut done: Local<bool>) 
     if std::mem::replace(&mut *done, true) || !street_doors_on() {
         return;
     }
-    let residents = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+    let slot = shared.lock();
+    let Some(residents) = slot.as_ref() else { return };
     doors.0.extend(residents.lives.doors.iter().map(|e| Hung {
         door: doors::street(e.at, e.out, e.ground, e.style, e.colour),
         leaf: Leaf::default(),
@@ -316,7 +317,8 @@ fn knock(
         Some(d) => d.middle,
         None => {
             let Some(found) = shared.as_ref().and_then(|s| {
-                let r = s.0.lock().unwrap_or_else(|e| e.into_inner());
+                let slot = s.lock();
+                let r = slot.as_ref()?;
                 r.lives.knockable.iter().find_map(|&(outside, inside)| {
                     let out = (outside - inside).normalize_or_zero();
                     let p = my - outside;

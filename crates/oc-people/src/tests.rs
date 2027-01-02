@@ -1655,8 +1655,9 @@ fn the_dead_do_not_come_back_and_are_kept_for_the_save() {
 #[test]
 fn visitors_follow_every_link_of_their_route() {
     // The walker is the visitor: their own mind (by the seed of their birth), not anybody on the last link. The limit is the route
-    // at 1.1 m/s plus 15 s for the crossing between the two links. Seed 4 is left out: a robbery in sight of the walker makes them
-    // flee off the route, which is by design.
+    // at 1.1 m/s plus 15 s for the crossing between the two links. Seed 4 is left out on purpose: at 29 s a mugger holds that walker
+    // up, they fight, then flee off the route to another link (by design, crowd.rs HandsUp/Fight/Flee), then wait 33 s at a signal
+    // (the lamp of that street shows clear or stop for 51 of each 58 s, lights.rs own_cycle) before walking on. It is not a walker that stands still.
     for seed in [1u64, 2, 3, 5, 6] {
         let mut s = town_sim();
         let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };

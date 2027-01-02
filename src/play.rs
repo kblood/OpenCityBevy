@@ -936,8 +936,17 @@ impl Play {
     }
 
     /// One step of `resident follow` or `resident find`. True when it is over.
-    fn resident_step(&mut self, w: &World, hands: &mut Hands, shared: &Mutex<Residents>, verb: &str, arg: f32, t: f32) -> Option<bool> {
-        let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
+    fn resident_step(
+        &mut self,
+        w: &World,
+        hands: &mut Hands,
+        shared: &Mutex<Option<Residents>>,
+        verb: &str,
+        arg: f32,
+        t: f32,
+    ) -> Option<bool> {
+        let mut slot = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let r = slot.as_mut()?;
         let Some((centre, day, hour)) = r.last else {
             self.say(w.clock.seconds, "play: the street has not asked yet");
             return Some(false);
@@ -945,7 +954,7 @@ impl Play {
         let number = match (self.resident, verb) {
             (Some(n), _) => n,
             (None, "find") => arg as u32,
-            (None, _) => match visit::nearest(&mut r, centre, 60.0, day, hour) {
+            (None, _) => match visit::nearest(&mut *r, centre, 60.0, day, hour) {
                 Some(n) => n,
                 None => {
                     self.say(w.clock.seconds, "play: nobody out of doors within 60 m");
@@ -982,7 +991,7 @@ impl Play {
             Where::Walking { to, .. } => (lives.place(to).door - at).normalize_or_zero(),
             _ => Vec2::ZERO,
         };
-        drop(r);
+        drop(slot);
         if verb == "find" {
             let arrived = self.walk(w, hands, at, false, 6.0);
             if arrived {
@@ -1044,7 +1053,7 @@ impl Play {
     fn resident_follow(
         &mut self,
         w: &World,
-        shared: &Mutex<Residents>,
+        shared: &Mutex<Option<Residents>>,
         commands: &mut Commands,
         image: Option<Handle<Image>>,
         which: &str,
@@ -1054,7 +1063,8 @@ impl Play {
         let now = w.clock.seconds;
         let Some(follow) = self.vis.follow.clone() else {
             let (door, out) = {
-                let r = shared.lock().unwrap_or_else(|e| e.into_inner());
+                let slot = shared.lock().unwrap_or_else(|e| e.into_inner());
+                let r = slot.as_ref()?;
                 let near = r
                     .lives
                     .known_doors
@@ -1136,7 +1146,7 @@ impl Play {
     fn resident_watch(
         &mut self,
         w: &World,
-        shared: &Mutex<Residents>,
+        shared: &Mutex<Option<Residents>>,
         doors: Option<&crate::join::doors::Doors>,
         commands: &mut Commands,
         image: Option<Handle<Image>>,
@@ -1144,7 +1154,8 @@ impl Play {
         name: &str,
         t: f32,
     ) -> Option<bool> {
-        let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let r = slot.as_mut()?;
         let Some((_, day, hour)) = r.last else {
             self.say(w.clock.seconds, "play: the street has not asked yet");
             return Some(false);
@@ -1164,7 +1175,7 @@ impl Play {
                             _ => false,
                         }
                 };
-                match visit::nearest_where_n(&mut r, w.at(), visit::RING, day, hour, want) {
+                match visit::nearest_where_n(&mut *r, w.at(), visit::RING, day, hour, want) {
                     Some(n) => {
                         self.vis.watch.clear();
                         (self.vis.pictures, self.vis.inside_at, self.vis.watch_at) = (0, None, now);
@@ -1192,7 +1203,7 @@ impl Play {
         let door = lives.place(home).door;
         let at = here.at();
         let inside = matches!(here, Where::Inside { .. });
-        drop(r);
+        drop(slot);
         let gate = doors.and_then(|d| d.open_at(Vec3::new(door.x, 1.0, door.y))).unwrap_or(0.0);
         let (dist, since) = (at.distance(door), now - self.vis.watch_at);
         if inside && self.vis.inside_at.is_none() {
@@ -1236,10 +1247,11 @@ impl Play {
     }
 
     /// Every drawn resident is checked each frame: moved no farther than a walk allows since the last frame, while in sight.
-    fn watch_motion(&mut self, people: &[Man], me: Vec2, now: f64, shared: Option<&Mutex<Residents>>) {
+    fn watch_motion(&mut self, people: &[Man], me: Vec2, now: f64, shared: Option<&Mutex<Option<Residents>>>) {
         let Some(shared) = shared else { return };
         if self.vis.numbers.is_none() {
-            let r = shared.lock().unwrap_or_else(|e| e.into_inner());
+            let slot = shared.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(r) = slot.as_ref() else { return };
             self.vis.numbers = Some(r.lives.residents().map(|n| (visit::look_seed(&r.lives, n), n)).collect());
         }
         for m in people.iter().filter(|m| !m.dead && m.seated.is_none()) {
@@ -1256,8 +1268,17 @@ impl Play {
     }
 
     /// The `resident home`, `out` and `door` steps: see the notes at the `resident` verb. True when it is over.
-    fn resident_stand(&mut self, w: &World, hands: &mut Hands, shared: &Mutex<Residents>, verb: &str, metres: f32, t: f32) -> Option<bool> {
-        let mut r = shared.lock().unwrap_or_else(|e| e.into_inner());
+    fn resident_stand(
+        &mut self,
+        w: &World,
+        hands: &mut Hands,
+        shared: &Mutex<Option<Residents>>,
+        verb: &str,
+        metres: f32,
+        t: f32,
+    ) -> Option<bool> {
+        let mut slot = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let r = slot.as_mut()?;
         let Some((_, day, hour)) = r.last else {
             self.say(w.clock.seconds, "play: the street has not asked yet");
             return Some(false);
@@ -1281,7 +1302,7 @@ impl Play {
                             _ => false,
                         }
                 };
-                match visit::nearest_where_n(&mut r, w.at(), visit::RING, day, hour, want) {
+                match visit::nearest_where_n(&mut *r, w.at(), visit::RING, day, hour, want) {
                     Some(n) => n,
                     None if t >= 120.0 => {
                         self.say(w.clock.seconds, format!("play: nobody for `resident {verb}` within the ring in two minutes"));
@@ -1325,7 +1346,7 @@ impl Play {
         };
         let door = lives.place(goes).door;
         let dist = at.distance(door);
-        drop(r);
+        drop(slot);
         match verb {
             "door" => {
                 if dist < 1.2 || t >= metres {
@@ -2817,7 +2838,8 @@ fn act(
         }
         "lives" => {
             if let Some(shared) = look.residents.as_deref() {
-                let mut r = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                let mut slot = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(r) = slot.as_mut() else { return };
                 r.off = word(1) == "off";
                 println!("play: residents {}", if r.off { "off" } else { "on" });
             }
@@ -3050,7 +3072,8 @@ fn act(
             match look.residents.as_deref() {
                 None => done = Some(true),
                 Some(shared) => {
-                    let r = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                    let slot = shared.0.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(r) = slot.as_ref() else { return };
                     let p = Vec2::new(number(1, 0.0), number(2, 0.0));
                     let metres = number(3, 5.0);
                     // Hung street doors, and the homes with a known entrance (no leaf: the wall point, `out` from the entrance).
