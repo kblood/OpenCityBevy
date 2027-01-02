@@ -70,9 +70,9 @@ const RAID_CARS: usize = 2;
 const OFF_WAY: f32 = 15.0;
 /// A police car stops within this of the door, at a lane point; the stops are looked for every `STOP_STEP` m along the lanes.
 const STOP_REACH: f32 = 40.0;
-/// A car held this long within `ARRIVAL_NEAR` metres of the door does not wait for the way to clear: the officers get out where it stands.
+/// A car held this long by a car or a person ahead, anywhere on its way, does not wait for the way to clear: the officers get out where
+/// it stands, and walk. This is the time limit of the way in (a raid that is stalled on a road still gets to its door).
 const ARRIVAL_HELD: f64 = 20.0;
-const ARRIVAL_NEAR: f32 = 40.0;
 const STOP_STEP: f32 = 2.0;
 /// Two candidate stops closer than this are the same one.
 const STOP_SAME: f32 = 3.0;
@@ -293,7 +293,7 @@ struct Patrol {
     stuck_since: [Option<f64>; 2],
     /// The siren has gone out: it goes out only once the crew is in.
     siren_sounded: bool,
-    /// When the car first stood held within `ARRIVAL_NEAR` of the door, and has stood so since.
+    /// When the car first stood held by something ahead, and has stood so since (see `ARRIVAL_HELD`).
     held_since: Option<f64>,
 }
 
@@ -1137,22 +1137,14 @@ fn raid(
                         }
                     }
                     *pedals = coming_pedals(boarded, || drive_pedals_held(&p.line, &mut p.leg, car_at, car_yaw, speed, held_at));
-                    // Held near the door for too long: the officers get out here, and walk (see `ARRIVAL_HELD`).
-                    if boarded && held_at.is_some() && car_at.distance(raid.door) < ARRIVAL_NEAR {
-                        let since = *p.held_since.get_or_insert(now);
-                        if now - since >= ARRIVAL_HELD {
-                            info!(
-                                "raid {}: car {pi} held {:.0} s near the door: the officers get out at {:.0},{:.0}",
-                                raid.front,
-                                now - since,
-                                car_at.x,
-                                car_at.y
-                            );
-                            p.part = CarPart::Parked;
-                            *pedals = Pedals { handbrake: true, ..default() };
-                        }
-                    } else {
-                        p.held_since = None;
+                    // Held for too long: the officers get out here, and walk (see `ARRIVAL_HELD`).
+                    if let Some(held) = held_for(&mut p.held_since, boarded && held_at.is_some(), now).filter(|&s| s >= ARRIVAL_HELD) {
+                        info!(
+                            "raid {}: car {pi} held {held:.0} s on its way: the officers get out at {:.0},{:.0}",
+                            raid.front, car_at.x, car_at.y
+                        );
+                        p.part = CarPart::Parked;
+                        *pedals = Pedals { handbrake: true, ..default() };
                     }
                     if p.part == CarPart::Coming && boarded && p.leg == last && car_at.distance(p.line[last]) < STOP && speed.abs() < 1.0 {
                         // Only once the crew is in, as checked above: each officer is by his car.
@@ -1444,6 +1436,15 @@ fn wish_due(stage: Stage, dirty: i64, near: bool, asked: bool) -> bool {
     !asked && near && dirty > 0 && !matches!(stage, Stage::Arrive)
 }
 
+/// How long a car has stood held, counted from the first frame it was held; a car that is not held drops the count. None when not held.
+fn held_for(held_since: &mut Option<f64>, held: bool, now: f64) -> Option<f64> {
+    if !held {
+        *held_since = None;
+        return None;
+    }
+    Some(now - *held_since.get_or_insert(now))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1587,5 +1588,18 @@ mod tests {
     fn a_crew_member_missing_just_after_being_made_is_waited_for_but_one_missing_later_has_gone() {
         assert!(!missing_for_good(10.0, 10.5), "made a moment ago: not in the city yet, wait");
         assert!(missing_for_good(10.0, 11.0), "still missing a second on: gone for good, the car goes without him");
+    }
+
+    #[test]
+    fn a_car_held_for_the_time_limit_gets_its_officers_out_and_one_that_moves_on_starts_the_count_again() {
+        let mut since = None;
+        assert_eq!(held_for(&mut since, true, 10.0), Some(0.0));
+        assert!(
+            held_for(&mut since, true, 10.0 + ARRIVAL_HELD - 0.5).is_some_and(|s| s < ARRIVAL_HELD),
+            "half a second short of the limit: the officers wait"
+        );
+        assert!(held_for(&mut since, true, 10.0 + ARRIVAL_HELD).is_some_and(|s| s >= ARRIVAL_HELD), "at the limit: the officers get out");
+        assert_eq!(held_for(&mut since, false, 31.0), None);
+        assert_eq!(held_for(&mut since, true, 40.0), Some(0.0), "moving on resets the count");
     }
 }
