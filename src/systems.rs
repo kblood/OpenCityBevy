@@ -196,6 +196,18 @@ fn host_choices(settings: Res<oc_hud::settings::Settings>, choices: Option<ResMu
     }
 }
 
+/// What the settings page shows for the season and Snow while playing together: the host's (see `HostShows`).
+fn host_shows(
+    side: Option<Res<oc_net::seam::Side>>,
+    host: Option<Res<oc_net::protocol::HostChoices>>,
+    mut shows: ResMut<oc_hud::settings::HostShows>,
+) {
+    let now = played(side, host).map(|c| (usize::from(c.season), usize::from(c.snow)));
+    if shows.0 != now {
+        shows.0 = now;
+    }
+}
+
 /// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`). A guest playing together
 /// with the host has the host's; its own setting is left alone.
 fn season_lock(
@@ -254,6 +266,7 @@ impl Plugin for SystemsPlugin {
         // The seasons are in the released game (0.5.90): on in every build. Off, the sky is the old one.
         let on = true;
         app.insert_resource(oc_hud::settings::SeasonsOn(on))
+            .init_resource::<oc_hud::settings::HostShows>()
             .insert_resource(oc_sky::plugin::Seasons { on, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
             .init_resource::<ChristmasCount>()
@@ -261,6 +274,7 @@ impl Plugin for SystemsPlugin {
                 Update,
                 (
                     host_choices,
+                    host_shows,
                     season_lock,
                     season_swell,
                     season_beach,
@@ -376,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_guest_playing_together_has_the_hosts_season_lock_and_its_own_comes_back() {
-        use super::{host_choices, season_lock};
+        use super::season_lock;
         use oc_net::{
             protocol::{Choices, HostChoices},
             seam::Side,

@@ -36,6 +36,11 @@ pub const SEASONS: [&str; 5] = ["Automatic", "Spring", "Summer", "Autumn", "Wint
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct SeasonsOn(pub bool);
+/// On a guest playing together with the host: the host's season lock and Snow setting, as indexes. Those two rows then show these,
+/// greyed. Set by the game every frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct HostShows(pub Option<(usize, usize)>);
 /// What the light, the wet streets and the weather may cost, and how full the city is. docs/LOOK.md says what each step has.
 pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 /// How many people and cars there are: as many as goes with the quality, as many as at High, or as few as at Low.
