@@ -183,9 +183,9 @@ impl Game {
                     }
                     // In time, and nothing pressed yet.
                     None if *idle <= *limit => {}
-                    // Wrong, or late: a slip, and the run starts again with new arrows.
+                    // Wrong, or late: a slip. The same arrow stays up with its whole time again, as in the hacking.
                     _ => {
-                        (*row, *done, *idle) = (Sign::row(dice, row.len()), 0, 0.0);
+                        *idle = 0.0;
                         return Word::Slip;
                     }
                 }
@@ -384,10 +384,17 @@ mod tests {
     #[test]
     fn each_arrow_has_its_own_time_and_nothing_is_to_be_remembered() {
         let d = &mut Dice(4);
-        // Waiting past the time is one slip, and the run starts again; nothing is late before it.
+        // Waiting past the time is one slip, and the same arrow stays; nothing is late before it.
         let mut late = Game::signs(d, 3, KEY);
         let slips = (0..(2.0 / DT) as usize).filter(|_| late.step(Keys::default(), DT, 1.0, d) == Word::Slip).count();
         assert_eq!(slips, 1);
+        let mut half = Game::signs(d, 3, KEY);
+        let right = half.answer();
+        let _ = half.step(right, DT, 1.0, d);
+        let _ = half.step(Keys::default(), DT, 1.0, d);
+        let next = half.answer();
+        assert!((0..(2.0 / DT) as usize).any(|_| half.step(Keys::default(), DT, 1.0, d) == Word::Slip));
+        assert_eq!(half.answer(), next, "a slip takes back none of the arrows pressed so far");
         // Each arrow pressed in time is never a slip.
         let (t, slips, twists) = play(Game::signs(d, 6, KEY), |g, _| g.answer(), 1.0);
         assert!(t < 3.0 && slips == 0 && twists == 0, "{t} s, {slips} slips");
