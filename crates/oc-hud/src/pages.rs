@@ -744,6 +744,9 @@ impl Pages {
             Some(Item::Load) if self.guests() => "No loading while friends are in. Close to friends first.".into(),
             Some(Item::Rule(_)) if !self.party.may_choose() => "The host chooses.".into(),
             Some(Item::Save) => desk.no_save.into(),
+            Some(Item::Set(Set::Season | Set::Snow)) if self.party.state == PartyState::Joined => {
+                "The host decides while you play together. Your own choice comes back when you leave.".into()
+            }
             Some(Item::Set(set)) => set_note(*set).into(),
             Some(Item::Hint(i)) => self.help[*i].1.clone(),
             Some(Item::Bind(i)) => {

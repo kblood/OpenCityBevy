@@ -1,5 +1,6 @@
 //! What goes over the wire. A change here needs a new [`PROTOCOL`] number: two games with different ones do not play together.
 
+use crate::seam::Side;
 use bevy::prelude::*;
 use oc_contract::{Act, Cue, Fx, Harm, Keeper, OffRoad, OnLead, Pastime, Role};
 use oc_figures::looks::{Diver, Looks};
@@ -245,6 +246,9 @@ pub struct SharedState {
     pub hour: f32,
     /// rain, fog, cloud, wet, wind x, wind z, snow, cover, cold: as in `Weather`.
     pub weather: [f32; 9],
+    /// The host's season lock and Snow setting (see [`Choices`]): a guest plays with them while it is together with the host.
+    pub season: u8,
+    pub snow: u8,
     pub rules: Rules,
     /// The purse of whoever this is sent to.
     pub cash: i64,
@@ -257,6 +261,27 @@ pub struct SharedState {
     pub blips: Vec<(String, Vec3, String, bool)>,
     /// And the dirty money in it.
     pub dirty: i64,
+}
+
+/// What the host picked in its settings, sent with the day and the weather: the season lock (0 is Automatic, as in the settings) and the
+/// Snow setting. The game fills it on the host every frame.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Choices {
+    pub season: u8,
+    pub snow: u8,
+}
+
+/// On a guest: the host's [`Choices`] as it last sent them. `None` until the first word comes.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HostChoices(pub Option<Choices>);
+
+/// The choices that count on this machine: while a guest plays together with the host, the host's; otherwise `None`, and the player's
+/// own settings hold. The player's own settings are never changed by this.
+pub fn played_by(side: Side, host: HostChoices) -> Option<Choices> {
+    match side {
+        Side::Guest(_) => host.0,
+        _ => None,
+    }
 }
 
 /// Who plays, for the list on the screen and the marks on the map.
@@ -273,4 +298,39 @@ pub struct Friend {
     pub group: u8,
     /// Which way their camera looks, as a yaw.
     pub look: f32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_host_sends_its_season_and_snow_and_they_come_back_as_they_went() {
+        let state = SharedState { season: 4, snow: 2, weather: [0.5; 9], ..default() };
+        let bytes = serde_json::to_vec(&state).unwrap();
+        let back: SharedState = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!((back.season, back.snow), (4, 2));
+        assert_eq!(back, state);
+    }
+
+    #[test]
+    fn a_guest_playing_together_has_the_hosts_choices_and_the_others_have_none() {
+        let host = HostChoices(Some(Choices { season: 4, snow: 2 }));
+        assert_eq!(played_by(Side::Guest(1), host), Some(Choices { season: 4, snow: 2 }));
+        // The host itself, and a player alone, keep their own settings.
+        assert_eq!(played_by(Side::Host, host), None);
+        assert_eq!(played_by(Side::Alone, host), None);
+        // A guest before the first word from the host has its own settings too.
+        assert_eq!(played_by(Side::Guest(2), HostChoices(None)), None);
+    }
+
+    #[test]
+    fn a_guest_follows_the_host_when_it_changes_and_has_its_own_back_after_leaving() {
+        let mut host = HostChoices(Some(Choices { season: 4, snow: 0 }));
+        assert_eq!(played_by(Side::Guest(1), host).map(|c| c.season), Some(4));
+        host = HostChoices(Some(Choices { season: 1, snow: 2 }));
+        assert_eq!(played_by(Side::Guest(1), host).map(|c| (c.season, c.snow)), Some((1, 2)));
+        // Left: no choice counts any more, so the player's own settings hold.
+        assert_eq!(played_by(Side::Alone, host), None);
+    }
 }

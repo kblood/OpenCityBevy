@@ -71,7 +71,7 @@ A far passer-by is one of the crowd like any other, so nothing changes when some
 | `Place` of what a player keeps, to those near it | by the distance of the nearest who sees it, see below | do not matter |
 | `ShownPerson`, `ShownVehicle`, `Kept` | when they change | sent again |
 | `Word` | when it happens | sent again, in order |
-| `SharedState` from the host | once a second and at a change | sent again |
+| `SharedState` from the host (day, weather, and the host's season lock and Snow choice) | once a second and at a change | sent again |
 | `Friend`: where everybody is | twice a second, at any distance | do not matter |
 
 How often a place is sent: 20 a second within 30 m (the other players and what they drive, within 60 m), 10 within 60 m (150 m
@@ -123,5 +123,7 @@ hand-over), and it has not been reproduced since.
   there; the only mode yet is `Free`.
 - Films are shown to the host only; a guest sees a line about it.
 - Rooms, boats, aircraft and horses come after streets, cars and weapons.
-- When seasons are switched on, the host's season must be sent to the guests, and with it the swell that boats feel.
+- Seasons: the host's season lock and Snow choice travel in `SharedState` (`Choices`). A guest playing together uses them, and its
+  own Season and Snow settings are not changed and not used until it leaves (`played_by`, `protocol.rs`). The help line on the
+  settings page says so. Snow lies on the ground both walk on, which is why the host's Snow counts too.
 - Over the internet the host opens one UDP port in the router, or all use a network like Tailscale. No server of ours.

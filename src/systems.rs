@@ -15,6 +15,14 @@ fn season_swell(ease: Option<Res<oc_sky::plugin::SeasonEase>>, mut swell: ResMut
     }
 }
 
+/// The host's choices, if this machine is a guest playing with them (see `oc_net::protocol::played_by`).
+pub fn played(
+    side: Option<Res<oc_net::seam::Side>>,
+    host: Option<Res<oc_net::protocol::HostChoices>>,
+) -> Option<oc_net::protocol::Choices> {
+    oc_net::protocol::played_by(*side?, *host?)
+}
+
 /// The beach's share of the usual crowd for the season, every frame: 1 while the seasons are off (see `early()`).
 fn season_beach(
     clock: Res<oc_contract::Clock>,
@@ -179,10 +187,26 @@ fn christmas_tree_solids(
     }
 }
 
-/// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`).
-fn season_lock(settings: Res<oc_hud::settings::Settings>, mut seasons: ResMut<oc_sky::plugin::Seasons>) {
-    if seasons.lock != settings.season {
-        seasons.lock = settings.season;
+/// The choices of the host, as its settings say them: the season lock and Snow, sent to the guests with the day and the weather.
+fn host_choices(settings: Res<oc_hud::settings::Settings>, choices: Option<ResMut<oc_net::protocol::Choices>>) {
+    let Some(mut choices) = choices else { return };
+    let now = oc_net::protocol::Choices { season: settings.season as u8, snow: settings.snow as u8 };
+    if *choices != now {
+        *choices = now;
+    }
+}
+
+/// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`). A guest playing together
+/// with the host has the host's; its own setting is left alone.
+fn season_lock(
+    settings: Res<oc_hud::settings::Settings>,
+    side: Option<Res<oc_net::seam::Side>>,
+    host: Option<Res<oc_net::protocol::HostChoices>>,
+    mut seasons: ResMut<oc_sky::plugin::Seasons>,
+) {
+    let lock = played(side, host).map_or(settings.season, |c| usize::from(c.season));
+    if seasons.lock != lock {
+        seasons.lock = lock;
     }
 }
 
@@ -236,6 +260,7 @@ impl Plugin for SystemsPlugin {
             .add_systems(
                 Update,
                 (
+                    host_choices,
                     season_lock,
                     season_swell,
                     season_beach,
@@ -347,6 +372,45 @@ mod tests {
         hacking(&mut app, true);
         assert!(app.world().get_resource::<Messages<oc_hacking::plugin::Open>>().is_some());
         assert!(app.world().get_resource::<oc_missions::plugin::HackingJobs>().is_some());
+    }
+
+    #[test]
+    fn a_guest_playing_together_has_the_hosts_season_lock_and_its_own_comes_back() {
+        use super::{host_choices, season_lock};
+        use oc_net::{
+            protocol::{Choices, HostChoices},
+            seam::Side,
+        };
+        let mut app = App::new();
+        app.insert_resource(oc_hud::settings::Settings { season: 2, ..Default::default() })
+            .init_resource::<oc_sky::plugin::Seasons>()
+            .insert_resource(Side::Guest(1))
+            .insert_resource(HostChoices(Some(Choices { season: 4, snow: 0 })))
+            .add_systems(Update, season_lock);
+        app.update();
+        assert_eq!(app.world().resource::<oc_sky::plugin::Seasons>().lock, 4);
+        // The host changes its season: the guest follows at once.
+        app.insert_resource(HostChoices(Some(Choices { season: 1, snow: 0 })));
+        app.update();
+        assert_eq!(app.world().resource::<oc_sky::plugin::Seasons>().lock, 1);
+        // The guest's own setting is never written.
+        assert_eq!(app.world().resource::<oc_hud::settings::Settings>().season, 2);
+        // Left the game: its own choice holds again.
+        app.insert_resource(Side::Alone);
+        app.update();
+        assert_eq!(app.world().resource::<oc_sky::plugin::Seasons>().lock, 2);
+    }
+
+    #[test]
+    fn the_host_tells_its_season_and_snow_choices() {
+        use super::{host_choices, season_lock};
+        use oc_net::protocol::Choices;
+        let mut app = App::new();
+        app.insert_resource(oc_hud::settings::Settings { season: 3, snow: 2, ..Default::default() })
+            .init_resource::<Choices>()
+            .add_systems(Update, host_choices);
+        app.update();
+        assert_eq!(*app.world().resource::<Choices>(), Choices { season: 3, snow: 2 });
     }
 }
 

@@ -13,7 +13,7 @@ mod talk;
 mod tests;
 
 use crate::{
-    protocol::{Kept, NetId, Rules, ShownPerson, Word},
+    protocol::{Choices, HostChoices, Kept, NetId, Rules, ShownPerson, Word},
     seam::{self, HeardWord, Installs, Numbered, SendWord, Side, alone},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -122,6 +122,7 @@ impl Plugin for DeedsPlugin {
         messages(app);
         app.init_resource::<TheirStars>().init_resource::<Echo>().init_resource::<Aloud>().init_resource::<SaveParts>();
         app.init_resource::<seats::Seats>().init_resource::<shared::Shared>().init_resource::<talk::Heard>();
+        app.init_resource::<Choices>().init_resource::<HostChoices>();
         app.add_systems(Update, forget.run_if(resource_changed::<Side>).before(Phase::Input));
         app.add_systems(
             Update,
