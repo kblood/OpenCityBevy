@@ -889,8 +889,8 @@ impl Figure {
             _ => n.wields,
         };
         if self.tool.as_ref().map_or("", |t| t.0.as_str()) != id {
-            // A thing with no shape of its own is a box in the hand, and never nothing.
-            self.tool = Some((id.to_owned(), prop(id).unwrap_or_else(unknown)));
+            // Bare hands hold nothing: `prop("")` is None and must not become the grey box. A thing with no shape of its own is a box in the hand.
+            self.tool = (!id.is_empty()).then(|| (id.to_owned(), prop(id).unwrap_or_else(unknown)));
         }
     }
 
@@ -1590,5 +1590,46 @@ mod glance_tests {
         assert!(behind.abs() <= NECK_TURN + 1e-6, "{behind}");
         // Facing east already (yaw = 90 degrees), the same place is straight ahead.
         assert!(glance_turn(east, from, FRAC_PI_2).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod hands_tests {
+    use super::*;
+    use crate::looks::{Kind, Looks};
+    use oc_city::collide::World;
+
+    fn hold(figure: &mut Figure, solids: &World, wields: &str) {
+        figure.update(&Now {
+            at: Vec3::ZERO,
+            yaw: 0.0,
+            velocity: Vec3::ZERO,
+            doing: Doing::Move,
+            wields,
+            crouch: false,
+            lean: 0.0,
+            seat: None,
+            gun: None,
+            water: None,
+            load: None,
+            pulled: None,
+            target: None,
+            own: None,
+            dt: 1.0 / 60.0,
+            solids,
+            cars: &[],
+        });
+    }
+
+    #[test]
+    fn empty_hands_after_a_thrown_bottle_hold_nothing_and_not_a_grey_box() {
+        let solids = World::default();
+        let mut figure = Figure::new(Looks::new(Kind::Civilian, 3), 3.0);
+        hold(&mut figure, &solids, "firebottle");
+        assert!(figure.tool.is_some(), "the bottle is in the hand");
+        hold(&mut figure, &solids, "");
+        assert!(figure.tool.is_none(), "bare hands must not hold the unknown box, got {:?}", figure.tool.as_ref().map(|t| &t.0));
+        hold(&mut figure, &solids, "pistol");
+        assert!(figure.tool.is_some(), "a new weapon is in the hand again");
     }
 }

@@ -1,0 +1,29 @@
+# F1: the last fire bottle is thrown; the empty hands must show no grey box, and a pistol in hand must come back.
+#   node scripts/smoke.mjs --play scripts/play/fb-molotov-hand.txt --out test-results/fb-molotov-hand
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+give firebottle 1
+place 126 74 -90
+wait 1
+arm firebottle
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 1.2
+shot fb-thrown
+wait 1.5
+shot fb-empty-hands
+wait 3
+shot fb-burns
+state
+give pistol 24
+arm pistol
+wait 1
+shot fb-pistol-again
+state
+stars 0
