@@ -1,0 +1,22 @@
+# A gun drawn in a busy street, not aimed at anybody: who walks on, who keeps an eye on it, and who phones from a safe place.
+# Look at: a person hiding behind a parked car or in a doorway, out of the gunman's line, and the phone at their ear.
+#   node scripts/smoke.mjs --play scripts/play/witness-gun.txt --out test-results/witness-gun
+title off
+tap backspace 3
+guard
+weather clear
+hour 14
+place 72.97 98 0
+give pistol 40
+wait 2
+grip aim
+wait 1
+grip off
+wait 2
+shot 01-gun-drawn
+wait 4
+shot 02-the-street
+wait 6
+shot 03-phoning
+wait 6
+shot 04-later
