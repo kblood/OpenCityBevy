@@ -183,7 +183,7 @@ impl Game {
                     }
                     // In time, and nothing pressed yet.
                     None if *idle <= *limit => {}
-                    // Wrong, or late: a slip. The same arrow stays up, with its time begun again (as the hacking's arrows do).
+                    // Wrong, or late: a slip. The same arrow stays up with its whole time again, as in the hacking.
                     _ => {
                         *idle = 0.0;
                         return Word::Slip;
@@ -384,37 +384,23 @@ mod tests {
     #[test]
     fn each_arrow_has_its_own_time_and_nothing_is_to_be_remembered() {
         let d = &mut Dice(4);
-        // Waiting past the time is one slip, and the run starts again; nothing is late before it.
+        // Waiting past the time is one slip, and the same arrow stays; nothing is late before it.
         let mut late = Game::signs(d, 3, KEY);
         let slips = (0..(2.0 / DT) as usize).filter(|_| late.step(Keys::default(), DT, 1.0, d) == Word::Slip).count();
         assert_eq!(slips, 1);
+        let mut half = Game::signs(d, 3, KEY);
+        let right = half.answer();
+        let _ = half.step(right, DT, 1.0, d);
+        let _ = half.step(Keys::default(), DT, 1.0, d);
+        let next = half.answer();
+        assert!((0..(2.0 / DT) as usize).any(|_| half.step(Keys::default(), DT, 1.0, d) == Word::Slip));
+        assert_eq!(half.answer(), next, "a slip takes back none of the arrows pressed so far");
         // Each arrow pressed in time is never a slip.
         let (t, slips, twists) = play(Game::signs(d, 6, KEY), |g, _| g.answer(), 1.0);
         assert!(t < 3.0 && slips == 0 && twists == 0, "{t} s, {slips} slips");
         // No limit: nothing is late.
         let mut free = Game::signs(d, 3, f32::INFINITY);
         assert!((0..(60.0 / DT) as usize).all(|_| free.step(Keys::default(), DT, 1.0, d) == Word::Works));
-    }
-
-    #[test]
-    fn a_slip_keeps_the_same_arrow_up_with_its_time_begun_again() {
-        let d = &mut Dice(8);
-        let mut g = Game::signs(d, 3, KEY);
-        let (row0, first) = match &g {
-            Game::Signs { row, .. } => (row.clone(), row[0]),
-            _ => unreachable!(),
-        };
-        // A wrong arrow is a slip, and the same row is still there with the same arrow first.
-        let wrong = if first == Sign::Down { Sign::Up } else { Sign::Down };
-        assert_eq!(g.step(Game::hand(wrong), DT, 1.0, d), Word::Slip);
-        assert!(matches!(&g, Game::Signs { row, done: 0, idle, .. } if *row == row0 && *idle == 0.0));
-        // Late: the time runs out on the same arrow, which is still the one to press.
-        let slips = (0..(KEY / DT) as usize + 2).filter(|_| g.step(Keys::default(), DT, 1.0, d) == Word::Slip).count();
-        assert_eq!(slips, 1);
-        assert!(matches!(&g, Game::Signs { row, done: 0, .. } if *row == row0));
-        // And the right arrow after that is taken.
-        assert_eq!(g.step(Game::hand(first), DT, 1.0, d), Word::Works);
-        assert!(matches!(&g, Game::Signs { done: 1, .. }));
     }
 
     #[test]

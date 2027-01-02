@@ -66,6 +66,8 @@ fn beside(ball: Vec2, aim: f32) -> (Vec2, f32) {
 pub(super) const TEE_VIEW: (f32, f32, f32) = (PI, -0.32, 1.4);
 /// The walk from one hole to the next takes longer than [`PATIENCE`]: so much is `waited` set back for it.
 pub(super) const WALK: f32 = -9.0;
+/// Half of a cut to the next hole, in seconds: dark, then clear again. The player and the other one are put on the next tee in the dark.
+const CUT_HALF: f32 = 0.3;
 /// The way to a ball from before the greenkeeper's hut leads round it, to the west.
 fn round_the_hut(from: Vec2, to: Vec2) -> Vec2 {
     let corner = crate::places::GOLF_DESK + Vec2::new(-3.2, 0.3);
@@ -284,7 +286,7 @@ pub(super) fn play(
                 Game::Hoops(_) => (places::SHOOTER, hoops as fn(&mut _, &mut _, &_, _, &mut _, &mut _) -> Beside),
                 _ => (places::PUTTER, golf as _),
             };
-            if let (Some((goal, hands)), Some((who, _))) = (play(l, &mut s, &now, rival.map(|r| r.1), &mut show, &mut out), rival) {
+            if let (Some((goal, hands)), Some((who, _))) = (play(l, &mut s, &now, rival, &mut show, &mut out), rival) {
                 l.rival = Some((keeper, goal));
                 beside = hands.map(|h| (who, h));
             }
@@ -657,7 +659,8 @@ fn won(l: &mut Leisure, key: &str, prize: i64, day: u32, out: &mut Out) -> Strin
 const HOLDS: f32 = 1.3;
 const LATE: f32 = 9.0;
 
-fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show: &mut Playing, out: &mut Out) -> Beside {
+fn hoops(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<(Entity, &Body)>, show: &mut Playing, out: &mut Out) -> Beside {
+    let rival = rival.map(|r| r.1);
     let Game::Hoops(game) = &mut s.game else { return None };
     let floor = Vec3::Y * l.floors.court;
     let spot = game.spot();
@@ -899,10 +902,10 @@ fn putts(l: &mut Leisure, r: &mut golf::Rival, mine: &Golf, idle: &mut (f32, f32
     Some((goal, Some(grip(body.yaw, from, to, [0.05, 0.13], bent))))
 }
 
-fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show: &mut Playing, out: &mut Out) -> Beside {
+fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<(Entity, &Body)>, show: &mut Playing, out: &mut Out) -> Beside {
     let Game::Golf(game, other) = &mut s.game else { return None };
     let mut aside = None;
-    if let (Some(r), Some(body), false) = (other.as_deref_mut(), rival, game.over) {
+    if let (Some(r), Some(body), false) = (other.as_deref_mut(), rival.map(|r| r.1), game.over) {
         let mut idle = (s.tick.max(0.0), s.idle);
         aside = putts(l, r, game, &mut idle, now, body, out);
         // `tick` runs down by itself.
@@ -913,6 +916,23 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show:
     let high = |p: Vec2| over(p, felt + golf::BALL);
     let still = !game.rolls() && game.done.is_none();
     let (stand, face) = beside(game.ball, now.keys.aim);
+    // A cut to the next tee: the picture goes dark, and at its darkest the player and the other one are put there. Nobody walks.
+    if let Some(t) = s.cut {
+        let t = t + now.dt;
+        if t - now.dt < CUT_HALF && t >= CUT_HALF {
+            out.teleport.write(Teleport { who: now.me, at: over(stand, felt), yaw: face });
+            if let (Some((who, _)), Some(_)) = (rival, other.as_deref()) {
+                let at =
+                    now.town.solids.slide(stand + Vec2::from_angle(face + std::f32::consts::FRAC_PI_2), 0.34, felt + 0.35, felt + 1.76).0;
+                out.teleport.write(Teleport { who, at: over(at, felt), yaw: face });
+            }
+        }
+        out.fade.0 = (if t < CUT_HALF { t / CUT_HALF } else { 2.0 - t / CUT_HALF }).clamp(0.0, 1.0);
+        s.cut = (t < 2.0 * CUT_HALF).then_some(t);
+        if s.cut.is_none() {
+            out.fade.0 = 0.0;
+        }
+    }
     // The mill may be in the way: after a while one is put there, or if there is no room, putts from where one is.
     if still && (PATIENCE..HELPED).contains(&s.waited) {
         s.waited = HELPED;
@@ -923,7 +943,7 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show:
     }
     // One after the other: nobody putts while the other one does.
     let waits = other.as_ref().is_some_and(|r| r.plays) && !game.charge.on();
-    let ready = still && !waits && (stand.distance(flat(now.body.at)) < 0.35 || s.waited > PATIENCE);
+    let ready = still && !waits && s.cut.is_none() && (stand.distance(flat(now.body.at)) < 0.35 || s.waited > PATIENCE);
     let mut news = Vec::new();
     game.step(&now.keys, ready, now.clock.seconds, now.dt, &mut news);
     let mut word = None;
@@ -953,7 +973,8 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show:
                 word = Some("Enough. On to the next one.".into());
             }
             golf::News::Next(hole) => {
-                (s.waited, s.word.left) = (WALK, 0.0);
+                // A cut to the next tee, see above: nobody walks there.
+                (s.cut, s.waited, s.word.left) = (Some(0.0), 0.0, 0.0);
                 s.face = Some(TEE_VIEW);
                 if let Some(r) = other {
                     r.follow(hole);
@@ -1001,7 +1022,7 @@ fn golf(l: &mut Leisure, s: &mut Session, now: &Now, rival: Option<&Body>, show:
     if still {
         let (stand, face) = beside(game.ball, aim);
         let way = round_the_hut(flat(now.body.at), stand);
-        if way != stand {
+        if way != stand && s.cut.is_none() {
             s.waited = WALK;
         }
         s.spot = Some((way, face));

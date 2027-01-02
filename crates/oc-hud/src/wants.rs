@@ -309,6 +309,10 @@ pub struct Scope(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Veil(pub f32);
 
+/// How dark the picture is, 0 to 1: a cut between two places goes black and clear again. **Core** copies it from the leisure games.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fade(pub f32);
+
 /// A game within the game (`Focus::Play`) explains itself: this box takes the place of the tips while it has a text. `{fire}` and so
 /// on are the player's own keys. **Core** passes it on from whoever runs the game.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
