@@ -77,6 +77,17 @@ impl Plot {
         Vec2::new(self.x + u, self.z + v)
     }
 
+    /// The plot's own (u, v) of a point in the world: the inverse of `at`.
+    pub fn local(&self, p: Vec2) -> [f32; 2] {
+        let (dx, dz) = (p.x - self.x, p.y - self.z);
+        match self.turn % 4 {
+            0 => [dx, dz],
+            1 => [-dz, dx],
+            2 => [-dx, -dz],
+            _ => [dz, -dx],
+        }
+    }
+
     /// Least and greatest corner of the plot, as `[x0, z0, x1, z1]`.
     pub fn rect(&self) -> [f32; 4] {
         let (a, b) = if self.turn.is_multiple_of(2) { (self.wide, self.deep) } else { (self.deep, self.wide) };

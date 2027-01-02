@@ -7,7 +7,8 @@ use crate::{
 };
 use bevy::{ecs::message::MessageCursor, platform::collections::HashMap, prelude::*};
 use oc_contract::{
-    Body, Cast, Dead, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled, Unstarted, Vehicle,
+    Act, Body, Cast, Dead, GetIn, GetOut, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled,
+    Strays, TakeOver, Unstarted, Vehicle, Walk,
 };
 use serde_json::{Map, Value};
 
@@ -94,6 +95,170 @@ impl Default for Baggage {
 #[derive(Resource, Default)]
 pub(super) struct Coming(pub Vec<(NetId, Option<String>, f64)>);
 
+/// Only whoever made a person or a car of the services knew what it was doing, so one that is handed over goes home in a way that
+/// can be believed, and nobody is left standing: on foot to a car of their own service that came with them, and away in it; with
+/// no such car, or no way to it, off down the street among the passers-by.
+#[derive(Resource, Default)]
+pub(super) struct Homeward {
+    /// What has just become ours, looked at once its crew or its car is ours too.
+    new: Vec<(Entity, f64)>,
+    walkers: Vec<Walker>,
+    /// Cars with somebody walking to them or just got in, to be driven off.
+    cars: Vec<Entity>,
+}
+struct Walker {
+    who: Entity,
+    car: Entity,
+    seat: u8,
+    since: f64,
+    /// The nearest to the car they have come, and when.
+    best: (f32, f64),
+    asked: f64,
+}
+const SETTLE: f64 = 0.5;
+const LIES: f64 = 6.0;
+/// So near their car they get in, and so far off they do not look for it.
+const AT_DOOR: f32 = 2.2;
+const LOOKS: f32 = 60.0;
+/// So long without getting nearer, or altogether, before they give the car up.
+const STUCK: f64 = 5.0;
+const GIVE_UP: f64 = 40.0;
+const PACE: f32 = 1.6;
+
+/// Whether this car is the one a person of `role` came in.
+fn theirs(vehicle: &Vehicle, role: Role) -> bool {
+    match role {
+        Role::Officer => vehicle.keeper == Keeper::Police,
+        Role::Medic => vehicle.model == "ambulance_van",
+        Role::Firefighter => vehicle.model == "fire_engine",
+        _ => false,
+    }
+}
+
+fn serves(world: &World, entity: Entity) -> Option<Role> {
+    let role = world.get::<Person>(entity)?.role;
+    matches!(role, Role::Officer | Role::Medic | Role::Firefighter).then_some(role)
+}
+
+fn dead(world: &World, entity: Entity) -> bool {
+    world.get::<Dead>(entity).is_some()
+}
+
+/// Gives a person or a car to whoever of the game looks after it from here on.
+fn pass(world: &mut World, entity: Entity, to: &'static str) {
+    let mut given = world.entity_mut(entity);
+    given.insert(Owner(to));
+    if to == "people" {
+        given.insert(Strays);
+    }
+    world.write_message(Release { entity, to });
+}
+
+fn go_home(world: &mut World, now: f64) {
+    let mut home = std::mem::take(&mut *world.resource_mut::<Homeward>());
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut home.new).into_iter().partition(|o| now >= o.1);
+    home.new = later;
+    for &(entity, _) in &due {
+        if net(world, entity) || dead(world, entity) {
+            continue;
+        }
+        if world.get::<Vehicle>(entity).is_some() {
+            home.cars.push(entity);
+            continue;
+        }
+        // One who was lying gets up: what would have picked them up stayed with the one who left.
+        if world.get::<Act>(entity) == Some(&Act::Limp)
+            && let Some(mut act) = world.get_mut::<Act>(entity)
+        {
+            *act = Act::Move;
+        }
+        let Some(role) = serves(world, entity) else { continue };
+        if let Some(seated) = world.get::<Seated>(entity) {
+            home.cars.push(seated.car);
+            continue;
+        }
+        let at = world.get::<Body>(entity).map_or(Vec3::ZERO, |b| b.at);
+        let taken: Vec<(Entity, u8)> = home.walkers.iter().map(|w| (w.car, w.seat)).collect();
+        let mut cars = world.query::<(Entity, &Vehicle, &Body, Option<&Owner>)>();
+        let found = cars
+            .iter(world)
+            .filter(|(_, v, b, o)| {
+                theirs(v, role) && v.shape > 0.05 && !v.on_fire && !o.is_some_and(|o| o.0 == NET) && flat(b.at, at) < LOOKS
+            })
+            .filter_map(|(car, v, b, _)| {
+                let seat = (0..v.seats.len() as u8).find(|&s| v.seats[s as usize].is_none() && !taken.contains(&(car, s)))?;
+                Some((car, seat, flat(b.at, at)))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        match found {
+            Some((car, seat, far)) => {
+                home.walkers.push(Walker { who: entity, car, seat, since: now, best: (far, now), asked: 0.0 });
+                home.cars.push(car);
+            }
+            None => pass(world, entity, "people"),
+        }
+    }
+
+    home.walkers.retain_mut(|w| {
+        if world.get_entity(w.who).is_err() || net(world, w.who) || dead(world, w.who) || world.get::<Seated>(w.who).is_some() {
+            return false;
+        }
+        let (Some(at), car) = (world.get::<Body>(w.who).map(|b| b.at), world.get::<Body>(w.car).map(|b| b.at)) else { return false };
+        let way = car.filter(|_| !net(world, w.car)).map(|c| (c - at).xz());
+        let far = way.map_or(f32::INFINITY, Vec2::length);
+        if far < w.best.0 - 0.5 {
+            w.best = (far, now);
+        }
+        let near = far < AT_DOOR;
+        if way.is_none() || now - w.since > GIVE_UP || !near && now - w.best.1 > STUCK {
+            world.entity_mut(w.who).insert(Walk::default());
+            pass(world, w.who, "people");
+            return false;
+        }
+        let way = way.unwrap_or_default().normalize_or_zero();
+        world.entity_mut(w.who).insert(Walk { way: if near { Vec2::ZERO } else { way }, speed: PACE, ..Walk::default() });
+        if near && now - w.asked > 1.0 {
+            w.asked = now;
+            world.write_message(GetIn { who: w.who, car: w.car, seat: w.seat, force: false });
+        }
+        true
+    });
+
+    let mut cars = std::mem::take(&mut home.cars);
+    cars.sort();
+    cars.dedup();
+    for car in cars {
+        if home.walkers.iter().any(|w| w.car == car) {
+            home.cars.push(car);
+            continue;
+        }
+        if world.get_entity(car).is_err() || net(world, car) {
+            continue;
+        }
+        let Some(vehicle) = world.get::<Vehicle>(car) else { continue };
+        let police = vehicle.keeper == Keeper::Police;
+        let seats: Vec<Option<Entity>> = vehicle.seats.to_vec();
+        let crew: Vec<Entity> = seats.iter().flatten().copied().filter(|&w| !net(world, w) && serves(world, w).is_some()).collect();
+        if crew.is_empty() {
+            continue;
+        }
+        if police {
+            world.write_message(TakeOver { car, crew });
+        } else if seats[0].is_some_and(|d| crew.contains(&d) && !dead(world, d)) {
+            pass(world, car, "traffic");
+            for who in crew {
+                pass(world, who, "traffic");
+            }
+        } else {
+            for who in crew {
+                world.write_message(GetOut { who, dive: false });
+                pass(world, who, "people");
+            }
+        }
+    }
+    *world.resource_mut::<Homeward>() = home;
+}
+
 /// The seconds a puppet may take to appear.
 const WAIT: f64 = 5.0;
 
@@ -177,6 +342,10 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
         {
             body.velocity = was;
         }
+        // One knocked down lies a while longer.
+        let wait = if world.get::<Act>(entity) == Some(&Act::Limp) { LIES } else { SETTLE };
+        let due = world.resource::<Time<Real>>().elapsed_secs_f64() + wait;
+        world.resource_mut::<Homeward>().new.push((entity, due));
         // Who is to look after it hears of it, and drives it or walks it on.
         world.write_message(Release { entity, to });
     }
@@ -192,9 +361,9 @@ fn heir_of(world: &World, entity: Entity) -> &'static str {
 
 /// A passer-by or a car in the traffic farther than this from its keeper, and [`NEARER`] to a player who sees it, becomes that
 /// player's: the crowd and the traffic take away what is far from their own player, and must not do it in front of another. Both
-/// are inside the distances at which they do (110 m and 160 m).
-const WALKER_DRIFTS: f32 = 90.0;
-const CAR_DRIFTS: f32 = 130.0;
+/// are inside the distances at which they do (215 m and 280 m).
+const WALKER_DRIFTS: f32 = 180.0;
+const CAR_DRIFTS: f32 = 250.0;
 const NEARER: f32 = 30.0;
 
 /// Hands on what is drifting out of its keeper's care towards somebody else, as when players walk or drive apart.
@@ -260,6 +429,7 @@ pub(super) fn change(
     let coming = std::mem::take(&mut world.resource_mut::<Coming>().0);
     let still: Vec<_> = coming.into_iter().filter(|(what, more, until)| !take(world, *what, more.as_deref()) && now < *until).collect();
     world.resource_mut::<Coming>().0 = still;
+    go_home(world, now);
 
     given.retain(|g| now < g.2);
     for (from, word) in words {

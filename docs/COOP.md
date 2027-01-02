@@ -15,7 +15,7 @@ Two to four players in one city: one opens their game, the others join it. Every
    master is the host if it is in the group, else the lowest number. Only the master makes new passers-by, traffic and parked cars
    for the group (`oc_contract::PlayGroup`), counts them over all that the group sees (whoever keeps them), and fills where there are
    fewest. Only the master takes one away for being one too many; nobody goes near a mate, or where a mate's camera may see it.
-   What exists keeps its keeper, so nothing blinks; only a passer-by or a car of the traffic that is getting far from its keeper (90 m, 130 m) and is 30 m nearer a player who sees it becomes that player's, so that walking apart takes nobody away. What a player uses stays on
+   What exists keeps its keeper, so nothing blinks; only a passer-by or a car of the traffic that is getting far from its keeper (180 m, 250 m) and is 30 m nearer a player who sees it becomes that player's, so that walking apart takes nobody away. What a player uses stays on
    their own machine. Apart, each is master for themselves. All else that is made out of nothing (animals, farms, cyclists of
    `oc-cycling`, encounters) is still made by whoever is nearest (`oc_contract::Turf::mine`).
 4. **A thing changes hands only when it must** (`Want`, `Yours`): a car when somebody else sits down at its wheel; what a player leaves
@@ -32,15 +32,54 @@ Two to four players in one city: one opens their game, the others join it. Every
 9. **Nothing hops in sight.** A puppet off its place walks or slides there; only what nobody sees may jump. Getting in and out is shown
    with the usual motions. Two copies of one parked car are settled before either player can see it.
 
+## How far people and cars exist
+
+Alone and together. Nobody is made or taken away nearer than 200 m unless it is out of the picture or behind something.
+
+| | Made | Taken away | How many |
+| --- | --- | --- | --- |
+| People, near | 30 to 95 m | | the usual number, counted to 110 m |
+| People, far | 110 to 200 m | beyond 215 m | 0.6 of the usual number |
+| Traffic, near | 28 to 130 m | | the usual number, counted to 160 m |
+| Traffic, far | 160 to 250 m | beyond 280 m | 0.7 of the usual number |
+| Parked cars | as their places come within 220 m | beyond 228 m | the places there are, up to the quality's cap |
+
+### What it costs
+
+Measured on the owner's PC (RTX 5090), before against after the change of distances:
+
+| | Before | After |
+| --- | --- | --- |
+| Frame time alone, Low | 5.5 ms | 5.5 ms |
+| Frame time alone, Middle | 5.55 ms | 6.19 ms |
+| Frame time alone, High | 5.9 ms | 6.7 ms |
+| Two players, host sends | 23 to 27 kB/s | 27 to 28 kB/s |
+| Four players, host sends | 170 kB/s | 197 to 215 kB/s (some 70 a guest) |
+
+Four players cost some 1.7 Mbit/s of the host's upload, which an ordinary home connection has. Most of it is places. Left for
+later: a smaller encoding of a place.
+
+On a guest, the largest step in one frame beyond 40 m was 0.05 m for a person and 0.31 m for a car, at 60, 120 and 200 m.
+
+A far passer-by is one of the crowd like any other, so nothing changes when somebody comes nearer; they are only posed less often
+(every 12th frame beyond 130 m). The other players are told of people to 230 m (kept to 250 m) and of vehicles to 350 m.
+
 ## What goes over the wire
 
 | What | How often | Lost ones |
 | --- | --- | --- |
-| `Place` of what a player keeps, to those near it | up to 20 a second, those far away less | do not matter |
+| `Place` of what a player keeps, to those near it | by the distance of the nearest who sees it, see below | do not matter |
 | `ShownPerson`, `ShownVehicle`, `Kept` | when they change | sent again |
 | `Word` | when it happens | sent again, in order |
-| `SharedState` from the host | once a second and at a change | sent again |
+| `SharedState` from the host (day, weather, and the host's season lock and Snow choice) | once a second and at a change | sent again |
 | `Friend`: where everybody is | twice a second, at any distance | do not matter |
+
+How often a place is sent: 20 a second within 30 m (the other players and what they drive, within 60 m), 10 within 60 m (150 m
+for players), 7 within 100 m, 5 within 150 m and 3 beyond. What is sudden does not wait for its turn: a change in what somebody
+is doing (a fall, death, getting in or out) or a change of speed of more than 1.5 m/s. What stands still is said again every
+half second, every second when nobody who sees it is within 40 m. A hit is decided on the shooter's machine against what it
+draws, so a slower rate does not spoil an aim. The puppet waits as long as its latest places were apart (at most 0.35 s), and
+carries a moving thing over a place that got lost.
 
 A mirror is an entity of its own beside the game's entity, with `NetId`, `Kept`, `Place`, `ShownPerson` or `ShownVehicle`, and `SeenBy`.
 The player's own person is a mirror like any other, with `player: Some(number)`. The wire copies a mirror to the players in its
@@ -73,7 +112,35 @@ Nothing that somebody can see goes away because of who was keeping it. When a pl
 the hospital, a taxi ride) or leaves, the people and vehicles their game keeps go to the nearest other player who sees them, as they
 are. When a friend's connection is lost, each game keeps the mirrors it is the nearest to. What nobody sees goes. What was given
 away and is not heard of again within a few seconds goes too. Not handed over: the cast of a mission, a story's cars, and a car with
-the leaving player in it.
+the leaving player in it. Open: in one pair play a city bus with its riders went at 95 m from the host (the bus service has no
+hand-over), and it has not been reproduced since.
+
+## What changes hands goes on, or goes home
+
+Whoever takes over a person or a car goes on with what it was doing, or, where that cannot be carried over, sends it home in a way
+that can be believed. Nobody is left standing for good.
+
+- Passers-by and traffic go on: the crowd and the traffic of the new keeper take them up.
+- A police car with its officers goes to the new keeper's police (`oc_contract::TakeOver`), who drive it off.
+- Officers, medics and firefighters on foot walk back to a car of their own service that came with them, get in and leave: the
+  police as above, an ambulance or fire engine as a car of the traffic. With no such car within 60 m, or no way to it (5 s without
+  getting nearer, 40 s altogether), they walk off among the passers-by. What they were doing is not carried over: a fire burns out
+  by itself.
+- Somebody living who was lying in the road gets up after a few seconds.
+- A mission's cast and a story's cars stay with the host, also when the host goes far away: a guest who is near goes on being told of
+  them, and sees them move. When the mission then lets go of them (failed, won, given up) with another player within 200 m of a person
+  or 250 m of a car, nothing is removed: people join the passers-by, a driven car joins the traffic, an empty one is left parked.
+  The same holds for a second try, which clears the street at once behind the host's black screen: the guest's is not black.
+
+### A raid that changes hands (not built)
+
+A raid (`oc-laundry`) is to move to the player who is master where it is. Until it is on this line, its people and cars change hands
+by the rules above. To move the raid itself, the laundry part must provide:
+
+1. Its state as a string for `Baggage` or a word of its own: the front, the stage and the time in it, each car's part, line and leg,
+   and each officer's place in it, with people and cars named by `NetId`.
+2. A way to start a raid from that state on the new keeper's machine, with the entities already there and now its own.
+3. A way to drop a raid on the old keeper's machine that removes nothing.
 
 ## The first version: what is left out on purpose
 
@@ -83,5 +150,7 @@ the leaving player in it.
   there; the only mode yet is `Free`.
 - Films are shown to the host only; a guest sees a line about it.
 - Rooms, boats, aircraft and horses come after streets, cars and weapons.
-- When seasons are switched on, the host's season must be sent to the guests, and with it the swell that boats feel.
+- Seasons: the host's season lock and Snow choice travel in `SharedState` (`Choices`). A guest playing together uses them, and its
+  own Season and Snow settings are not changed and not used until it leaves (`played_by`, `protocol.rs`). The help line on the
+  settings page says so. Snow lies on the ground both walk on, which is why the host's Snow counts too.
 - Over the internet the host opens one UDP port in the router, or all use a network like Tailscale. No server of ours.

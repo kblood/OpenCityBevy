@@ -98,6 +98,7 @@ pub(super) fn hear(
     mut shared: ResMut<Shared>,
     mut wallet: Option<ResMut<Wallet>>,
     mut rules: ResMut<Rules>,
+    mut host: ResMut<HostChoices>,
     mut score: ResMut<Scoreboard>,
 ) {
     for h in heard.read() {
@@ -112,6 +113,9 @@ pub(super) fn hear(
                     shared.purse = Some((state.cash, state.account, state.dirty));
                 }
                 rules.set_if_neq(state.rules);
+                if matches!(*side, Side::Guest(_)) {
+                    host.set_if_neq(HostChoices(Some(Choices { season: state.season, snow: state.snow })));
+                }
                 shared.state = Some((**state).clone());
                 shared.fresh = true;
             }
@@ -180,6 +184,7 @@ pub(super) fn tell(
     mut came: MessageReader<Came>,
     (rules, friends, installs, parts): (Res<Rules>, Res<Friends>, Res<Installs>, Res<SaveParts>),
     (clock, weather, wallet, goal, blips): (Res<Clock>, Option<Res<Weather>>, Option<Res<Wallet>>, Option<Res<Goal>>, Option<Res<Blips>>),
+    choices: Res<Choices>,
     mut send: MessageWriter<SendWord>,
 ) {
     let came: Vec<u8> = came.read().map(|c| c.number).collect();
@@ -194,6 +199,8 @@ pub(super) fn tell(
         day: clock.day,
         hour: clock.hour,
         weather: [w.rain, w.fog, w.cloud, w.wet, w.wind.x, w.wind.y, w.snow, w.cover, w.cold],
+        season: choices.season,
+        snow: choices.snow,
         rules: *rules,
         cash: 0,
         account: 0,

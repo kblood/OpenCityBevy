@@ -1,0 +1,43 @@
+# gang murals: straight on 6 m, slant 6 m (70 deg), straight 40 m, and straight 6 m at night; High
+quality 2
+hour 12
+wait 12
+
+put -217.830 0.2 9.840 0.00
+wait 2
+shot g0-straight-6
+put -223.468 0.2 13.788 70.00
+wait 2
+shot g0-slant-6
+put -217.830 0.2 -24.160 0.00
+wait 2
+shot g0-straight-40
+put 586.000 0.2 490.160 180.00
+wait 2
+shot g1-straight-6
+put 591.638 0.2 486.212 -110.00
+wait 2
+shot g1-slant-6
+put 586.000 0.2 524.160 180.00
+wait 2
+shot g1-straight-40
+put 140.240 0.2 125.950 180.00
+wait 2
+shot g2-straight-6
+put 145.878 0.2 122.002 -110.00
+wait 2
+shot g2-slant-6
+put 140.240 0.2 159.950 180.00
+wait 2
+shot g2-straight-40
+hour 23
+wait 4
+put -217.830 0.2 9.840 0.00
+wait 2
+shot g0-night-straight-6
+put 586.000 0.2 490.160 180.00
+wait 2
+shot g1-night-straight-6
+put 140.240 0.2 125.950 180.00
+wait 2
+shot g2-night-straight-6

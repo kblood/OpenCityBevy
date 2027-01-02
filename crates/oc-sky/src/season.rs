@@ -1,7 +1,7 @@
 //! The seasons: one pure rule from the game day (and the lock in the settings) to the season, and the daylight each season has.
 //!
 //! A year is 28 game days: four seasons of seven days each, spring first. A game day is still [`crate::look::DAY_SECONDS`] real
-//! seconds: the seasons change the length of the light, not of the days. Without the feature (`early()` off) the day is the old
+//! seconds: the seasons change the length of the light, not of the days. Without the seasons (`Seasons::on` off) the day is the old
 //! fixed one, 6 to 18: see [`daylight`].
 
 /// Game days in one season.

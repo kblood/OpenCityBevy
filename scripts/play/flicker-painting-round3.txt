@@ -1,0 +1,94 @@
+# flicker, the city painting at 45 m (the motif-45 run): 30 frames, 2 cm sideways a frame; High
+quality 2
+hour 12
+wait 12
+put -352.100 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-00
+put -352.080 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-01
+put -352.060 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-02
+put -352.040 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-03
+put -352.020 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-04
+put -352.000 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-05
+put -351.980 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-06
+put -351.960 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-07
+put -351.940 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-08
+put -351.920 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-09
+put -351.900 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-10
+put -351.880 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-11
+put -351.860 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-12
+put -351.840 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-13
+put -351.820 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-14
+put -351.800 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-15
+put -351.780 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-16
+put -351.760 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-17
+put -351.740 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-18
+put -351.720 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-19
+put -351.700 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-20
+put -351.680 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-21
+put -351.660 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-22
+put -351.640 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-23
+put -351.620 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-24
+put -351.600 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-25
+put -351.580 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-26
+put -351.560 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-27
+put -351.540 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-28
+put -351.520 0.2 -435.230 180.0
+wait 0.1
+shot motif-45-29

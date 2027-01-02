@@ -1,0 +1,15 @@
+# What the far people and cars cost: the frame's systems on a busy street downtown at noon, for 20 seconds, with the quality set by
+# the script's `quality` line (1 Middle, 0 Low). Measured only by hand, with nothing else running:
+#   OPENCITY_SMOKE_ONLY=costs node scripts/smoke.mjs --play scripts/play/far-cost.txt --out <dir>
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+quality 0
+hour 12
+place 126 84 -90
+wait 8
+costs begin
+roam 20
+costs end street-low

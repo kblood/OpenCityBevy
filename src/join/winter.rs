@@ -13,9 +13,17 @@ impl Plugin for WinterJoin {
 }
 
 /// The sky leaves a day of snow from a save alone until somebody has told it the season, so there is none before the settings.
-fn season(settings: Option<Res<Settings>>, now: Option<Res<Season>>, mut commands: Commands) {
+fn season(
+    settings: Option<Res<Settings>>,
+    side: Option<Res<oc_net::seam::Side>>,
+    host: Option<Res<oc_net::protocol::HostChoices>>,
+    now: Option<Res<Season>>,
+    mut commands: Commands,
+) {
     let Some(settings) = settings else { return };
-    let season = [Season::Mild, Season::Rare, Season::Winter][settings.snow.min(2)];
+    // A guest playing together with the host has the host's Snow setting, as the snow lies on the ground both walk on.
+    let snow = crate::systems::played(side, host).map_or(settings.snow, |c| usize::from(c.snow));
+    let season = [Season::Mild, Season::Rare, Season::Winter][snow.min(2)];
     if now.is_none_or(|now| *now != season) {
         commands.insert_resource(season);
     }
@@ -38,5 +46,22 @@ mod tests {
             app.update();
             assert_eq!(*app.world().resource::<Season>(), season);
         }
+    }
+
+    #[test]
+    fn a_guest_playing_together_has_the_hosts_snow_and_its_own_comes_back() {
+        use oc_net::{
+            protocol::{Choices, HostChoices},
+            seam::Side,
+        };
+        let mut app = App::new();
+        app.add_plugins(WinterJoin).insert_resource(Settings { snow: 0, ..Default::default() });
+        app.insert_resource(Side::Guest(1)).insert_resource(HostChoices(Some(Choices { season: 0, snow: 2 })));
+        app.update();
+        assert_eq!(*app.world().resource::<Season>(), Season::Winter);
+        assert_eq!(app.world().resource::<Settings>().snow, 0, "the guest's own setting is not written");
+        app.insert_resource(Side::Alone);
+        app.update();
+        assert_eq!(*app.world().resource::<Season>(), Season::Mild);
     }
 }

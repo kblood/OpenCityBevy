@@ -153,6 +153,8 @@ pub enum Tag {
     Side(u8),
     /// Things put in the rooms of the ground floor.
     Fitting(Fit),
+    /// The garden: the lawn, the path, the drive and the hedges. It is made last, once the house is done.
+    Garden,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -367,6 +369,16 @@ pub fn shape(plot: &Plot, build: &Build) -> Shape {
     }
     if build.pool {
         pool(vb, &mut pieces, &mut places);
+    }
+    // The garden is the last work on a house: the hedges along the sides that have no wall, then the lawn, the path and the drive.
+    if let Some(shell) = build.shell {
+        for part in crate::frame::hedges(plot, [build.walls.left, build.walls.right]).into_iter().chain(crate::frame::garden(
+            plot,
+            shell,
+            build.garages,
+        )) {
+            push(&mut pieces, Tag::Garden, part);
+        }
     }
     Shape { pieces, places, spaces }
 }

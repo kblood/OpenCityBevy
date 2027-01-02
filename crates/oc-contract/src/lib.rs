@@ -230,6 +230,11 @@ impl Filming {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Cast;
 
+/// On somebody with a part of their own (officer, medic, firefighter, story) for whom it is over: the crowd may take them in as a
+/// passer-by. Set by whoever releases them to it; without it the crowd takes only civilians and criminals.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Strays;
+
 /// Written by the wanted system.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wanted {
@@ -596,7 +601,7 @@ impl PlayGroup {
 }
 
 /// So far off a camera may still make somebody or something out with nothing in between.
-pub const SEEN_BY_A_MATE: f32 = 140.0;
+pub const SEEN_BY_A_MATE: f32 = 200.0;
 
 /// Where the cameras of those `mates` are whose picture `at` might be in, going by where they look and how far it is: whether
 /// something solid stands between is for the caller to find out. The word about a camera is half a second old, so the picture
