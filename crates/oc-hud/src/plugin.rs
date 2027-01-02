@@ -419,7 +419,7 @@ fn input(
             pad.set_if_neq(OnPad(false));
         }
         let drives = player.single().is_ok_and(|p| p.1);
-        let keys = film_keys(hud, &mut bindings, &orders, drives);
+        let keys = film_keys(hud, &mut bindings, &orders, drives, orders.real.elapsed_secs());
         pressed.focus = if orders.film.runs { Focus::Menu } else { Focus::Paused };
         orders.film_keys.set_if_neq(keys);
         return;
@@ -500,7 +500,7 @@ fn input(
         hud.held.extend(bindings.surprises(&hud.devices.held(), before, place));
         hud.devices.without(&mut hud.held);
     }
-    bindings.bypass_change_detection().read(place, [&hud.devices.keys, &hud.devices.pad], &mut hud.did);
+    bindings.bypass_change_detection().read(place, [&hud.devices.keys, &hud.devices.pad], &mut hud.did, orders.real.elapsed_secs());
     let shrunk = oc_platform::shrunk();
     if hud.did.now("full-screen") || shrunk && settings.full_screen {
         settings.full_screen = !settings.full_screen;
@@ -870,9 +870,9 @@ pub fn lean_for(look: Vec2, settings: &Settings, dt: f32) -> Vec2 {
 const SKIPS: [&str; 4] = ["Space", "Enter", "E", "Pad.South"];
 
 /// A sequence has the screen: only what skips it and what opens the pause menu counts.
-fn film_keys(hud: &mut Hud, bindings: &mut ResMut<Bindings>, orders: &Orders, drives: bool) -> FilmKeys {
+fn film_keys(hud: &mut Hud, bindings: &mut ResMut<Bindings>, orders: &Orders, drives: bool, now: f32) -> FilmKeys {
     hud.was_film = true;
-    bindings.bypass_change_detection().read(MENU, [&hud.devices.keys, &hud.devices.pad], &mut hud.did);
+    bindings.bypass_change_detection().read(MENU, [&hud.devices.keys, &hud.devices.pad], &mut hud.did, now);
     let down = |key: &str| hud.devices.keys.down.contains(&key) || hud.devices.pad.down.contains(&key);
     let skip = hud.did.is("accept") || SKIPS.into_iter().any(down);
     if hud.did.now("pause") && !orders.title.0 {

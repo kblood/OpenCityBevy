@@ -1306,6 +1306,8 @@ mod tests {
                 slabs: Vec::new(),
                 flats: Vec::new(),
                 boxes: Vec::new(),
+                houses: Vec::new(),
+                known: Vec::new(),
                 // One in the way, one well beside it, one on the lot itself.
                 trees: vec![tree(on(1.0, 4.2)), tree(on(9.0, 4.2)), tree(on(0.0, -3.0))],
                 facades: Vec::new(),

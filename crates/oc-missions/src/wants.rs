@@ -255,6 +255,18 @@ pub struct Occupied {
 /// whoever has an app.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct PhoneApps(pub Vec<PhoneApp>);
+
+impl PhoneApps {
+    /// Puts the rows of one system in place of its own rows, and leaves every other system's row where it is. The rows take the
+    /// place of the first of `ids` that was there, or go last; `rows` empty takes that system's rows away. A system that writes the
+    /// whole list would take the rows of the others with it.
+    pub fn put(&mut self, ids: &[&str], rows: Vec<PhoneApp>) {
+        let first = self.0.iter().position(|a| ids.contains(&a.id.as_str()));
+        self.0.retain(|a| !ids.contains(&a.id.as_str()));
+        let at = first.map_or(self.0.len(), |i| i.min(self.0.len()));
+        self.0.splice(at..at, rows);
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhoneApp {
     pub id: String,
@@ -264,6 +276,26 @@ pub struct PhoneApp {
     pub note: String,
     /// Why it cannot be opened now.
     pub why: Option<String>,
+}
+
+#[cfg(test)]
+mod phone_apps_tests {
+    use super::*;
+
+    fn app(id: &str) -> PhoneApp {
+        PhoneApp { id: id.into(), name: id.into(), ..PhoneApp::default() }
+    }
+
+    #[test]
+    fn a_system_puts_its_rows_in_place_and_leaves_the_others_alone() {
+        let mut apps = PhoneApps(vec![app("birds"), app("camera"), app("pictures"), app("feed"), app("partner")]);
+        apps.put(&["camera", "pictures", "feed"], vec![app("camera"), app("pictures"), app("feed")]);
+        assert_eq!(apps.0.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["birds", "camera", "pictures", "feed", "partner"]);
+        // Taken away, the others keep their order; a row that is not there yet goes last.
+        apps.put(&["books"], vec![app("books")]);
+        apps.put(&["camera", "pictures", "feed"], Vec::new());
+        assert_eq!(apps.0.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["birds", "partner", "books"]);
+    }
 }
 
 /// The player chose one of the [`PhoneApps`]; the phone has just closed its menu. **Whoever has the app answers.**

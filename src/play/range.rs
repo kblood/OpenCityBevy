@@ -321,6 +321,7 @@ mod tests {
             seated: None,
             dead,
             health: 0.0,
+            seed: 0,
         };
         let mut range = Range { last: Some(who), ..Range::default() };
         range.watch(&[man(who, Role::Civilian, 20.0, true), man(medic, Role::Medic, 0.0, false)]);

@@ -6194,6 +6194,7 @@ dependencies = [
 name = "oc-dualsense"
 version = "0.1.0"
 dependencies = [
+ "cpal",
  "hidapi",
 ]
 
@@ -6398,6 +6399,18 @@ dependencies = [
  "oc-city",
  "oc-contract",
  "oc-leisure",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-lives"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "oc-city",
+ "oc-interiors",
+ "oc-people",
  "serde",
  "serde_json",
 ]
@@ -6786,6 +6799,7 @@ dependencies = [
  "oc-interiors",
  "oc-laundry",
  "oc-leisure",
+ "oc-lives",
  "oc-missions",
  "oc-net",
  "oc-people",

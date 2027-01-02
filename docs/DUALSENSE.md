@@ -145,6 +145,7 @@ Put it in `/etc/udev/rules.d/70-dualsense.rules`, then `sudo udevadm control --r
   one output. When a DualSense is connected, `rumble.rs` stops using gilrs for the motors, so each hit shakes the pad once.
 - Settings (`crates/oc-hud/src/settings.rs`, page "Hands"): **Adaptive triggers** `Off / Light / Full` (default Light) and
   **Controller light** on or off (default on), next to **Gamepad shakes**. Light keeps springs at strength 2 or less and clicks at 3 or less. Off gives the triggers nothing. Controller light off releases the light bar and the player lights.
+  **Fine vibration** on or off (default **off**, until the owner has felt it): the voice coils play on the pad's own audio device, see "Voice coils" below.
 
 ### Button names
 
@@ -164,16 +165,15 @@ tested; "wired" means the game sends it now.
 | Shot | Short motor kick at the moment of the shot: pistol 0.45 strong for 0.07 s; shotgun 0.9 for 0.16 s | The kick is the shot, heavier for heavier guns. | Built and wired |
 | Automatic fire | A buzz (zone 3, amplitude 4, 20 hertz) instead of a click; a light kick each shot (0.3 strong, 0.05 s) | A machine gun does not click; it buzzes while the trigger is held. | Built and wired to the trigger (buzz); the rate of fire is fixed, not the gun's |
 | Bare hands, smoke, flare | Nothing | They are not weapons. | Built and wired |
-| Accelerator | Light spring from zone 6, strength 2 | A springy pedal says "this is the throttle". | Built and wired |
-| Accelerator at the limiter | Heavier | The speed is not on the car component yet. | Not done |
-| Brake | Firmer, zone 4, strength 4 | The brake is the harder pedal. | Built and wired |
-| Brake when the wheels lock | Pulsing | The wheel-lock state is not in the game's data. | Not done |
+| Accelerator | Light spring from zone 6, strength 2, up to 3 at the top speed (40 metres a second) | A springy pedal says "this is the throttle", a little heavier when the engine is working. Speed stands in for the revs: the car has no revs on its pedals. | Built and wired |
+| Brake | Zone 4, strength 4, up to 7 at the top speed | The brake is the harder pedal, firmer the faster the car goes. | Built and wired |
+| Brake when the wheels lock | A light buzz in the weak motor, about ten times a second while it lasts | Hard braking at speed (brake 0.9 or more above 6 metres a second), or the handbrake at speed. The game has no wheel model, so this is an estimate of the lock, not the lock itself. | Built and wired; the owner must check it feels like a lock |
 | Engine off (no fuel, or nobody has started it) | Both triggers loose | Nothing pushes back from a dead engine. | Built and wired |
 | Car wrecked (shape 0.2 or less) | Both triggers loose | The same as dead. | Built and wired |
-| Kerb, grass, gravel | Rumble | Ground under the wheels. | Not done: no surface data reaches the pad yet |
+| Road under the wheels | Each kind its own rumble, with the speed: tarmac a faint hum; kerb and flags a knock at each joint (about every 1.5 metres); grass a soft sway; wood planks a harder knock (every 2.5 metres) | The ground is the game's footstep lookup (`oc_sound::steps::ground`): road, pavement, grass, wood. Water is a road for a car. The game knows no gravel, sand, rails or cobbles, so those are not felt. The rhythm is from the speed now, so it can jump when the speed changes fast. | Built and wired; the owner must check the rhythm |
 | Crash | Motor, as before (same thresholds) | The existing hit feel, now through the pad's own motors. | Built and wired |
 | Boat, plane, horse, bicycle | Something simple | Each has its own feel. | Not done |
-| Engine, passing lorry or car, road, train, helicopter, thunder, blast, footsteps (fine haptics) | A low tone in the voice coils, levels from the game (see "The mixer") | Hands and ears agree: the engine uses the same revs and load as oc-sound. | Mixer built and wired to the motors (see "What the game sends"); the voice coils are not built |
+| Engine, passing lorry or car, road, train, helicopter, thunder, blast, footsteps (fine haptics) | A low tone in the voice coils, levels from the game (see "The mixer") | Hands and ears agree: the engine uses the same revs and load as oc-sound. | Mixer built and wired to the motors; the voice coils play on the pad's audio device when "Fine vibration" is on (default off). Not yet felt on a real pad. |
 | Controller feel (setting, 0 to 100 per cent) | Scales every motor, trigger and haptic level; never the light | Some pads are too much; the slider is the way to turn it down. | Built and wired |
 | Heartbeat when badly hurt | Two thumps per beat, faster and stronger the lower the health; silent above 30 per cent | A pulse tells the player they are losing. | Built and wired |
 | Police light | Red and blue, one flash each per second at most; normal when "Less flashing" is on | Wanted and seen by police. | Built and wired |
@@ -200,8 +200,13 @@ The fine haptics are a small mixer, written as pure functions so that each rule 
 - **Bluetooth.** The same mix as two motors: the weak (light) motor takes the engine (0.6), the road, the traffic and the steps;
   the strong (heavy) motor takes the impacts, the far things and half the engine. That is the honest limit: over Bluetooth the
   voice coils are not reachable from Windows, so the feel is the plain rumble with the same levels.
-- **Voice coils.** The mixer renders stereo samples at 48 kHz for the left and right coil. Which channels of the pad's audio device
-  are the coils is **not verified**; the mapping is not in the code yet.
+- **Voice coils.** The mixer renders stereo samples at 48 kHz for the left and right coil. They go to the pad's own audio device
+  (`crates/oc-dualsense/src/audio.rs`, feature `audio`, through cpal): the output whose name has "DualSense" and which has at least
+  four channels. The samples go to **channels 3 and 4 only** (counted from 1); channels 1 and 2, the pad's speaker, are never written,
+  and no other device is ever used. A device with fewer than four channels, or without 48 kHz float output, is not used, and nothing
+  happens. The setting **Fine vibration** (default off) opens it; turning it off lets it go. The tests use a fake list of devices and
+  a fake buffer; none opens a device. **Not verified on a real pad**: the assumption that the coils are channels 3 and 4, and the
+  level, are not checked against hardware; the owner must feel them before the setting is turned on by default.
 
 ### What the game sends to the mixer
 

@@ -186,6 +186,8 @@ mod tests {
             facade: -1,
         };
         let tile = Tile {
+            houses: Vec::new(),
+            known: Vec::new(),
             key: String::new(),
             bounds: Bounds { min_x: -500.0, max_x: 500.0, min_z: -500.0, max_z: 500.0 },
             roads: vec![],

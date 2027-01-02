@@ -12,7 +12,7 @@
 //! new goes up from the bottom. A roof therefore comes off before a floor is added under it.
 
 use crate::plots::{DRIVE_HALF, Plot};
-use crate::shape::{BRICK_C, CRANE_C, MIXER_C, POST_C, Part, Piece, Role, SIGN_C, TRIM_C, Tag, VAN_C, WOOD_C, front_v, shape};
+use crate::shape::{BRICK_C, CRANE_C, MIXER_C, POST_C, Part, Piece, Role, SIGN_C, STOREY, TRIM_C, Tag, VAN_C, WOOD_C, front_v, shape};
 use crate::shells::{Build, Roof, Use, WORK_HOURS, cost, refund};
 use std::collections::BTreeMap;
 
@@ -22,6 +22,8 @@ pub const DAY_MINUTES: u32 = WORK_HOURS * 60;
 pub const START_HOUR: u32 = 7;
 /// Hours the hoarding takes to put up, and again to take down, in minutes.
 const FENCE_MINUTES: u32 = 60;
+/// The scaffold for one storey, the deck and the tower, from the ground.
+const SCAFFOLD_MINUTES: u32 = 40;
 /// How high the hoarding stands.
 const HOARD_HIGH: f32 = 1.2;
 const POST_HIGH: f32 = 2.4;
@@ -57,6 +59,9 @@ pub enum Stage {
     Garden,
     /// The hoarding comes down again.
     Clear,
+    /// The crew's scaffold for the storey above the floor `j`: the deck band and the stair tower, put up before the walls and taken
+    /// down after the roof.
+    Scaffold(u8),
 }
 
 impl Stage {
@@ -74,6 +79,7 @@ impl Stage {
             Tag::Side(i) => Stage::Side(i),
             Tag::Fitting(_) => Stage::Fittings,
             Tag::Garden => Stage::Garden,
+            Tag::Scaffold(j) => Stage::Scaffold(j),
         }
     }
 
@@ -92,6 +98,7 @@ impl Stage {
             Stage::Fittings => 100,
             Stage::Garden => 150,
             Stage::Clear => 200,
+            Stage::Scaffold(_) => 5,
         }
     }
 
@@ -112,6 +119,7 @@ impl Stage {
             Stage::Pool => 240,
             Stage::Side(_) => 60,
             Stage::Garden => 120,
+            Stage::Scaffold(_) => SCAFFOLD_MINUTES,
             Stage::Fittings => {
                 let fitting = match build.fitting {
                     Some(Use::Home) | Some(Use::Shop) => 4,
@@ -126,7 +134,7 @@ impl Stage {
     /// How many workers are on the stage at once: two to four.
     pub fn workers(self) -> usize {
         match self {
-            Stage::Hoarding | Stage::Clear | Stage::Stairs(_) | Stage::Side(_) | Stage::Fittings | Stage::Garden => 2,
+            Stage::Hoarding | Stage::Clear | Stage::Stairs(_) | Stage::Side(_) | Stage::Fittings | Stage::Garden | Stage::Scaffold(_) => 2,
             Stage::Garage(_) | Stage::Workshop | Stage::Pool => 3,
             Stage::Ground | Stage::Storey(_) | Stage::Roof => 4,
         }
@@ -146,6 +154,8 @@ impl Stage {
             Stage::Side(_) => "building the stone wall",
             Stage::Fittings => "fitting out the rooms",
             Stage::Garden => "laying the lawn and the hedges",
+            // The same stage puts the scaffold up and takes it down, so the words do not say which.
+            Stage::Scaffold(_) => "working on the scaffold deck and tower",
             Stage::Clear => "taking the hoarding down",
         }
     }
@@ -532,7 +542,14 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
     let up: Vec<(Stage, Piece)> = fence.iter().map(|p| (Stage::Hoarding, p.clone())).collect();
     let down: Vec<(Stage, Piece)> = fence.iter().map(|p| (Stage::Clear, p.clone())).collect();
     let rem: Vec<(Stage, Piece)> = removed.iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
+    // The crew's scaffold goes up before the house is touched, and comes down once the walls and the roof are on: the fittings and the
+    // garden are made inside and after it, with no scaffold left standing round the finished house.
+    // Round the house within each level, as the house's own boxes, so that the crew does not walk across the plot between boards.
+    let mut scaf: Vec<(Stage, Piece)> = crate::scaffold::pieces(plot, to).iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
+    scaf.sort_by(|a, b| a.0.cmp(&b.0).then(ring_angle(&a.1).total_cmp(&ring_angle(&b.1))));
     let add: Vec<(Stage, Piece)> = added.iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
+    let (inner, outer): (Vec<(Stage, Piece)>, Vec<(Stage, Piece)>) =
+        add.into_iter().partition(|(stage, _)| matches!(stage, Stage::Fittings | Stage::Garden));
 
     let mut steps = Vec::new();
     let mut t = 0;
@@ -542,9 +559,26 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
             t += minutes;
         }
     };
+    // The scaffold goes up once the ground walls are half built (about 1.5 m of the 2.9 m storey): the first half of the ground
+    // pieces, in their order, come before it. The minutes are those of the whole house, split between the two parts as they are.
+    let outer_mins = durations(to, &outer);
+    let ground: Vec<usize> = outer.iter().enumerate().filter(|(_, (s, _))| *s == Stage::Ground).map(|(i, _)| i).collect();
+    let mut early_flag = vec![false; outer.len()];
+    for &i in ground.iter().take(ground.len() / 2) {
+        early_flag[i] = true;
+    }
+    let split = |want: bool| -> (Vec<(Stage, Piece)>, Vec<u32>) {
+        outer.iter().zip(&outer_mins).enumerate().filter(|(i, _)| early_flag[*i] == want).map(|(_, (x, m))| (x.clone(), *m)).unzip()
+    };
+    let (early, early_mins) = split(true);
+    let (late, late_mins) = split(false);
     run(&mut steps, true, &up, durations(to, &up));
     run(&mut steps, false, &rem, durations(from, &rem));
-    run(&mut steps, true, &add, durations(to, &add));
+    run(&mut steps, true, &early, early_mins);
+    run(&mut steps, true, &scaf, durations(to, &scaf));
+    run(&mut steps, true, &late, late_mins);
+    run(&mut steps, false, &scaf, durations(to, &scaf));
+    run(&mut steps, true, &inner, durations(to, &inner));
     run(&mut steps, false, &down, durations(to, &down));
 
     let money = if *to == Build::default() { -refund(from) } else { (cost(to).price - cost(from).price).max(0) };
@@ -571,6 +605,7 @@ fn station_key(s: &Step) -> (Stage, i32) {
 /// station's combined footprint, so they do not move while the station's boxes go up.
 fn station_spots(plot: &Plot, plan: &Plan, minute: u32, n: usize) -> Vec<[f32; 2]> {
     let Some(i) = plan.steps.iter().position(|s| s.start <= minute && minute < s.start + s.minutes) else { return Vec::new() };
+    let step = &plan.steps[i];
     // The crew stands by the box in hand, from what stands before it: as the boxes of a side go up, the spots move along that side.
     let mut standing: Vec<Piece> = Vec::new();
     for st in &plan.steps[..i] {
@@ -580,7 +615,19 @@ fn station_spots(plot: &Plot, plan: &Plan, minute: u32, n: usize) -> Vec<[f32; 2
             standing.remove(k);
         }
     }
-    spots_near(plot, &standing, &plan.steps[i].piece.part, n)
+    // The scaffold is put up from the ground: its boards are reached from beside them, as if they stood on the ground.
+    if matches!(step.stage, Stage::Scaffold(_)) {
+        let b = &step.piece.part;
+        let ground = Part { min: [b.min[0], 0.0, b.min[2]], max: [b.max[0], 0.05, b.max[2]], ..b.clone() };
+        return spots_near(plot, &standing, &ground, n);
+    }
+    spots_near(plot, &standing, &step.piece.part, n)
+}
+
+/// The floor a box stands on, as a height: 0 on the ground, then each storey. A box up to half a storey above a floor counts as on it,
+/// so that a wall, a stair or the roof on a storey is at that storey's height.
+pub fn level_of(part: &Part) -> f32 {
+    ((part.min[1] / STOREY) + 0.05).floor().max(0.0) * STOREY
 }
 
 /// What is on the plot at a work-minute. A box appears or goes when its step is done, never half way.
@@ -685,8 +732,10 @@ mod tests {
         let p = plot("cellar-street");
         let to = full();
         let work = plan(&p, &Build::default(), &to);
-        // The fence and its clearing, the house's hours, and the garden made last.
-        assert_eq!(work.minutes, (cost(&to).hours + 2) * 60 + Stage::Garden.minutes(&to));
+        // The fence and its clearing, the house's hours, the garden made last, and the scaffold put up and taken down.
+        let scaffold: u32 = work.steps.iter().filter(|s| matches!(s.stage, Stage::Scaffold(_))).map(|s| s.minutes).sum();
+        assert!(scaffold > 0, "the house is built from a scaffold");
+        assert_eq!(work.minutes, (cost(&to).hours + 2) * 60 + Stage::Garden.minutes(&to) + scaffold);
         assert_eq!(work.money, cost(&to).price);
     }
 
@@ -742,7 +791,7 @@ mod tests {
         let work = plan(&p, &Build::default(), &full());
         let mut far: Vec<String> = Vec::new();
         let mut checked = 0;
-        for s in work.steps.iter().filter(|s| s.add) {
+        for s in work.steps.iter().filter(|s| s.add && !matches!(s.stage, Stage::Scaffold(_))) {
             // The last minute of its step: the piece is put up while its stage is under way and the crew is at its spots.
             let sc = scene_at(&p, &work, s.start + s.minutes - 1);
             let b = &s.piece.part;
@@ -832,12 +881,100 @@ mod tests {
         let to = Build { floors: 1, ..from.clone() };
         assert!(allowed(&p, &to));
         let work = plan(&p, &from, &to);
-        let first_add = work.steps.iter().position(|s| s.add && s.stage != Stage::Hoarding).expect("something goes up");
-        let last_removal = work.steps.iter().rposition(|s| !s.add && s.stage != Stage::Clear).expect("something comes down");
+        let house = |s: &Step| !matches!(s.stage, Stage::Hoarding | Stage::Clear | Stage::Scaffold(_));
+        let first_add = work.steps.iter().position(|s| s.add && house(s)).expect("something goes up");
+        let last_removal = work.steps.iter().rposition(|s| !s.add && house(s)).expect("something comes down");
         assert!(last_removal < first_add, "everything that comes down is down before the new work starts");
         let roof_off = work.steps.iter().position(|s| !s.add && s.stage == Stage::Roof).expect("the roof comes off");
         let storey_up = work.steps.iter().position(|s| s.add && s.stage == Stage::Storey(1)).expect("the floor goes up");
         assert!(roof_off < storey_up);
+    }
+
+    /// A finished house has no scaffold left: not a part, and so no collider and no walk spot. The scaffold comes down after the walls
+    /// and the roof, and before the fittings and the garden, which are made inside and after it.
+    /// Whether a box placed now has something under it: the ground, the top of another standing box it overlaps, or (for a trim, a
+    /// window or a door) the face of a wall or a scaffold part it is fixed to.
+    fn resting(part: &Part, standing: &[Piece]) -> bool {
+        const TOUCH: f32 = 0.05;
+        let overlap = |a0: f32, a1: f32, b0: f32, b1: f32| a1.min(b1) - a0.max(b0);
+        if part.min[1] <= 0.01 {
+            return true;
+        }
+        let under = standing.iter().any(|q| {
+            (q.part.max[1] - part.min[1]).abs() <= TOUCH
+                && overlap(q.part.min[0], q.part.max[0], part.min[0], part.max[0]) > 0.01
+                && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01
+        });
+        if under {
+            return true;
+        }
+        // A wall over an opening is held up by the walls at its two ends, as a lintel is by its jambs.
+        let jamb = |end: f32, q: &Piece| (q.part.max[0] - end).abs() <= TOUCH || (q.part.min[0] - end).abs() <= TOUCH;
+        if part.role == Role::Wall {
+            let ends = |at: f32| {
+                standing.iter().any(|q| {
+                    matches!(q.part.role, Role::Wall | Role::Door)
+                        && jamb(at, q)
+                        && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01
+                        && q.part.min[1] <= part.min[1] + 0.01
+                        && q.part.max[1] >= part.max[1] - 0.01
+                })
+            };
+            if ends(part.min[0]) && ends(part.max[0]) {
+                return true;
+            }
+        }
+        let fixed = matches!(part.role, Role::Trim | Role::Window | Role::Door);
+        fixed
+            && standing.iter().any(|q| {
+                let side_u = (q.part.max[0] - part.min[0]).abs() <= TOUCH || (q.part.min[0] - part.max[0]).abs() <= TOUCH;
+                let side_v = (q.part.max[2] - part.min[2]).abs() <= TOUCH || (q.part.min[2] - part.max[2]).abs() <= TOUCH;
+                let backed = matches!(q.part.role, Role::Wall | Role::Door) || matches!(q.tag, Tag::Scaffold(_));
+                backed
+                    && part.min[1] >= q.part.min[1] - 0.01
+                    && part.max[1] <= q.part.max[1] + 0.01
+                    && ((side_u && overlap(q.part.min[2], q.part.max[2], part.min[2], part.max[2]) > 0.01)
+                        || (side_v && overlap(q.part.min[0], q.part.max[0], part.min[0], part.max[0]) > 0.01))
+            })
+    }
+
+    /// Diagnostic, known to fail: every box, as it goes up, rests on the ground, on another box, or is fixed to a wall face. Walls go
+    /// up course by course, so that nothing is placed over an empty space. Run with `--ignored` to see the first failures.
+    #[test]
+    #[ignore = "known failing: walls are not yet laid course by course, so boxes hang over empty space"]
+    fn every_box_rests_on_something_as_it_goes_up() {
+        let p = plot("cellar-street");
+        let work = plan(&p, &Build::default(), &full());
+        let mut standing: Vec<Piece> = Vec::new();
+        let mut hanging: Vec<String> = Vec::new();
+        for st in &work.steps {
+            // The hoarding stands on its own posts round the plot, not on the house: it is not part of the house's rule.
+            if st.add && st.stage != Stage::Hoarding {
+                if !resting(&st.piece.part, &standing) {
+                    hanging.push(format!("{:?} {:?} {:?}", st.stage, st.piece.part.role, st.piece.part.min));
+                }
+                standing.push(st.piece.clone());
+            } else if let Some(k) = standing.iter().position(|q| *q == st.piece) {
+                standing.remove(k);
+            }
+        }
+        eprintln!("{} boxes placed with nothing under them; first: {:?}", hanging.len(), hanging.iter().take(8).collect::<Vec<_>>());
+        assert!(hanging.is_empty(), "{} boxes hang in the air as they go up", hanging.len());
+    }
+
+    #[test]
+    fn the_scaffold_is_gone_from_a_finished_house_and_comes_down_before_the_fittings() {
+        let p = plot("cellar-street");
+        let to = full();
+        let work = plan(&p, &Build::default(), &to);
+        let end = scene_at(&p, &work, work.minutes);
+        let left: Vec<&Piece> = end.standing.iter().filter(|s| matches!(s.tag, crate::shape::Tag::Scaffold(_))).collect();
+        assert!(left.is_empty(), "{} scaffold parts left on the finished house", left.len());
+        let last_down = work.steps.iter().rposition(|s| !s.add && matches!(s.stage, Stage::Scaffold(_))).expect("the scaffold comes down");
+        let first_fitting = work.steps.iter().position(|s| s.add && s.stage == Stage::Fittings).expect("the fittings go in");
+        assert!(last_down < first_fitting, "the scaffold is down before the fittings go in");
+        let roof = work.steps.iter().rposition(|s| s.add && s.stage == Stage::Roof).expect("the roof goes on");
+        assert!(roof < last_down, "the scaffold comes down once the roof is on");
     }
 
     #[test]

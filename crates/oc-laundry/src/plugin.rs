@@ -467,7 +467,7 @@ fn clock_steps(
     wallet.dirty = l.dirty;
 }
 
-/// The app row on the phone, while the player has a place or a front. Single writer for now; see `docs/LAUNDRY.md`.
+/// The app row on the phone, while the player has a place or a front. Only its own row: the other apps are written by others.
 fn phone_row(laundering: Res<Laundering>, mut apps: ResMut<PhoneApps>) {
     let l = &laundering.0;
     let any = l.places.iter().any(|p| p.owned) || !l.fronts.is_empty();
@@ -483,8 +483,8 @@ fn phone_row(laundering: Res<Laundering>, mut apps: ResMut<PhoneApps>) {
     } else {
         Vec::new()
     };
-    if apps.0 != want {
-        apps.0 = want;
+    if apps.0.iter().filter(|a| a.id == APP).cloned().collect::<Vec<_>>() != want {
+        apps.put(&[APP], want);
     }
 }
 

@@ -1,0 +1,18 @@
+# The sign route to buying Cellar Street: walk from the pavement to the sign of the plot, and read the prompt there.
+# Needs OPENCITY_EARLY=1 (the building is only in the game with it).
+#   OPENCITY_EARLY=1 OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/build-sign-route.txt --out test-results/build-sign-route
+title off
+tap backspace
+guard
+no calls
+no tips
+weather clear
+early
+hour 7.5
+wait 2
+place 50 228 0
+wait 2
+walk 53.5 233.5
+turn 57 0.1
+reads 20 E  BUY CELLAR STREET PLOT
+shot 01-at-the-sign

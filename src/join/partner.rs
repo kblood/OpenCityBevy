@@ -10,7 +10,12 @@ mod outings;
 mod piers;
 mod wheel;
 
-use super::{lifts::Lifts, rob::clear, rooms::Rooms, sitting::Sitting};
+use super::{
+    lifts::Lifts,
+    rob::{clear, seen},
+    rooms::Rooms,
+    sitting::Sitting,
+};
 use crate::doors::Entering;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
@@ -781,12 +786,6 @@ fn unpaid(p: &mut Partner, worse: i32) -> bool {
 }
 
 // ---- coming and going ---------------------------------------------------------------------------------------------------
-
-/// Whether the picture shows somebody who stands there.
-fn seen(town: &Town, view: &View, at: Vec3) -> bool {
-    let to = at + Vec3::Y * 1.2 - view.eye;
-    to.length() < 110.0 && view.forward.dot(to.normalize_or_zero()) > 0.35 && clear(town, view.eye, at + Vec3::Y * 1.2)
-}
 
 /// A place near the player that nobody sees, from which one can walk to them. One try at a time.
 fn place(town: &Town, view: &View, me: Vec3, cars: &[Plan], dice: &mut Dice) -> Option<Vec3> {

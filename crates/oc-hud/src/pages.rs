@@ -190,6 +190,7 @@ enum Set {
     Rumble,
     Adaptive,
     ControllerLight,
+    FineVibration,
     Feel,
     ToggleRun,
     ToggleAim,
@@ -213,7 +214,7 @@ enum Set {
     Season,
     Replays,
 }
-const SETS: [Set; 42] = [
+const SETS: [Set; 43] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -234,6 +235,7 @@ const SETS: [Set; 42] = [
     Set::Rumble,
     Set::Adaptive,
     Set::ControllerLight,
+    Set::FineVibration,
     Set::Feel,
     Set::ToggleRun,
     Set::ToggleAim,
@@ -261,9 +263,8 @@ fn section(set: Set) -> Section {
     use Set::*;
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
-        Mouse | Stick | Dead | Invert | Rumble | Adaptive | ControllerLight | ToggleRun | ToggleAim | ToggleCrouch | Locks => {
-            Section::Hands
-        }
+        Mouse | Stick | Dead | Invert | Rumble | Adaptive | ControllerLight | FineVibration | ToggleRun | ToggleAim | ToggleCrouch
+        | Locks => Section::Hands,
         Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
         | Season | Replays => Section::Comfort,
         _ => Section::Picture,
@@ -1137,6 +1138,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Rumble => ("Gamepad shakes", on(s.rumble), None),
         Set::Adaptive => ("Adaptive triggers", ADAPTIVE[s.adaptive].into(), None),
         Set::ControllerLight => ("Controller light", on(s.controller_light), None),
+        Set::FineVibration => ("Fine vibration", on(s.fine), None),
         Set::Feel => ("Controller feel", String::new(), Some(s.feel as f32 / 10.0)),
         Set::ToggleRun => ("Run", toggle(s.toggle_run), None),
         Set::ToggleAim => ("Aim", toggle(s.toggle_aim), None),
@@ -1208,6 +1210,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Rumble => flip(&mut s.rumble, step),
         Set::Adaptive => pick(&mut s.adaptive, step, ADAPTIVE.len()),
         Set::ControllerLight => flip(&mut s.controller_light, step),
+        Set::FineVibration => flip(&mut s.fine, step),
         Set::Feel => slide(&mut s.feel, step, 0, 10),
         Set::ToggleRun => flip(&mut s.toggle_run, step),
         Set::ToggleAim => flip(&mut s.toggle_aim, step),
@@ -1475,33 +1478,36 @@ impl Sheet {
             }
             return;
         }
-        let mut room = p.text_room();
-        let end = a.x + 3 + room;
+        let end = a.x + 3 + p.text_room();
+        let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
         if let Some(part) = row.slider {
             let bar = Area::new(end - SLIDER, a.y + 3, SLIDER, 5);
             c.rect(bar, DARK);
             c.rect(Area::new(bar.x + 1, bar.y + 1, ((SLIDER - 2) as f32 * part) as i32, 3), if whole { WHITE } else { AMBER });
-            room -= SLIDER + 6;
-        } else if !row.right.is_empty() {
-            let right = cut(&row.right, room * 6 / 10);
-            c.text(
-                end - width(&right),
-                y,
-                &right,
-                1,
-                if row.greyed {
-                    faint
-                } else if whole {
-                    on
-                } else {
-                    AMBER
-                },
-            );
-            room -= width(&right) + 6;
+            c.text(a.x + 3 + indent, y, &cut(row.text.trim_start(), p.text_room() - SLIDER - 6 - indent), 1, ink);
+            return;
         }
-        let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
-        c.text(a.x + 3 + indent, y, &cut(row.text.trim_start(), room - indent), 1, ink);
+        let (text, right) = list_shown(row, p.text_room());
+        if !right.is_empty() {
+            let color = if row.greyed {
+                faint
+            } else if whole {
+                on
+            } else {
+                AMBER
+            };
+            c.text(end - width(&right), y, &right, 1, color);
+        }
+        c.text(a.x + 3 + indent, y, &text, 1, ink);
     }
+}
+
+/// What a list row shows at a text room: its text and its right-hand part, cut exactly as the drawing cuts them.
+pub fn list_shown(row: &Row, room: i32) -> (String, String) {
+    let right = if row.right.is_empty() { String::new() } else { cut(&row.right, room * 6 / 10) };
+    let left = room - if right.is_empty() { 0 } else { width(&right) + 6 };
+    let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
+    (cut(row.text.trim_start(), left - indent), right)
 }
 
 /// The city at night: three rows of houses with lit windows, the same every time.

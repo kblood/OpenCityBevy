@@ -1502,7 +1502,7 @@ fn a_thief_comes_round_the_corner_when_none_is_in_the_street() {
     s.player.at.x = 75.0;
     let births = thieving(&mut s, &mut t, true, false, 20.0);
     assert_eq!(births.len(), 1, "{births:?}");
-    let b = births[0];
+    let b = births[0].clone();
     assert!(
         b.criminal && !s.streets.on_road(b.at, 0.0) && b.at.distance(s.cars[0].at) < 22.0 && b.at.distance(s.player.at) >= 30.0,
         "{b:?}"
@@ -1533,6 +1533,7 @@ fn cars_are_stolen_seldom() {
 }
 
 /// An open boot is part of the car behind it, an open door on its own side, and the other sides stay where they were.
+#[cfg(feature = "game")]
 #[test]
 fn open_doors_make_a_car_larger_on_their_side() {
     let car = Car { id: 1, at: Vec2::new(10.0, 20.0), way: Vec2::Y, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) };
@@ -1542,6 +1543,295 @@ fn open_doors_make_a_car_larger_on_their_side() {
     assert!(car.gap(behind) > 0.4 && open.gap(behind) < 0.0);
     assert!((open.gap(ahead) - car.gap(ahead)).abs() < 1e-4);
     assert!(open.gap(car.at + r * 1.5) < 0.0 && (open.gap(car.at - r * 1.5) - 0.6).abs() < 1e-4);
+}
+
+/// Hands the street the same visitors each time it asks; counts the times it is asked for a way on.
+#[derive(Default)]
+struct Fake {
+    visitors: Vec<crate::population::Visitor>,
+    way: Option<crate::population::Visitor>,
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+impl crate::population::Feed for Fake {
+    /// Each visitor is handed out once: a resident who has gone in is not asked for again.
+    fn visitors(&mut self, _: &Streets, _: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        std::mem::take(&mut self.visitors)
+    }
+    fn way_on(&mut self, _: &Streets, _: u32, _: Vec2, _: u32, _: f32) -> Option<crate::population::Visitor> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.way.clone()
+    }
+}
+
+fn visitor(number: u32, at: Vec2, route: Vec<u32>) -> crate::population::Visitor {
+    crate::population::Visitor { number, seed: 9, at, route, door: None, yard: Vec::new(), glass: false, leaving: false }
+}
+
+/// A pavement point near the end of a link, out of sight of the eye, a few tens of metres from the player: (link, point, ground).
+fn hidden_end(s: &Sim, eye: &Eye) -> Option<(u32, Vec2, f32)> {
+    s.streets.links.iter().enumerate().step_by(2).find_map(|(i, l)| {
+        let p = l.point((l.length - 1.5).max(0.0), 0.0);
+        let y = s.solids.ground(p, 1.0, 0.0);
+        let d = p.distance(s.player.at);
+        (d > 35.0 && d < 90.0 && eye.misses(&s.solids, p, y)).then_some((i as u32, p, y))
+    })
+}
+
+/// A link that starts where another ends, and is not its way back: two links of one walk.
+fn two_links(s: &Sim) -> Option<(u32, u32)> {
+    s.streets.links.iter().enumerate().find_map(|(i, l)| {
+        let next =
+            s.streets.links.iter().enumerate().find(|(j, m)| *j as u32 != (i as u32 ^ 1) && m.from == l.to && m.crossing.is_none())?;
+        (l.crossing.is_none()).then_some((i as u32, next.0 as u32))
+    })
+}
+
+fn town_sim() -> Sim {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    s
+}
+
+/// Steps the crowd and the population together for `seconds`.
+fn live(s: &mut Sim, population: &mut Population, eye: &Eye, seconds: f32) -> Vec<Birth> {
+    live_with(s, population, eye, seconds, |_| {}).0
+}
+
+/// As [`live`], and `watch` sees the street after the crowd has moved and before the population has its say.
+/// Also gives the ids of the visitors who came in.
+fn live_with(s: &mut Sim, population: &mut Population, eye: &Eye, seconds: f32, mut watch: impl FnMut(&Sim)) -> (Vec<Birth>, Vec<u64>) {
+    let mut born = Vec::new();
+    let mut ids = Vec::new();
+    for _ in 0..(seconds * 30.0) as i32 {
+        s.step(1.0 / 30.0);
+        watch(s);
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        let births = population.step(&mut s.crowd, &scene, &s.streets, eye);
+        for b in &births {
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            let mut mind = Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now);
+            if let Some(v) = &b.visit {
+                mind.route = v.route[1..].iter().copied().collect();
+                population.arrived(id, v);
+                ids.push(id);
+            }
+            s.crowd.add(mind);
+        }
+        born.extend(births);
+    }
+    (born, ids)
+}
+
+#[test]
+fn visitors_come_in_unseen_on_their_way() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link])], ..Default::default() }));
+    let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+    let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
+    let b = births.iter().find(|b| b.visit.as_ref().is_some_and(|v| v.number == 7)).expect("the visitor comes in");
+    assert_eq!((b.link, b.at), (link, at));
+}
+
+#[test]
+fn the_dead_do_not_come_back_and_are_kept_for_the_save() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.restore_dead([7]);
+    assert_eq!(population.dead(), vec![7]);
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link]), visitor(8, at, vec![link])], ..Default::default() }));
+    let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+    let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
+    assert!(births.iter().all(|b| b.visit.as_ref().is_none_or(|v| v.number != 7)), "{births:?}");
+    assert!(births.iter().any(|b| b.visit.as_ref().is_some_and(|v| v.number == 8)), "{births:?}");
+}
+
+#[test]
+fn visitors_follow_every_link_of_their_route() {
+    // The walker is the visitor: their own mind (by the seed of their birth), not anybody on the last link. The limit is the route
+    // at 1.1 m/s plus 15 s for the crossing between the two links. Seed 4 is left out on purpose: at 29 s a mugger holds that walker
+    // up, they fight, then flee off the route to another link (by design, crowd.rs HandsUp/Fight/Flee), then wait 33 s at a signal
+    // (the lamp of that street shows clear or stop for 51 of each 58 s, lights.rs own_cycle) before walking on. It is not a walker that stands still.
+    for seed in [1u64, 2, 3, 5, 6] {
+        let mut s = town_sim();
+        let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+        let Some((first, second)) = two_links(&s) else { return };
+        let (a, end) = (s.streets.link(first).a, s.streets.link(second).b);
+        let route = s.streets.link(first).length + s.streets.link(second).length;
+        let limit = route / 1.1 + 15.0;
+        let mut population = Population::new(seed);
+        population.day = 3;
+        population.set_feed(Box::new(Fake { visitors: vec![visitor(7, a, vec![first, second])], ..Default::default() }));
+        let mut mine = None;
+        let mut arrived = false;
+        for _ in 0..(limit * 30.0) as i32 {
+            let births = live(&mut s, &mut population, &eye, 1.0 / 30.0);
+            if mine.is_none() {
+                mine = births.iter().find(|b| b.visit.as_ref().is_some_and(|v| v.number == 7)).map(|b| b.seed);
+            }
+            if let Some(k) = mine {
+                arrived |= s.crowd.minds.iter().any(|m| m.seed == k && m.link == second && m.at.distance(end) < 2.5);
+            }
+            if arrived {
+                break;
+            }
+        }
+        assert!(arrived, "seed {seed}: the visitor did not reach the end of the {route:.0} m route within {limit:.0} s");
+    }
+}
+
+#[test]
+fn a_visitor_walks_to_the_door_and_is_gone_unseen() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let end = s.streets.link(link).b;
+    let mut population = Population::new(5);
+    population.day = 3;
+    // The door is at the end of the last link: outside and inside.
+    let door = crate::population::Visitor { door: Some((end, end)), ..visitor(7, at, vec![link]) };
+    population.set_feed(Box::new(Fake { visitors: vec![door], ..Default::default() }));
+    let (_, ids) = live_with(&mut s, &mut population, &eye, 6.0, |_| {});
+    assert_eq!(ids.len(), 1, "the visitor never came in");
+    let still: Vec<_> = ids.iter().filter_map(|&id| s.crowd.get(id)).map(|m| m.at).collect();
+    assert!(still.is_empty(), "the visitor is still in the street: {still:?}");
+}
+
+#[test]
+fn a_visitor_at_a_house_without_a_door_stands_a_moment_then_goes() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link])], ..Default::default() }));
+    let mut arrived_at = None;
+    let (_, ids) = live_with(&mut s, &mut population, &eye, 10.0, |s| {
+        if arrived_at.is_none() && s.crowd.minds.iter().any(|m| m.entry.as_ref().is_some_and(|e| e.done.is_some())) {
+            arrived_at = Some(s.now);
+        }
+    });
+    assert!(arrived_at.is_some(), "the visitor never got to the house");
+    let still: Vec<_> = ids.iter().filter_map(|&id| s.crowd.get(id)).map(|m| m.entry.clone()).collect();
+    assert!(still.is_empty(), "the visitor is still in the street: {still:?}");
+}
+
+#[test]
+fn a_frightened_visitor_is_asked_the_way_on_once_calm() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let way = Some(visitor(7, at, vec![link]));
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Fake { visitors: vec![visitor(7, at, vec![link])], way, asked: asked.clone() }));
+    let (_, ids) = live_with(&mut s, &mut population, &eye, 0.5, |_| {});
+    let id = *ids.first().expect("the visitor came in");
+    s.crowd.get_mut(id).expect("in the street").doing = Doing::Flee(at);
+    live(&mut s, &mut population, &eye, 60.0);
+    assert!(asked.load(std::sync::atomic::Ordering::SeqCst) > 0, "nobody asked the way on");
+}
+
+/// Hands the street two residents at a time, each on a pavement out of the eye's sight.
+struct Spots {
+    spots: Vec<(u32, Vec2)>,
+    next: u32,
+}
+impl crate::population::Feed for Spots {
+    fn visitors(&mut self, _: &Streets, _: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        (0..2)
+            .map(|_| {
+                let (link, at) = self.spots[self.next as usize % self.spots.len()];
+                self.next += 1;
+                crate::population::Visitor {
+                    number: 100 + self.next,
+                    seed: 9 + self.next,
+                    at,
+                    route: vec![link],
+                    door: None,
+                    yard: Vec::new(),
+                    glass: false,
+                    leaving: false,
+                }
+            })
+            .collect()
+    }
+}
+
+/// Every pavement point 25 to 100 m from the player that the eye cannot see: (link, point).
+fn hidden_spots(s: &Sim, eye: &Eye) -> Vec<(u32, Vec2)> {
+    s.streets
+        .links
+        .iter()
+        .enumerate()
+        .step_by(2)
+        .filter_map(|(i, l)| {
+            let p = l.point((l.length - 1.5).max(0.0), 0.0);
+            let d = p.distance(s.player.at);
+            (d > 25.0 && d < 100.0 && eye.misses(&s.solids, p, s.solids.ground(p, 1.0, 0.0))).then_some((i as u32, p))
+        })
+        .collect()
+}
+
+#[test]
+fn no_resident_appears_or_vanishes_in_sight() {
+    let mut s = town_sim();
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let spots = hidden_spots(&s, &eye);
+    assert!(spots.len() > 10, "too few hidden pavements: {}", spots.len());
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Spots { spots, next: 0 }));
+
+    let mut prev: std::collections::HashMap<u64, Vec2> = s.crowd.minds.iter().map(|m| (m.id, m.at)).collect();
+    let (mut arrivals, mut gone, mut appeared) = (0usize, 0usize, 0usize);
+    for _ in 0..(900.0 * 30.0) as i32 {
+        s.step(1.0 / 30.0);
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        let births = population.step(&mut s.crowd, &scene, &s.streets, &eye);
+        let mut born = std::collections::HashMap::new();
+        for b in &births {
+            let id = s.now.to_bits() ^ u64::from(b.seed);
+            let mut mind = Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now);
+            if let Some(v) = &b.visit {
+                mind.route = v.route[1..].iter().copied().collect();
+                population.arrived(id, v);
+                arrivals += 1;
+            }
+            born.insert(id, (b.at, b.y));
+            s.crowd.add(mind);
+        }
+        let now: std::collections::HashMap<u64, Vec2> = s.crowd.minds.iter().map(|m| (m.id, m.at)).collect();
+        // The first 1.5 s are the initial fill, which places strangers without the sight rule (see `Population::step`): the watch
+        // begins when it is over. Tracking runs from the first frame, so that nobody is taken for new then.
+        let watch = s.now >= 1.5;
+        for (id, at) in &prev {
+            if !now.contains_key(id) && watch {
+                gone += 1;
+                let y = s.solids.ground(*at, 1.0, 0.0);
+                assert!(eye.misses(&s.solids, *at, y), "resident {id} vanished in sight at {at:?}");
+            }
+        }
+        for id in now.keys().filter(|id| !prev.contains_key(id)) {
+            if watch {
+                appeared += 1;
+                let (at, y) = *born.get(id).expect("a resident appeared that nobody was born");
+                assert!(eye.misses(&s.solids, at, y), "resident {id} appeared in sight at {at:?}");
+            }
+        }
+        prev = now;
+    }
+    println!("sight test: {arrivals} visitors came in, {appeared} appeared, {gone} vanished, all out of sight");
+    // The street's room is full most of the time, so few visitors are let in; the rule is checked on every appearance and vanishing.
+    assert!(appeared >= 100, "too few appearances to tell: {appeared}");
+    assert!(arrivals >= 10, "too few visitors came in to tell: {arrivals}");
 }
 
 /// Two players 500 m apart: who a friend sees is not taken away, and the count still comes back under its cap.
@@ -1652,6 +1942,37 @@ fn two_players_150_m_apart_stay_under_the_cap() {
     assert!(living(&s) <= cap + beside, "{} with {beside} beside the friend, cap {cap}", living(&s));
 }
 
+/// The glass check: a point in the view, nearer than `FACES`, is seen whatever the solids say (a glass front would count as a wall in
+/// the sweep); a point to the side or past `FACES` is not. `misses` still says true behind a solid wall in the view.
+#[test]
+fn glass_check_sees_the_view_and_misses_stay_for_walls() {
+    use crate::population::{Eye, FACES};
+    let wall = Obb::new(Vec3::new(0.0, 1.5, 5.0), Vec3::new(10.0, 3.0, 0.2), 0.0, 0.0, Solid::Solid);
+    let solids = World::from_boxes(vec![wall]);
+    let eye = Eye { at: Vec3::new(0.0, 2.3, 0.0), forward: Vec3::Z };
+    // Ten metres ahead, behind the wall: faces, so a leaver is not born there.
+    assert!(eye.faces(Vec2::new(0.0, 10.0)), "in the view");
+    // To the side: not in the view.
+    assert!(!eye.faces(Vec2::new(10.0, 0.0)), "to the side");
+    // Past the reach of the view.
+    assert!(!eye.faces(Vec2::new(0.0, FACES + 1.0)), "too far");
+    // Ten metres ahead behind a solid wall: the sweep still hides it, so house births keep `misses`.
+    assert!(eye.misses(&solids, Vec2::new(0.0, 10.0), 0.0), "a wall hides it");
+    assert!(!eye.misses(&World::from_boxes(Vec::new()), Vec2::new(0.0, 10.0), 0.0), "nothing in the way: seen");
+}
+
+/// A house's wood door, shut, is solid: from the view a point just inside it is missed by the sweep, so a house leaver (no glass)
+/// is not born in sight. Only glass leavers get [`Eye::faces`].
+#[test]
+fn a_shut_house_door_hides_its_inside_from_the_view() {
+    use crate::population::Eye;
+    let door = Obb::new(Vec3::new(0.0, 1.2, 5.0), Vec3::new(0.5, 1.2, 0.05), 0.0, 0.0, Solid::Solid);
+    let solids = World::from_boxes(vec![door]);
+    let eye = Eye { at: Vec3::new(0.0, 1.6, 0.0), forward: Vec3::Z };
+    assert!(eye.misses(&solids, Vec2::new(0.0, 6.0), 0.0), "behind a shut door");
+    assert!(!eye.misses(&World::from_boxes(Vec::new()), Vec2::new(0.0, 6.0), 0.0), "with no door in the way");
+}
+
 /// Two players of one group, 150 m apart: the master fills both streets and counts over both, a follower makes nobody, and nobody
 /// springs up before a mate or goes near one.
 #[test]
@@ -1704,4 +2025,96 @@ fn the_master_of_a_group_fills_for_all_of_it_and_a_follower_for_nobody() {
             assert!(all <= full * 2 + full / 5, "{all} after {full}");
         }
     }
+}
+
+/// A street door at `at`: its visitor is offered once, to a street asked from within `reach` of it, and to no other.
+struct Door {
+    at: Vec2,
+    reach: f32,
+    v: crate::population::Visitor,
+    given: bool,
+}
+impl crate::population::Feed for Door {
+    fn visitors(&mut self, _: &Streets, centre: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        if centre.distance(self.at) <= self.reach && !std::mem::replace(&mut self.given, true) { vec![self.v.clone()] } else { Vec::new() }
+    }
+}
+
+/// Two players together: the visitor at a door by the mate comes in once for the master, and never for a follower. Once they part,
+/// the visitor at the player's own door comes in once for each of them.
+#[test]
+fn a_visitor_comes_in_once_for_the_master_of_a_group_and_never_for_a_follower() {
+    for follows in [false, true] {
+        let mut s = town_sim();
+        let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+        let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+        let player = s.player.at;
+        assert!(player.distance(at) > 12.0, "the mate's door is out of the player's reach: {:.1} m", player.distance(at));
+        let mate = Vec3::new(at.x, 0.0, at.y);
+        let mut population = Population::new(5);
+        population.day = 3;
+        (population.friends, population.mates, population.looks, population.follows) =
+            (vec![mate], vec![mate], vec![std::f32::consts::PI], follows);
+        population.set_feed(Box::new(Door { at, reach: 12.0, v: visitor(7, at, vec![link]), given: false }));
+        let together = live(&mut s, &mut population, &eye, 60.0);
+        let came = |births: &[Birth], number: u32| births.iter().filter(|b| b.visit.as_ref().is_some_and(|v| v.number == number)).count();
+        let by_the_mate = came(&together, 7);
+        note(format!("follows {follows}: {by_the_mate} came in at the mate's door"));
+        if follows {
+            assert_eq!(by_the_mate, 0, "a follower brings nobody in");
+        } else {
+            assert_eq!(by_the_mate, 1, "the master brings the visitor in once");
+        }
+        // They part: each machine asks round its own player only, and the visitor at the player's own door comes in once.
+        (population.friends, population.mates, population.follows) = (Vec::new(), Vec::new(), false);
+        population.set_feed(Box::new(Door { at: player, reach: 12.0, v: visitor(8, at, vec![link]), given: false }));
+        let apart = live(&mut s, &mut population, &eye, 60.0);
+        let own = came(&apart, 8);
+        note(format!("follows {follows}, apart: {own} came in at the player's own door"));
+        assert_eq!(own, 1, "apart, the player's own visitor comes in once");
+    }
+}
+
+/// Offers the same visitor every time the street asks: a leaver who is refused is asked for again, as a resident still inside is.
+struct Again(crate::population::Visitor);
+impl crate::population::Feed for Again {
+    fn visitors(&mut self, _: &Streets, _: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        vec![self.0.clone()]
+    }
+}
+
+/// A leaver from a glass front (a lobby) in the view of a player 20 m away: nobody comes out while the player looks at the door,
+/// and somebody does as soon as they look away. Nothing in the building has another way out: the lobby's only exit is its door.
+#[test]
+fn a_leaver_from_a_glass_door_comes_out_when_the_player_looks_away() {
+    const SEED: u32 = 4242;
+    let mut s = town_sim();
+    // A point 20 m ahead of the eye along +X that is open ground, with the eye's own spot open too.
+    let eye_at = (30..120)
+        .map(|x| Vec2::new(x as f32, 8.5))
+        .find(|p| !in_solid(&s.solids, *p, 0.0) && !in_solid(&s.solids, *p + Vec2::X * 20.0, 0.0))
+        .expect("open ground 20 m ahead");
+    let door = eye_at + Vec2::X * 20.0;
+    let link = s.streets.nearest(eye_at).unwrap().0;
+    let visitor = crate::population::Visitor {
+        number: 7,
+        seed: SEED,
+        at: door,
+        route: vec![link],
+        door: Some((door - Vec2::X, door)),
+        yard: Vec::new(),
+        glass: true,
+        leaving: true,
+    };
+    let mut population = Population::new(5);
+    population.day = 3;
+    population.set_feed(Box::new(Again(visitor)));
+    let looking = Eye { at: Vec3::new(eye_at.x, 1.6, eye_at.y), forward: Vec3::X };
+    let (born, _) = live_with(&mut s, &mut population, &looking, 120.0, |_| {});
+    let in_view = born.iter().filter(|b| b.visit.is_some() && b.seed == SEED).count();
+    assert_eq!(in_view, 0, "somebody appeared in view of the glass door");
+    let away = Eye { forward: -Vec3::X, ..looking };
+    let (born, _) = live_with(&mut s, &mut population, &away, 20.0, |_| {});
+    let out = born.iter().filter(|b| b.visit.is_some() && b.seed == SEED).count();
+    assert!(out >= 1, "nobody came out of the glass door once the player looked away");
 }
