@@ -1,0 +1,29 @@
+# Costs of the residents' systems in Larkhaven, at 08:00 on the same pavement: residents off and on, twice, about a minute each run.
+#   node scripts/smoke.mjs --play scripts/play/lives-cost-larkhaven.txt --out test-results/lives-cost-larkhaven
+films off
+new-game
+wait 2
+weather clear
+hour 8
+place 2290 0 0
+wait 20
+lives off
+wait 3
+costs begin
+wait 30
+costs end larkhaven-off-1
+lives on
+wait 20
+costs begin
+wait 30
+costs end larkhaven-on-1
+lives off
+wait 3
+costs begin
+wait 30
+costs end larkhaven-off-2
+lives on
+wait 20
+costs begin
+wait 30
+costs end larkhaven-on-2

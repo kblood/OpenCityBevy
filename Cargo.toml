@@ -24,9 +24,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 oc-city = { path = "crates/oc-city" }
 oc-contract = { path = "crates/oc-contract" }
-oc-platform = { path = "crates/oc-platform" }
+oc-platform = { path = "crates/oc-platform", features = ["task"] }
 oc-traffic = { path = "crates/oc-traffic", features = ["game"] }
 oc-people = { path = "crates/oc-people", features = ["game"] }
+oc-lives = { path = "crates/oc-lives" }
 oc-chat = { path = "crates/oc-chat", features = ["game"] }
 oc-police = { path = "crates/oc-police", features = ["game"] }
 oc-combat = { path = "crates/oc-combat", features = ["game"] }
@@ -114,6 +115,7 @@ oc-net.workspace = true
 oc-platform.workspace = true
 oc-traffic.workspace = true
 oc-people.workspace = true
+oc-lives.workspace = true
 oc-chat.workspace = true
 oc-tally.workspace = true
 oc-police.workspace = true
