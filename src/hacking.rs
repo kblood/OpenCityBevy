@@ -44,6 +44,10 @@ const STOP_WAIT: f32 = 90.0;
 const GETS_OUT: f64 = 4.0;
 const LOOKS_AT_ENGINE: f64 = 6.0;
 const GETS_IN: f64 = 8.0;
+/// A car stopped on the road brakes on its own: nothing drives it once its driver is out, and a free car with nobody at the wheel
+/// only coasts. Its speed falls off by this rate a second (from 4 m/s it stands in about 3 s), for `BRAKES_FOR` seconds at most.
+const BRAKE_RATE: f32 = 1.2;
+const BRAKES_FOR: f64 = 6.0;
 /// The horn that a hacked car sounds to draw its owner out.
 const HORN: &str = "horn_short";
 /// The horn sounds for this long, one short blast after another: the sample is a second or so, and nothing stops it early.
@@ -101,6 +105,19 @@ struct Driver {
 
 #[derive(Resource, Default)]
 pub struct Stopping(Option<Driver>);
+
+/// On a car that has been stopped on the road, until `until`: see `BRAKE_RATE`.
+#[derive(Component)]
+struct StopBrake {
+    until: f64,
+}
+
+impl Stopping {
+    /// The driver who is out of a stopped car and on their way to its bonnet, for the play harness to follow.
+    pub fn driver(&self) -> Option<Entity> {
+        self.0.as_ref().map(|d| d.who)
+    }
+}
 
 /// The point in front of the car where its driver stands to look at the engine.
 pub fn bonnet(car: Vec2, yaw: f32) -> Vec2 {
@@ -236,6 +253,7 @@ impl Plugin for HackingGlue {
                     honk.after(effects),
                     driver_out.after(effects),
                     horn.after(effects),
+                    brake_stops.after(effects),
                     prompt,
                     help_line.after(landed),
                     screen,
@@ -598,6 +616,7 @@ fn effects(
                 };
                 waits.write(WaitThere { car, seconds: STOP_WAIT, hazards: true });
                 stops.write(CarStopped { car });
+                commands.entity(car).try_insert(StopBrake { until: clock.seconds + BRAKES_FOR });
                 let (place, speed, driver) =
                     cars.get(car).map_or((Vec3::ZERO, 0.0, None), |(b, v)| (b.at, b.velocity.length(), v.seats[0]));
                 let away = player.single().map_or(f32::NAN, |p| p.at.distance(place));
@@ -832,6 +851,23 @@ fn driver_out(
         }
     }
     stopping.0 = (!done).then_some(d);
+}
+
+/// The stopped car slows to a stand. Traffic holds its hazard lights; this only takes off its speed.
+fn brake_stops(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(Entity, &mut Body, &Motion, &StopBrake)>) {
+    for (car, mut body, motion, brake) in &mut cars {
+        if clock.seconds >= brake.until {
+            commands.entity(car).remove::<StopBrake>();
+            continue;
+        }
+        // A car in its lane is slowed by its lane, and a car that is steered by its owner is the owner's to move.
+        if *motion != Motion::Free {
+            continue;
+        }
+        let keep = (-BRAKE_RATE * clock.dt).exp();
+        body.velocity.x *= keep;
+        body.velocity.z *= keep;
+    }
 }
 
 /// The blocks that are out are kept only while the hack's lamps are off in the world.
@@ -1124,6 +1160,30 @@ mod tests {
     }
 
     /// The driver of a stopped car gets out, and is back in once they have looked at the engine. Traffic shows the hazards, not this.
+    #[test]
+    fn a_car_stopped_on_the_road_stands_within_a_few_seconds_and_a_lane_car_is_left_alone() {
+        let mut app = App::new();
+        app.init_resource::<Clock>().add_systems(Update, brake_stops);
+        let free = app
+            .world_mut()
+            .spawn((Body { velocity: Vec3::new(3.0, 0.0, 4.0), ..Body::default() }, Motion::Free, StopBrake { until: 4.0 }))
+            .id();
+        let lane = app
+            .world_mut()
+            .spawn((Body { velocity: Vec3::new(0.0, 0.0, 4.0), ..Body::default() }, Motion::Guided, StopBrake { until: 60.0 }))
+            .id();
+        // Five seconds at 30 frames a second: the brake is on for its first four.
+        for frame in 0..150 {
+            let seconds = f64::from(frame) / 30.0;
+            *app.world_mut().resource_mut::<Clock>() = Clock { seconds, dt: 1.0 / 30.0, day: 0, hour: 12.0 };
+            app.update();
+        }
+        let speed = app.world().get::<Body>(free).unwrap().velocity.length();
+        assert!(speed < 0.3, "a free car stopped on the road stands after 5 s, at {speed} m/s");
+        assert_eq!(app.world().get::<Body>(lane).unwrap().velocity.z, 4.0, "a car in its lane is slowed by its lane, not here");
+        assert!(app.world().get::<StopBrake>(free).is_none(), "the brake is let go once the car stands");
+    }
+
     #[test]
     fn a_stopped_car_has_its_driver_out_and_back_again() {
         let mut app = App::new();

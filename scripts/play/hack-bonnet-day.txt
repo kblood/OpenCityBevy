@@ -1,7 +1,9 @@
-# The car stopped from the phone, at noon, seen from the three-quarter front: the camera is set from the stopped car's own place and
-# heading (stopped-log prints them), 3 m out in front and 4 m to the side, so 6-8 m away. The driver walks to the open bonnet and looks
-# at the engine. Two pictures a quarter of a blink apart (the hazard lights on and off), with the car and the driver in frame.
+# The car stopped from the phone, at noon, seen from the three-quarter front, with its driver at the engine. Same start as
+# hack-car-stop and hack-stop-trace: the car stands about 3 s after the stop lands, the driver walks to the front and looks at the
+# engine (about 6 s), and the pictures are taken while the driver is there, before they get back in (about 37 s on the clock).
+# The model (bobbin_city) has no bonnet the code can open, so its bonnet stays shut: the driver looks at the front of the car.
 #   node scripts/smoke.mjs --play scripts/play/hack-bonnet-day.txt --out <dir> --limit 900 (OPENCITY_EARLY=1 OPENCITY_MUTE=1; no --exe)
+
 title off
 tap backspace 3
 guard
@@ -14,7 +16,6 @@ place 159.8 262 0
 wait 2
 near driven 4 driven
 wait 1
-beside left driven 5 0
 wait 1
 tap t
 until menu 5
@@ -42,10 +43,10 @@ choose on the road
 until menu 3
 choose stop
 solve
-wait 16
+wait 6
 stopped-log
 beside front stopped 3 4
-wait 1
+wait 0.5
 stopped-log
 shot 01-bonnet-day-a
 wait 0.25

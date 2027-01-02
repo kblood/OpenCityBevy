@@ -181,9 +181,9 @@ fn item_label(item: Item) -> (&'static str, i64) {
         Item::Device(Device::Phone) => ("Phone", 0),
         Item::Device(Device::Handset) => ("field handset, reach 25 m", Device::Handset.price()),
         Item::Device(Device::Rig) => ("ruggedised rig, reach 60 m", Device::Rig.price()),
-        Item::Tool(Tool::Doors) => ("software: doors and alarms", Tool::Doors.price()),
-        Item::Tool(Tool::Cars) => ("software: cars", Tool::Cars.price()),
-        Item::Tool(Tool::City) => ("software: the city", Tool::City.price()),
+        Item::Tool(Tool::Doors) => ("software: doors and alarms (doors, alarm boxes)", Tool::Doors.price()),
+        Item::Tool(Tool::Cars) => ("software: cars (parked cars, engines, horns, boots, road stops)", Tool::Cars.price()),
+        Item::Tool(Tool::City) => ("software: the city (street lamps, traffic lights, cash machines)", Tool::City.price()),
         Item::Plant(_) => ("network plant for this place", PLANT_PRICE),
     }
 }

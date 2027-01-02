@@ -77,7 +77,7 @@ Level is security: a level-N target needs gear of at least level N. Time is the 
 | Car, engine | Streets | 2 | Start from the pavement | while in the car | 8 m | the owner, then a patrol |
 | Car, horn and lights | Streets | 1 | Owner comes out of the house or shop | 20 s | 25 m | none |
 | Car, boot | Streets | 1 | Boot opens | — | 8 m | none |
-| Car, moving: stop | Roads | 3 | It brakes to a halt in 6 s; driver gets out and looks at the engine | — | 25 m | a patrol |
+| Car, moving: stop | Roads | 3 | It brakes to a stand in about 3 s; driver gets out and looks at the engine | — | 25 m | a patrol |
 | Police or army car | Roads | 4 | As the car above | as above | 60 m | the force |
 
 **Costs of noticing:** a car is cheaper to hack than to steal with force, but a trace on a car tells the police where it is.
@@ -186,10 +186,14 @@ Done since (a783cb9b, f8c97244):
 3. A remote stop is no crime: `Breach::CarJacking` is gone, so no Carjacking report and no witness call come from a stop. The patrol is still told.
 4. The bonnet is opened while the driver looks at the engine (`OpenPanel`, held for the look and the walk back).
 
-Still missing before it goes on:
+5. The gear shop says what each software does: doors and alarms (doors, alarm boxes); cars (parked cars, engines, horns, boots, road stops); the city (street lamps, traffic lights, cash machines).
+6. A car stopped on the road brakes to a stand on its own. Nothing drove it once its driver was out, so it only coasted (4 m/s was 34 s to a stop). It now stands about 3 s after the stop lands (`StopBrake`, `BRAKE_RATE`, in `src/hacking.rs`). The driver walks to the front, looks for about 6 s, and gets back in at about 37 s on the clock, with the car at a stand from about 27 s.
+7. The phone lost its camera rows (Camera, Pictures, Windowsill) whenever The Books was on the phone: the laundry wrote the whole app list each frame. Every app writer now puts in its own rows in place (`PhoneApps::put`). `every_app_on_the_first_page_is_reached_with_9_12_and_15_apps` checks the first page.
 
-- The gear shop to say what each hack needs, before the purchase.
-- The bonnet pictures: in the plays the car is still rolling about 16 s after `solve`, so the driver has not yet reached the bonnet when the camera is set. `stopped-log` shows it.
+Still open:
+
+- The bonnet is not opened for the model of the stop play (bobbin_city): its shape has no bonnet panel (`cut.rs` gives none where the nose is too high or too short). The driver looks at the front with the bonnet shut. Which models have a bonnet is not yet listed.
+- The bonnet pictures (`hack-bonnet-day`, `hack-bonnet-dusk`) show the player's view of the stop, not yet framed on the driver at the front; the pictures need a second look before they go in the sheet.
 
 5. Fixed in these plays: the city lamps play now passes all six gauges. The first run measured a lit office window, not the lamp, so the gauge never moved; the lamp head (1020 160 1090 200) and the sidewalk under it (930 690 1040 750) drop to about 19 and 42 after the hack and come back at the end. The car stop's driver no longer leaves the car about 5 s after being seated: traffic cleared the driver when a release arrived before the stop was in force.
 

@@ -4387,12 +4387,25 @@ fn act(
             match w.cars.iter().find(|c| Some(c.id) == car) {
                 None => done = Some(false),
                 Some(c) => {
-                    let (id, at, yaw, half) = (c.id, c.at, c.yaw, c.half);
+                    let (id, at, yaw) = (c.id, c.at, c.yaw);
                     let driver = c.vehicle.seats[0];
+                    let speed = c.velocity.length();
+                    let (model, blinker) = (c.vehicle.model.clone(), c.vehicle.blinker);
                     commands.queue(move |world: &mut bevy::ecs::world::World| {
                         let bonnet = world.get::<oc_bodywork::wants::Panels>(id).map(|p| p.all[oc_bodywork::BONNET].angle);
-                        let seat = driver.and_then(|d| world.get::<Body>(d).map(|b| (d, b.at)));
-                        info!("play: stopped-log car {id:?} at {at:?} yaw {yaw:.3} half {half:?} bonnet angle {bonnet:?} driver {seat:?}");
+                        // Whether the model has a bonnet the code knows how to open (its shape plan has a panel for it).
+                        let joint = world.get_resource::<oc_bodywork::wants::Shapes>().map(|s| s.0.get(&model).is_some_and(|s| s.plan.panels[oc_bodywork::BONNET].is_some()));
+                        // The driver who got out of the car (the seat is empty by now), followed by the stop itself.
+                        let out = world.resource::<crate::hacking::Stopping>().driver();
+                        let seat = out.and_then(|d| world.get::<Body>(d).map(|b| (d, b.at)));
+                        let walk = out.and_then(|d| world.get::<Walk>(d).map(|w| (w.speed, w.way)));
+                        let seated = out.is_some_and(|d| world.get::<oc_contract::Seated>(d).is_some());
+                        let motion = world.get::<oc_contract::Motion>(id).copied();
+                        let pedals = world.get::<oc_contract::Pedals>(id).copied();
+                        info!(
+                            "play: stopped-log t {:.2} car {id:?} model {model} bonnet joint {joint:?} at {at:?} yaw {yaw:.3} speed {speed:.2} hazards {blinker} motion {motion:?} pedals {pedals:?} seat0 {driver:?} seated {seated} driver {seat:?} walk {walk:?} bonnet angle {bonnet:?}",
+                            world.resource::<oc_contract::Clock>().seconds
+                        );
                     });
                     done = Some(true);
                 }
