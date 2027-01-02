@@ -282,6 +282,12 @@ pub fn bricks(plot: &Plot) -> Vec<Part> {
     ]
 }
 
+/// Where a crew member stands to take a load from the pile of bricks: beside its far end, on the ground, clear of the pallet.
+pub fn pile_spot(plot: &Plot) -> [f32; 2] {
+    let hd = plot.deep / 2.0;
+    [DRIVE_HALF + 0.9, -hd + 1.8]
+}
+
 /// The van, parked on the pavement beside the driveway, where the kerb is.
 pub fn van(plot: &Plot) -> Part {
     let kerb = -plot.deep / 2.0 - plot.drive;
