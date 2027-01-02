@@ -316,11 +316,10 @@ pub fn crane(plot: &Plot) -> Vec<Part> {
     ]
 }
 
-/// Where worker `i` stands: two at the front wall being built, either side of the door, one in the opening with something to carry,
-/// and one on the driveway strip, so that from the gate the crew is in view and not behind the hoarding.
+/// Where worker `i` stands: two at the front wall being built, either side of the door, and two further along that wall, out of the
+/// gateway, so that from the gate the crew is in view and not behind the hoarding.
 pub fn spot(plot: &Plot, i: usize) -> [f32; 2] {
     let wall = front_v(plot) - 0.8;
-    let strip = -plot.deep / 2.0 + 0.9;
     match i {
         0 => [-1.2, wall],
         1 => [1.2, wall],
