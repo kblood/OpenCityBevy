@@ -2242,6 +2242,7 @@ mod tests {
     fn a_whole_house_goes_up_with_a_builder_at_nearly_every_piece_and_on_about_the_clock() {
         let (far, _, _, _) = build_house_timed(false);
         let (near, with_builder, went_up, gave_up) = build_house_timed(true);
+        eprintln!("house: far {far:.1} s, near {near:.1} s, ratio {:.3}", near / far);
         assert!(went_up > 0, "the house goes up");
         assert!(
             with_builder as f32 >= 0.95 * went_up as f32,
@@ -2285,7 +2286,8 @@ mod tests {
                 let mut clock = app.world_mut().resource_mut::<Clock>();
                 clock.dt = DT;
                 clock.seconds += f64::from(DT);
-                clock.hour += DT / 3600.0;
+                // The game's own rate (oc_sky::look::tick): a day is 2880 real seconds, so an hour is 120 of them.
+                clock.hour += DT * 24.0 / 2880.0;
                 if clock.hour >= 24.0 {
                     clock.hour -= 24.0;
                     clock.day += 1;
