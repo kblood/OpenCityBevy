@@ -141,3 +141,25 @@ fn joining_and_opening_take_the_name_and_address_from_the_settings() {
     assert_eq!((asked[0].address.as_str(), asked[0].name.as_str()), ("10.0.0.2", "Ben"));
     assert_eq!(app.world().resource::<Party>().state, PartyState::Looking);
 }
+
+#[test]
+fn a_guest_who_comes_clears_the_street_it_made_alone_and_follows_the_host_at_once() {
+    let mut app = app();
+    player(&mut app, 0.0);
+    let world = app.world_mut();
+    let walker = world.spawn((Person { role: oc_contract::Role::Civilian, seed: 1 }, Owner("people"))).id();
+    let officer = world.spawn((Person { role: oc_contract::Role::Officer, seed: 2 }, Owner("police"))).id();
+    let driver = world.spawn((Person { role: oc_contract::Role::Civilian, seed: 3 }, Owner("traffic"))).id();
+    let car = world.spawn((Vehicle { seats: [Some(driver), None, None, None], ..default() }, Owner("traffic"))).id();
+    let me = world.query_filtered::<Entity, With<Player>>().single(world).unwrap();
+    let mine = world.spawn((Vehicle { seats: [Some(me), None, None, None], ..default() }, Owner("traffic"))).id();
+    app.update();
+    assert!([walker, driver, car].iter().all(|&e| app.world().get_entity(e).is_ok()));
+    // The host has not heard where the guest is yet, and its list still has the guest on its own.
+    app.insert_resource(Side::Guest(1)).insert_resource(Friends(vec![friend(0, "Ann", 500.0), friend(1, "Ben", 0.0)]));
+    app.update();
+    app.update();
+    assert!([walker, driver, car].iter().all(|&e| app.world().get_entity(e).is_err()));
+    assert!([officer, mine, me].iter().all(|&e| app.world().get_entity(e).is_ok()));
+    assert!(app.world().resource::<PlayGroup>().follows);
+}
