@@ -4156,6 +4156,18 @@ fn act(
             place = Some((to, number(3, 0.0).to_radians()));
             done = Some(true);
         }
+        "box-front" => {
+            // `box-front <home> [metres] [degrees]`: in front of the money box of that home, looking at it, as a player would stand to
+            // use it. With degrees, the player stands that far round from the box's front, looking at it from the side: the box shows
+            // beside the figure in a picture (the camera is behind him), and the prompt still holds within 60 degrees.
+            if let Some(s) = oc_economy::strongbox::spot(word(1)) {
+                let theta = s.yaw + number(3, 0.0).to_radians();
+                let out = Vec2::new(theta.sin(), theta.cos());
+                place = Some((s.at + out * number(2, 1.0), theta + std::f32::consts::PI));
+                info!("box-front {} at {:.2} {:.2} facing {:.2}", word(1), s.at.x, s.at.y, s.yaw);
+            }
+            done = Some(place.is_some());
+        }
         "air" => {
             let (id, at) = (word(1).to_owned(), Vec3::new(number(2, 0.0), number(3, 100.0), number(4, 0.0)));
             let (yaw, speed) = (number(5, 0.0).to_radians(), number(6, 0.0));

@@ -25,22 +25,12 @@ choose buy it
 wait 1
 tap backspace 2
 wait 1
-# ---- the garage: the box stands at the back wall, on the right as one goes in
-walk -121.0 -170.0 120
-wait 1
-turn 0 0.05
-wait 1
-walk -120.0 -171.8 120
-wait 1
-turn -90 0.05
+# ---- the garage: 2 m in front of the box for the picture, then 1 m in front of it to use it
+box-front room-6 2.0 35
 wait 1
 shot box-02-garage-2m
-walk -121.0 -171.8 120
+box-front room-6 1.0
 wait 1
-turn -90 0.05
-wait 1
-tap e
-wait 0.5
 tap e
 wait 0.5
 reads 3 Put in
@@ -70,18 +60,11 @@ wait 1
 shot box-07-house-bought
 tap backspace 2
 wait 1
-# ---- inside, 2 m from the box, looking at it
-place 580.8 -37.2 0
-wait 2
-turn 0 0.05
+box-front gull-cabin 2.0 35
 wait 1
 shot box-08-gull-2m
-place 580.8 -36.0 0
-wait 2
-turn 0 0.05
+box-front gull-cabin 1.0
 wait 1
-tap e
-wait 0.5
 tap e
 wait 0.5
 reads 3 Put in
@@ -95,7 +78,7 @@ wait 1
 shot box-10-gull-taken-out
 tap escape
 wait 1
-# ---- Wren Flat: bought at its door, then inside, 2 m from its box
+# ---- Wren Flat: bought at its door, then its box
 place 225.82 12.9 0
 wait 2
 tap e
@@ -106,17 +89,11 @@ choose buy it
 wait 1
 tap backspace 2
 wait 1
-place 233.4 20.0 0
-wait 2
-turn 0 0.05
+box-front wren-flat 2.0 35
 wait 1
 shot box-11-wren-2m
-place 233.4 21.0 0
-wait 2
-turn 0 0.05
+box-front wren-flat 1.0
 wait 1
-tap e
-wait 0.5
 tap e
 wait 0.5
 reads 3 Put in
