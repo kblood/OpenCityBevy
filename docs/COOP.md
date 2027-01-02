@@ -70,6 +70,7 @@ A far passer-by is one of the crowd like any other, so nothing changes when some
 | --- | --- | --- |
 | `Place` of what a player keeps, to those near it | by the distance of the nearest who sees it, see below | do not matter |
 | `ShownPerson`, `ShownVehicle`, `Kept` | when they change | sent again |
+| `ShownThing`: a stretcher, a nozzle, a piece of hose or water | when it changes, at most 10 a second (hose and water 5) | sent again |
 | `Word` | when it happens | sent again, in order |
 | `SharedState` from the host | once a second and at a change | sent again |
 | `Friend`: where everybody is | twice a second, at any distance | do not matter |
@@ -87,6 +88,17 @@ The player's own person is a mirror like any other, with `player: Some(number)`.
 without `SeenBy`. When it is no longer seen or no longer there, the copy is despawned.
 
 `ShownVehicle` carries `Marks`: health and engine, dents, glass, lamps, tyres, and which doors, bonnet and boot are broken, torn off, held open or not caught. The game writes them on its own cars (`src/net/marks.rs`) and puts the keeper's on the puppets. A puppet's car never burns to a blast or becomes a wreck here, so a friend's burnt-out car has its dents and broken glass but not its soot.
+
+### Things, and who lies on or carries them
+
+What is neither a person nor a vehicle, and is to be seen by the others, has a mirror with `ShownThing`: what it is, and optionally
+a tie to somebody who lies on it or carries it (`Bond::Lies`, `Bond::Carries`), how far they are onto it, and their looks. The game
+writes `oc_net::mirrors::Thing` on its own entity and reads it from the puppet (`src/net/things.rs`). Somebody who lies on a thing
+altogether is drawn as part of it: their puppet goes in the same frame as the thing says so, and not before. A bag on a courier's
+back is `ThingKind::Loose("bag")` with `Bond::Carries`; the wire carries it, and `src/net/things.rs` has still to write and draw it.
+
+At a change of keeper the stretcher goes with the nearest medic and is pushed to the ambulance, water and nozzle stop, and a hose
+goes with a firefighter.
 
 ## Tests stay on this machine
 

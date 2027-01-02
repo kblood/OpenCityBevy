@@ -1,14 +1,14 @@
 //! Changing hands: the keeper's entity becomes a puppet, the other's puppet becomes kept, and the [`NetId`] stays.
 
-use super::{Going, Known, Mirrored, NET, flat, heir, steered};
+use super::{Going, Known, Mirrored, NET, Thing, flat, heir, steered};
 use crate::{
-    protocol::{Kept, NetId, SeenBy, Word},
+    protocol::{Kept, NetId, SeenBy, ThingKind, Word},
     seam::{Friends, HeardWord, Leave, SendWord, Side},
 };
 use bevy::{ecs::message::MessageCursor, platform::collections::HashMap, prelude::*};
 use oc_contract::{
     Act, Body, Cast, Dead, GetIn, GetOut, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled,
-    Strays, TakeOver, Unstarted, Vehicle, Walk,
+    Strays, TakeOver, Unstarted, Vehicle, View, Walk,
 };
 use serde_json::{Map, Value};
 
@@ -105,7 +105,21 @@ pub(super) struct Homeward {
     walkers: Vec<Walker>,
     /// Cars with somebody walking to them or just got in, to be driven off.
     cars: Vec<Entity>,
+    /// Stretchers and hoses that have become ours.
+    left: Vec<Left>,
 }
+/// A thing goes with whoever of its service was at it: into their car, or it stays until nobody looks.
+struct Left {
+    what: Entity,
+    with: Option<Entity>,
+    /// A stretcher is pushed along.
+    pushed: bool,
+}
+/// So near its medic a stretcher is, and its firefighter a hose.
+const AT_THE_BED: f32 = 3.5;
+const AT_THE_HOSE: f32 = 30.0;
+/// It rolls this far ahead of whoever pushes it, as in `oc_rescue::stretcher`.
+const PUSHED: f32 = 1.45;
 struct Walker {
     who: Entity,
     car: Entity,
@@ -154,12 +168,73 @@ fn pass(world: &mut World, entity: Entity, to: &'static str) {
     world.write_message(Release { entity, to });
 }
 
+/// A thing of ours from now on. The water stops, and the nozzle goes with it; the rest needs somebody to take it along.
+fn leave_behind(world: &mut World, what: Entity) {
+    let Some(thing) = world.get::<Thing>(what) else { return };
+    let (role, reach, pushed) = match thing.kind {
+        ThingKind::Nozzle { .. } | ThingKind::Bar { of: 1, .. } => {
+            world.despawn(what);
+            return;
+        }
+        ThingKind::Stretcher { .. } => (Role::Medic, AT_THE_BED, true),
+        ThingKind::Bar { .. } | ThingKind::Loose(_) => (Role::Firefighter, AT_THE_HOSE, false),
+    };
+    let at = thing.at;
+    let mut people = world.query_filtered::<(Entity, &Person, &Body, Option<&Owner>), Without<Dead>>();
+    let with = people
+        .iter(world)
+        .filter(|(_, p, b, o)| p.role == role && !o.is_some_and(|o| o.0 == NET) && flat(b.at, at) < reach)
+        .min_by(|a, b| flat(a.2.at, at).total_cmp(&flat(b.2.at, at)))
+        .map(|p| p.0);
+    let mut home = world.resource_mut::<Homeward>();
+    home.left.retain(|l| l.what != what);
+    home.left.push(Left { what, with, pushed });
+}
+
+/// Nothing is left standing in the street: it goes into the car with whoever has it, or goes when nobody looks.
+fn take_along(world: &mut World, home: &mut Homeward) {
+    let view = world.get_resource::<View>().copied();
+    let walkers = &home.walkers;
+    home.left.retain_mut(|l| {
+        if world.get_entity(l.what).is_err() || net(world, l.what) {
+            return false;
+        }
+        if let Some(with) = l.with {
+            if world.get_entity(with).is_err() || world.get::<Seated>(with).is_some() {
+                world.despawn(l.what);
+                return false;
+            }
+            // One who has no car to go to walks off among the passers-by without it.
+            if net(world, with) || dead(world, with) || !walkers.iter().any(|w| w.who == with) {
+                l.with = None;
+            } else if let Some(by) = world.get::<Body>(with).copied().filter(|_| l.pushed)
+                && let Some(mut body) = world.get_mut::<Body>(l.what)
+            {
+                body.at = by.at + Vec3::new(by.yaw.sin(), 0.0, by.yaw.cos()) * PUSHED;
+                body.yaw = by.yaw;
+            }
+        }
+        let at = world.get::<Body>(l.what).map(|b| b.at);
+        if l.with.is_none() && at.is_some_and(|at| crate::puppets::unseen(at, view.as_ref())) {
+            world.despawn(l.what);
+            return false;
+        }
+        true
+    });
+}
+
 fn go_home(world: &mut World, now: f64) {
     let mut home = std::mem::take(&mut *world.resource_mut::<Homeward>());
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut home.new).into_iter().partition(|o| now >= o.1);
     home.new = later;
+    // The people first: what is left behind goes with one of them.
+    let mut things = Vec::new();
     for &(entity, _) in &due {
-        if net(world, entity) || dead(world, entity) {
+        if world.get::<Thing>(entity).is_some() {
+            things.push(entity);
+            continue;
+        }
+        if world.get_entity(entity).is_err() || net(world, entity) || dead(world, entity) {
             continue;
         }
         if world.get::<Vehicle>(entity).is_some() {
@@ -223,6 +298,15 @@ fn go_home(world: &mut World, now: f64) {
         }
         true
     });
+
+    if !things.is_empty() {
+        *world.resource_mut::<Homeward>() = std::mem::take(&mut home);
+        for what in things {
+            leave_behind(world, what);
+        }
+        home = std::mem::take(&mut *world.resource_mut::<Homeward>());
+    }
+    take_along(world, &mut home);
 
     let mut cars = std::mem::take(&mut home.cars);
     cars.sort();
@@ -328,7 +412,14 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
     let Some(entity) = world.resource::<Known>().entity(what).filter(|&e| world.get::<Body>(e).is_some()) else {
         return false;
     };
-    if net(world, entity) {
+    if net(world, entity) && world.get::<Thing>(entity).is_some() {
+        // Nobody walks or drives it: no one is to be told.
+        let mut taken = world.entity_mut(entity);
+        taken.insert((Owner("core"), Motion::Free));
+        crate::puppets::let_be(&mut taken);
+        let due = world.resource::<Time<Real>>().elapsed_secs_f64() + SETTLE;
+        world.resource_mut::<Homeward>().new.push((entity, due));
+    } else if net(world, entity) {
         let to = heir_of(world, entity);
         let mut taken = world.entity_mut(entity);
         taken.insert((Owner("core"), Motion::Free));
@@ -493,17 +584,17 @@ fn hand_over(world: &mut World) {
     for (entity, seen) in mine {
         let vehicle = world.get::<Vehicle>(entity);
         let kept = match (vehicle, world.get::<Person>(entity)) {
+            (None, None) => world.get::<Thing>(entity).is_none(),
             (Some(v), _) => {
                 v.keeper == Keeper::Story || v.seats.iter().flatten().any(|&s| !net(world, s) && world.get::<Player>(s).is_some())
             }
             // Who sits in a car goes with it.
             (None, Some(p)) => matches!(p.role, Role::Player | Role::Story) || world.get::<Seated>(entity).is_some(),
-            _ => true,
         };
         if kept || world.get::<Cast>(entity).is_some() || world.get::<Player>(entity).is_some() {
             continue;
         }
-        let Some(at) = world.get::<Body>(entity).map(|b| b.at) else { continue };
+        let Some(at) = world.get::<Thing>(entity).map(|t| t.at).or_else(|| world.get::<Body>(entity).map(|b| b.at)) else { continue };
         let nearest = (others.iter()).filter(|(n, _)| seen & (1 << **n) != 0).min_by(|a, b| flat(*a.1, at).total_cmp(&flat(*b.1, at)));
         if let Some((&to, _)) = nearest {
             gifts.push((entity, to));

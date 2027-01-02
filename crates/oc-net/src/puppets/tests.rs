@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::{
-    protocol::{Friend, Word},
+    mirrors::Thing,
+    protocol::{Bond, Friend, ShownThing, ShownTie, ThingKind, Word},
     seam::{Friends, HeardWord, Numbered},
 };
 use bevy::time::TimeUpdateStrategy;
@@ -874,4 +875,36 @@ fn what_was_given_away_and_is_never_heard_of_again_goes() {
     run(&mut app, 1.5);
     assert!(app.world().get_entity(lost).is_err());
     assert!(app.world().get_entity(heard_of).is_ok() && app.world().get_entity(mirror).is_ok());
+}
+
+#[test]
+fn whoever_lies_on_a_thing_is_part_of_it_and_no_longer_a_person_of_their_own() {
+    let mut app = app();
+    person_mirror(&mut app, 1, Vec3::new(1.0, 0.0, 2.0), shown());
+    let tie = ShownTie { bond: Bond::Lies, who: Some(id(1)), share: 5, looks: None };
+    let thing = ShownThing { kind: ThingKind::Stretcher { covered: false }, tie: Some(tie) };
+    let mirror = app.world_mut().spawn((id(2), Kept(1), place(Vec3::new(1.0, 0.0, 2.5), 1.0), thing)).id();
+    run(&mut app, 0.1);
+    let (who, on) = (puppet(&app, 1), puppet(&app, 2));
+    assert_eq!((get::<Owner>(&app, on).0, get::<Motion>(&app, on)), (NET, Motion::Guided));
+    let tie = get::<Thing>(&app, on).tie.unwrap();
+    assert_eq!((tie.bond, tie.who, tie.share), (Bond::Lies, Some(who), 5), "still on the way onto it");
+
+    // All the way on: the person goes in the same frame as the stretcher says so, and the keeper's mirror of them after.
+    change::<ShownThing>(&mut app, mirror, |t| t.tie.as_mut().unwrap().share = ShownTie::WHOLE);
+    run(&mut app, DT);
+    assert!(app.world().get_entity(who).is_err(), "the patient is still there beside the stretcher");
+    assert!(app.world().resource::<Known>().entity(id(1)).is_none());
+    run(&mut app, 0.5);
+    assert!(app.world().resource::<Known>().entity(id(1)).is_none(), "and is not made again");
+
+    // Off it again.
+    change::<ShownThing>(&mut app, mirror, |t| t.tie = None);
+    run(&mut app, 0.1);
+    puppet(&app, 1);
+    assert_eq!(get::<Thing>(&app, on).tie, None);
+
+    app.world_mut().despawn(mirror);
+    run(&mut app, 1.5);
+    assert!(app.world().get_entity(on).is_err());
 }

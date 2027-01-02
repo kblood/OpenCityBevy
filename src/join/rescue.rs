@@ -246,6 +246,10 @@ impl Abed {
     }
 }
 
+/// What whoever lies on a stretcher looks like, where they are not here to be looked at: on a friend's stretcher.
+#[derive(Component, Clone, Copy)]
+pub struct LaidLooks(pub Looks);
+
 /// The stretcher with this one on it, made while they are still there to be looked at.
 #[derive(Component)]
 struct Laid(Drawn);
@@ -265,7 +269,7 @@ fn dress_up(
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut made: Local<Option<Shapes>>,
-    beds: Query<(Entity, &Stretcher, Option<&Laid>), Changed<Stretcher>>,
+    beds: Query<(Entity, &Stretcher, Option<&Laid>, Option<&LaidLooks>), Changed<Stretcher>>,
     people: Query<&Figure>,
     nozzles: Query<Entity, Added<Nozzle>>,
     bars: Query<(Entity, &Bar), Added<Bar>>,
@@ -278,11 +282,12 @@ fn dress_up(
         let covered: Vec<Block> = shapes::STRETCHER.iter().chain(&shapes::COVERED).copied().collect();
         Shapes { empty: one(&shapes::STRETCHER), covered: one(&covered), nozzle: one(&shapes::NOZZLE), bar: one(&[UNIT]) }
     });
-    for (e, bed, laid) in &beds {
+    for (e, bed, laid, told) in &beds {
         let mut drawn = if bed.loaded { shapes.covered.clone() } else { shapes.empty.clone() };
-        if let Some(who) = bed.who.filter(|_| !bed.covered) {
+        if (bed.who.is_some() || told.is_some()) && !bed.covered {
             let laid = laid.map(|l| l.0.clone()).unwrap_or_else(|| {
-                let looks = people.get(who).map_or_else(|_| Looks::new(Kind::Civilian, 0), |f| *f.looks());
+                let seen = bed.who.and_then(|who| people.get(who).ok()).map(|f| *f.looks());
+                let looks = seen.or(told.map(|t| t.0)).unwrap_or_else(|| Looks::new(Kind::Civilian, 0));
                 dress(&stage, &mut meshes, Abed::new(looks).drawn())
             });
             if bed.loaded {

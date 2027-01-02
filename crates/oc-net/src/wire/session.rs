@@ -584,7 +584,9 @@ fn friend(number: u8, name: &str, ping: u32, at: Vec3, yaw: f32) -> Friend {
 
 fn apply(mirrors: &mut Mirrors, world: &mut World, parcel: Parcel, now: f64) {
     match parcel {
-        Parcel::Show { from, id, kept, place, person, vehicle, .. } => mirrors.show(world, from, id, kept, place, person, vehicle),
+        Parcel::Show { from, id, kept, place, person, vehicle, thing, .. } => {
+            mirrors.show(world, from, id, kept, place, person, vehicle, thing)
+        }
         Parcel::Gone { from, id, .. } => mirrors.gone(world, from, id),
         Parcel::Places { from, bytes, .. } => mirrors.places(world, from, &bytes, now),
         _ => {}

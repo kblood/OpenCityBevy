@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    protocol::{Friend, Word},
+    protocol::{Friend, ShownThing, ThingKind, Word},
     seam::{HeardWord, Leave, SendWord},
 };
 use bevy::ecs::message::MessageCursor;
@@ -97,9 +97,12 @@ impl Net {
         for from in 0..self.0.len() {
             let m = &mut self.0[from];
             let words: Vec<SendWord> = m.said.read(m.app.world().resource::<Messages<SendWord>>()).cloned().collect();
-            let mut query = m.app.world_mut().query::<(&NetId, &Kept, &Place, Option<&ShownPerson>, Option<&ShownVehicle>, &SeenBy)>();
+            let mut query =
+                m.app
+                    .world_mut()
+                    .query::<(&NetId, &Kept, &Place, Option<&ShownPerson>, Option<&ShownVehicle>, Option<&ShownThing>, &SeenBy)>();
             let mirrors: Vec<_> = (query.iter(m.app.world()))
-                .map(|(id, kept, place, p, v, seen)| (*id, *kept, *place, p.cloned(), v.cloned(), *seen))
+                .map(|(id, kept, place, p, v, t, seen)| (*id, *kept, *place, p.cloned(), v.cloned(), t.cloned(), *seen))
                 .collect();
             for word in words {
                 for to in 0..self.0.len() {
@@ -113,7 +116,7 @@ impl Net {
                     continue;
                 }
                 let mut left: Vec<(u8, NetId)> = there.copies.keys().filter(|k| k.0 == from as u8).copied().collect();
-                for (id, kept, place, p, v, seen) in &mirrors {
+                for (id, kept, place, p, v, t, seen) in &mirrors {
                     if seen.0 & (1 << to) == 0 {
                         continue;
                     }
@@ -129,8 +132,19 @@ impl Net {
                     if let Some(v) = v {
                         e.insert(v.clone());
                     }
+                    if let Some(t) = t {
+                        e.insert(t.clone());
+                    }
                     if world.resource::<Known>().entity(*id).is_none() {
-                        let puppet = if v.is_some() { car(&mut there.app, place.at) } else { person(&mut there.app, place.at) };
+                        let puppet = match (v, t) {
+                            (Some(_), _) => car(&mut there.app, place.at),
+                            (_, Some(_)) => there
+                                .app
+                                .world_mut()
+                                .spawn(Body { at: place.at, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::splat(0.5) })
+                                .id(),
+                            _ => person(&mut there.app, place.at),
+                        };
                         let world = there.app.world_mut();
                         world.entity_mut(puppet).insert((Owner(NET), Motion::Guided));
                         world.resource_mut::<Known>().enter(*id, puppet);
@@ -894,4 +908,43 @@ fn with_no_way_to_a_car_of_their_own_they_walk_off_among_the_rest() {
         assert_eq!([left.told(left.crew[0]), left.told(left.crew[1])], [Some("people"); 2]);
         assert!(left.crew.clone().into_iter().all(|one| left.net.app(0).world().get::<oc_contract::Strays>(one).is_some()));
     }
+}
+
+#[test]
+fn a_stretcher_and_a_hose_go_to_the_new_keeper_with_their_people() {
+    let mut net = Net::new(&[x(0.0), x(50.0)]);
+    let ambulance = car(net.app(1), x(60.0));
+    net.app(1).world_mut().get_mut::<Vehicle>(ambulance).unwrap().model = "ambulance_van".into();
+    let medic = person(net.app(1), x(70.0));
+    net.app(1).world_mut().get_mut::<Person>(medic).unwrap().role = Role::Medic;
+    let mut thing = |kind, at: Vec3| {
+        let body = Body { at, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::splat(0.5) };
+        net.app(1).world_mut().spawn((body, Thing { at, yaw: 0.0, kind, tie: None })).id()
+    };
+    let stretcher = thing(ThingKind::Stretcher { covered: false }, x(71.0));
+    let water = thing(ThingKind::Bar { of: 1, thick: 0.1, span: Vec3::X }, x(72.0));
+    net.run(3);
+    let (car_id, medic_id, on, wet) = (net.id(1, ambulance), net.id(1, medic), net.id(1, stretcher), net.id(1, water));
+    let (theirs_car, theirs_medic) = (net.puppet(0, car_id), net.puppet(0, medic_id));
+    let (theirs_on, theirs_wet) = (net.puppet(0, on), net.puppet(0, wet));
+    net.app(0).world_mut().get_mut::<Vehicle>(theirs_car).unwrap().model = "ambulance_van".into();
+    net.app(0).world_mut().get_mut::<Person>(theirs_medic).unwrap().role = Role::Medic;
+    for (puppet, kind) in
+        [(theirs_on, ThingKind::Stretcher { covered: false }), (theirs_wet, ThingKind::Bar { of: 1, thick: 0.1, span: Vec3::X })]
+    {
+        let at = of::<Body>(net.app(0), puppet).at;
+        net.app(0).world_mut().entity_mut(puppet).insert((Owner(NET), Motion::Guided, Thing { at, yaw: 0.0, kind, tie: None }));
+    }
+    net.app(1).world_mut().write_message(Leave);
+    net.run(60);
+    assert!(net.app(0).world().get_entity(theirs_wet).is_err(), "nobody is left at the tap");
+    assert_eq!(of::<Owner>(net.app(0), theirs_on).0, "core", "the stretcher is this game's now");
+    // The medic walks back to the ambulance, pushing it ahead.
+    net.app(0).world_mut().get_mut::<Body>(theirs_medic).unwrap().at = x(65.0);
+    net.run(3);
+    let (medic_at, pushed) = (of::<Body>(net.app(0), theirs_medic).at, of::<Body>(net.app(0), theirs_on).at);
+    assert!((pushed.distance(medic_at) - 1.45).abs() < 0.1, "{pushed} {medic_at}");
+    sit(net.app(0), theirs_medic, theirs_car, 0);
+    net.run(3);
+    assert!(net.app(0).world().get_entity(theirs_on).is_err(), "it went in with the medic");
 }
