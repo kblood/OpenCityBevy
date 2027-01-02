@@ -48,7 +48,7 @@ table and the code disagree, so the docs describe what the code does.
 
 - **On foot**: walk, run, jump, crouch, cover, get in or out, use and talk, eat (X+L3), punch, block, aim, fire, reload, look behind,
   camera, phone (Pad up), pocket items, lamp on the gun (X+left).
-- **Weapons**: next and last weapon (Pad right and left), weapon wheel (hold the next-weapon button), the nine weapons through the wheel.
+- **Weapons**: next and last weapon (Pad right and left), the ring (hold the next-weapon button), the nine weapons through the ring.
 - **In the water**: dive, swim, run, climb out.
 - **Bicycle and horse**: sprint, brake, horn, headlights, handbrake and hop, aim and fire.
 - **Car and boat**: throttle and brake (RT and LT), handbrake, horn, headlights, indicators (X+left and X+right), hazards (X+down),
@@ -69,11 +69,11 @@ table and the code disagree, so the docs describe what the code does.
 
 | Action | Key | Why | Fix |
 |---|---|---|---|
-| Last weapon in a car | Wheel up | no pad button of its own; reached by the car's weapon wheel | left as it is; the wheel shows all weapons |
+| Last weapon in a car | Wheel up | no pad button of its own; reached by the car's ring | left as it is; the ring shows all weapons |
 
 Hide a tip (Backspace) is now X+B, and show the car's keys (K) is now X+Y, both added in step 3 and tested in `crates/oc-hud/tests/hud.rs`.
 
-Nothing else in the table has no pad button. The nine weapons, the car's last weapon and the "Eat" chord are reached through the wheel or
+Nothing else in the table has no pad button. The nine weapons, the car's last weapon and the "Eat" chord are reached through the ring or
 a chord, which is the pad's way.
 
 ## 4. Fake pad tests

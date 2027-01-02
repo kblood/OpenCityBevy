@@ -226,6 +226,79 @@ pub fn picture(offers: &RingOffers, ring: &OneRing, key_of: impl Fn(&str) -> Str
     RingShown { plates: plates.items.iter().map(plate_of).collect(), at, name_short: name.clone(), name, state, key, acting: false }
 }
 
+/// How long the pad's button for the next weapon is held before it opens the ring (F6). Let go sooner, it is a press of the weapon as it
+/// was. The button does not open the ring again while it is still held: that is one hold, and the ring stays open until Back.
+pub const HOLD: f32 = 0.3;
+
+/// What the pad's weapon button did this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Nothing is held.
+    Nothing,
+    /// Held, but not long enough yet: its press is kept out of the keys until it is let go or the hold is long.
+    Pending,
+    /// Held long enough: the ring opens.
+    Opens,
+    /// Let go before the hold was long: the press of the weapon goes through after all.
+    Press,
+}
+
+/// The hold of the pad's weapon button, one per frame of the input.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PadHold {
+    held: f32,
+    /// The ring was opened by this hold: until it is let go, the button does nothing more.
+    opened: bool,
+}
+
+impl PadHold {
+    /// Moves the hold by one frame: `down` is whether the button is held now, `dt` the time of the frame.
+    pub fn step(&mut self, down: bool, dt: f32) -> Hold {
+        if down {
+            if self.opened {
+                return Hold::Nothing;
+            }
+            self.held += dt;
+            if self.held >= HOLD {
+                (self.held, self.opened) = (0.0, true);
+                return Hold::Opens;
+            }
+            return Hold::Pending;
+        }
+        let was = self.held > 0.0;
+        (self.held, self.opened) = (0.0, false);
+        if was { Hold::Press } else { Hold::Nothing }
+    }
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+
+    #[test]
+    fn a_short_press_of_the_pad_button_is_the_weapon_and_a_long_hold_opens_the_ring_once() {
+        let mut h = PadHold::default();
+        assert_eq!(h.step(true, 0.1), Hold::Pending);
+        assert_eq!(h.step(false, 0.1), Hold::Press);
+        assert_eq!(h.step(false, 0.1), Hold::Nothing);
+        let mut opened = 0;
+        for _ in 0..60 {
+            if h.step(true, 1.0 / 60.0) == Hold::Opens {
+                opened += 1;
+            }
+        }
+        assert_eq!(opened, 1, "held for a second: the ring opens once");
+        assert_eq!(h.step(false, 0.1), Hold::Nothing, "let go after it opened: nothing is pressed");
+    }
+
+    #[test]
+    fn the_hold_opens_after_the_hold_time_and_not_before() {
+        let mut h = PadHold::default();
+        assert_eq!(h.step(true, 0.2), Hold::Pending);
+        assert_eq!(h.step(true, 0.2), Hold::Opens);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

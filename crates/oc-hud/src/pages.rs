@@ -1073,8 +1073,8 @@ fn on_page(d: &Doing) -> bool {
 /// Where a key works, or how a pad does without a button for it.
 fn bind_note(d: &Doing) -> String {
     match d.id {
-        "wheel" => "On a pad: hold the button for the next weapon.".into(),
-        "ring" => "On a pad: hold the button for the next weapon in a vehicle, and point.".into(),
+        "wheel" => "On a pad: hold the button for the next weapon to open the ring; a short press is the next weapon.".into(),
+        "ring" => "On a pad: hold the button for the next weapon to open the ring, and point. Back: the cancel button.".into(),
         "save" | "load" => "The pause menu does the same.".into(),
         "full-screen" => "Also under Settings, Picture.".into(),
         "air-unstick" => format!("{} On a pad: hold the button for half a second.", works_in(d)),

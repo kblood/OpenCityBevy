@@ -884,7 +884,7 @@ fn photo_mode_takes_the_keys_until_it_is_left() {
 }
 
 #[test]
-fn the_wheel_is_not_upside_down_when_the_look_is() {
+fn the_ring_is_not_upside_down_when_the_look_is() {
     let mut app = app();
     app.world_mut().resource_mut::<Settings>().invert = true;
     app.world_mut().resource_mut::<AccumulatedMouseMotion>().delta = Vec2::new(0.0, -20.0);
@@ -893,9 +893,10 @@ fn the_wheel_is_not_upside_down_when_the_look_is() {
         app.world().resource::<Pressed>().look.y
     };
     assert!(look(&mut app) < 0.0, "the mouse goes up and the view down");
-    app.world_mut().resource_mut::<Wheel>().0 = Some(crate::view::WheelShown::default());
-    assert!(look(&mut app) > 0.0, "the wheel points where the mouse goes");
-    app.world_mut().resource_mut::<Wheel>().0 = None;
+    app.world_mut().resource_mut::<Hud>().one.open = true;
+    app.update();
+    assert!(app.world().resource::<Hud>().one_look.y > 0.0, "the ring points where the mouse goes");
+    app.world_mut().resource_mut::<Hud>().one.open = false;
     assert!(look(&mut app) < 0.0);
 }
 

@@ -50,7 +50,7 @@ Entries are offered by their own crate: the ring does not list them.
 ## Keys and pictures
 
 - Tab opens the ring; point and click (or point and let go of Tab) takes or opens; right mouse, Esc or the middle goes back.
-- Arrow keys, WASD and the pad work too. The ring opens in under 0.1 s. Time slows as today. The wheel and the number keys keep working.
+- Arrow keys, WASD and the pad work too. The ring opens in under 0.1 s. Time slows as today. The number keys and the wheel of the mouse keep working.
 - A group's second ring shows its entries with picture, name, and count or state.
 
 ## Adding an entry

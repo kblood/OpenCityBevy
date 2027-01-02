@@ -31,10 +31,8 @@ pub struct Places {
     pub flight: Area,
     /// What the police look for, under the notice. Where there are no figures of an aircraft it may go down to the dash.
     pub sought: Area,
-    /// Lies over the aim, the tip, the notice and the bar: none of them is shown while the wheel is.
-    pub wheel: Area,
-    /// Where the ring of a vehicle stands: the wheel's place, except on a small picture, where it takes the width and the height under
-    /// the notice, so that its plates have room to be whole and not to lie over one another.
+    /// Where the one ring stands: over the aim, the tip, the notice and the bar, none of which is shown while it is. On a small picture it
+    /// takes the width and the height under the notice, so that its plates have room to be whole and not to lie over one another.
     pub ring: Area,
 }
 
@@ -63,12 +61,11 @@ impl Places {
         let tip = Area::new(m, notice.y + notice.h + 1, (aim.x - 2 * m).min(200), 44);
         let (top, wide) = (notice.y, (w / 2 - side - 2 * m).min(w / 2 - 70).min(220));
         let deep = (prompt.y - 1 - top).min(240);
-        let wheel = Area::new(w / 2 - wide, top, 2 * wide, deep);
         let ring = if h < 240 {
             let half = w / 2 - m;
             Area::new(w / 2 - half, top, 2 * half, h - m - top)
         } else {
-            wheel
+            Area::new(w / 2 - wide, top, 2 * wide, deep)
         };
         let flight = Area::new(dash.x, dash.y - 50, dash.w, 48);
         let under = notice.y + notice.h + 1;
@@ -88,7 +85,6 @@ impl Places {
             dash,
             flight,
             sought: Area::new(right, under, column, (flight.y - 1 - under).min(6 * LINE + 4)),
-            wheel,
             ring,
         }
     }
@@ -125,12 +121,9 @@ impl Places {
         let x = self.aim.x + self.aim.w + MARGIN;
         if !s.aside() {
             // A radio subtitle at the bottom takes the place of a line: the key prompt goes up one line while one shows.
-            // Only for a prompt with no bar and no wheel: the bar's place is the line above the prompt, and the wheel has the room.
-            let up = if s.wheel.is_some() || s.bar.is_some() || s.prompt.is_empty() || spoken(self.lines, &s.line).is_empty() {
-                0
-            } else {
-                LINE
-            };
+            // Only for a prompt with no bar and no ring: the bar's place is the line above the prompt, and the ring has the room.
+            let up =
+                if s.ring.is_some() || s.bar.is_some() || s.prompt.is_empty() || spoken(self.lines, &s.line).is_empty() { 0 } else { LINE };
             if self.hint(s).len() < 2 {
                 return [self.bar, Area { y: self.prompt.y - up, ..self.prompt }, self.lines];
             }
@@ -181,7 +174,7 @@ impl Places {
         }
         let (wide, most) = match () {
             () if s.aside() => (self.beside().w, (self.deep(s) - 4) / LINE),
-            () => (self.prompt.w, if s.wheel.is_some() { 1 } else { 2 }),
+            () => (self.prompt.w, if s.ring.is_some() { 1 } else { 2 }),
         };
         let (wide, mut text) = (wide - 8, s.prompt.as_str());
         while wrap(text, wide).len() as i32 > most
@@ -205,7 +198,7 @@ impl Places {
 
     /// Where the police's description stands: nowhere while the wheel, or the words, the prompt or the bar are there.
     pub fn sought_at(&self, s: &Shown) -> Option<Area> {
-        if s.wheel.is_some() || s.aside() || s.bar.is_some() && self.hint(s).len() > 1 {
+        if s.ring.is_some() || s.aside() || s.bar.is_some() && self.hint(s).len() > 1 {
             return None;
         }
         let low = if s.flight.is_some() { self.flight.y } else { self.dash.y };
@@ -862,21 +855,6 @@ pub struct Aim {
     pub scope: bool,
 }
 
-/// The weapon wheel.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct WheelShown {
-    /// The field pointed at.
-    pub at: usize,
-    /// What lies in each field, and whether there is anything to take.
-    pub fields: [(&'static str, bool); 8],
-    /// The key of each field. The HUD puts the player's own there.
-    pub keys: [String; 8],
-    /// The weapon pointed at, its rounds, and how to get at the next one in the same field.
-    pub name: String,
-    pub count: String,
-    pub hint: String,
-}
-
 /// One plate of the ring: the labels it may show, longest first (such as `L Lights`, then `Lights`), and whether the field is on now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RingPlate {
@@ -922,7 +900,6 @@ pub struct Shown {
     pub dials: bool,
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
-    pub wheel: Option<WheelShown>,
     /// The ring of the vehicle, while it is open.
     pub ring: Option<RingShown>,
     /// Gas in the eyes, 0 to 5. It lies under everything.
@@ -931,9 +908,9 @@ pub struct Shown {
     pub party: PartyShown,
 }
 impl Shown {
-    /// The wheel, or the ring, lies over the places at the sides, and over the dials too.
+    /// The ring lies over the places at the sides, and over the dials too.
     fn aside(&self) -> bool {
-        self.dials && self.wheel.is_none() && self.ring.is_none()
+        self.dials && self.ring.is_none()
     }
     /// The words, or the bar, are where the tip is otherwise, which waits.
     pub fn over_the_tip(&self, places: &Places) -> bool {
@@ -1152,35 +1129,6 @@ fn draw_under(c: &mut Canvas, a: Area, s: &Shown) {
                 c.dot(i, j, [206, 204, 188, thick as u8]);
             }
         }
-    }
-}
-
-/// Eight plates round the middle; the one pointed at is lit, and what lies in it is told in the middle.
-fn draw_wheel(c: &mut Canvas, a: Area, s: &WheelShown) {
-    const HIGH: i32 = 11;
-    let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
-    let plate = (a.w * 3 / 10).min(92);
-    let (rx, ry) = ((a.w - plate) / 2, (a.h - HIGH) / 2);
-    for (i, (name, there)) in s.fields.iter().enumerate() {
-        let (sin, cos) = (i as f32 * std::f32::consts::TAU / s.fields.len() as f32).sin_cos();
-        let mid = (x + (rx as f32 * sin) as i32, y - (ry as f32 * cos) as i32);
-        let p = Area::new(mid.0 - plate / 2, mid.1 - HIGH / 2, plate, HIGH);
-        c.rect(p, PANEL);
-        c.frame(p, if i == s.at { AMBER } else { DARK });
-        let key = cut(&s.keys[i], plate / 3);
-        let left = if key.is_empty() { 0 } else { width(&key) + 4 };
-        c.text(p.x + 3, p.y + 2, &key, 1, DIM);
-        let text = cut(name, plate - 6 - left);
-        let ink = match (i == s.at, there) {
-            (true, true) => AMBER,
-            (_, true) => WHITE,
-            _ => FAINT,
-        };
-        c.text(p.x + left + (plate - left - width(&text)) / 2, p.y + 2, &text, 1, ink);
-    }
-    let room = a.w - 2 * plate - 6;
-    for (i, (text, ink)) in [(&s.name, WHITE), (&s.count, AMBER), (&s.hint, DIM)].into_iter().enumerate() {
-        c.edged_mid(x, y - 14 + i as i32 * LINE, &cut(text, room), 1, ink);
     }
 }
 
@@ -1557,19 +1505,10 @@ fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
 /// Redraws the parts that differ from `last`; with no `last` it wipes the picture and draws all of them. Returns how many.
 pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
     let p = Places::of(c.width as i32, c.height as i32);
-    // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
+    // The ring lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
     // the player sits down at some dials or gets up. There the words take the place of the tip.
-    let under = |s: &Shown| {
-        (
-            s.wheel.is_some(),
-            s.ring.is_some(),
-            s.aim.scope,
-            s.veil,
-            s.dials,
-            s.over_the_tip(&p),
-            (s.flight.is_some(), s.tip.tall, p.sought_at(s)),
-        )
-    };
+    let under =
+        |s: &Shown| (s.ring.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), (s.flight.is_some(), s.tip.tall, p.sought_at(s)));
     let last = last.filter(|l| under(l) == under(now) && l.party == now.party);
     if last.is_none() {
         c.wipe(c.whole());
@@ -1636,11 +1575,6 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(dash, p.dash, |v| if let Some(v) = v {
         draw_dash(c, p.dash, v)
     });
-    if now.wheel.is_some() {
-        part!(wheel, p.wheel, |v| if let Some(v) = v {
-            draw_wheel(c, p.wheel, v)
-        });
-    }
     if now.ring.is_some() {
         part!(ring, p.ring, |v| if let Some(v) = v {
             draw_ring(c, p.ring, v)
@@ -1693,9 +1627,9 @@ mod ring_tests {
     #[test]
     fn a_small_picture_gives_the_ring_the_width_under_the_notice() {
         let small = Places::of(320, 180);
-        assert!(small.ring.w > small.wheel.w, "{:?} {:?}", small.ring, small.wheel);
-        // A larger picture keeps the wheel's place, which the pictures were approved with.
+        assert_eq!((small.ring.y, small.ring.w), (small.notice.y, small.notice.w), "{:?}", small.ring);
+        // A larger picture keeps the middle of the screen, which the pictures were approved with.
         let big = Places::of(640, 360);
-        assert_eq!(big.ring, big.wheel);
+        assert!(big.ring.w <= 2 * 220, "{:?}", big.ring);
     }
 }

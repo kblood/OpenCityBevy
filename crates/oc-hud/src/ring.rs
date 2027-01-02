@@ -1,18 +1,11 @@
-//! The ring of a vehicle: Tab opens it in a car, a boat, a bike or an aircraft, and it shows what this vehicle has, each field with its
-//! name, its state and the key that is bound to it. Nothing in it is a second implementation: a field puts the same doing into the
-//! keys as the key itself does, so what it does is what that key does.
-//!
-//! Open, the ring takes the pointer (the mouse or the right stick, as the weapon wheel does), a click or the pad's south button acts on
-//! the field pointed at, and the driving keys keep working. Keyboard: the ring is open while Tab is held. Pad: holding the button for
-//! the next weapon in a vehicle opens it; it stays open until that button is pressed again.
+//! The vehicle's fields: what a vehicle has to offer the one ring (F6), each with the doing it acts through, its name, its short name on a
+//! plate, and whether it acts while held. Nothing in here is a second implementation: a field puts the same doing into the keys as the
+//! key itself does. The ring itself is `crate::one_ring`; `docs/RING.md` says who offers what.
 
-use crate::bindings::{AIR, CAR, Did, RIDE};
-use crate::latch::LONG;
+use crate::bindings::{AIR, CAR, RIDE};
 use crate::wants::{Craft, Fitted};
 use glam::Vec2;
 
-/// Where the pointer goes for a full turn of the mouse or the stick: as the weapon wheel's.
-const SHARP: f32 = 4.0;
 /// Within this much of the middle the pointer points at nothing.
 const MIDDLE: f32 = 0.09;
 
@@ -121,11 +114,6 @@ pub fn place(craft: Craft) -> u8 {
     }
 }
 
-/// The keys the ring takes while it is open: the pointer and the click that act on the field pointed at. Every other key keeps its
-/// own doing, so that a plate's key does what it does without the ring (the lights stay on the lights key), and the driving keys and
-/// the weapons keep working too. A pad's weapon button is taken by the ring itself, as `weapon_held` shows.
-const BLOCKED: [&str; 6] = ["car-aim", "car-fire", "air-aim", "air-fire", "interact", "air-interact"];
-
 /// Which field a direction points at, of `n`, clockwise from the top; `None` near the middle.
 pub fn pointed(way: Vec2, n: usize) -> Option<usize> {
     if n == 0 || way.length_squared() < MIDDLE {
@@ -133,129 +121,6 @@ pub fn pointed(way: Vec2, n: usize) -> Option<usize> {
     }
     let turn = way.x.atan2(way.y) / std::f32::consts::TAU * n as f32;
     Some(turn.round().rem_euclid(n as f32) as usize % n)
-}
-
-/// The state of the ring from one frame to the next.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Ring {
-    pub open: bool,
-    /// Opened by the pad's button: it stays open after the button is let go.
-    pub pad: bool,
-    /// Where the pointer is, in a disc of radius 1.
-    pub way: Vec2,
-    /// The field pointed at.
-    pub at: Option<usize>,
-    /// The field that is acted on while its button is held.
-    pub acting: Option<usize>,
-    /// How long the pad's button for the next weapon has been held without the ring open.
-    pub pad_held: f32,
-}
-
-/// What the ring needs to know from one frame.
-pub struct Frame<'a> {
-    /// The player sits in a vehicle with fields, and nothing else is on the screen.
-    pub able: bool,
-    /// The keys are the pad's.
-    pub pad: bool,
-    pub dt: f32,
-    /// The look of this frame: the mouse, or the right stick.
-    pub look: Vec2,
-    pub fields: &'a [Field],
-    /// The button that acts on the field pointed at was pressed this frame (a click, or the pad's south button); and whether it is down.
-    pub act: (bool, bool),
-}
-
-impl Ring {
-    pub fn close(&mut self) {
-        *self = Ring::default();
-    }
-
-    /// Puts the ring into `did`: takes out what it blocks while it is open, and puts in what a field does. Returns whether the ring is
-    /// open, which means that the look is the ring's and not the camera's.
-    pub fn step(&mut self, did: &mut Did, frame: Frame) -> bool {
-        if !frame.able || frame.fields.is_empty() {
-            self.close();
-            return false;
-        }
-        let weapon = "car-weapon";
-        if frame.pad {
-            if self.open && self.pad {
-                // Pressed again, the pad's button closes the ring and does not cycle the weapon.
-                let pressed = did.now(weapon);
-                if did.is(weapon) {
-                    did.down.retain(|d| *d != weapon);
-                    did.just.retain(|d| *d != weapon);
-                }
-                if pressed {
-                    self.close();
-                }
-            } else if !self.open {
-                if did.is(weapon) {
-                    // Held for the ring, not yet a press of the weapon.
-                    did.down.retain(|d| *d != weapon);
-                    did.just.retain(|d| *d != weapon);
-                    self.pad_held += frame.dt;
-                    if self.pad_held >= LONG {
-                        self.open = true;
-                        self.pad = true;
-                        self.pad_held = 0.0;
-                    }
-                } else {
-                    if self.pad_held > 0.0 {
-                        // Let go too soon: it was a press of the weapon after all.
-                        did.down.push(weapon);
-                        did.just.push(weapon);
-                    }
-                    self.pad_held = 0.0;
-                }
-            }
-        } else if !self.open && did.is("ring") {
-            self.open = true;
-            self.pad = false;
-        } else if self.open && !self.pad && !did.is("ring") {
-            self.close();
-        }
-        if !self.open {
-            return false;
-        }
-        if self.pad != frame.pad {
-            self.close();
-            return false;
-        }
-
-        // Taken out first, so that what the ring puts in is not taken out again.
-        let weapon_held = frame.pad && self.pad;
-        did.down.retain(|d| !BLOCKED.contains(d) && !(weapon_held && *d == weapon));
-        did.just.retain(|d| !BLOCKED.contains(d) && !(weapon_held && *d == weapon));
-
-        self.way = (self.way + frame.look * SHARP).clamp_length_max(1.0);
-        self.at = pointed(self.way, frame.fields.len());
-        let (press, held) = frame.act;
-        // A field's key may already be down for the same field: it is put in once, so that it acts once (the lights turn on once).
-        if press && let Some(at) = self.at {
-            let field = frame.fields[at];
-            if field.hold {
-                self.acting = Some(at);
-            } else {
-                if !did.just.contains(&field.id) {
-                    did.just.push(field.id);
-                }
-                if !did.down.contains(&field.id) {
-                    did.down.push(field.id);
-                }
-            }
-        }
-        match self.acting {
-            Some(at) if held => {
-                let id = frame.fields[at].id;
-                if !did.down.contains(&id) {
-                    did.down.push(id);
-                }
-            }
-            _ => self.acting = None,
-        }
-        true
-    }
 }
 
 /// The card of a vehicle: its first line is the ring, and then each field with the key that is bound to it. The words in braces are
@@ -382,132 +247,6 @@ mod tests {
         assert_eq!(pointed(Vec2::new(0.0, -1.0), 8), Some(4));
         assert_eq!(pointed(Vec2::new(-1.0, 0.0), 8), Some(6));
         assert_eq!(pointed(Vec2::new(0.01, 0.01), 8), None);
-    }
-
-    fn frame(fields: &[Field], act: (bool, bool), look: Vec2) -> Frame<'_> {
-        Frame { able: true, pad: false, dt: 1.0 / 60.0, look, fields, act }
-    }
-
-    #[test]
-    fn tab_opens_the_ring_and_its_release_closes_it() {
-        let fields = all(Craft::Road, true, false);
-        let mut ring = Ring::default();
-        let mut did = Did { down: vec!["ring"], just: vec!["ring"] };
-        assert!(ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO)));
-        let mut did = Did::default();
-        assert!(!ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO)));
-        assert!(!ring.open);
-    }
-
-    #[test]
-    fn while_open_the_keys_of_the_fields_act_as_they_do_without_the_ring_and_the_pointer_and_click_are_taken() {
-        let fields = all(Craft::Road, true, false);
-        let mut ring = Ring { open: true, ..Ring::default() };
-        let mut did = Did { down: vec!["ring", "forward", "lights", "camera", "gas", "car-fire"], just: vec!["lights", "car-fire"] };
-        assert!(ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO)));
-        assert_eq!(did.down, ["ring", "forward", "lights", "camera", "gas"]);
-        assert_eq!(did.just, ["lights"]);
-    }
-
-    #[test]
-    fn l_with_the_ring_open_turns_the_lights_on_once_not_twice() {
-        let fields = all(Craft::Road, true, false);
-        let lights = fields.iter().position(|f| f.id == "lights").unwrap();
-        let mut ring = Ring { open: true, ..Ring::default() };
-        let mut did = Did { down: vec!["ring"], just: vec![] };
-        ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO));
-        // Pointed at the lights, with the click and the key L in the same frame: one press of the lights.
-        let angle = (lights as f32 / fields.len() as f32) * std::f32::consts::TAU;
-        ring.way = Vec2::new(angle.sin(), angle.cos());
-        let mut did = Did { down: vec!["ring", "lights", "car-fire"], just: vec!["lights", "car-fire"] };
-        ring.step(&mut did, frame(&fields, (true, true), Vec2::ZERO));
-        assert_eq!(did.just.iter().filter(|d| **d == "lights").count(), 1, "{did:?}");
-        assert_eq!(did.down.iter().filter(|d| **d == "lights").count(), 1, "{did:?}");
-        // L alone, with the ring open and the pointer elsewhere: still once.
-        let mut did = Did { down: vec!["ring", "lights"], just: vec!["lights"] };
-        ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO));
-        assert_eq!(did.just, ["lights"], "{did:?}");
-    }
-
-    #[test]
-    fn a_click_on_the_pointed_field_acts_through_its_doing_as_the_key_does() {
-        let fields = all(Craft::Road, true, false);
-        let mut ring = Ring { open: true, ..Ring::default() };
-        // Up from the middle: the first field, the station.
-        let mut did = Did { down: vec!["ring"], just: vec![] };
-        ring.step(&mut did, frame(&fields, (false, false), Vec2::new(0.0, 0.5)));
-        assert_eq!(ring.at, Some(0));
-        let mut did = Did { down: vec!["ring", "car-fire"], just: vec!["car-fire"] };
-        ring.step(&mut did, frame(&fields, (true, true), Vec2::ZERO));
-        assert!(did.just.contains(&"radio") && did.down.contains(&"radio"), "{did:?}");
-    }
-
-    #[test]
-    fn a_hold_field_acts_while_the_button_is_held_and_stops_when_it_is_let_go() {
-        let fields = all(Craft::Road, false, false);
-        let horn = fields.iter().position(|f| f.id == "horn").unwrap();
-        let mut ring = Ring { open: true, ..Ring::default() };
-        let mut did = Did { down: vec!["ring"], just: vec![] };
-        ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO));
-        // Point at the horn directly.
-        let angle = (horn as f32 / fields.len() as f32) * std::f32::consts::TAU;
-        ring.way = Vec2::new(angle.sin(), angle.cos());
-        let mut did = Did { down: vec!["ring", "car-fire"], just: vec!["car-fire"] };
-        ring.step(&mut did, frame(&fields, (true, true), Vec2::ZERO));
-        assert!(did.down.contains(&"horn"));
-        let mut did = Did { down: vec!["ring", "car-fire"], just: vec![] };
-        ring.step(&mut did, frame(&fields, (false, true), Vec2::ZERO));
-        assert!(did.down.contains(&"horn"));
-        let mut did = Did { down: vec!["ring"], just: vec![] };
-        ring.step(&mut did, frame(&fields, (false, false), Vec2::ZERO));
-        assert!(!did.down.contains(&"horn"));
-    }
-
-    #[test]
-    fn the_ring_closes_when_nothing_is_left_to_drive() {
-        let fields = all(Craft::Road, true, false);
-        let mut ring = Ring { open: true, ..Ring::default() };
-        let mut did = Did { down: vec!["ring"], just: vec![] };
-        let closed = Frame { able: false, ..frame(&fields, (false, false), Vec2::ZERO) };
-        assert!(!ring.step(&mut did, closed));
-        assert!(!ring.open);
-    }
-
-    #[test]
-    fn the_pad_holds_the_weapon_button_to_open_and_presses_it_again_to_close() {
-        let fields = all(Craft::Road, true, false);
-        let mut ring = Ring::default();
-        // Held long enough: open.
-        let mut open = false;
-        for held in 0..40 {
-            // Pressed on the first frame only, as a button is: later frames see it held and not pressed.
-            let just = if held == 0 { vec!["car-weapon"] } else { vec![] };
-            let mut did = Did { down: vec!["car-weapon"], just };
-            open = ring.step(&mut did, Frame { pad: true, ..frame(&fields, (false, false), Vec2::ZERO) });
-            assert!(!did.down.contains(&"car-weapon"), "a hold is not a press of the weapon");
-        }
-        assert!(open && ring.open && ring.pad);
-        // Let go: stays open.
-        let mut did = Did::default();
-        assert!(ring.step(&mut did, Frame { pad: true, ..frame(&fields, (false, false), Vec2::ZERO) }));
-        // Pressed again: closed, and the weapon is not cycled.
-        let mut did = Did { down: vec!["car-weapon"], just: vec!["car-weapon"] };
-        assert!(!ring.step(&mut did, Frame { pad: true, ..frame(&fields, (false, false), Vec2::ZERO) }));
-        assert!(!ring.open);
-        assert!(!did.just.contains(&"car-weapon"));
-    }
-
-    #[test]
-    fn a_short_press_of_the_pad_button_is_still_the_weapon() {
-        let fields = all(Craft::Road, true, false);
-        let mut ring = Ring::default();
-        let mut did = Did { down: vec!["car-weapon"], just: vec!["car-weapon"] };
-        ring.step(&mut did, Frame { pad: true, ..frame(&fields, (false, false), Vec2::ZERO) });
-        assert!(!ring.open);
-        let mut did = Did::default();
-        ring.step(&mut did, Frame { pad: true, ..frame(&fields, (false, false), Vec2::ZERO) });
-        assert!(did.just.contains(&"car-weapon"), "{did:?}");
-        assert!(!ring.open);
     }
 
     #[test]

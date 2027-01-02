@@ -169,7 +169,6 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             radio: "Sol y Asfalto".into(),
         }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
-        wheel: None,
         veil: 0,
         party: Default::default(),
     }
@@ -260,8 +259,8 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
             let flies = flight.is_some();
             let places = p.words(&Shown { flight: flight.clone(), ..s.clone() });
             if !s.dials && p.hint(s).len() < 2 {
-                // The prompt goes up one line while a radio subtitle shows, with no bar and no wheel.
-                let up = if s.wheel.is_none() && s.bar.is_none() && !s.prompt.is_empty() && !s.line.text.is_empty() { LINE } else { 0 };
+                // The prompt goes up one line while a radio subtitle shows, with no bar and no ring.
+                let up = if s.ring.is_none() && s.bar.is_none() && !s.prompt.is_empty() && !s.line.text.is_empty() { LINE } else { 0 };
                 assert_eq!(places, [p.bar, Area { y: p.prompt.y - up, ..p.prompt }, p.lines]);
                 continue;
             }
@@ -326,23 +325,24 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
     assert_eq!(again(Shown { line: lines[2].clone(), ..first.clone() }), 3);
 }
 
-/// Words at the dials take the place of the tip, make room for an aircraft's figures and go from under the wheel.
+/// Words at the dials take the place of the tip, make room for an aircraft's figures and go from under the ring.
 #[test]
 fn at_the_dials_the_tip_waits_for_the_words() {
     let city = small_city();
-    let wheel = WheelShown { name: "Pistol".into(), ..Default::default() };
+    let wheel = RingShown { name: "Pistol".into(), ..Default::default() };
     for (w, h) in [(320, 180), (640, 360)] {
         let whole = full(w, h, Vec2::ZERO, &[]);
         let mut all = Vec::new();
         for i in 0..32 {
             let on = |bit: i32| i & bit > 0;
-            let line = if on(1) { whole.line.clone() } else { LineShown::default() };
+            // The ring takes the place of the line too, as the HUD shows it: a line is not drawn under the ring.
+            let line = if on(1) && !on(8) { whole.line.clone() } else { LineShown::default() };
             let tip = if on(2) { whole.tip.clone() } else { TipShown::default() };
             let (flight, wheel) = (whole.flight.clone().filter(|_| on(4)), on(8).then(|| wheel.clone()));
             let (bar, prompt) = (whole.bar.clone().filter(|_| wheel.is_none()), "F  JUMP OUT WITH THE PARACHUTE".into());
-            // Under the wheel no tip is shown.
+            // Under the ring no tip is shown.
             let tip = if wheel.is_some() { TipShown::default() } else { tip };
-            all.push(Shown { line, tip, flight, wheel, bar, prompt, dials: on(16), ..Default::default() });
+            all.push(Shown { line, tip, flight, ring: wheel, bar, prompt, dials: on(16), ..Default::default() });
         }
         let fresh = |s: &Shown, manner: Manner| {
             let mut c = Canvas::new(w as usize, h as usize);
@@ -352,16 +352,17 @@ fn at_the_dials_the_tip_waits_for_the_words() {
         };
         let plain: Vec<Canvas> = all.iter().map(|s| fresh(s, Manner::default())).collect();
         for (s, before) in all.iter().zip(&plain) {
-            // The words, or a bar that a long hint sent under them. The wheel covers all.
+            // The words, or a bar that a long hint sent under them. The ring covers all.
             let p = Places::of(w, h);
-            assert_eq!(s.over_the_tip(&p), s.wheel.is_none() && p.words(s).iter().any(|a| a.meets(&p.tip)), "{s:?}");
+            assert_eq!(s.over_the_tip(&p), s.ring.is_none() && p.words(s).iter().any(|a| a.meets(&p.tip)), "{s:?}");
             for (to, after) in all.iter().zip(&plain) {
                 let mut c = before.clone();
                 draw(&mut c, &city, to, Some(s));
                 assert!(c.dots == after.dots, "{s:?} to {to:?} at {w}x{h}");
             }
-            if let Some(wheel) = s.wheel.as_ref().map(|_| Places::of(w, h).wheel) {
-                assert!(Places::of(w, h).words(s)[1..].iter().all(|a| !wheel.meets(a)), "{s:?}");
+            // On a small picture the ring lies over the words, as in the ring test above.
+            if let Some(ring) = s.ring.as_ref().map(|_| Places::of(w, h).ring).filter(|_| h >= 240) {
+                assert!(Places::of(w, h).words(s)[1..].iter().all(|a| !ring.meets(a)), "{s:?}");
             }
         }
         // With high contrast and a solid panel too nothing of the words is anywhere else.
@@ -423,9 +424,9 @@ fn away_from_the_dials_a_long_hint_has_a_second_row() {
     assert_eq!(dials("Bertrand Loom calls · T  PHONE"), ["Bertrand Loom calls ·", "T PHONE"]);
     assert_eq!(dials("Bertrand Loom calls · Pad up  PHONE"), ["Bertrand Loom calls ·", "Pad up PHONE"]);
     assert_eq!(p.hint(&on_foot("30 WEST CORAL GATE  8 MIN · E  WAIT")).join(" "), "30 WEST CORAL GATE 8 MIN · E WAIT");
-    // The wheel lies over that place: one row while it is open, and only whole parts of it.
-    let wheel = Some(WheelShown { name: "Pistol".into(), ..Default::default() });
-    let open = Shown { wheel, bar: None, ..on_foot("F  GET OUT · R  START THE GHOST OF NUMBER FOUR") };
+    // The ring lies over that place: one row while it is open, and only whole parts of it.
+    let ring = Some(RingShown { name: "Pistol".into(), ..Default::default() });
+    let open = Shown { ring, bar: None, ..on_foot("F  GET OUT · R  START THE GHOST OF NUMBER FOUR") };
     assert_eq!((p.hint(&open), p.words(&open)), (vec!["F  GET OUT".to_string()], [p.bar, p.prompt, p.lines]));
     // What is too long even for two rows loses whole parts first, and is cut where it has none.
     let two = on_foot("F  GET OUT, IT IS BURNING · E  START THE LONG WAY HOME OVER THE HILLS · V  HIT");
@@ -435,30 +436,33 @@ fn away_from_the_dials_a_long_hint_has_a_second_row() {
 }
 
 #[test]
-fn the_wheel_fits_and_leaves_nothing_behind() {
+fn the_ring_fits_and_leaves_nothing_behind() {
     let city = small_city();
     let names = ["Hands", "Melee", "Handguns", "Automatics", "Shotguns", "Rifles", "Heavy", "Thrown"];
     for (w, h) in SIZES {
         let p = Places::of(w, h);
-        // Of all that stays on the screen on foot, it touches nothing.
-        for other in [p.map, p.vitals, p.stars, p.money, p.gun, p.goal, p.prompt, p.lines, p.dash] {
-            assert!(!p.wheel.meets(&other), "{:?} and {other:?} at {w}x{h}", p.wheel);
+        // Of all that stays on the screen on foot, it touches nothing, where the ring keeps the middle. On a small picture it takes the
+        // width under the notice, and then it lies over what is there; the HUD shows nothing else while it is open.
+        if h >= 240 {
+            for other in [p.map, p.vitals, p.stars, p.money, p.gun, p.goal, p.prompt, p.lines, p.dash] {
+                assert!(!p.ring.meets(&other), "{:?} and {other:?} at {w}x{h}", p.ring);
+            }
         }
-        let wheel = WheelShown {
-            at: 4,
-            fields: names.map(|n| (n, true)),
+        let ring = RingShown {
+            plates: names.iter().map(|n| RingPlate { labels: vec![n.to_string()], lit: false, off: false }).collect(),
+            at: Some(4),
             name: LONG.into(),
-            count: "30 / 120, silenced".into(),
-            hint: "Wheel down: 2 of 3".into(),
-            // The last two on keys with long names.
-            keys: ["1", "2", "3", "4", "5", "6", "Mouse back", "Shift+PgDn"].map(String::from),
+            name_short: "Rifles".into(),
+            state: "30 / 120, silenced".into(),
+            key: "Mouse back".into(),
+            acting: false,
         };
-        let open = Shown { wheel: Some(wheel), ..Default::default() };
+        let open = Shown { ring: Some(ring), ..Default::default() };
         let mut c = Canvas::new(w as usize, h as usize);
         draw(&mut c, &city, &open, None);
         let dots = |c: &Canvas| (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect::<Vec<_>>();
         let drawn = dots(&c);
-        assert!(drawn.len() > 500 && drawn.iter().all(|d| p.wheel.holds(d.0, d.1)), "{w}x{h}");
+        assert!(drawn.len() > 500 && drawn.iter().all(|d| p.ring.holds(d.0, d.1)), "{w}x{h}");
         draw(&mut c, &city, &Shown::default(), Some(&open));
         assert!(dots(&c).is_empty(), "{w}x{h}");
     }

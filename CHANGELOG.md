@@ -4,6 +4,11 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Next version (not numbered yet)
+
+- Tab opens one ring in every place. On foot it holds the weapons in their groups (guns, large guns, melee, throwables) and the phone; in a vehicle it holds the radio, the vehicle's controls (in a group when there are more than four), the guns you can use there and the phone. A group opens a second ring with what is in it. Point and click, or arrows, WASD and the pad stick, take; right mouse, Esc or middle goes back. Holding the pad's next-weapon button opens it too.
+- The old weapon wheel and the vehicle ring are gone. Not in the ring yet: food and drink, clothes, tools, the radio on foot with headphones, and a mate's orders.
+
 ## 0.5.90 · 2 January 2027
 
 The year has seasons now, and friends see further when they play together.

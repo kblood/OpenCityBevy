@@ -82,7 +82,6 @@ impl Plugin for HudPlugin {
             .init_resource::<Swims>()
             .init_resource::<LooksOut>()
             .init_resource::<Record>()
-            .init_resource::<Wheel>()
             .init_resource::<Scope>()
             .init_resource::<Veil>()
             .init_resource::<GameCard>()
@@ -201,12 +200,13 @@ struct Hud {
     latches: Latches,
     /// How long the pad's button for "Down to the street" is held.
     long: Long,
-    /// The ring of the vehicle that Tab opens.
-    ring: crate::ring::Ring,
-    /// The one ring (F6), only while `oc_contract::ring::trial` is on; its input of this frame, and the look of this frame.
+    /// The one ring (Tab, or the pad's hold for the next weapon): its state, its input of this frame, and the look of this frame.
     one: crate::one_ring::OneRing,
     one_input: crate::one_ring::Input,
     one_look: Vec2,
+    /// The pad's button for the next weapon, held or not, and which weapon it is.
+    hold: crate::one_ring::PadHold,
+    hold_of: &'static str,
     repeat: Repeat,
     cursor: Option<(i32, i32)>,
     /// A pause page holds the player among friends, with the city going on.
@@ -274,7 +274,6 @@ struct Hands<'w, 's> {
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     point: Res<'w, PointAt>,
     mirror: Res<'w, Mirror>,
-    wheel: Res<'w, Wheel>,
 }
 
 /// How the player gets about at the moment.
@@ -402,7 +401,6 @@ fn input(
     mut bindings: ResMut<Bindings>,
     mut pressed: ResMut<Pressed>,
     mut hud: ResMut<Hud>,
-    fitted: Res<Fitted>,
 ) {
     let hud = &mut *hud;
     // The game's own time stands still in a pause, and held keys must not.
@@ -429,7 +427,7 @@ fn input(
     }
     let ready = loading.0 >= 1.0;
     if orders.film.on && ready && (orders.title.0 || hud.pages.open().is_none()) {
-        hud.ring.close();
+        hud.one.close();
         // Without a pad nobody could skip it, and the game after it would find the player with empty hands.
         if hud.devices.lost && pad.0 && !orders.title.0 {
             hud.pages.lost_pad();
@@ -454,7 +452,7 @@ fn input(
         hud.pages.close_all();
     }
     if orders.photo.on && ready && !orders.title.0 {
-        hud.ring.close();
+        hud.one.close();
         let photo = aim_photo(hud, &hands, &settings, dt);
         pressed.focus = Focus::Paused;
         if !photo.on {
@@ -507,10 +505,10 @@ fn input(
 
     if own || theirs {
         hud.devices.stick_as_keys();
-        hud.ring.close();
+        hud.one.close();
     }
     hud.devices.without(&mut hud.held);
-    let (body, seated, dead) = player.single().map_or((Body::default(), false, false), |(b, s, d)| (*b, s, d));
+    let (body, dead) = player.single().map_or((Body::default(), false), |(b, _, d)| (*b, d));
     let place = if own || theirs { MENU } else { orders.ways.place() };
     let before = std::mem::replace(&mut hud.place, place);
     if before != place && (before | place) & MENU == 0 {
@@ -672,18 +670,6 @@ fn input(
     hud.long.step(&mut hud.did, "air-unstick", !hud.devices.keys.down.contains(&key), dt);
     // The ring of the vehicle. Its pointer is the look, and the camera stands still while it is open.
     let look_now = look(&hands, hud.devices.turn, &settings, dt);
-    let riding = seated && !dead && ring::place(fitted.craft) & place != 0 && pressed.focus == Focus::Game;
-    let pad_side = pad.0;
-    let pad_south =
-        |down: bool| if down { hud.devices.pad.down.contains(&"Pad.South") } else { hud.devices.pad.just.contains(&"Pad.South") };
-    let act = (hud.did.now("car-fire") || pad_south(false), hud.did.is("car-fire") || pad_south(true));
-    let wanted = !oc_contract::ring::trial()
-        && riding
-        && (hud.ring.open || hud.did.is("ring") || hud.ring.pad_held > 0.0 || pad_side && hud.did.is("car-weapon"));
-    let fields = if wanted { ring::fields(fitted.craft, &fitted) } else { Vec::new() };
-    let frame = ring::Frame { able: riding && !fields.is_empty(), pad: pad_side, dt, look: look_now, fields: &fields, act };
-    hud.ring.step(&mut hud.did, frame);
-
     let did = &hud.did;
     for (id, action) in ACTIONS {
         if did.is(id) && !pressed.down.contains(&action) {
@@ -722,12 +708,9 @@ fn input(
     pressed.step = go;
 
     // While the ring is open the look points at it, and the camera stands still.
-    hud.one_look = look_now;
-    pressed.look = if hud.ring.open { Vec2::ZERO } else { look_now };
-    // Pointing at the wheel is not looking.
-    if settings.invert && hands.wheel.0.is_some() {
-        pressed.look.y = -pressed.look.y;
-    }
+    // Pointing at the ring is not looking: the pointer follows the mouse, also when the look is inverted.
+    hud.one_look = if settings.invert { Vec2::new(look_now.x, -look_now.y) } else { look_now };
+    pressed.look = if hud.one.open { Vec2::ZERO } else { look_now };
 
     if did.now("hide-tip") {
         hud.tips.hide();
@@ -809,9 +792,6 @@ const ACTIONS: [(&str, Action); 51] = [
     // On foot; in a car the same key has its headlights.
     ("gun-lamp", Action::Headlights),
 ];
-
-/// The keys of the wheel's fields.
-const WEAPON_KEYS: [&str; 8] = ["weapon-1", "weapon-2", "weapon-3", "weapon-4", "weapon-5", "weapon-6", "weapon-7", "weapon-8"];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
     if let Some(path) = &file.0
@@ -1392,7 +1372,6 @@ struct Around<'w, 's> {
     grounds: Res<'w, MapGrounds>,
     names: Res<'w, MapNames>,
     map_seldom: Res<'w, MapSeldom>,
-    wheel: Res<'w, Wheel>,
     scope: Res<'w, Scope>,
     picture: Res<'w, MenuPicture>,
     finder: Res<'w, Finder>,
@@ -1899,7 +1878,7 @@ fn play_shown(
     // A game within the game has all the keys: no prompt of others counts meanwhile.
     let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty() || game.card.beside).map_or_else(String::new, |p| p.line());
     // The ring of a vehicle has the keys on its plates: the line about the keys stays away while it is open.
-    let prompt = if hud.ring.open { String::new() } else { bindings.rekey(&hint, side, place) };
+    let prompt = if hud.one.open { String::new() } else { bindings.rekey(&hint, side, place) };
     let notice = hud.feed.first_notice();
     let line = hud.feed.first_line();
     let small = hint.to_lowercase();
@@ -1922,7 +1901,7 @@ fn play_shown(
         throws,
         scope: game.scope.0,
     };
-    if game.wheel.0.is_some() {
+    if hud.one.open {
         hud.tips.done("wheel");
     }
     if game.bars.0.get("breath").is_some_and(|b| b.good) {
@@ -2007,22 +1986,14 @@ fn play_shown(
             },
             radio: hud.radio.station.clone(),
         }),
-        wheel: None,
         ring: None,
         veil: (game.veil.0.clamp(0.0, 1.0) * 5.0).round() as u8,
     };
-    // The ring of the vehicle lies over the tip and the notices, as the weapon wheel does.
-    let shown = match ring_shown(hud, game, car.map(|(c, _)| c.1), &shown.gun, bindings, side) {
-        Some(ring) => {
-            Shown { ring: Some(ring), notice: Default::default(), aim: Default::default(), tip: Default::default(), bar: None, ..shown }
-        }
-        None => shown,
-    };
-    // The one ring (F6), while the trial is on, is the only ring: it stands where the wheel and the vehicle ring stood.
+    // The one ring lies over the tip and the notices, where the weapon wheel and the vehicle ring stood.
     if let Some(one) = one_ring_picture(hud, offers, bindings, side) {
         return Shown {
             ring: Some(one),
-            wheel: None,
+            line: Default::default(),
             notice: Default::default(),
             aim: Default::default(),
             tip: Default::default(),
@@ -2030,36 +2001,38 @@ fn play_shown(
             ..shown
         };
     }
-    // What lies under the wheel waits.
-    match &game.wheel.0 {
-        Some(w) => Shown {
-            wheel: Some(crate::view::WheelShown {
-                hint: bindings.say_in(&w.hint, side, place),
-                // A pad has no such buttons.
-                keys: if side == Side::Keys { WEAPON_KEYS.map(|id| bindings.label(id, side)) } else { Default::default() },
-                ..w.clone()
-            }),
-            notice: Default::default(),
-            aim: Default::default(),
-            tip: Default::default(),
-            bar: None,
-            ..shown
-        },
-        None => shown,
-    }
+    shown
 }
 
 /// The systems of the one ring (F6). `one_ring_open` runs in `RingSet::Input`, after the keys are read; providers fill `RingOffers` in
 /// `RingSet::Offer`; `one_ring_step` moves the ring in `RingSet::Show`, after the offers are tidied, and hands back what was chosen.
-fn one_ring_open(mut hud: ResMut<Hud>, mut pressed: ResMut<Pressed>, mut open: ResMut<RingOpen>, mut chose: MessageReader<Chose>) {
-    // A choice made last frame is what its key presses now, as the old ring pressed it (see `one_ring::doing_of`).
-    let chosen: Vec<&'static str> = chose.read().filter_map(|c| crate::one_ring::doing_of(&c.key)).collect();
-    if !oc_contract::ring::trial() {
-        open.0 = false;
-        return;
+fn one_ring_open(
+    mut hud: ResMut<Hud>,
+    mut pressed: ResMut<Pressed>,
+    mut open: ResMut<RingOpen>,
+    mut chose: MessageReader<Chose>,
+    pad: Res<OnPad>,
+    time: Res<Time>,
+) {
+    // A choice made last frame is what its key presses now (see `one_ring::doing_of`).
+    let mut chosen: Vec<&'static str> = chose.read().filter_map(|c| crate::one_ring::doing_of(&c.key)).collect();
+    // The pad's button for the next weapon (Pad.Right on foot, Pad.Left in a car): held long, it opens the ring; let go sooner, it is the
+    // press of the weapon as it was. Held, the weapon is not pressed.
+    let weapon = ["car-weapon", "next-weapon"].into_iter().find(|w| hud.did.is(w));
+    if let Some(w) = weapon {
+        hud.hold_of = w;
+    }
+    let hold = if pad.0 { hud.hold.step(weapon.is_some(), time.delta_secs()) } else { crate::one_ring::Hold::Nothing };
+    if hold == crate::one_ring::Hold::Press {
+        chosen.push(hud.hold_of);
+    }
+    if matches!(hold, crate::one_ring::Hold::Pending | crate::one_ring::Hold::Opens) {
+        let action = ACTIONS.iter().find(|(d, _)| *d == hud.hold_of).map(|(_, a)| *a);
+        pressed.down.retain(|a| Some(*a) != action);
+        pressed.just.retain(|a| Some(*a) != action);
     }
     let tab = hud.did.now("wheel") || hud.did.now("ring");
-    if !hud.one.open && tab && pressed.focus == Focus::Game {
+    if !hud.one.open && (tab || hold == crate::one_ring::Hold::Opens) && pressed.focus == Focus::Game {
         hud.one.open();
     } else if hud.one.open && tab {
         hud.one.close();
@@ -2069,15 +2042,21 @@ fn one_ring_open(mut hud: ResMut<Hud>, mut pressed: ResMut<Pressed>, mut open: R
         press(&mut hud, &mut pressed, &chosen);
         return;
     }
-    // The ring takes the keys while it is open: nothing walks, fires or turns the camera. Pause stays.
+    // The ring takes the keys while it is open: nothing walks, fires or turns the camera. Pause stays. The weapon keys of the next and the
+    // last weapon stay only with the mouse: the pad's button is the ring's.
     let did = &hud.did;
     let back = did.now("aim") || did.now("car-aim") || did.now("cancel") || did.now("pause");
     let pad_south = hud.devices.pad.just.contains(&"Pad.South");
     let act = !back && (did.now("fire") || did.now("car-fire") || did.now("interact") || pad_south);
     let step = did.now("forward") as i32 + did.now("right") as i32 - did.now("back") as i32 - did.now("left") as i32;
     let input = crate::one_ring::Input { look: hud.one_look, step, act, back };
+    let pad_side = pad.0;
+    let kept = |a: &Action| match a {
+        Action::Pause | Action::Weapon(_) => true,
+        Action::NextWeapon | Action::LastWeapon => !pad_side,
+        _ => false,
+    };
     // The number keys and the wheel of the mouse keep working: they choose weapons, and the ring shows them.
-    let kept = |a: &Action| matches!(a, Action::Pause | Action::Weapon(_) | Action::NextWeapon | Action::LastWeapon);
     pressed.down.retain(kept);
     pressed.just.retain(kept);
     pressed.step = Vec2::ZERO;
@@ -2158,9 +2137,9 @@ fn one_ring_step(mut hud: ResMut<Hud>, offers: Res<RingOffers>, mut chose: Messa
     open.0 = hud.one.open;
 }
 
-/// The one ring's picture, while it is open and the trial is on: it replaces the old weapon wheel and the vehicle ring.
+/// The one ring's picture, while it is open.
 fn one_ring_picture(hud: &Hud, offers: &RingOffers, bindings: &Bindings, side: Side) -> Option<view::RingShown> {
-    (hud.one.open && oc_contract::ring::trial()).then(|| crate::one_ring::picture(offers, &hud.one, |k| bindings.label(k, side)))
+    hud.one.open.then(|| crate::one_ring::picture(offers, &hud.one, |k| bindings.label(k, side)))
 }
 
 /// What a field of the vehicle says of itself: its state in words, and whether it is on, which shows on its plate without pointing.
@@ -2179,43 +2158,6 @@ fn field_fact(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, id: &s
         "car-weapon" => (gun.name.clone(), false),
         _ => (String::new(), false),
     }
-}
-
-/// The ring of the vehicle while it is open: its fields round the middle, and what the one pointed at is called, what it is in, and
-/// the key for it.
-fn ring_shown(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, bindings: &Bindings, side: Side) -> Option<view::RingShown> {
-    if !hud.ring.open {
-        return None;
-    }
-    let fields = ring::fields(game.fitted.craft, &game.fitted);
-    let fact = |id: &str| field_fact(hud, game, car, gun, id);
-    let at = hud.ring.at.filter(|i| *i < fields.len());
-    let (name, state, key) = match at {
-        Some(i) => {
-            let f = fields[i];
-            (f.name.to_string(), fact(f.id).0, bindings.label(f.id, side))
-        }
-        None => Default::default(),
-    };
-    // Each plate has its labels in the order the picture takes them: the key with the short name, the key with the tiny name, the short
-    // name, the tiny name. So a plate shows its key whenever the key and a word fit it, and the word without the key when they do not.
-    let plates = fields
-        .iter()
-        .map(|f| {
-            let key = bindings.label(f.id, side);
-            let tiny = ring::tiny(f);
-            let mut labels = Vec::new();
-            if !key.is_empty() {
-                labels.push(format!("{key} {}", f.short));
-                labels.push(format!("{key} {tiny}"));
-            }
-            labels.push(f.short.to_string());
-            labels.push(tiny.to_string());
-            view::RingPlate { labels, lit: fact(f.id).1, off: false }
-        })
-        .collect();
-    let name_short = at.map(|i| fields[i].short.to_string()).unwrap_or_default();
-    Some(view::RingShown { plates, at, name, name_short, state, key, acting: hud.ring.acting.is_some() })
 }
 
 fn gear_letter(gear: i8) -> char {
@@ -2280,14 +2222,14 @@ mod one_ring_tests {
 
     #[test]
     fn tab_opens_the_one_ring_the_keys_take_a_group_then_a_leaf_and_back_closes_it() {
-        // Set before anything reads the gate, which is read once for the whole test binary.
-        unsafe { std::env::set_var("OC_ONE_RING", "1") };
         let mut app = App::new();
         app.init_resource::<Hud>()
             .init_resource::<Pressed>()
             .init_resource::<RingOffers>()
             .init_resource::<RingOpen>()
             .init_resource::<Taken>()
+            .init_resource::<OnPad>()
+            .init_resource::<Time>()
             .add_message::<Chose>();
         app.configure_sets(Update, (RingSet::Input, RingSet::Clear, RingSet::Offer, RingSet::Tidy, RingSet::Show).chain());
         app.add_systems(Update, one_ring_open.in_set(RingSet::Input))

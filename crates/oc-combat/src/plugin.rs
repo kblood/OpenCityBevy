@@ -22,7 +22,7 @@ use crate::{
     trace::{Car, Pose, Someone},
     wants::{
         AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, Fitted, HandsFull, InCover, Incoming, Kneels, OpenDoors, Scope,
-        ShotCar, TurnView, Unarmed, WheelNow, Wields,
+        ShotCar, TurnView, Unarmed, Wields,
     },
     weapons::{Arms, Recoil, find},
 };
@@ -61,7 +61,6 @@ impl Plugin for CombatPlugin {
             .init_resource::<Choked>()
             .init_resource::<Incoming>()
             .init_resource::<foes::Foes>()
-            .init_resource::<WheelNow>()
             .init_resource::<Fits>()
             .init_resource::<wheel::Hand>()
             .init_resource::<throw::Burning>()
@@ -110,6 +109,8 @@ impl Plugin for CombatPlugin {
                 .before(Phase::Think)
                 .run_if(resource_exists::<Town>),
         );
+        // The one ring (F6) is the HUD's; these are here too, so that the weapons work where the HUD is not (tests, the plays' small worlds).
+        app.init_resource::<oc_contract::RingOffers>().init_resource::<oc_contract::RingOpen>().add_message::<oc_contract::Chose>();
         app.add_systems(Update, wheel::offer_weapons.in_set(RingSet::Offer).run_if(ring_open).run_if(resource_exists::<Town>));
         app.add_systems(Update, wheel::take_weapon.after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(

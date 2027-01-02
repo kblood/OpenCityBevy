@@ -58,17 +58,17 @@ missing or has another key.
 | Block | B | RB | yes | on foot; calls game with a hunting weapon in hand |
 | Next weapon | Wheel down | Pad right | yes | |
 | Last weapon | Wheel up | Pad left | yes | |
-| Weapon wheel | Tab | hold the button for the next weapon | yes | point with the mouse or the right stick |
+| The ring: what you can do now | Tab | hold the button for the next weapon; a short press is the next weapon | yes | point with the mouse or the right stick, click to take; Back: right mouse, Esc or middle; arrows, WASD and the pad stick work too |
 | Lamp on the gun | L | X+Pad left | yes | |
-| Bare hands | 1 | by the wheel | yes | |
-| Melee weapon | 2 | by the wheel | yes | |
-| Handgun | 3 | by the wheel | yes | |
-| Automatic | 4 | by the wheel | yes | |
-| Shotgun | 5 | by the wheel | yes | |
-| Rifle | 6 | by the wheel | yes | |
-| Heavy weapon | 7 | by the wheel | yes | |
-| Thrown weapon | 8 | by the wheel | yes | |
-| The weapon before | 9 | by the wheel | yes | |
+| Bare hands | 1 | in the ring | yes | |
+| Melee weapon | 2 | in the ring | yes | |
+| Handgun | 3 | in the ring | yes | |
+| Automatic | 4 | in the ring | yes | |
+| Shotgun | 5 | in the ring | yes | |
+| Rifle | 6 | in the ring | yes | |
+| Heavy weapon | 7 | in the ring | yes | |
+| Thrown weapon | 8 | in the ring | yes | |
+| The weapon before | 9 | in the ring | yes | |
 
 ## In the water
 
@@ -91,7 +91,7 @@ missing or has another key.
 
 | What | Key | Gamepad | Pad before | |
 | --- | --- | --- | --- | --- |
-| Everything in this vehicle | Tab | hold the button for the next weapon in a vehicle | yes | point with the mouse or the right stick; click or press the pad button to act |
+| The ring: what you can do in this vehicle | Tab | hold the button for the next weapon in a vehicle | yes | point with the mouse or the right stick; click or press the pad button to act |
 | Throttle | the key for Forward | RT | yes | a boat's too; under sail Forward raises the sail and hauls it in, Back lets it out and takes it down |
 | Brake, reverse | the key for Backward | LT | yes | |
 | Handbrake, hop | Space | A | yes | |
@@ -105,8 +105,8 @@ missing or has another key.
 | Last station | Comma | X+L3 | yes | |
 | Aim from car | Right mouse | LB | yes | |
 | Fire from car | Left mouse | RB | yes | |
-| Next weapon in car | Wheel down | Pad left | yes | held, it opens the wheel |
-| Last weapon in car | Wheel up | by the wheel | yes | |
+| Next weapon in car | Wheel down | Pad left | yes | held, it opens the ring |
+| Last weapon in car | Wheel up | in the ring | yes | |
 | Look behind in car | X | R3 | yes | |
 | See it again | J | X+Back | yes | after a hard crash |
 

@@ -210,7 +210,7 @@ pub const DOINGS: [Doing; 86] = [
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
     act("next-weapon", "Next weapon", HANDS, "Wheel.Down", "", "Pad.Right"),
     act("last-weapon", "Last weapon", HANDS, "Wheel.Up", "", "Pad.Left"),
-    act("wheel", "Weapon wheel", FOOT | SWIM, "Tab", "", ""),
+    act("wheel", "The ring: what you can do now", FOOT | SWIM, "Tab", "", ""),
     // In the order of the wheel's fields. A pad has the wheel.
     act("weapon-1", "Bare hands", PLAY, "1", "", ""),
     act("weapon-2", "Melee weapon", PLAY, "2", "", ""),
@@ -223,7 +223,7 @@ pub const DOINGS: [Doing; 86] = [
     act("weapon-9", "The weapon before", PLAY, "9", "", ""),
     with_x(act("gun-lamp", "Lamp on the gun", FOOT | SWIM, "L", "", ""), "Pad.Left"),
     // In a vehicle the same key opens its ring: what it has, and the keys for each. It comes first of the vehicle's rows.
-    act("ring", "Everything in this vehicle", CAR | RIDE | AIR, "Tab", "", ""),
+    act("ring", "The ring: what you can do in this vehicle", CAR | RIDE | AIR, "Tab", "", ""),
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
     act("handbrake", "Handbrake, hop", CAR | RIDE, "Space", "", "Pad.South"),

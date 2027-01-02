@@ -4,7 +4,6 @@ use crate::{
     aim::Help,
     pickups::Loot,
     throw::{Arc, Thing},
-    wheel::FIELDS,
 };
 use bevy::prelude::*;
 
@@ -179,28 +178,6 @@ pub struct BreathView {
     /// 1 is full.
     pub left: f32,
     pub held: bool,
-}
-
-/// The weapon wheel while it is open. Drawn by the **HUD**. This crate takes the look and the fire keys out of `Pressed` meanwhile.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
-pub struct WheelNow(pub Option<WheelView>);
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WheelView {
-    /// The field it points at; the first is bare hands. From the top, clockwise.
-    pub at: usize,
-    pub fields: [Option<FieldView>; FIELDS],
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FieldView {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub loaded: u32,
-    pub spare: u32,
-    /// How many are left of something thrown.
-    pub thrown: bool,
-    pub silenced: bool,
-    /// How many weapons lie in this field.
-    pub of: usize,
 }
 
 /// What there is still room for. `room`: every weapon that is carried, and how many more of it (thrown things) or for it (rounds)

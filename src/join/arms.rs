@@ -1,5 +1,5 @@
 //! The arsenal in the joined game: what is thrown is drawn and heard, its blast is the vehicles' blast, the way of a throw is shown,
-//! where somebody else's will end is marked in red, and the glass, the breath, the gas, the wheel and the parts for guns go to the
+//! where somebody else's will end is marked in red, and the glass, the breath, the gas and the parts for guns go to the
 //! camera, the HUD and the shops.
 
 use super::{
@@ -10,14 +10,13 @@ use crate::{core::Between, game::Game, look::*, stage::Stage};
 use bevy::{camera::visibility::NoFrustumCulling, mesh::MeshTag, prelude::*};
 use oc_combat::{
     throw::{DOTS, Thing},
-    wants::{self as combat, WheelView},
-    wheel::NAMES,
+    wants::{self as combat},
 };
 use oc_contract::{Body, Clock, Held, Phase, Player, Shines, Town, View};
 use oc_economy::{goods, plugin::Yours, wants as economy};
 use oc_figures::wants as figures;
 use oc_hideouts::wants as hideouts;
-use oc_hud::{view::WheelShown, wants as hud};
+use oc_hud::wants as hud;
 use oc_sound::wants::Hum;
 use oc_vehicles::wants as vehicles;
 use oc_wardrobe::wants::{AskBoot, Together};
@@ -38,7 +37,7 @@ impl Plugin for ArmsJoin {
             Update,
             (blasts, flying, burning, parts, own_cars, boot, locker, cabinet, sold, clothes, room, looked).in_set(Between::Begin),
         )
-        .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
+        .add_systems(Update, (glass, breath, gas).in_set(Between::Begin))
         .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
         .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
@@ -183,37 +182,6 @@ fn gas(now: Res<combat::Choked>, mut veil: ResMut<hud::Veil>) {
     }
 }
 
-fn wheel(now: Res<combat::WheelNow>, mut shown: ResMut<hud::Wheel>) {
-    if now.is_changed() {
-        shown.set_if_neq(hud::Wheel(now.0.as_ref().map(label)));
-    }
-}
-
-/// The wheel in words.
-fn label(w: &WheelView) -> WheelShown {
-    let mut fields = [("", false); NAMES.len()];
-    for (i, f) in fields.iter_mut().enumerate() {
-        // Bare hands are always there.
-        *f = (w.fields[i].map_or(NAMES[i], |v| v.name), i == 0 || w.fields[i].is_some());
-    }
-    let Some(at) = w.fields.get(w.at).copied().flatten() else {
-        let name = NAMES.get(w.at).copied().unwrap_or_default();
-        let count = if w.at == 0 { "Nothing in hand" } else { "None" };
-        return WheelShown { at: w.at, fields, name: name.into(), count: count.into(), ..WheelShown::default() };
-    };
-    let mut count = match at {
-        v if v.thrown => format!("x{}", v.loaded),
-        // A club has no rounds.
-        v if v.loaded + v.spare == 0 && w.at == 1 => String::new(),
-        v => format!("{} / {}", v.loaded, v.spare),
-    };
-    if at.silenced {
-        count += ", silenced";
-    }
-    let hint = if at.of > 1 { format!("{{last-weapon}}: another, {} here", at.of) } else { String::new() };
-    WheelShown { at: w.at, fields, name: at.name.into(), count, hint, ..WheelShown::default() }
-}
-
 /// The colour of the lamp on the player's gun, which also tells it from all others in the list.
 const BEAM: u32 = 0xfdf4e2;
 /// How far it throws its light, how much of the ground that lights, and how far before a wall it stops.
@@ -307,7 +275,6 @@ fn way(
 mod tests {
     use super::*;
     use oc_city::collide::{Kind, Obb, World as Solids};
-    use oc_combat::wants::FieldView;
     use std::sync::Arc;
 
     #[test]
@@ -338,17 +305,5 @@ mod tests {
         assert!(seen(&mut app)[0].at.z < -4.0);
         app.world_mut().entity_mut(me).remove::<Shines>();
         assert_eq!(seen(&mut app), [bulb]);
-    }
-
-    #[test]
-    fn the_wheel_says_what_is_in_it() {
-        let gun = FieldView { id: "smg", name: "Wasp", loaded: 30, spare: 90, thrown: false, silenced: true, of: 2 };
-        let mut fields = [None; NAMES.len()];
-        fields[3] = Some(gun);
-        fields[7] = Some(FieldView { id: "grenade", name: "Pip", loaded: 4, spare: 0, thrown: true, silenced: false, of: 1 });
-        let say = |at: usize| label(&WheelView { at, fields });
-        assert_eq!((say(3).name.as_str(), say(3).count.as_str()), ("Wasp", "30 / 90, silenced"));
-        assert!(say(3).hint.contains("{last-weapon}") && say(7).hint.is_empty());
-        assert_eq!((say(7).count.as_str(), say(0).fields[0].1, say(4).fields[4].1), ("x4", true, false));
     }
 }

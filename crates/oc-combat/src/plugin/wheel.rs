@@ -1,34 +1,28 @@
-//! The player's hand on the mouse or the stick, before anybody else hears of it: the weapon wheel takes the look while it is open,
-//! and the glass on a gun and the help for a pad slow it down.
+//! The player's hand on the mouse or the stick, before anybody else hears of it: the number keys take a weapon, the glass on a gun and the
+//! help for a pad slow the look, and the one ring (F6) offers the weapons to choose from.
 
 use super::*;
 use crate::{
     arsenal,
     sight::Breath,
-    wants::{BreathView, Breathing, FieldView, WheelView},
+    wants::{BreathView, Breathing},
     weapons::Weapon,
-    wheel::{Choice, FIELDS, Wheel, by_key},
+    wheel::{Choice, FIELDS, by_key, lie},
 };
 use oc_contract::{
     Action, Chose, Entry, RingOffers,
     ring::{GROUP_GUNS, GROUP_LARGE, GROUP_MELEE, GROUP_THROW},
 };
 
-/// The key for the next weapon opens the wheel when it is held this long: a pad has no button left for it.
-const LONG: f64 = 0.3;
-
 #[derive(Resource)]
 pub struct Hand {
-    wheel: Option<Wheel>,
-    /// Since when the key for the next weapon is down.
-    since: Option<f64>,
     /// How fast the view turns while the aim is on somebody, from `aim::drag`.
     pub drag: f32,
     breath: Breath,
 }
 impl Default for Hand {
     fn default() -> Self {
-        Hand { wheel: None, since: None, drag: 1.0, breath: Breath::default() }
+        Hand { drag: 1.0, breath: Breath::default() }
     }
 }
 
@@ -41,7 +35,6 @@ pub fn turn(
     mut keys: ResMut<Pressed>,
     mut hand: ResMut<Hand>,
     (mut scope, mut breathing): (ResMut<Scope>, ResMut<Breathing>),
-    mut shown: ResMut<WheelNow>,
     mut me: Me,
     mut out: Out,
     mut notice: MessageWriter<Notice>,
@@ -50,66 +43,28 @@ pub fn turn(
     let Ok((mut f, body, seated, dead, busy)) = me.single_mut() else { return };
     let able = keys.focus == Focus::Game && !dead && !busy && !unarmed.0 && !away.is_away() && !f.down(now);
     if !able {
-        (hand.wheel, hand.since) = (None, None);
         hand.breath.rest(clock.dt);
         scope.set_if_neq(Scope(None));
         breathing.set_if_neq(Breathing(None));
-        shown.set_if_neq(WheelNow(None));
         return;
     }
     if keys.now(Action::Headlights) && seated.is_none() && f.arms.held().is_some_and(|c| c.parts.lamp) {
         f.lamp_off = !f.lamp_off;
         out.sound("click", body.at, 0.5);
     }
-    // A press begins anew: the wheel of a mouse sends one for every notch.
-    hand.since = match hand.since {
-        _ if !keys.is(Action::NextWeapon) => None,
-        Some(since) if !keys.now(Action::NextWeapon) => Some(since),
-        _ => Some(now),
-    };
-    // With the one ring (F6) on, the old wheel never opens: the ring takes Tab and the hold, and the number keys stay as they were.
-    let open = !oc_contract::ring::trial() && (keys.is(Action::Wheel) || hand.since.is_some_and(|t| now - t >= LONG));
-
     let number = keys.just.iter().find_map(|a| if let Action::Weapon(key) = a { Some(*key) } else { None });
 
-    if open {
-        let mut wheel = hand.wheel.unwrap_or_else(|| Wheel::open(&f.arms));
-        if let Some(key) = number {
-            wheel.press(&f.arms, key);
-        }
-        let step = i32::from(keys.now(Action::NextWeapon)) - i32::from(keys.now(Action::LastWeapon));
-        wheel.turn(&f.arms, keys.look, step);
-        hand.wheel = Some(wheel);
-        keys.look = Vec2::ZERO;
-        let ours =
-            |a: &Action| matches!(a, Action::Fire | Action::Aim | Action::Melee | Action::Reload | Action::LastWeapon | Action::NextWeapon);
-        // The key that holds the wheel open stays down, or it would close at once; a held one steps nothing.
-        keys.down.retain(|a| !ours(a) || *a == Action::NextWeapon);
-        keys.just.retain(|a| !ours(a));
-        shown.set_if_neq(WheelNow(Some(view(&wheel, &f.arms))));
-        hand.breath.rest(clock.dt);
-        scope.set_if_neq(Scope(None));
-        breathing.set_if_neq(Breathing(None));
-        return;
-    }
     // In a seat only what fits out of the window.
     let fits = |w: &Weapon| seated.is_none() || w.one_handed();
-    let choice = match (hand.wheel.take(), number) {
-        (Some(wheel), _) => {
-            shown.set_if_neq(WheelNow(None));
-            Some(wheel.choice(&f.arms))
+    let choice = number.map(|key| {
+        let choice = by_key(&f.arms, key, fits);
+        if choice == Choice::Keep {
+            let there = by_key(&f.arms, key, |_| true) != Choice::Keep;
+            let text = if there { "Not out of the window" } else { "You carry none of those" };
+            notice.write(Notice { text: text.into(), big: false, answer: true });
         }
-        (None, Some(key)) => {
-            let choice = by_key(&f.arms, key, fits);
-            if choice == Choice::Keep {
-                let there = by_key(&f.arms, key, |_| true) != Choice::Keep;
-                let text = if there { "Not out of the window" } else { "You carry none of those" };
-                notice.write(Notice { text: text.into(), big: false, answer: true });
-            }
-            Some(choice)
-        }
-        (None, None) => None,
-    };
+        choice
+    });
     if let Some(choice) = choice {
         let held = f.arms.held().map(|c| c.weapon.id);
         let next = match choice {
@@ -162,7 +117,7 @@ pub fn offer_weapons(me: Query<(&Combatant, Option<&Seated>), With<Player>>, mut
     let held = f.arms.held().map(|c| c.weapon.id);
     offers.offer(Entry::top("weapon:hands", "Hands").lit(held.is_none()));
     for field in 1..FIELDS {
-        for c in Wheel::lie(&f.arms, field) {
+        for c in lie(&f.arms, field) {
             let w = c.weapon;
             let mut e = Entry::within(group_of(field), format!("weapon:{}", w.id), w.name)
                 .state(format!("{} / {}", c.rounds.loaded, c.rounds.spare))
@@ -199,22 +154,6 @@ pub fn take_weapon(mut chose: MessageReader<Chose>, clock: Res<Clock>, mut me: M
             out.sound("weapon_draw", body.at, 0.5);
         }
     }
-}
-
-fn view(wheel: &Wheel, arms: &Arms) -> WheelView {
-    let mut fields = [None; FIELDS];
-    for (at, field) in fields.iter_mut().enumerate() {
-        *field = wheel.shown(arms, at).map(|(c, of)| FieldView {
-            id: c.weapon.id,
-            name: c.weapon.name,
-            loaded: c.rounds.loaded,
-            spare: c.rounds.spare,
-            thrown: c.weapon.thrown().is_some(),
-            silenced: c.parts.silencer,
-            of,
-        });
-    }
-    WheelView { at: wheel.at, fields }
 }
 
 #[cfg(test)]

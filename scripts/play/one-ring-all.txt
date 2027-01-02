@@ -1,0 +1,58 @@
+# The one ring (F6), once each in the three places: on foot with the mouse (the guns group, then the pistol), in a parked car with the
+# keys (Tab, the next plate by D, then E), and at the helm of a sailing boat with the pad (hold Pad Left, then the stick, then South).
+# Every picture is taken while the ring is open.
+# The play needs OPENCITY_EARLY=1 in a release build (the laundry runs are early work, and `play.rs` reads them).
+#   OPENCITY_EARLY=1 node scripts/smoke.mjs --play scripts/play/one-ring-all.txt --out test-results/one-ring-all
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 13
+give pistol 12
+give rifle 30
+place 250 256 0
+wait 1
+ring 0 -25 1.2 all-01-foot-top-ring
+tap fire 1
+wait 0.4
+shot all-02-foot-guns-group
+tap fire 1
+wait 0.8
+shot all-03-foot-chosen
+place -738.6 -8 90
+wait 3
+place -738.6 -8 90
+set car -734.4 -8 90 merrow_sedan parked
+wait 0.3
+board merrow_sedan 20
+stars 0
+wait 1
+ring 0 0 0.5 all-04-car-ring
+tap d 1
+wait 0.4
+shot all-05-car-stepped
+tap e 1
+wait 0.8
+shot all-06-car-chosen
+place 644 55 0
+wait 1
+boat tern_sloop 658 80 0 empty
+wait 1
+board tern_sloop 25
+until car 8
+stars 0
+wait 1
+pad on
+wait 0.5
+button Left 1
+wait 0.6
+shot all-07-boat-ring
+stick 1 0 0.3
+wait 0.4
+shot all-08-boat-stepped
+button South 1
+wait 0.8
+shot all-09-boat-chosen
+state

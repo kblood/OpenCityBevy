@@ -11,6 +11,7 @@ use oc_city::{
     export::City,
 };
 use oc_contract::Action;
+use oc_contract::Chose;
 use std::sync::Arc;
 
 struct Street {
@@ -901,12 +902,10 @@ fn number_keys_draw_but_not_in_a_menu_and_say_what_is_missing() {
     s.hold(&[Action::Weapon(5)]);
     let said = s.watch(0.1, |n: &Notice| n.text.clone());
     assert_eq!((said, s.held().weapon.as_str()), (vec!["You carry none of those".into()], "bat"));
-    // While the wheel is open a number points; letting go takes it.
-    s.hold(&[Action::Wheel]);
+    // A number takes the weapon of its field at once.
+    s.hold(&[Action::Weapon(6)]);
     s.run(0.1);
-    s.hold(&[Action::Wheel, Action::Weapon(6)]);
-    s.run(0.1);
-    assert_eq!((s.app.world().resource::<WheelNow>().0.unwrap().at, s.held().weapon.as_str()), (5, "bat"));
+    assert_eq!(s.held().weapon, "rifle");
     s.hold(&[]);
     s.run(0.1);
     assert_eq!(s.held().weapon, "rifle");
@@ -922,20 +921,14 @@ fn number_keys_draw_but_not_in_a_menu_and_say_what_is_missing() {
 }
 
 #[test]
-fn the_wheel_brings_a_grenade_that_goes_off_while_others_run() {
+fn the_ring_brings_a_grenade_that_goes_off_while_others_run() {
     let mut s = Street::new(vec![]);
     s.send(GiveWeapon { who: s.player, weapon: "grenade".into(), rounds: 2 });
     s.run(0.04);
-    s.hold(&[Action::Wheel]);
-    // Up and to the left lies what is thrown; the wheel keeps the look for itself.
-    s.app.world_mut().resource_mut::<Pressed>().look = Vec2::new(-0.2, 0.2);
-    s.run(0.1);
-    let open = s.app.world().resource::<WheelNow>().0.expect("open");
-    assert_eq!((open.at, open.fields[7].unwrap().id, s.app.world().resource::<Pressed>().look), (7, "grenade", Vec2::ZERO));
-    s.hold(&[]);
+    // The one ring offers the grenade in the group of throwables; its choice takes it.
+    s.send(Chose { key: "weapon:grenade".into() });
     s.run(0.6);
     assert_eq!((s.held().weapon.as_str(), s.held().loaded), ("grenade", 2));
-    assert!(s.app.world().resource::<WheelNow>().0.is_none());
 
     s.hold(&[Action::Aim]);
     s.run(0.5);
