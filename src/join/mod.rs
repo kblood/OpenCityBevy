@@ -30,6 +30,7 @@ pub mod den;
 pub mod doors;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dualsense;
+pub mod dunstable;
 pub mod encounters;
 pub mod errands;
 pub mod estate;
@@ -222,6 +223,7 @@ impl Plugin for JoinPlugin {
         #[cfg(not(target_arch = "wasm32"))]
         app.add_plugins(dualsense::DualSenseJoin);
         app.add_plugins(errands::ErrandsJoin);
+        app.add_plugins(dunstable::DunstableJoin);
         app.add_plugins(cycling::CyclingJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);

@@ -10,7 +10,7 @@ use oc_errands::{
     people::{PEOPLE, who_asks},
     wants::*,
 };
-use oc_figures::wants::Colours;
+use oc_figures::wants::{Colours, Hair};
 use oc_missions::{plugin::Desk, wants as missions};
 
 /// The id of their row on the phone.
@@ -54,6 +54,9 @@ fn clothes(mut commands: Commands, new: Query<(Entity, &Looks), Added<Looks>>, m
     let theirs = mission.filter_map(|m| PEOPLE.iter().find(|p| p.seed == m.seed).map(|p| (m.entity, p.looks)));
     for (e, l) in new.iter().map(|(e, l)| (e, l.0)).chain(theirs) {
         commands.entity(e).try_insert(Colours { top: l.top, legs: l.legs, hat: l.hat });
+        if let Some(hair) = l.hair {
+            commands.entity(e).try_insert(Hair(hair));
+        }
     }
 }
 
@@ -126,5 +129,114 @@ fn gifts(gifts: Res<Gifts>, mut lungs: ResMut<oc_water::wants::Lungs>, mut rebat
     if gifts.is_changed() {
         lungs.set_if_neq(oc_water::wants::Lungs(gifts.lungs));
         rebate.set_if_neq(economy::Rebate(gifts.rebate));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_city::{
+        collide::{Kind as Solid, Obb, World as Solids},
+        export::City,
+    };
+    use oc_errands::people::Person as Named;
+    use oc_figures::{
+        looks::Looks as Worn,
+        plugin::{Drawn, FiguresPlugin},
+    };
+    use std::{path::PathBuf, sync::Arc};
+
+    fn game() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).init_resource::<Assets<Mesh>>();
+        app.add_message::<Hurt>().add_message::<Fired>().add_message::<Attack>().add_message::<MakePerson>();
+        let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let ground = Obb::new(Vec3::NEG_Y, Vec3::new(400.0, 2.0, 400.0), 0.0, 0.0, Solid::Solid);
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![ground])), folder: PathBuf::new() })
+            .insert_resource(Clock { dt: 1.0 / 60.0, ..default() })
+            .insert_resource(View { eye: Vec3::new(0.0, 2.0, -6.0), forward: Vec3::Z })
+            .add_plugins(FiguresPlugin)
+            .add_systems(Update, clothes);
+        app
+    }
+
+    /// A mission brings a person the way the game does: the person is made and drawn first, from their seed, and the mission's word on
+    /// how they dress comes a frame later.
+    fn made(app: &mut App, who: &Named) -> Entity {
+        let at = Vec3::new(2.0, 0.0, 2.0);
+        app.world_mut().spawn((Person { role: Role::Story, seed: who.seed }, Body { at, ..default() })).id()
+    }
+
+    fn say_dress(app: &mut App, entity: Entity, who: &Named) {
+        let at = Vec3::new(2.0, 0.0, 2.0);
+        app.world_mut().write_message(MakePerson {
+            entity,
+            owner: oc_missions::plugin::MISSIONS,
+            role: Role::Story,
+            seed: who.seed,
+            at,
+            yaw: 0.0,
+        });
+    }
+
+    fn worn(app: &App, e: Entity) -> Worn {
+        *app.world().get::<Drawn>(e).expect("drawn").looks()
+    }
+
+    /// Whether what they wear is what the errands say they wear: the top, the legs, the cap only if there is one, and the hair where
+    /// it is written.
+    fn as_written(worn: &Worn, who: &Named) -> Result<(), String> {
+        let hat = worn.hat.map(|h| h.colour);
+        let hair = who.looks.hair.is_none_or(|h| h == worn.hair);
+        if worn.cloth != who.looks.top || worn.leg_cloth != who.looks.legs || hat != who.looks.hat || !hair {
+            return Err(format!(
+                "{} wears top {:#08x} legs {:#08x} cap {:?} hair {:#08x}, written top {:#08x} legs {:#08x} cap {:?} hair {:?}",
+                who.name, worn.cloth, worn.leg_cloth, hat, worn.hair, who.looks.top, who.looks.legs, who.looks.hat, who.looks.hair
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn agatha_wears_what_the_errands_say_and_no_cap() {
+        let mut app = game();
+        let who = *PEOPLE.iter().find(|p| p.id == "agatha").expect("Agatha is an errand person");
+        let agatha = made(&mut app, who);
+        app.update();
+        say_dress(&mut app, agatha, who);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(as_written(&worn(&app, agatha), who), Ok(()));
+    }
+
+    #[test]
+    fn agatha_has_grey_hair_and_no_cap_whatever_the_seed_dyes() {
+        let mut app = game();
+        let who = *PEOPLE.iter().find(|p| p.id == "agatha").expect("Agatha is an errand person");
+        let agatha = made(&mut app, who);
+        app.update();
+        say_dress(&mut app, agatha, who);
+        for _ in 0..3 {
+            app.update();
+        }
+        let worn = worn(&app, agatha);
+        assert!(worn.hat.is_none(), "no cap: {:?}", worn.hat);
+        assert_eq!(worn.hair, 0xb4b2ae, "grey hair as written, not the seed's teal");
+    }
+
+    #[test]
+    fn every_errand_person_wears_what_is_written() {
+        let mut app = game();
+        let all: Vec<(Entity, &Named)> = PEOPLE.iter().map(|p| (made(&mut app, p), *p)).collect();
+        app.update();
+        for (e, p) in &all {
+            say_dress(&mut app, *e, p);
+        }
+        for _ in 0..3 {
+            app.update();
+        }
+        let wrong: Vec<String> = all.iter().filter_map(|(e, p)| as_written(&worn(&app, *e), p).err()).collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

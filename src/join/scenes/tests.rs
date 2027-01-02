@@ -257,3 +257,36 @@ fn no_car_of_a_sequence_drives_by_itself() {
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(buses >= 3, "the bus that Remy comes with, and the one of nineteen minutes: {buses}");
 }
+
+/// A named person a scene file dresses is in what the file says: the top, the legs, and a cap only when the file names one.
+#[test]
+fn a_scene_file_dresses_a_named_person_as_written() {
+    let mut wrong = vec![];
+    for s in scenes() {
+        for (who, part) in &s.cast {
+            let (Ok(Kind::Person(seed)), Part::Made(made)) = (part.kind(), part) else { continue };
+            let Some(looks) = dressed(seed, made) else { continue };
+            let want = |text: &Option<String>| text.as_deref().and_then(colour);
+            let (top, coat, legs, hat) = (want(&made.top), want(&made.coat), want(&made.legs), want(&made.hat));
+            if let Some(c) = coat.or(top) {
+                if looks.cloth != c {
+                    wrong.push(format!("{}: {who} has top {:#08x}, the file says {c:#08x}", s.id, looks.cloth));
+                }
+            }
+            if let Some(c) = legs.filter(|c| looks.leg_cloth != *c) {
+                wrong.push(format!("{}: {who} has legs {:#08x}, the file says {c:#08x}", s.id, looks.leg_cloth));
+            }
+            let clothed = [top, coat, legs, hat].iter().any(Option::is_some);
+            match hat {
+                Some(c) if looks.hat.map(|h| h.colour) != Some(c) => {
+                    wrong.push(format!("{}: {who} has cap {:?}, the file says {c:#08x}", s.id, looks.hat.map(|h| h.colour)));
+                }
+                None if clothed && looks.hat.is_some() => {
+                    wrong.push(format!("{}: {who} wears a cap the file does not name", s.id));
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

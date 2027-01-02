@@ -12,7 +12,7 @@ pub static DOLORES: Person = Person {
     id: "dolores",
     name: "Dolores Finch",
     seed: 8005,
-    looks: Looks { top: PLUM, legs: 0x33303a, hat: None },
+    looks: Looks { top: PLUM, legs: 0x33303a, hat: None, hair: None },
     about: "Night clerk at the Ledger Motor Inn. Has had guests.",
     hail: "A room? They're all the same. A good room? They're all the same.",
     hello: [
@@ -128,7 +128,7 @@ pub static SCENES: &[Scene] = &[
         folk: &[Extra {
             name: "Thaddeus",
             seed: 8054,
-            looks: Looks { top: CAP, legs: 0x2a2c33, hat: Some(CAP) },
+            looks: Looks { top: CAP, legs: 0x2a2c33, hat: Some(CAP), hair: None },
             at: [-107.0, -192.2],
             yaw: EAST,
             does: Stand,
@@ -166,7 +166,7 @@ pub static SCENES: &[Scene] = &[
             Extra {
                 name: "Thaddeus",
                 seed: 8054,
-                looks: Looks { top: CAP, legs: 0x2a2c33, hat: Some(CAP) },
+                looks: Looks { top: CAP, legs: 0x2a2c33, hat: Some(CAP), hair: None },
                 at: [-121.6, -181.4],
                 yaw: EAST,
                 does: Stand,

@@ -17,15 +17,18 @@ tap e
 reach 6 look under the tree
 walk 2378 13.5 12
 face 2377 0.3 12.6 3
+side 90 2
 shot agatha-tree
 reach 6 take mr dunstable
 tap e
 wait 3
+shot agatha-hands
 wait 5
 walk 2378 14 12
 wait 4
 shot agatha-tortoise
 shot agatha-home-walk
+side off
 tap e
 won 60
 wait 3

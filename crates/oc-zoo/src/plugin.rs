@@ -54,7 +54,8 @@ const IN_PICTURE: f32 = 70.0;
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
 /// Takes the baked shadow of the ground.
-const TAG: u32 = 0x1000_0000 | 0xffffff;
+/// The material tag of every animal's picture: the street's tortoise is drawn with it too.
+pub const TAG: u32 = 0x1000_0000 | 0xffffff;
 
 pub struct ZooPlugin;
 impl Plugin for ZooPlugin {
@@ -552,7 +553,8 @@ fn make_mesh(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     commands.spawn((ZooMesh, mesh, MeshTag::new(TAG), NoFrustumCulling, Transform::IDENTITY, Visibility::Visible));
 }
 
-fn mesh_of(mut b: Batch) -> Mesh {
+/// The picture of a batch as one mesh.
+pub fn mesh_of(mut b: Batch) -> Mesh {
     if b.indices.is_empty() {
         // The renderer wants something: one triangle without a size.
         b.positions = vec![[0.0, -100.0, 0.0]; 3];

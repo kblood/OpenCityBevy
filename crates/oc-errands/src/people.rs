@@ -111,6 +111,8 @@ pub struct Looks {
     pub top: u32,
     pub legs: u32,
     pub hat: Option<u32>,
+    /// The colour of their hair, where it is written; otherwise the hair of their face, as their seed has it.
+    pub hair: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

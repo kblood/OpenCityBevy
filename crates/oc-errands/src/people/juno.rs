@@ -10,7 +10,7 @@ pub static JUNO: Person = Person {
     id: "juno",
     name: "Juno Pallister",
     seed: 7124,
-    looks: Looks { top: 0xe8642f, legs: 0x26334b, hat: Some(YELLOW) },
+    looks: Looks { top: 0xe8642f, legs: 0x26334b, hat: Some(YELLOW), hair: None },
     about: "Teaches grown-ups to swim, at the beach.",
     hail: "You! You look like somebody who can swim! Do you mind sharing?",
     hello: [

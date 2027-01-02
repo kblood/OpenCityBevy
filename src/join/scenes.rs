@@ -378,6 +378,8 @@ fn dressed(seed: u32, made: &Made) -> Option<Looks> {
         return None;
     }
     let mut looks = Looks::new(Figure::Civilian, seed);
+    // A file that dresses them names the whole outfit: no cap from the seed unless the file names one.
+    let dressed_in = [top, legs, hat, coat].iter().any(Option::is_some);
     if let Some(coat) = coat {
         (looks.top, looks.cloth, looks.under) = (Top::Coat, coat, top.unwrap_or(looks.under));
     } else if let Some(top) = top {
@@ -385,7 +387,11 @@ fn dressed(seed: u32, made: &Made) -> Option<Looks> {
     }
     looks.leg_cloth = legs.unwrap_or(looks.leg_cloth);
     looks.hair = hair.unwrap_or(looks.hair);
-    looks.hat = hat.map_or(looks.hat, |colour| Some(Hat { shape: HatShape::Cap, colour, band: colour }));
+    looks.hat = match hat {
+        Some(colour) => Some(Hat { shape: HatShape::Cap, colour, band: colour }),
+        None if dressed_in => None,
+        None => looks.hat,
+    };
     Some(looks)
 }
 
