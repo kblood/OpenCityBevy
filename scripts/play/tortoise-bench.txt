@@ -33,7 +33,7 @@ shot tortoise-arms-side
 cam off
 run 2455.5 52 120
 wait 20
-cam 2453.6 1.5 50.7 90 6
+cam 2455.5 3.5 48.6 0 60
 wait 2
 shot tortoise-by-agatha
 cam off
