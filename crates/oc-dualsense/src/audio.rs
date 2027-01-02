@@ -70,6 +70,11 @@ impl Fine {
         self.playing.load(Ordering::Relaxed)
     }
 
+    /// A stand-in that plays nothing and opens no device: for tests, and for a game that has no pad to write to.
+    pub fn silent() -> Fine {
+        Fine { mix: Arc::new(Mutex::new(Mix::default())), playing: Arc::new(AtomicBool::new(false)), stop: None, thread: None }
+    }
+
     /// The mix for the coils from now on. Never waits for the device.
     pub fn set(&self, mix: Mix) {
         if let Ok(mut m) = self.mix.try_lock() {
