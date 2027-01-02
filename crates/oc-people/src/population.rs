@@ -30,16 +30,11 @@ pub fn shortfall(want: usize, cap: usize, counted: usize) -> usize {
     want.min(cap).saturating_sub(counted)
 }
 
-/// Whether a resident on their way home takes a place of the allowance for those walking in: not once they have reached their door
-/// (they are at the threshold, or inside), since they no longer need a place in the street.
-pub fn holds_allowance(arrived: bool) -> bool {
-    !arrived
+/// The diagnostic switch (OC_DOORS) read once per call: off by default.
+fn dbg_leave() -> bool {
+    std::env::var_os("OC_DOORS").is_some()
 }
 
-/// How many of the births taken this frame are residents walking in: the ones who come out of their doors take no place from them.
-pub fn walking_in(leaving: impl Iterator<Item = bool>) -> usize {
-    leaving.filter(|leaving| !leaving).count()
-}
 /// People appear this far off, and go when they are farther than [`GONE`].
 const RING: (f32, f32) = (30.0, 95.0);
 pub(crate) const GONE: f32 = 110.0;
@@ -305,8 +300,8 @@ impl Population {
         self.last = Some(centre);
         // Diagnostic log (OC_DOORS, off by default): every use of a home's front door, in or out, with the hour and the player's distance.
         if std::env::var_os("OC_DOORS").is_some() {
-            for door in self.arrive(crowd, streets, s.now) {
-                eprintln!("DOOR in {:.2} {:.2} hour {:.2} player {:.1}", door.x, door.y, s.hour, centre.distance(door));
+            for (door, seed) in self.arrive(crowd, streets, s.now) {
+                eprintln!("DOOR in {:.2} {:.2} hour {:.2} player {:.1} seed {seed} now {:.1}", door.x, door.y, s.hour, centre.distance(door), s.now);
             }
         } else {
             self.arrive(crowd, streets, s.now);
@@ -343,7 +338,7 @@ impl Population {
         // allowance: a crowd already at its cap must not keep a resident from their own door.
         // Who holds the allowance: the residents walking within `NEAR` of the player. Those far off, or stood at a door out of
         // sight, do not take a place from the ones the player can see coming.
-        let visiting_near = self.visiting.iter().filter(|v| holds_allowance(v.arrived) && crowd.get(v.id).is_some_and(|m| m.at.distance(centre) <= NEAR)).count();
+        let visiting_near = self.visiting.iter().filter(|v| crowd.get(v.id).is_some_and(|m| m.at.distance(centre) <= NEAR)).count();
         let homes = (want / 4).max(2).saturating_sub(visiting_near);
         let mut offered = self.visitors(streets, centre, s.hour);
         // The nearest doors first: the ones the player can see.
@@ -354,11 +349,9 @@ impl Population {
                 v.at = inside + (inside - out).normalize_or_zero() * LEAVE_DEEP;
             }
             // Somebody coming out of their own door is not held back by the allowance for those walking in: they are few, and the player sees them.
-            let ins_now = walking_in(births.iter().filter_map(|b| b.visit.as_ref().map(|w| w.leaving)));
-            if !v.leaving && ins_now >= homes {
+            if !v.leaving && births.iter().filter(|b| b.visit.is_some()).count() >= homes {
                 if dbg && v.door.is_some() {
-                    let ins = ins_now;
-                    eprintln!("OFFER in seed {} reason 1 hour {:.2} player {:.1} homes {homes} near {visiting_near} ins {ins} want {want} visits {}", v.seed, s.hour, v.at.distance(centre), births.iter().filter(|b| b.visit.is_some()).count());
+                    eprintln!("OFFER in seed {} reason 1 hour {:.2} player {:.1} homes {homes} near {visiting_near}", v.seed, s.hour, v.at.distance(centre));
                 }
                 continue;
             }
@@ -393,6 +386,7 @@ impl Population {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
                 let (leaving, number, seed) = (v.leaving, v.number, v.seed);
                 let door_out = v.door.map(|d| d.0).unwrap_or(v.at);
+                let v_at = v.at;
                 births.push(Birth {
                     seed: v.seed,
                     criminal: false,
@@ -404,6 +398,9 @@ impl Population {
                     plays: None,
                     visit: Some(v),
                 });
+                if !leaving && dbg {
+                    eprintln!("BORN in seed {seed} now {:.1} hour {:.2} door {:.2} {:.2} at {:.2} {:.2} player {:.1}", s.now, s.hour, door_out.x, door_out.y, v_at.x, v_at.y, centre.distance(v_at));
+                }
                 if leaving && dbg {
                     eprintln!("DOOR out {:.2} {:.2} hour {:.2} player {:.1} seed {}", door_out.x, door_out.y, s.hour, centre.distance(door_out), seed);
                 }
@@ -428,7 +425,7 @@ impl Population {
 
     /// Visitors who have reached the pavement of their door are given the walk in: every step, so that nobody who passes it between
     /// the slower looks at the street is missed.
-    fn arrive(&mut self, crowd: &mut Crowd, streets: &Streets, now: f64) -> Vec<Vec2> {
+    fn arrive(&mut self, crowd: &mut Crowd, streets: &Streets, now: f64) -> Vec<(Vec2, u32)> {
         let mut doors = Vec::new();
         for v in self.visiting.iter_mut().filter(|v| !v.arrived) {
             let Some(m) = crowd.get_mut(v.id) else { continue };
@@ -448,7 +445,7 @@ impl Population {
                 };
                 m.entry = Some(Entry::new(points, hold, now));
                 v.arrived = true;
-                doors.extend(v.door.map(|d| d.0));
+                doors.extend(v.door.map(|d| (d.0, m.seed)));
             }
         }
         doors
@@ -456,6 +453,7 @@ impl Population {
 
     fn leave(&mut self, crowd: &mut Crowd, s: &Scene, streets: &Streets, eye: &Eye, want: usize) {
         let mut gone: Vec<Id> = Vec::new();
+        let mut sites: Vec<(Id, &'static str)> = Vec::new();
         // A friend has no camera here: they see whoever is near them with nothing in between.
         let friends = &self.friends;
         // A mate's camera sees round and past what their body cannot: near them nobody goes at all.
@@ -490,12 +488,16 @@ impl Population {
                 }
                 if out_of_sight {
                     gone.push(v.id);
+                    sites.push((v.id, concat!("visit:", line!())));
                 } else if s.now - done > DONE_WAIT && v.door.is_some() {
                     // Seen standing at a door for too long: they walk on along the pavement instead. Without a door they stay where
                     // they stop, and go only when nobody sees them.
                     let route: std::collections::VecDeque<u32> = streets.escape(streets.link(link).to, at, &crowd.trouble).into();
                     if let Some(m) = crowd.get_mut(v.id) {
                         (m.entry, m.route) = (None, route);
+                    }
+                    if dbg_leave() {
+                        eprintln!("ROLE escape seed {} now {:.1}", crowd.get(v.id).map_or(0, |m| m.seed), s.now);
                     }
                 } else {
                     kept.push(v);
@@ -513,6 +515,9 @@ impl Population {
                         (m.link, m.entry) = (way.route[0], None);
                         m.route = way.route[1..].iter().copied().collect();
                     }
+                    if dbg_leave() {
+                        eprintln!("ROLE on seed {} now {:.1}", crowd.get(v.id).map_or(0, |m| m.seed), s.now);
+                    }
                     (v.last, v.door, v.arrived, v.frightened) = (way.route.last().copied().unwrap_or(way.route[0]), way.door, false, false);
                 }
             }
@@ -524,7 +529,10 @@ impl Population {
         let old = dead.len().saturating_sub(BODIES);
         for (i, (since, id)) in dead.into_iter().enumerate() {
             let m = crowd.get(id).filter(|m| i < old || s.now - since > LAIN || self.away(s.player.at, m.at) > GONE);
-            gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
+            if let Some(m) = m.filter(|m| hidden(m)) {
+                gone.push(m.id);
+                sites.push((m.id, concat!("dead:", line!())));
+            }
         }
         // Two at a time: nobody should turn round and find the street empty.
         let here = |m: &Mind| friends.is_empty() || self.away(s.player.at, m.at) <= GONE;
@@ -554,6 +562,7 @@ impl Population {
             };
             if go && !watched(m) && (distance > GONE * 1.3 || hidden(m)) {
                 gone.push(m.id);
+                sites.push((m.id, concat!("walk:", line!())));
                 surplus = surplus.saturating_sub(1);
             }
         }
@@ -584,7 +593,8 @@ impl Population {
                     } else {
                         "hidden or thinned"
                     };
-                    eprintln!("END seed {} {} hour {:.2} player {:.1} at {:.1} {:.1} doing {:?}", m.seed, how, s.hour, m.at.distance(s.player.at), m.at.x, m.at.y, m.doing);
+                    let site = sites.iter().find(|(i, _)| *i == id).map_or("?", |(_, t)| *t);
+                    eprintln!("END seed {} {} site {} now {:.1} hour {:.2} player {:.1} at {:.2} {:.2} doing {:?}", m.seed, how, site, s.now, s.hour, m.at.distance(s.player.at), m.at.x, m.at.y, m.doing);
                 }
             }
             crowd.remove(id);
@@ -761,21 +771,7 @@ impl Piles {
 
 #[cfg(test)]
 mod room_tests {
-    use super::{holds_allowance, shortfall, takes_no_place, walking_in};
-
-    /// A resident who has reached their door does not take the allowance for those walking in; one still on the way does.
-    #[test]
-    fn a_resident_at_their_door_takes_no_place_from_one_walking_in() {
-        assert!(!holds_allowance(true), "a resident at their door still held the allowance");
-        assert!(holds_allowance(false), "a resident on the way no longer held the allowance");
-    }
-
-    /// A resident coming out of their door takes no place from one walking in: only the walkers-in count against the allowance.
-    #[test]
-    fn a_resident_coming_out_takes_no_place_from_one_walking_in() {
-        assert_eq!(walking_in([true, true].into_iter()), 0, "two leavers took the places of walkers-in");
-        assert_eq!(walking_in([true, false, false].into_iter()), 2);
-    }
+    use super::{shortfall, takes_no_place};
 
     /// Residents inside their own walls take no place; outside, in sight, they count like anybody.
     #[test]
