@@ -324,8 +324,9 @@ pub fn spot(plot: &Plot, i: usize) -> [f32; 2] {
     match i {
         0 => [-1.2, wall],
         1 => [1.2, wall],
-        2 => [0.0, strip],
-        _ => [-1.2, strip],
+        // Along the front wall, out of the gateway: the way in and out of the gate is kept clear.
+        2 => [-2.8, wall],
+        _ => [2.8, wall],
     }
 }
 
