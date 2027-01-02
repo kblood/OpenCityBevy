@@ -211,5 +211,8 @@ release build of origin/try/090, `OPENCITY_EARLY=1`).
   been re-run since those edits.
 
 Would I switch it on? **Not yet.** Open: the $ mark centring is not played yet, the 15 s stop near 60 m after hand-over has no
-cause yet, the raid collapse (Leave at once when the crew is back) is unit-tested but no play has reached a raid yet, the bribe
-drive-off is not measured in a frame, and the 10-seed raid test is not written. Put-through is played and passes.
+cause yet, the raid collapse (Leave at once when the crew is back) is played once (`laundry-bag-5-raid-proof.txt`, checker PASS: crew back to
+first police car moving 0.1 s; car 14 at 60 m 4.1 s later), the 15 s stop near 60 m is not reproduced (cause not found; Follower does not
+expose the obstacle), the bribe drive-off is not measured in a frame, the 10-seed raid test is not written, and the $ mark centring on a
+business for sale is not played yet (the cycle reaches cash marks beyond the old chart; the for-sale $ is not reached in the play).
+Put-through is played and passes.
