@@ -885,6 +885,32 @@ fn a_new_key_is_caught() {
     assert_eq!(c.step([&held(&["Escape"], &["Escape"], &[]), &none]), Caught::Cancelled);
 }
 
+/// Every footer and prompt, with the pad in use, names the pad's buttons, and the keys again once a key is pressed.
+#[test]
+fn every_footer_and_prompt_names_the_pad_while_it_is_in_use() {
+    let b = Bindings::default();
+    // The footers as the menus write them: placeholders, said for the side that is in use.
+    let footers = [
+        "{accept}: choose  {cancel}: back",
+        "Left, right: change  {cancel}: back",
+        "{accept}: change  {clear}: clear  {cancel}: back  {page-up}, {page-down}: page",
+        "{accept}: yes  {cancel}: no",
+    ];
+    let keys_words = ["Enter", "Esc", "Space", "Shift", "Ctrl", "Mouse", "Wheel", "Arrows", "WASD", "Click", "PageUp", "PageDown"];
+    for footer in footers {
+        let pad = b.say(footer, Side::Pad);
+        assert!(keys_words.iter().all(|w| !pad.contains(w)), "the pad footer names a key: {pad}");
+        assert!(!pad.contains('{'), "every placeholder is named: {pad}");
+    }
+    assert_eq!(b.say(footers[0], Side::Pad), "A: choose  B: back");
+    assert_eq!(b.say(footers[0], Side::Keys), "Enter: choose  Esc: back", "back again after a key press");
+    // The prompts other systems write with the first keys, as the player's own: E, F, Space.
+    assert_eq!(b.rekey("E  TALK TO AGATHA", Side::Pad, FOOT), "B  TALK TO AGATHA");
+    assert_eq!(b.rekey("Space  CLIMB", Side::Pad, FOOT), "A  CLIMB");
+    assert_eq!(b.rekey("HOLD F  JACK THE VAN", Side::Pad, FOOT), "HOLD Y  JACK THE VAN");
+    assert_eq!(b.rekey("E  TALK TO AGATHA", Side::Keys, FOOT), "E  TALK TO AGATHA", "the keys' own prompt stays as written");
+}
+
 #[test]
 fn hints_name_the_players_own_keys() {
     let mut b = Bindings::default();

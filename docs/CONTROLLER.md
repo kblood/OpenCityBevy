@@ -103,6 +103,16 @@ a chord, which is the pad's way.
   shakes (`paused_the_pad_goes_to_rest_and_the_shakes_stop` and the five tests after it). The coils go silent on the same frames
   (`Plan.coils`). What is not tested: the Bevy system `drive` itself reads these flags from the world; that wiring is checked only by the
   owner-only check 1 below, not by a test.
+- Prompts and footers (`every_footer_and_prompt_names_the_pad_while_it_is_in_use` in `crates/oc-hud/tests/hud.rs`): menu footers are
+  written with placeholders and said for the side in use (`A: choose  B: back` on the pad, `Enter: choose  Esc: back` after a key press).
+  Prompts that other systems write with the first keys (`E  TALK`, `Space  CLIMB`, `HOLD F  JACK`) go through `Bindings::rekey` on the
+  way to the screen (`plugin.rs` prompt and notice lines), so the pad gets its names there.
+- Still naming keys, on purpose, and only on the keys side: the photo mode footer (`oc-camera/src/plugin/hand.rs`, the keys variant
+  next to the pad variant), the "Press a key ... Esc stops" note when a keys player rebinds (`pages.rs`, pad side says the pad's pause
+  button), the map footer for the keys side (`plugin.rs`, `(Side::Keys, _)`). Fixtures in tests only: `"Space  CLIMB"` in
+  `oc-chat/src/plugin.rs`, `"Hold Space to skip"` in `oc-hud/src/film.rs`.
+- Not checked: a text that a system shows without going through `rekey` or `say` and that names a key in a pad-only session. A grep
+  over the non-test code found none beyond the keys-side ones above.
 - The byte reports (triggers, rumble, light) are tested in `crates/oc-dualsense` against the layout in `DUALSENSE.md`.
 - The fine haptics' device (`crates/oc-dualsense/src/audio.rs`) is tested with a fake list of devices and a fake buffer; no test opens a
   device.
