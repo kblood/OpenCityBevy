@@ -43,6 +43,8 @@ fn bare() -> Tile {
         props: Vec::new(),
         lamps: Vec::new(),
         signal_poles: Vec::new(),
+        houses: Vec::new(),
+        known: Vec::new(),
     }
 }
 
@@ -258,7 +260,9 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
             let flies = flight.is_some();
             let places = p.words(&Shown { flight: flight.clone(), ..s.clone() });
             if !s.dials && p.hint(s).len() < 2 {
-                assert_eq!(places, [p.bar, p.prompt, p.lines]);
+                // The prompt goes up one line while a radio subtitle shows, with no bar and no wheel.
+                let up = if s.wheel.is_none() && s.bar.is_none() && !s.prompt.is_empty() && !s.line.text.is_empty() { LINE } else { 0 };
+                assert_eq!(places, [p.bar, Area { y: p.prompt.y - up, ..p.prompt }, p.lines]);
                 continue;
             }
             let there = [s.bar.is_some(), !s.prompt.is_empty(), !s.line.text.is_empty()];

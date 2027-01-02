@@ -1448,6 +1448,8 @@ fn what_somebody_else_left_in_the_lane_is_not_towed() {
         bounds,
         roads: vec![asphalt],
         slabs: vec![],
+        houses: vec![],
+        known: vec![],
         flats: vec![],
         boxes: vec![],
         trees: vec![],

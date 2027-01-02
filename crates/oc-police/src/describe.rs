@@ -1,10 +1,11 @@
 //! What the police were told to look for: clothes and a car. It is known at once where somebody saw the suspect, reaches the others
 //! over the radio, and fades when nobody has seen them for long.
 
+#[cfg(feature = "game")]
+use crate::wants::{Sign, SignOf};
 use crate::{
     likeness::{Clothes, FITS},
     wanted::CarLook,
-    wants::{Sign, SignOf},
 };
 use glam::Vec2;
 
@@ -64,6 +65,7 @@ impl Word {
 
 /// What the police go by, car first, and whether each of it is still so. Behind the wheel nobody sees the clothes, and on foot the
 /// car they look for may still be the right one: neither counts against the other.
+#[cfg(feature = "game")]
 pub fn signs((car, clothes): (Option<&CarLook>, Option<&Clothes>), now: &Look) -> Vec<Sign> {
     let sign = |of, rgb, fits| Sign { of, colour: colour(rgb), fits };
     let car = car.map(|c| sign(SignOf::Car(c.model.clone()), c.paint, now.car.as_ref().is_none_or(|n| n == c)));
@@ -139,6 +141,7 @@ mod tests {
         assert!(word.fits(&red, 500.0));
     }
 
+    #[cfg(feature = "game")]
     #[test]
     fn what_no_longer_fits_is_told_from_what_still_does() {
         let old = Clothes { top: (0xd98a2b, 0), legs: (0x3c5a99, 0), head: (0x1c1c20, 0), masked: false };

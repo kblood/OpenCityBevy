@@ -66,6 +66,8 @@ fn core(
 fn game() -> (App, Entity) {
     let bounds = export::Bounds { min_x: -50.0, min_z: -50.0, max_x: 50.0, max_z: 50.0 };
     let tile = export::Tile {
+        houses: Vec::new(),
+        known: Vec::new(),
         key: "0".into(),
         bounds,
         roads: vec![],

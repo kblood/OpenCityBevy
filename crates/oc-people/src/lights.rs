@@ -1,9 +1,8 @@
 //! When a crossing may be walked.
 
-use crate::{
-    streets::{Link, Streets},
-    wants::Opened,
-};
+use crate::streets::{Link, Streets};
+#[cfg(feature = "game")]
+use crate::wants::Opened;
 use glam::Vec2;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,7 +25,8 @@ pub struct Car {
     pub half: Vec2,
 }
 impl Car {
-    /// As large as it is with its doors and its boot open.
+    /// As large as it is with its doors and its boot open. (The game only: its type is a Bevy component.)
+    #[cfg(feature = "game")]
     pub fn opened(mut self, open: Opened) -> Car {
         self.at += crate::streets::right(self.way) * (open.right - open.left) / 2.0 - self.way * open.behind / 2.0;
         self.half += Vec2::new(open.right + open.left, open.behind) / 2.0;
