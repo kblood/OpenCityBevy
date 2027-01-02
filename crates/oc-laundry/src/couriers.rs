@@ -194,7 +194,14 @@ impl Laundry {
             return events;
         }
         match bag {
-            Some(id) => self.bags.push(Bag { id, from: route.from.clone(), front: front_id, dirty: amount, state: BagState::Carried, owner: crate::stash::PLAYER.into() }),
+            Some(id) => self.bags.push(Bag {
+                id,
+                from: route.from.clone(),
+                front: front_id,
+                dirty: amount,
+                state: BagState::Carried,
+                owner: crate::stash::PLAYER.into(),
+            }),
             None => {
                 let (clean, loss) = self.wash(f, amount);
                 events.push(Event::Washed { front: self.fronts[f].id.clone(), dirty: amount, clean, loss });
