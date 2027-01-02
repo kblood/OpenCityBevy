@@ -2379,8 +2379,8 @@ struct Look<'w, 's> {
     bags: Query<'w, 's, &'static Transform, With<crate::join::laundry_bag::LaundryBag>>,
     /// The officers of a laundry raid.
     raiders: Query<'w, 's, Entity, With<crate::join::laundry_runs::RaidOfficer>>,
-    /// The stage of the raid on the road now (for `until raid:<stage>`).
-    raid: Res<'w, crate::join::laundry_runs::Runs>,
+    /// The stage of the raid on the road now (for `until raid:<stage>`). The runs are only there where `early()` is.
+    raid: Option<Res<'w, crate::join::laundry_runs::Runs>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
     kennel: Res<'w, oc_animals::kennel::Kennel>,
@@ -4215,7 +4215,7 @@ fn act(
                         }
                 }
                 // The raid on the road is at this stage now (`until raid:CarryOut`): the frame is taken when the rules get there.
-                "raid" => look.raid.now.is_some_and(|s| format!("{s:?}") == raw),
+                "raid" => look.raid.as_ref().and_then(|r| r.now).is_some_and(|s| format!("{s:?}") == raw),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.
