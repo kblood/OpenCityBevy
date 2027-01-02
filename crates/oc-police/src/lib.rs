@@ -5,6 +5,7 @@
 
 pub mod chase;
 pub mod course;
+pub mod cover;
 pub mod crimes;
 pub mod deals;
 pub mod describe;
