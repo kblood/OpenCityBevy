@@ -8,7 +8,7 @@
 
 use super::parcel::{self, Parcel};
 use crate::mirrors::sudden;
-use crate::protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownVehicle};
+use crate::protocol::{Kept, NetId, Place, SeenBy, ShownPerson, ShownThing, ShownVehicle};
 use bevy::ecs::query::QueryState;
 use bevy::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -35,14 +35,23 @@ struct Told {
     kept: Kept,
     person: Option<ShownPerson>,
     vehicle: Option<ShownVehicle>,
+    thing: Option<ShownThing>,
     place: Place,
     sent: f64,
     due: f64,
 }
 
 /// A mirror of this machine's, as it is now.
-type Own =
-    (Entity, &'static NetId, &'static Kept, &'static Place, Option<&'static ShownPerson>, Option<&'static ShownVehicle>, &'static SeenBy);
+type Own = (
+    Entity,
+    &'static NetId,
+    &'static Kept,
+    &'static Place,
+    Option<&'static ShownPerson>,
+    Option<&'static ShownVehicle>,
+    Option<&'static ShownThing>,
+    &'static SeenBy,
+);
 
 /// What to send, in the order to send it around the words: what is new first, what is gone last.
 #[derive(Default)]
@@ -81,7 +90,7 @@ impl Mirrors {
         let mut seen = HashSet::new();
         let mut taken_over = Vec::new();
         let mut waiting = Vec::new();
-        for (entity, &id, &kept, &place, person, vehicle, seen_by) in query.iter(world) {
+        for (entity, &id, &kept, &place, person, vehicle, thing, seen_by) in query.iter(world) {
             // A copy which the game now keeps itself: from here on it is an own mirror.
             if self.copies.get(&id).is_some_and(|c| c.0 == entity) {
                 taken_over.push((id, entity));
@@ -91,12 +100,15 @@ impl Mirrors {
                 continue;
             }
             seen.insert(id);
-            let told = self.told.entry(id).or_insert_with(|| Told { to: 0, kept, person: None, vehicle: None, place, sent: now, due: now });
-            let changed = told.kept != kept || told.person.as_ref() != person || told.vehicle.as_ref() != vehicle;
+            let new = Told { to: 0, kept, person: None, vehicle: None, thing: None, place, sent: now, due: now };
+            let told = self.told.entry(id).or_insert(new);
+            let changed =
+                told.kept != kept || told.person.as_ref() != person || told.vehicle.as_ref() != vehicle || told.thing.as_ref() != thing;
             if changed {
                 told.kept = kept;
                 told.person = person.cloned();
                 told.vehicle = vehicle.cloned();
+                told.thing = thing.cloned();
             }
             let show_to = if changed { to } else { to & !told.to };
             if show_to != 0 {
@@ -108,6 +120,7 @@ impl Mirrors {
                     place,
                     person: told.person.clone(),
                     vehicle: told.vehicle.clone(),
+                    thing: told.thing.clone(),
                 });
                 // Those who are shown it now hear where it is with it.
                 if show_to == to {
@@ -183,6 +196,7 @@ impl Mirrors {
         mut place: Place,
         person: Option<ShownPerson>,
         vehicle: Option<ShownVehicle>,
+        thing: Option<ShownThing>,
     ) {
         if let Some((early, _)) = self.early.remove(&(from, id))
             && early.when > place.when
@@ -223,6 +237,15 @@ impl Mirrors {
             Some(_) => {}
             None => {
                 copy.remove::<ShownVehicle>();
+            }
+        }
+        match thing {
+            Some(t) if copy.get::<ShownThing>() != Some(&t) => {
+                copy.insert(t);
+            }
+            Some(_) => {}
+            None => {
+                copy.remove::<ShownThing>();
             }
         }
     }

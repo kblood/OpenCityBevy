@@ -6,11 +6,13 @@
 mod hands;
 #[cfg(test)]
 mod tests;
+mod things;
 
-pub use hands::Baggage;
+pub use hands::{Baggage, Homing};
+pub use things::{Thing, Tie};
 
 use crate::{
-    protocol::{Kept, Marks, NetId, Place, SeenBy, ShownPerson, ShownVehicle},
+    protocol::{Kept, Marks, NetId, Place, SeenBy, ShownPerson, ShownThing, ShownVehicle},
     seam::{self, Friends, Numbered, Side},
 };
 use bevy::{ecs::entity::EntityHashMap, platform::collections::HashMap, prelude::*};
@@ -275,8 +277,18 @@ type People<'w, 's> = Query<
     ),
     (Without<Cast>, Without<Vehicle>, Without<Fixture>),
 >;
-type Mirrors<'w, 's> =
-    Query<'w, 's, (&'static mut Place, Option<&'static mut ShownPerson>, Option<&'static mut ShownVehicle>, &'static mut SeenBy)>;
+type Mirrors<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Place,
+        Option<&'static mut ShownPerson>,
+        Option<&'static mut ShownVehicle>,
+        Option<&'static mut ShownThing>,
+        &'static mut SeenBy,
+    ),
+>;
+type Things<'w, 's> = Query<'w, 's, (Entity, &'static Thing, Option<&'static Owner>)>;
 
 fn net(owner: Option<&Owner>) -> bool {
     owner.is_some_and(|o| o.0 == NET)
@@ -290,6 +302,7 @@ fn mirror(
     people: People,
     mut mirrors: Mirrors,
     mut gone: RemovedComponents<Body>,
+    (things, mut unmade): (Things, RemovedComponents<Thing>),
 ) {
     let me = match *side {
         Side::Alone => return,
@@ -297,7 +310,12 @@ fn mirror(
         Side::Guest(n) => n,
     };
     for entity in gone.read() {
-        if cars.get(entity).is_err() && people.get(entity).is_err() {
+        if cars.get(entity).is_err() && people.get(entity).is_err() && things.get(entity).is_err() {
+            known.forget(entity);
+        }
+    }
+    for entity in unmade.read() {
+        if cars.get(entity).is_err() && people.get(entity).is_err() && things.get(entity).is_err() {
             known.forget(entity);
         }
     }
@@ -353,7 +371,7 @@ fn mirror(
         let ridden = v.seats.iter().flatten().any(|&s| people.get(s).is_ok_and(|p| p.9));
         let every = interval(others, body.at, seen, ridden);
         if let Some(mine) = mirrored.all.get_mut(&entity)
-            && let Ok((mut at, _, Some(mut was), mut by)) = mirrors.get_mut(mine.mirror)
+            && let Ok((mut at, _, Some(mut was), _, mut by)) = mirrors.get_mut(mine.mirror)
         {
             (mine.frame, mine.seen) = (frame, seen);
             by.set_if_neq(SeenBy(seen));
@@ -426,7 +444,7 @@ fn mirror(
         };
         let every = interval(others, at, seen, player);
         if let Some(mine) = mirrored.all.get_mut(&entity)
-            && let Ok((mut at, Some(mut was), _, mut by)) = mirrors.get_mut(mine.mirror)
+            && let Ok((mut at, Some(mut was), _, _, mut by)) = mirrors.get_mut(mine.mirror)
         {
             (mine.frame, mine.seen) = (frame, seen);
             by.set_if_neq(SeenBy(seen));
@@ -449,6 +467,47 @@ fn mirror(
             let id = id_of(&mut known, &mut mirrored.count, me, entity);
             commands.entity(entity).try_insert(Numbered(id));
             let mirror = commands.spawn((id, Kept(me), place(body, now), shown(), SeenBy(seen))).id();
+            mirrored.all.insert(entity, Mine { mirror, seen, due: now + every, frame });
+        }
+    }
+
+    // Things last: the people tied to them have their numbers by now.
+    for (entity, thing, owner) in &things {
+        if net(owner) {
+            continue;
+        }
+        let had = mirrored.all.get(&entity).map_or(0, |m| m.seen);
+        let seen = reach(others, thing.at, had, PEOPLE, PEOPLE_STAY);
+        if seen == 0 {
+            continue;
+        }
+        let every = things::every(&thing.kind);
+        if let Some(mine) = mirrored.all.get_mut(&entity)
+            && let Ok((mut at, _, _, Some(mut was), mut by)) = mirrors.get_mut(mine.mirror)
+        {
+            (mine.frame, mine.seen) = (frame, seen);
+            by.set_if_neq(SeenBy(seen));
+            let new = things::shown(thing, |e| known.id(e), Some(&was));
+            if now + 0.001 < mine.due && !things::urgent(&was, &new) {
+                continue;
+            }
+            let moved = at.at.distance_squared(thing.at) > 1e-4 || (at.yaw - thing.yaw).abs() > 0.01;
+            if moved || at.velocity != Vec3::ZERO {
+                // It has no speed of its own to tell: the one it had since the last word of it.
+                let since = (now - at.when) as f32;
+                let velocity = if moved && since < 0.5 { (thing.at - at.at) / since.max(0.05) } else { Vec3::ZERO };
+                *at = Place { at: thing.at, yaw: thing.yaw, velocity, when: now };
+            }
+            if *was != new {
+                *was = new;
+            }
+            mine.due = now + every;
+        } else {
+            let id = id_of(&mut known, &mut mirrored.count, me, entity);
+            commands.entity(entity).try_insert(Numbered(id));
+            let new = things::shown(thing, |e| known.id(e), None);
+            let place = Place { at: thing.at, yaw: thing.yaw, velocity: Vec3::ZERO, when: now };
+            let mirror = commands.spawn((id, Kept(me), place, new, SeenBy(seen))).id();
             mirrored.all.insert(entity, Mine { mirror, seen, due: now + every, frame });
         }
     }
