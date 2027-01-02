@@ -311,7 +311,14 @@ impl Population {
         // Diagnostic log (OC_DOORS, off by default): every use of a home's front door, in or out, with the hour and the player's distance.
         if std::env::var_os("OC_DOORS").is_some() {
             for (door, seed) in self.arrive(crowd, streets, s.now) {
-                eprintln!("DOOR in {:.2} {:.2} hour {:.2} player {:.1} seed {seed} now {:.1}", door.x, door.y, s.hour, centre.distance(door), s.now);
+                eprintln!(
+                    "DOOR in {:.2} {:.2} hour {:.2} player {:.1} seed {seed} now {:.1}",
+                    door.x,
+                    door.y,
+                    s.hour,
+                    centre.distance(door),
+                    s.now
+                );
             }
         } else {
             self.arrive(crowd, streets, s.now);
@@ -338,7 +345,8 @@ impl Population {
             let gone_in = self.visiting.iter().any(|v| v.id == m.id && !v.leaving && m.entry.as_ref().is_some_and(|e| e.done.is_some()));
             takes_no_place(gone_in, eye.misses(s.solids, m.at, m.y))
         };
-        let walkers = crowd.minds.iter().filter(|m| !m.criminal && !m.dead() && here(m.at) && !at_home(m)).count() + self.theirs.iter().filter(|&&p| here(p)).count();
+        let walkers = crowd.minds.iter().filter(|m| !m.criminal && !m.dead() && here(m.at) && !at_home(m)).count()
+            + self.theirs.iter().filter(|&&p| here(p)).count();
         let robbers = alive(true);
         let beyond = self.beyond(crowd, centre, &at_home);
         if self.follows {
@@ -362,7 +370,12 @@ impl Population {
             // Somebody coming out of their own door is not held back by the allowance for those walking in: they are few, and the player sees them.
             if !v.leaving && births.iter().filter(|b| b.visit.is_some()).count() >= homes {
                 if dbg && v.door.is_some() {
-                    eprintln!("OFFER in seed {} reason 1 hour {:.2} player {:.1} homes {homes} near {visiting_near}", v.seed, s.hour, v.at.distance(centre));
+                    eprintln!(
+                        "OFFER in seed {} reason 1 hour {:.2} player {:.1} homes {homes} near {visiting_near}",
+                        v.seed,
+                        s.hour,
+                        v.at.distance(centre)
+                    );
                 }
                 continue;
             }
@@ -391,7 +404,14 @@ impl Population {
                 0
             };
             if dbg && v.door.is_some() {
-                eprintln!("OFFER {} seed {} reason {} hour {:.2} player {:.1}", if v.leaving { "out" } else { "in" }, v.seed, reason, s.hour, v.at.distance(centre));
+                eprintln!(
+                    "OFFER {} seed {} reason {} hour {:.2} player {:.1}",
+                    if v.leaving { "out" } else { "in" },
+                    v.seed,
+                    reason,
+                    s.hour,
+                    v.at.distance(centre)
+                );
             }
             if reason == 0 {
                 let yaw = yaw_of(streets.link(v.route[0]).way);
@@ -412,10 +432,32 @@ impl Population {
                     visit: Some(v),
                 });
                 if !leaving && dbg {
-                    eprintln!("BORN in seed {seed} now {:.1} hour {:.2} door {:.2} {:.2} at {:.2} {:.2} player {:.1} pl {:.2} {:.2} lnk {:.2} {:.2} {:.2} {:.2}", s.now, s.hour, door_out.x, door_out.y, v_at.x, v_at.y, centre.distance(v_at), centre.x, centre.y, lnk.0, lnk.1, lnk.2, lnk.3);
+                    eprintln!(
+                        "BORN in seed {seed} now {:.1} hour {:.2} door {:.2} {:.2} at {:.2} {:.2} player {:.1} pl {:.2} {:.2} lnk {:.2} {:.2} {:.2} {:.2}",
+                        s.now,
+                        s.hour,
+                        door_out.x,
+                        door_out.y,
+                        v_at.x,
+                        v_at.y,
+                        centre.distance(v_at),
+                        centre.x,
+                        centre.y,
+                        lnk.0,
+                        lnk.1,
+                        lnk.2,
+                        lnk.3
+                    );
                 }
                 if leaving && dbg {
-                    eprintln!("DOOR out {:.2} {:.2} hour {:.2} player {:.1} seed {}", door_out.x, door_out.y, s.hour, centre.distance(door_out), seed);
+                    eprintln!(
+                        "DOOR out {:.2} {:.2} hour {:.2} player {:.1} seed {}",
+                        door_out.x,
+                        door_out.y,
+                        s.hour,
+                        centre.distance(door_out),
+                        seed
+                    );
                 }
                 if let (true, Some(feed)) = (leaving, self.feed.as_mut()) {
                     feed.came_out(number, self.day);
@@ -623,7 +665,20 @@ impl Population {
                         "hidden or thinned"
                     };
                     let site = sites.iter().find(|(i, _)| *i == id).map_or("?", |(_, t)| *t);
-                    eprintln!("END seed {} {} site {} now {:.1} hour {:.2} player {:.1} at {:.2} {:.2} pl {:.2} {:.2} doing {:?}", m.seed, how, site, s.now, s.hour, m.at.distance(s.player.at), m.at.x, m.at.y, s.player.at.x, s.player.at.y, m.doing);
+                    eprintln!(
+                        "END seed {} {} site {} now {:.1} hour {:.2} player {:.1} at {:.2} {:.2} pl {:.2} {:.2} doing {:?}",
+                        m.seed,
+                        how,
+                        site,
+                        s.now,
+                        s.hour,
+                        m.at.distance(s.player.at),
+                        m.at.x,
+                        m.at.y,
+                        s.player.at.x,
+                        s.player.at.y,
+                        m.doing
+                    );
                 }
             }
             crowd.remove(id);
