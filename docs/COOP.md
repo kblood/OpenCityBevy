@@ -103,14 +103,17 @@ At a change of keeper the stretcher goes with the nearest medic and is pushed to
 goes with a firefighter.
 Whoever walks home goes round walls and cars as passers-by do (`src/net/homing.rs`).
 
-### Things that lie about (planned)
+### Things that lie about
 
-A dropped weapon, notes or a vest (`oc_combat::wants::Pickup`) lies only on the machine where it fell, and so does the couriers'
-duffel bag. To be seen by all: its mirror is `ThingKind::Loose` with the name of what it is and no tie, written from the
-`Transform` (it has no `Body`), and drawn on the other side without `Pickup`, so that nobody there can take it by walking over it.
-To be taken by all: who walks over it there says `Word::Want` with its `NetId`; the keeper, who decides, removes it and answers
-with what was in it. Two who reach for it get one answer each: the first gets it, the second nothing. The bag on a courier's back
-is the same thing with `Bond::Carries`.
+A dropped weapon, notes or a vest (`oc_combat::wants::Pickup`) is seen by all (`src/net/loose.rs`): its mirror is
+`ThingKind::Loose` with the name of what it is and no tie, and it is drawn on the other side without `Pickup`, so that nobody
+there can take it by walking over it. Who does walk over it says `Word::Want`; the keeper gives it away as it gives a car, with
+what is in it and how long it has left, and there it is a `Pickup` again. Two who reach for it get one answer each: the first
+gets it, the second is refused. The boxes of rounds that every game lays out by the start are each machine's own.
+
+The couriers' duffel bag is seen and cannot be had by another (it carries `Cast`): the errand runs on its own player's machine.
+
+Not yet: the notes that passers-by throw down are `oc_people`'s own list, and lie only where they fell.
 
 ## Purses, stashes and hacking (plan)
 
