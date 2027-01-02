@@ -168,6 +168,37 @@ impl OneRing {
     }
 }
 
+/// The vehicle's fields of the old ring, whose keys the one ring offers as `car:<id>`.
+pub const VEHICLE_IDS: [&str; 13] = [
+    "radio",
+    "last-radio",
+    "lights",
+    "signal-left",
+    "signal-right",
+    "hazards",
+    "horn",
+    "handbrake",
+    "boost",
+    "car-look-behind",
+    "camera",
+    "car-weapon",
+    "enter",
+];
+
+/// The doing a key of the ring acts through, as the key itself would press it: `car:<field>`, `radio:next`, `radio:back`, `phone`.
+/// `None` for what the ring does not press (a weapon is drawn by its own system).
+pub fn doing_of(key: &str) -> Option<&'static str> {
+    match key {
+        "phone" => Some("phone"),
+        "radio:next" => Some("radio"),
+        "radio:back" => Some("last-radio"),
+        _ => {
+            let id = key.strip_prefix("car:")?;
+            VEHICLE_IDS.iter().copied().find(|v| *v == id)
+        }
+    }
+}
+
 /// The ring as the HUD draws it: the plates of the page, the one pointed at, the middle text (the pointed entry's name, its state,
 /// and its key), greyed plates for entries that cannot be used now, and lit ones for what is on.
 ///
@@ -310,6 +341,17 @@ mod tests {
         let mut r = OneRing::default();
         r.open();
         assert_eq!(r.step(Input::default(), &o), Outcome::Closed);
+    }
+
+    #[test]
+    fn a_key_acts_through_the_doing_it_stands_for() {
+        assert_eq!(doing_of("car:lights"), Some("lights"));
+        assert_eq!(doing_of("car:signal-left"), Some("signal-left"));
+        assert_eq!(doing_of("radio:next"), Some("radio"));
+        assert_eq!(doing_of("radio:back"), Some("last-radio"));
+        assert_eq!(doing_of("phone"), Some("phone"));
+        assert_eq!(doing_of("car:unknown"), None);
+        assert_eq!(doing_of("weapon:pistol"), None);
     }
 
     #[test]

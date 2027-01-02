@@ -116,6 +116,7 @@ impl Plugin for HudPlugin {
             .add_systems(Update, input.in_set(Phase::Input))
             .add_systems(Update, one_ring_open.in_set(RingSet::Input))
             .add_systems(Update, offers_clear.in_set(RingSet::Clear))
+            .add_systems(Update, offer_vehicle.in_set(RingSet::Offer).run_if(ring_open))
             .add_systems(Update, offers_tidy.in_set(RingSet::Tidy).run_if(ring_open))
             .add_systems(Update, one_ring_step.in_set(RingSet::Show))
             .add_systems(
@@ -2050,7 +2051,9 @@ fn play_shown(
 
 /// The systems of the one ring (F6). `one_ring_open` runs in `RingSet::Input`, after the keys are read; providers fill `RingOffers` in
 /// `RingSet::Offer`; `one_ring_step` moves the ring in `RingSet::Show`, after the offers are tidied, and hands back what was chosen.
-fn one_ring_open(mut hud: ResMut<Hud>, mut pressed: ResMut<Pressed>, mut open: ResMut<RingOpen>) {
+fn one_ring_open(mut hud: ResMut<Hud>, mut pressed: ResMut<Pressed>, mut open: ResMut<RingOpen>, mut chose: MessageReader<Chose>) {
+    // A choice made last frame is what its key presses now, as the old ring pressed it (see `one_ring::doing_of`).
+    let chosen: Vec<&'static str> = chose.read().filter_map(|c| crate::one_ring::doing_of(&c.key)).collect();
     if !oc_contract::ring::trial() {
         open.0 = false;
         return;
@@ -2063,6 +2066,7 @@ fn one_ring_open(mut hud: ResMut<Hud>, mut pressed: ResMut<Pressed>, mut open: R
     }
     if !hud.one.open {
         open.0 = false;
+        press(&mut hud, &mut pressed, &chosen);
         return;
     }
     // The ring takes the keys while it is open: nothing walks, fires or turns the camera. Pause stays.
@@ -2080,6 +2084,55 @@ fn one_ring_open(mut hud: ResMut<Hud>, mut pressed: ResMut<Pressed>, mut open: R
     pressed.look = Vec2::ZERO;
     hud.one_input = input;
     open.0 = true;
+    press(&mut hud, &mut pressed, &chosen);
+}
+
+/// Presses the doings of the choices: into the keys and into the actions, for this frame.
+fn press(hud: &mut Hud, pressed: &mut Pressed, chosen: &[&'static str]) {
+    for &id in chosen {
+        hud.did.just.push(id);
+        hud.did.down.push(id);
+        for (doing, action) in ACTIONS {
+            if doing == id {
+                pressed.just.push(action);
+                pressed.down.push(action);
+            }
+        }
+    }
+}
+
+/// What the one ring (F6) offers for the vehicle the player sits in, and the phone for everybody: the controls of the vehicle (grouped
+/// when there are more than four), the radio of the vehicle, and the phone.
+fn offer_vehicle(game: Around, hud: Res<Hud>, mut offers: ResMut<RingOffers>) {
+    offers.offer(Entry::top(oc_contract::ring::PHONE, "Phone"));
+    let Some(((_, v, _, _), _)) = game.player.single().ok().and_then(|p| Some((game.cars.get(p.3?.car).ok()?, p.3?.seat))) else {
+        return;
+    };
+    let fitted = &game.fitted;
+    let gun = Gun::default();
+    let controls: Vec<ring::Field> =
+        ring::fields(fitted.craft, fitted).into_iter().filter(|f| !matches!(f.id, "radio" | "last-radio" | "car-weapon")).collect();
+    let place = if controls.len() > 4 { oc_contract::ring::GROUP_CONTROLS } else { oc_contract::ring::TOP };
+    for f in &controls {
+        let (state, lit) = field_fact(&hud, &game, Some(v), &gun, f.id);
+        offers.offer(Entry::within(place, format!("car:{}", f.id), f.name).state(state).lit(lit));
+    }
+    if fitted.radio {
+        let cold = fitted.cold;
+        let station = hud.radio.station.clone();
+        let state = if cold {
+            "no current".to_string()
+        } else if station.is_empty() {
+            "off".to_string()
+        } else {
+            station
+        };
+        let lit = !cold && state != "off";
+        for (key, name) in [("radio:next", "Next station"), ("radio:back", "Last station")] {
+            let e = Entry::within(oc_contract::ring::GROUP_RADIO, key, name).state(state.clone()).lit(lit);
+            offers.offer(if cold { e.disabled() } else { e });
+        }
+    }
 }
 
 /// Empties the offers of the last frame, every frame.
@@ -2110,6 +2163,24 @@ fn one_ring_picture(hud: &Hud, offers: &RingOffers, bindings: &Bindings, side: S
     (hud.one.open && oc_contract::ring::trial()).then(|| crate::one_ring::picture(offers, &hud.one, |k| bindings.label(k, side)))
 }
 
+/// What a field of the vehicle says of itself: its state in words, and whether it is on, which shows on its plate without pointing.
+fn field_fact(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, id: &str) -> (String, bool) {
+    let radio = hud.radio.station.clone();
+    match id {
+        "radio" | "last-radio" if game.fitted.cold => ("no current".into(), false),
+        "radio" | "last-radio" if radio.is_empty() => ("off".into(), false),
+        "radio" | "last-radio" => (radio, true),
+        "lights" => car.map_or((String::new(), false), |v| (if v.lights { "on" } else { "off" }.into(), v.lights)),
+        "signal-left" => car.map_or((String::new(), false), |v| (if v.blinker == -1 { "on" } else { "off" }.into(), v.blinker == -1)),
+        "signal-right" => car.map_or((String::new(), false), |v| (if v.blinker == 1 { "on" } else { "off" }.into(), v.blinker == 1)),
+        "hazards" => car.map_or((String::new(), false), |v| (if v.blinker == 2 { "on" } else { "off" }.into(), v.blinker == 2)),
+        "boost" => (game.boost.0.map_or(String::new(), |b| format!("{:.0}%", (b * 100.0).clamp(0.0, 100.0))), false),
+        "car-weapon" if gun.name.is_empty() => ("hands".into(), false),
+        "car-weapon" => (gun.name.clone(), false),
+        _ => (String::new(), false),
+    }
+}
+
 /// The ring of the vehicle while it is open: its fields round the middle, and what the one pointed at is called, what it is in, and
 /// the key for it.
 fn ring_shown(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, bindings: &Bindings, side: Side) -> Option<view::RingShown> {
@@ -2117,23 +2188,7 @@ fn ring_shown(hud: &Hud, game: &Around, car: Option<&Vehicle>, gun: &Gun, bindin
         return None;
     }
     let fields = ring::fields(game.fitted.craft, &game.fitted);
-    // What a field says of itself: its state in words, and whether it is on, which shows on its plate without pointing.
-    let fact = |id: &str| -> (String, bool) {
-        let radio = hud.radio.station.clone();
-        match id {
-            "radio" | "last-radio" if game.fitted.cold => ("no current".into(), false),
-            "radio" | "last-radio" if radio.is_empty() => ("off".into(), false),
-            "radio" | "last-radio" => (radio, true),
-            "lights" => car.map_or((String::new(), false), |v| (if v.lights { "on" } else { "off" }.into(), v.lights)),
-            "signal-left" => car.map_or((String::new(), false), |v| (if v.blinker == -1 { "on" } else { "off" }.into(), v.blinker == -1)),
-            "signal-right" => car.map_or((String::new(), false), |v| (if v.blinker == 1 { "on" } else { "off" }.into(), v.blinker == 1)),
-            "hazards" => car.map_or((String::new(), false), |v| (if v.blinker == 2 { "on" } else { "off" }.into(), v.blinker == 2)),
-            "boost" => (game.boost.0.map_or(String::new(), |b| format!("{:.0}%", (b * 100.0).clamp(0.0, 100.0))), false),
-            "car-weapon" if gun.name.is_empty() => ("hands".into(), false),
-            "car-weapon" => (gun.name.clone(), false),
-            _ => (String::new(), false),
-        }
-    };
+    let fact = |id: &str| field_fact(hud, game, car, gun, id);
     let at = hud.ring.at.filter(|i| *i < fields.len());
     let (name, state, key) = match at {
         Some(i) => {
