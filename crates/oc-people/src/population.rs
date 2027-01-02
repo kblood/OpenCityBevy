@@ -290,7 +290,15 @@ impl Population {
     /// The visitors who may come into the street now: nobody dead, nobody already here.
     fn visitors(&mut self, streets: &Streets, centre: Vec2, hour: f32) -> Vec<Visitor> {
         let Some(feed) = self.feed.as_mut() else { return Vec::new() };
-        let mut out = feed.visitors(streets, centre, self.day, hour);
+        // The master asks round every player of its group, not only its own place: a door by a mate is the master's to open.
+        let mut out: Vec<Visitor> = Vec::new();
+        for at in std::iter::once(centre).chain(self.mates.iter().map(|m| Vec2::new(m.x, m.z))) {
+            for v in feed.visitors(streets, at, self.day, hour) {
+                if !out.iter().any(|o| o.number == v.number) {
+                    out.push(v);
+                }
+            }
+        }
         out.retain(|v| !v.route.is_empty() && !self.dead.contains(&v.number) && !self.visiting.iter().any(|x| x.number == v.number));
         out
     }

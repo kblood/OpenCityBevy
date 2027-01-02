@@ -2027,6 +2027,54 @@ fn the_master_of_a_group_fills_for_all_of_it_and_a_follower_for_nobody() {
     }
 }
 
+/// A street door at `at`: its visitor is offered once, to a street asked from within `reach` of it, and to no other.
+struct Door {
+    at: Vec2,
+    reach: f32,
+    v: crate::population::Visitor,
+    given: bool,
+}
+impl crate::population::Feed for Door {
+    fn visitors(&mut self, _: &Streets, centre: Vec2, _: u32, _: f32) -> Vec<crate::population::Visitor> {
+        if centre.distance(self.at) <= self.reach && !std::mem::replace(&mut self.given, true) { vec![self.v.clone()] } else { Vec::new() }
+    }
+}
+
+/// Two players together: the visitor at a door by the mate comes in once for the master, and never for a follower. Once they part,
+/// the visitor at the player's own door comes in once for each of them.
+#[test]
+fn a_visitor_comes_in_once_for_the_master_of_a_group_and_never_for_a_follower() {
+    for follows in [false, true] {
+        let mut s = town_sim();
+        let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+        let (link, at, _) = hidden_end(&s, &eye).expect("a pavement out of sight");
+        let player = s.player.at;
+        assert!(player.distance(at) > 12.0, "the mate's door is out of the player's reach: {:.1} m", player.distance(at));
+        let mate = Vec3::new(at.x, 0.0, at.y);
+        let mut population = Population::new(5);
+        population.day = 3;
+        (population.friends, population.mates, population.looks, population.follows) =
+            (vec![mate], vec![mate], vec![std::f32::consts::PI], follows);
+        population.set_feed(Box::new(Door { at, reach: 12.0, v: visitor(7, at, vec![link]), given: false }));
+        let together = live(&mut s, &mut population, &eye, 60.0);
+        let came = |births: &[Birth], number: u32| births.iter().filter(|b| b.visit.as_ref().is_some_and(|v| v.number == number)).count();
+        let by_the_mate = came(&together, 7);
+        note(format!("follows {follows}: {by_the_mate} came in at the mate's door"));
+        if follows {
+            assert_eq!(by_the_mate, 0, "a follower brings nobody in");
+        } else {
+            assert_eq!(by_the_mate, 1, "the master brings the visitor in once");
+        }
+        // They part: each machine asks round its own player only, and the visitor at the player's own door comes in once.
+        (population.friends, population.mates, population.follows) = (Vec::new(), Vec::new(), false);
+        population.set_feed(Box::new(Door { at: player, reach: 12.0, v: visitor(8, at, vec![link]), given: false }));
+        let apart = live(&mut s, &mut population, &eye, 60.0);
+        let own = came(&apart, 8);
+        note(format!("follows {follows}, apart: {own} came in at the player's own door"));
+        assert_eq!(own, 1, "apart, the player's own visitor comes in once");
+    }
+}
+
 /// Offers the same visitor every time the street asks: a leaver who is refused is asked for again, as a resident still inside is.
 struct Again(crate::population::Visitor);
 impl crate::population::Feed for Again {
