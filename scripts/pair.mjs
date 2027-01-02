@@ -7,8 +7,10 @@ import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireQueue } from './lib/queue-guard.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+requireQueue({ repo: root });
 const args = process.argv.slice(2);
 const option = (name, or) => { const i = args.indexOf(name); return i < 0 ? or : args.splice(i, 2)[1]; };
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy')));

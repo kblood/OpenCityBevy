@@ -28,8 +28,10 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rm
 import { cpus, freemem, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireQueue } from './lib/queue-guard.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+requireQueue({ repo: root });
 const args = process.argv.slice(2);
 const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : otherwise; };
 const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';

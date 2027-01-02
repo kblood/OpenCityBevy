@@ -8,8 +8,10 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireQueue } from './lib/queue-guard.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+requireQueue({ repo: root });
 const args = process.argv.slice(2);
 const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : otherwise; };
 const own = option('--exe') !== undefined;

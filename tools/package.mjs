@@ -10,8 +10,11 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireQueue } from '../scripts/lib/queue-guard.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// The packaged program is run once below, which starts a game: it waits its turn like every other game here.
+requireQueue({ repo: ROOT });
 const at = process.argv.indexOf('--out');
 if (at < 0 || !process.argv[at + 1]) { console.error('package: --out <dir> is needed'); process.exit(2); }
 const out = resolve(process.argv[at + 1]);
