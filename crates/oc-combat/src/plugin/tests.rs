@@ -315,6 +315,19 @@ fn a_weapon_from_the_ground_is_carried_or_gives_its_rounds() {
 }
 
 #[test]
+fn one_dive_at_12_metres_a_second_takes_its_harm_once() {
+    let mut s = Street::new(vec![]);
+    let who = s.player;
+    let speed = 12.0;
+    let want = 100.0 - crate::health::bail_out(speed).unwrap().0;
+    s.send(DivedOut { who, speed, bike: false });
+    s.run(0.02);
+    s.run(1.0);
+    assert!((s.health(who) - want).abs() < 0.01, "{} not {want}", s.health(who));
+    assert!(s.health(who) > 70.0, "a scrape, not a wreck: {}", s.health(who));
+}
+
+#[test]
 fn a_blocked_dive_does_no_harm_but_a_confirmed_exit_does() {
     let mut s = Street::new(vec![]);
     let who = s.player;

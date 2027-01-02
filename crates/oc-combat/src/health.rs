@@ -100,10 +100,21 @@ pub fn crash(speed: f32) -> f32 {
     ((speed - 7.0) * 2.2).clamp(0.0, 40.0)
 }
 
-/// Rolling out of a moving car: damage and seconds on the ground.
+/// Rolling out of a moving car: damage and seconds on the ground. Nothing under 15 km/h, a scrape at 40 km/h (8 health), 45 at
+/// 90 km/h, and 100 at most. The only place the dive's damage is set: the combat system takes it from here.
 pub fn bail_out(speed: f32) -> Option<(f32, f32)> {
     const FAST: f32 = 15.0 / 3.6;
-    (speed > FAST).then(|| ((3.0 + (speed - FAST) * 2.0).min(55.0), (0.6 + 0.04 * speed).min(1.8)))
+    const SCRAPE: f32 = 40.0 / 3.6;
+    const SERIOUS: f32 = 90.0 / 3.6;
+    let v = speed.abs();
+    let harm = if v < FAST {
+        0.0
+    } else if v < SCRAPE {
+        8.0 * (v - FAST) / (SCRAPE - FAST)
+    } else {
+        (8.0 + (v - SCRAPE) * 37.0 / (SERIOUS - SCRAPE)).min(100.0)
+    };
+    (speed > FAST).then(|| (harm, (0.6 + 0.04 * speed).min(1.8)))
 }
 
 /// Landing after a drop, by the speed at the ground.
@@ -142,7 +153,13 @@ mod tests {
         assert_eq!(run_over(10.0).unwrap().0, 49.0);
         assert!(run_over(21.0).unwrap().0 > FULL && run_over(60.0).unwrap().0 == 115.0);
         assert_eq!((crash(7.0), crash(100.0)), (0.0, 40.0));
-        assert!(bail_out(3.0).is_none() && bail_out(30.0).unwrap().0 < 55.1);
+        assert!(bail_out(3.0).is_none() && bail_out(30.0).unwrap().0 < 100.0);
+        let harm = |kmh: f32| bail_out(kmh / 3.6).map_or(0.0, |b| b.0);
+        assert_eq!(harm(14.0), 0.0);
+        assert!((harm(40.0) - 8.0).abs() < 0.01, "a scrape at 40: {}", harm(40.0));
+        assert!((harm(90.0) - 45.0).abs() < 0.5, "serious at 90: {}", harm(90.0));
+        assert_eq!(harm(400.0), 100.0);
+        assert!(harm(20.0) < harm(30.0) && harm(30.0) < harm(60.0));
         // A drop of one floor is free, four floors kill.
         let speed = |drop: f32| (2.0 * 15.0 * drop).sqrt();
         assert_eq!(landing(speed(3.4), 15.0), 0.0);

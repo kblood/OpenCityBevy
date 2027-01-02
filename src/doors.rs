@@ -75,21 +75,6 @@ pub fn dive_lie(speed: f32) -> f32 {
 fn dive_push(speed: f32) -> f32 {
     (speed.abs() * 0.2).clamp(1.0, 2.0)
 }
-/// Below this speed a dive out of a car hurts nobody (15 km/h).
-const DIVE_SAFE: f32 = 15.0 / 3.6;
-/// Scrapes from 40 km/h, and from 90 km/h it is serious: 8 health at 40 km/h, 45 at 90, 100 at most.
-const SCRAPE: f32 = 40.0 / 3.6;
-/// The health a dive out of a car takes off, by speed in m/s: nothing under 15 km/h, a scrape at 40, serious from 90.
-pub(crate) fn dive_harm(speed: f32) -> f32 {
-    let v = speed.abs();
-    if v < DIVE_SAFE {
-        0.0
-    } else if v < SCRAPE {
-        8.0 * (v - DIVE_SAFE) / (SCRAPE - DIVE_SAFE)
-    } else {
-        (8.0 + (v - SCRAPE) * 37.0 / (25.0 - SCRAPE)).min(100.0)
-    }
-}
 
 /// The velocity one has on leaving a moving car: the car's own, and the push out of the door on its left or right. `side` is +1
 /// or -1, and `left` the car's left in the ground plane.
@@ -1063,7 +1048,6 @@ pub(crate) fn answer_get_out(
     mut told: MessageWriter<GotOut>,
     mut dived: MessageWriter<DivedOut>,
     mut notice: MessageWriter<Notice>,
-    mut healths: Query<&mut Health>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
     for g in asked.read() {
@@ -1128,9 +1112,6 @@ pub(crate) fn answer_get_out(
             walker.throw(velocity, up);
             *knocked = Knocked { down: dive_lie(speed), limp: true, shown: true, leaving: Some(sits.car), safe: 1.5, ..default() };
             *act = Act::Limp;
-            if let Ok(mut health) = healths.get_mut(g.who) {
-                health.now = (health.now - dive_harm(speed)).max(0.0);
-            }
             dived.write(DivedOut { who: g.who, speed, bike: model.bike.is_some() });
         } else if !dead && seen {
             let seconds = if player { OUT_SECONDS } else { SEEN_OUT };
@@ -1415,17 +1396,6 @@ mod tests {
 
     /// Leaving a moving car: the velocity is the car's within 10 %, the roll is within 15 degrees of its way, and a rider is not
     /// lifted off the ground unless the bike fell.
-    #[test]
-    fn a_dive_out_of_a_car_hurts_by_speed() {
-        let kmh = |k: f32| dive_harm(k / 3.6);
-        assert_eq!(kmh(14.0), 0.0, "nothing under 15 km/h");
-        assert!(kmh(15.5) > 0.0 && kmh(15.5) < 1.0, "{}", kmh(15.5));
-        assert!((kmh(40.0) - 8.0).abs() < 0.01, "a scrape at 40: {}", kmh(40.0));
-        assert!((kmh(90.0) - 45.0).abs() < 0.5, "serious at 90: {}", kmh(90.0));
-        assert_eq!(kmh(400.0), 100.0);
-        assert!(kmh(20.0) < kmh(30.0) && kmh(30.0) < kmh(60.0));
-    }
-
     #[test]
     fn leaving_a_car_at_speed_keeps_its_velocity_and_rolls_its_way() {
         for kmh in [18.0f32, 43.2, 90.0] {

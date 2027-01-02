@@ -684,6 +684,8 @@ pub(crate) struct Play {
     guard: bool,
     /// `push <m/s>`: the car one sits in keeps this speed along its nose, each frame, until the next dive.
     push: Option<f32>,
+    /// The car a dive has just left, for the distance of the jumper from it in the log.
+    dive_from: Option<Vec3>,
     /// `memory every`: so many seconds between two lines, and when the next one is due.
     stock: Option<(f64, f64)>,
     /// Between `costs begin` and `costs end`.
@@ -2520,6 +2522,15 @@ fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<
     Ok((Vec3::new(at.x, floor + 0.5, at.y), yaw))
 }
 
+/// Every Hurt of the player, with its kind, in the log of a play.
+fn log_hurts(mut hurts: MessageReader<Hurt>, game: Res<crate::game::Game>, clock: Res<oc_contract::Clock>, mut play: ResMut<Play>) {
+    for h in hurts.read() {
+        if h.who == game.me {
+            play.say(clock.seconds, format!("HURT {:?} {:.1} by {:?}", h.how, h.amount, h.by));
+        }
+    }
+}
+
 fn act(
     mut play: ResMut<Play>,
     mut look: Look,
@@ -2772,7 +2783,16 @@ fn act(
         // For as long as a drive may take.
         _ if mounts => done = (t > 300.0).then_some(false),
         "" | "#" => done = Some(true),
-        "wait" => done = (t >= number(1, 1.0)).then_some(true),
+        "wait" => {
+            // After a dive, the jumper's distance from the car is logged every tenth of a second while the waiting goes on.
+            if let Some(from) = play.dive_from
+                && (t % 0.1) < dt
+                && w.me.seated.is_none()
+            {
+                play.say(w.clock.seconds, format!("JUMPER {:.2} m from the car, at {:?}", w.me.at.distance(from), w.me.at));
+            }
+            done = (t >= number(1, 1.0)).then_some(true);
+        }
         "log" => done = Some(true),
         // The steps are through and the mission is still on: something in it went by, so it is played again too.
         "chapter"
@@ -3531,6 +3551,8 @@ fn act(
         "dive" => {
             if first {
                 play.push = None;
+                play.dive_from = w.car().map(|c| c.at);
+                play.say(w.clock.seconds, format!("DIVE from {:?}, the car at {:?}", w.me.at, play.dive_from));
             }
             hands.keys.push(KeyCode::KeyW);
             if t < 0.2 {
@@ -5994,6 +6016,7 @@ impl Plugin for PlayPlugin {
                 crash: None,
                 guard: false,
                 push: None,
+                dive_from: None,
                 stock: None,
                 counts: false,
                 skip: false,
@@ -6056,7 +6079,7 @@ impl Plugin for PlayPlugin {
             .insert_resource(Drawing(drawing.clone()))
             .insert_resource(Pace::of((!self.hurry).then_some(FRAME)))
             .add_plugins((PacePlugin, WatchPlugin))
-            .add_systems(First, (begin_laps, act).chain())
+            .add_systems(First, (begin_laps, act, log_hurts).chain())
             .add_systems(
                 Update,
                 (
