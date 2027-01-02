@@ -1,8 +1,9 @@
-# BOX (laundry-box-1-stash): the money box of two owned places, and the dirty money put in and taken out of it.
-# The player starts with dirty money and no front. (The for-sale $ mark is not checked here.)
-# 1) Room 6 (Ledger Motor Inn): the home is bought, and its garage's money box (the garage is the home's place) is used.
-# 2) Gull Cabin: a house with no garage, bought, and its money box inside, used the same way.
-# Pictures: box-* in the garage and the house; the dialog's rows, and what it says after each choice.
+# BOX (laundry-box-1-stash): the money box of three owned places, and the dirty money put in and taken out of it. The player starts
+# with dirty money and no front. The box is a steel case on the floor; its prompt shows only when the player looks towards it.
+# 1) Room 6 (Ledger Motor Inn): the home is bought, and its garage's money box is used.
+# 2) Gull Cabin: a house with no garage, bought, and its money box inside.
+# 3) Wren Flat: a flat, bought, and its money box inside.
+# Pictures: the box from 2 m (box-*-2m) in each place, then the dialog's rows and what it says after each choice.
 tap backspace 3
 title off
 weather clear
@@ -22,33 +23,39 @@ choose buy it
 reads 3 Press again
 choose buy it
 wait 1
-shot box-01-home-bought
 tap backspace 2
 wait 1
-# ---- the garage: the box stands at the back wall, on the right as one goes in; the player walks to it through the garage door
+# ---- the garage: the box stands at the back wall, on the right as one goes in
 walk -121.0 -170.0 120
 wait 1
 turn 0 0.05
 wait 1
-walk -122.2 -172.2 120
+walk -120.0 -171.8 120
 wait 1
-turn 0 0.05
+turn -90 0.05
+wait 1
+shot box-02-garage-2m
+walk -121.0 -171.8 120
+wait 1
+turn -90 0.05
 wait 1
 tap e
 wait 0.5
+tap e
+wait 0.5
 reads 3 Put in
-shot box-02-garage-choice
+shot box-03-garage-menu
 choose Put in all that fits
 reads 3 The box holds
 wait 1
-shot box-03-garage-put-in
+shot box-04-garage-put-in
 choose Take out all
 reads 3 Taken out
 wait 1
-shot box-04-garage-taken-out
+shot box-05-garage-taken-out
 choose Take out all
 reads 3 box is empty
-shot box-05-garage-empty
+shot box-06-garage-empty
 tap escape
 wait 1
 # ---- Gull Cabin: the house, at its door
@@ -60,25 +67,63 @@ choose buy it
 reads 3 Press again
 choose buy it
 wait 1
-shot box-06-house-bought
+shot box-07-house-bought
 tap backspace 2
 wait 1
-# ---- inside, by the box (in the house: its back corner)
+# ---- inside, 2 m from the box, looking at it
+place 580.8 -37.2 0
+wait 2
+turn 0 0.05
+wait 1
+shot box-08-gull-2m
 place 580.8 -36.0 0
 wait 2
 turn 0 0.05
 wait 1
 tap e
 wait 0.5
+tap e
+wait 0.5
 reads 3 Put in
 choose Put in $500
 reads 3 The box holds
 wait 1
-shot box-07-house-put-in
+shot box-09-gull-put-in
 choose Take out all
 reads 3 Taken out
 wait 1
-shot box-08-house-taken-out
+shot box-10-gull-taken-out
+tap escape
+wait 1
+# ---- Wren Flat: bought at its door, then inside, 2 m from its box
+place 225.82 12.9 0
+wait 2
+tap e
+wait 0.5
+choose buy it
+reads 3 Press again
+choose buy it
+wait 1
+tap backspace 2
+wait 1
+place 233.4 20.0 0
+wait 2
+turn 0 0.05
+wait 1
+shot box-11-wren-2m
+place 233.4 21.0 0
+wait 2
+turn 0 0.05
+wait 1
+tap e
+wait 0.5
+tap e
+wait 0.5
+reads 3 Put in
+choose Put in $500
+reads 3 The box holds
+wait 1
+shot box-12-wren-put-in
 tap escape
 wait 1
 shot box-end

@@ -119,7 +119,7 @@ impl Plugin for EconomyPlugin {
                     (estate::doors, safe::doors, living::things).chain(),
                     cars::bays,
                     (counter::trade, cars::deal, estate::deals, safe::deals, living::chosen).chain(),
-                    (safe::said, safe::refresh).chain(),
+                    (safe::said, safe::refresh, safe::models, safe::sale_marks).chain(),
                     (counter::show, counter::lays_out).chain(),
                     cars::fleet,
                     cars::fetch,

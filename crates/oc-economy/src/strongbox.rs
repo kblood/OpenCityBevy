@@ -2,10 +2,11 @@
 //! (see `oc-laundry`'s stashes). Each box stands where no door, parking bay or thing of the home is in the way; `spot` finds it.
 //! A box belongs to the home with the same id, so one home has one box, and a home the player does not own has none.
 
+use crate::buildings::Block;
 use crate::estate::{End, Estate, HOMES};
 use crate::garage::{self, DEPTH, WALL};
 use crate::house::{self, House};
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use std::f32::consts::PI;
 
 /// Half the size of a box on the ground, in metres.
@@ -38,6 +39,26 @@ pub fn spot(id: &str) -> Option<Spot> {
     // Forward is (sin yaw, cos yaw) in the world, as in `House::spot`.
     let look = Vec2::new(to.x, -to.y) * h.out;
     Some(Spot { at: h.at(across, deep), yaw: look.x.atan2(look.y) })
+}
+
+/// The box as it stands on the floor: a steel case about 46 cm long, with a lid, a lock plate and a handle. Each part is solid, so the
+/// box is its own collider; `ground` is the height of the floor there.
+pub fn blocks(id: &str, ground: f32) -> Vec<Block> {
+    let Some(s) = spot(id) else { return Vec::new() };
+    let turn = glam::Quat::from_rotation_y(s.yaw);
+    let part = |off: Vec3, size: Vec3, colour: u32| Block {
+        centre: Vec3::new(s.at.x, ground, s.at.y) + turn * off,
+        size,
+        yaw: s.yaw,
+        colour,
+        solid: true,
+    };
+    vec![
+        part(Vec3::new(0.0, 0.11, 0.0), Vec3::new(0.46, 0.22, 0.32), 0x6e7780),
+        part(Vec3::new(0.0, 0.235, 0.0), Vec3::new(0.47, 0.03, 0.33), 0x8a939c),
+        part(Vec3::new(0.0, 0.12, 0.165), Vec3::new(0.12, 0.08, 0.01), 0xd9b44a),
+        part(Vec3::new(0.0, 0.27, 0.165), Vec3::new(0.24, 0.025, 0.025), 0x2a2f36),
+    ]
 }
 
 /// The box's place in a home, across and in from the front wall: the free wall spot farthest from the home's things and its door.
@@ -80,6 +101,20 @@ pub fn owned(estate: &Estate, end: End) -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    /// The steel case is solid, about 46 cm long, and stands on the floor of its spot: every part is within its size of the spot.
+    #[test]
+    fn the_money_box_is_a_solid_case_on_the_floor_at_its_spot() {
+        for h in HOMES {
+            let Some(s) = spot(h.id) else { continue };
+            let list = blocks(h.id, 2.0);
+            assert_eq!(list.len(), 4, "{}", h.id);
+            assert!(list.iter().all(|b| b.solid), "{}", h.id);
+            let body = list[0];
+            assert!((body.size.x - 0.46).abs() < 1e-4 && body.centre.y > 2.0 && body.centre.y < 2.2, "{}", h.id);
+            assert!(list.iter().all(|b| Vec2::new(b.centre.x, b.centre.z).distance(s.at) < 0.3), "{}", h.id);
+        }
+    }
+
     use super::*;
     use crate::estate::HOMES;
 
