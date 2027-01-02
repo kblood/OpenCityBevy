@@ -99,6 +99,7 @@ back is `ThingKind::Loose("bag")` with `Bond::Carries`; the wire carries it, and
 
 At a change of keeper the stretcher goes with the nearest medic and is pushed to the ambulance, water and nozzle stop, and a hose
 goes with a firefighter.
+Whoever walks home goes round walls and cars as passers-by do (`src/net/homing.rs`).
 
 ## Tests stay on this machine
 
