@@ -163,3 +163,22 @@ fn a_guest_who_comes_clears_the_street_it_made_alone_and_follows_the_host_at_onc
     assert!([officer, mine, me].iter().all(|&e| app.world().get_entity(e).is_ok()));
     assert!(app.world().resource::<PlayGroup>().follows);
 }
+
+#[test]
+fn a_car_core_keeps_round_the_start_does_not_stand_twice_for_a_guest() {
+    let mut app = app();
+    player(&mut app, 0.0);
+    app.insert_resource(Side::Guest(1));
+    let car = |owner: &'static str, x: f32, model: &str| {
+        (Vehicle { model: model.into(), ..default() }, Owner(owner), Body { at: Vec3::new(x, 0.0, 5.0), ..default() })
+    };
+    let numbered = || oc_net::seam::Numbered(oc_net::protocol::NetId { maker: 0, count: 7 });
+    let world = app.world_mut();
+    let mine = world.spawn(car("core", 10.0, "mote_hatch")).id();
+    let beside = world.spawn(car("core", 20.0, "mote_hatch")).id();
+    let theirs = world.spawn((car(oc_net::mirrors::NET, 10.0, "mote_hatch"), numbered())).id();
+    app.update();
+    let world = app.world();
+    assert!(world.get_entity(mine).is_err());
+    assert!([beside, theirs].iter().all(|&e| world.get_entity(e).is_ok()));
+}
