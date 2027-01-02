@@ -80,10 +80,16 @@ pub enum Game {
     Signs { row: Vec<Sign>, done: usize, idle: f32, last: Option<Sign>, limit: f32 },
     /// Hold the key; so many seconds of work are done, of so many. Let go, what is done stays done.
     Hold { done: f32, all: f32 },
+    /// One press starts it, and it runs on its own for so many seconds. Nothing to hold.
+    Timed { done: f32, all: f32 },
+    /// One press starts the swing, and it strikes by itself after [`SWING`] seconds.
+    Swing { up: f32 },
 }
 
 /// Seconds the hand needs up to the strike.
 pub const RAISED: f32 = 0.4;
+/// Seconds the one-press swing at a car window takes, up to the strike.
+pub const SWING: f32 = 0.5;
 /// How far to each side of the right place the pick still catches, and how near it is felt.
 const CATCH: f32 = 0.045;
 const FELT: f32 = 0.16;
@@ -105,7 +111,7 @@ impl Game {
     /// The same work by holding one key.
     pub fn held(self) -> Game {
         let all = match &self {
-            Game::Blow { .. } => return self,
+            Game::Blow { .. } | Game::Swing { .. } | Game::Timed { .. } => return self,
             Game::Pick { pins, .. } => 2.0 + 1.5 * f32::from(*pins),
             Game::Signs { row, .. } => 1.2 * row.len() as f32,
             Game::Hold { all, .. } => *all,
@@ -119,6 +125,20 @@ impl Game {
             Game::Hold { done, all } => {
                 *done += if keys.hold { dt } else { 0.0 };
                 if *done >= *all { Word::Done } else { Word::Works }
+            }
+            Game::Timed { done, all } => {
+                *done += dt;
+                if *done >= *all { Word::Done } else { Word::Works }
+            }
+            Game::Swing { up } => {
+                // The press starts it; after that it goes on by itself, even if the key is let go.
+                if keys.hold || *up > 0.0 {
+                    *up += dt;
+                    if *up >= SWING {
+                        return Word::Done;
+                    }
+                }
+                Word::Works
             }
             Game::Blow { up } => {
                 if keys.hold {
@@ -187,6 +207,8 @@ impl Game {
         match self {
             Game::Hold { .. } => Keys { hold: true, ..Keys::default() },
             Game::Blow { up } => Keys { hold: *up < RAISED + 0.1, ..Keys::default() },
+            Game::Swing { up } => Keys { hold: *up == 0.0, ..Keys::default() },
+            Game::Timed { .. } => Keys::default(),
             Game::Pick { at, right, .. } => Keys { x: if right - at < 0.01 { 0.0 } else { 1.0 }, ..Keys::default() },
             Game::Signs { row, done, last, .. } if last.is_none() => Self::hand(row[*done]),
             Game::Signs { .. } => Keys::default(),
@@ -242,6 +264,14 @@ impl Game {
                 let ink = if k >= 1.0 { Ink::Good } else { Ink::Hand };
                 vec![bx(0.05, 0.4, 0.9, 0.2, Ink::Frame), bx(0.05, 0.4, 0.9 * k, 0.2, ink)]
             }
+            Game::Swing { up } => {
+                let k = (up / SWING).min(1.0);
+                let ink = if k >= 1.0 { Ink::Good } else { Ink::Hand };
+                vec![bx(0.05, 0.4, 0.9, 0.2, Ink::Frame), bx(0.05, 0.4, 0.9 * k, 0.2, ink)]
+            }
+            Game::Timed { done, all } => {
+                vec![bx(0.05, 0.4, 0.9, 0.2, Ink::Frame), bx(0.05, 0.4, 0.9 * (done / all).min(1.0), 0.2, Ink::Good)]
+            }
             Game::Pick { at, pins, strain, .. } => {
                 let ink = if *strain > 0.0 { Ink::Bad } else { feel(self.feels()) };
                 let mut parts = Vec::with_capacity(20);
@@ -285,6 +315,8 @@ impl Game {
         match self {
             Game::Hold { .. } => "Hold {jump}",
             Game::Blow { .. } => "Hold {jump}, let go to strike",
+            Game::Timed { .. } => "Wait",
+            Game::Swing { .. } => "{fire}: swing at the glass",
             Game::Pick { .. } => "Hold right: turn · let go where it gives",
             Game::Signs { .. } => "Press the arrow that is shown, in time",
         }
@@ -362,6 +394,18 @@ mod tests {
         // No limit: nothing is late.
         let mut free = Game::signs(d, 3, f32::INFINITY);
         assert!((0..(60.0 / DT) as usize).all(|_| free.step(Keys::default(), DT, 1.0, d) == Word::Works));
+    }
+
+    #[test]
+    fn one_press_is_enough_for_the_timed_work_and_the_swing() {
+        let frames = |mut g: Game, press: bool| {
+            (1..=400).find(|i| g.step(Keys { hold: press && *i == 1, ..Keys::default() }, DT, 1.0, &mut Dice(1)) == Word::Done)
+        };
+        let till = frames(Game::Timed { done: 0.0, all: 1.0 }, false).unwrap();
+        assert!((till as f32 * DT - 1.0).abs() < 0.02, "{till} frames");
+        let window = frames(Game::Swing { up: 0.0 }, true).unwrap();
+        assert!((window as f32 * DT - SWING).abs() < 0.02, "{window} frames");
+        assert!(frames(Game::Swing { up: 0.0 }, false).is_none(), "no press, no swing");
     }
 
     #[test]

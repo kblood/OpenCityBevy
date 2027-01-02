@@ -38,12 +38,12 @@ const CHARGE: i64 = 90;
 const MOST_CHARGES: u8 = 3;
 /// Seconds of work: through the door of a safe, into the bag, over the tape.
 const DRILLS: f32 = 12.0;
-const PACKS: f32 = 3.0;
+const PACKS: f32 = 1.5;
 /// By ear: so many numbers to feel for on the dial, and then so many bolts to draw in their order.
 const NUMBERS: u8 = 3;
 const BOLTS: usize = 5;
 const WIPES: f32 = 4.0;
-const GRABS: f32 = 2.5;
+const GRABS: f32 = 1.0;
 /// So many stolen things one can carry, and so many more a friend takes.
 const MOST_LOOT: usize = 6;
 const FRIEND_TAKES: usize = 4;
@@ -422,7 +422,7 @@ fn work(
             } else if p.missing < 1.0 && back.goods.is_some() && laden {
                 prompt.offer(RANK, LADEN);
             } else if p.missing < 1.0 && asks("E  EMPTY THE SAFE") {
-                begin = Some((Task::Pack, Game::Hold { done: 0.0, all: PACKS }));
+                begin = Some((Task::Pack, Game::Timed { done: 0.0, all: PACKS }));
             }
         } else if at(&back.recorder) && !p.recorder_off && asks("E  WIPE THE RECORDER") {
             begin = Some((Task::Wipe, Game::Hold { done: 0.0, all: WIPES }));
@@ -442,7 +442,7 @@ fn work(
             } else if p.taken < 1.0 && laden {
                 prompt.offer(RANK, LADEN);
             } else if p.taken < 1.0 && asks("E  TAKE WHAT IS IN IT") {
-                begin = Some((Task::Grab, Game::Hold { done: 0.0, all: GRABS }));
+                begin = Some((Task::Grab, Game::Timed { done: 0.0, all: GRABS }));
             }
         }
     }
