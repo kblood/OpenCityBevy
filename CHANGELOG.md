@@ -4,9 +4,21 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Next release (draft)
+## 0.5.91 · 2 January 2027
 
-- Jumping out of a moving car: you keep the car's speed and roll on the ground. Jumping out at walking pace hurts nobody; at 40 km/h it is a scrape, and at 90 km/h it is serious.
+Playing together gets smoother, and the controller does more.
+
+- **Everybody needs 0.5.91 to play together.** It cannot play with 0.5.90 or older.
+- A friend who joins no longer brings a second set of cars, police and buses to your street. Their game clears its own street as it comes, and the traffic and passers-by are yours.
+- Playing together, the others see the stretcher with its patient on it, and the fire hose with its water.
+- Officers and medics who change hands go on their way: an officer goes back to the car and drives off, a medic drives home, and the one they were tending gets up. A police car that changes hands goes to the new keeper's police, with its officers.
+- Playing together, the host's Season and Snow choices show greyed: the host decides while you play together, and your own choice comes back when you leave.
+- Controller: the road under the wheels can be felt. Tarmac hums, flags and kerbs knock at each joint, grass sways, and planks knock harder, with the rhythm following the speed. Gravel, sand, rails and cobbles are not felt yet.
+- Controller: the brake is firmer the faster the car goes, the accelerator a little heavier at top speed, and the wheels buzz lightly when they lock under hard braking or the handbrake at speed.
+- Controller: Fine vibration in Settings adds finer shakes through the pad's own audio device. It is off by default.
+- Controller: the pad goes quiet at once when the game is paused, loses focus, the player dies or the pad is unplugged, and when the player leaves the car.
+- Controller: nearly everything can be played with a pad; tennis, the card table and the shops have not been tested with one yet. Hide a tip is X + B, and show the car's keys is X + Y. The last weapon in a car is reached through the weapon wheel.
+- Known limit: the controller has been tested with a simulated pad only. Nothing has been felt on a real pad yet, fine vibration included.
 
 ## 0.5.90 · 2 January 2027
 

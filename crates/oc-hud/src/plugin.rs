@@ -85,6 +85,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Wheel>()
             .init_resource::<Scope>()
             .init_resource::<Veil>()
+            .init_resource::<Fade>()
             .init_resource::<GameCard>()
             .init_resource::<Chart>()
             .init_resource::<MapLines>()
@@ -1380,6 +1381,7 @@ struct Around<'w, 's> {
     photo: Res<'w, PhotoMode>,
     film: Res<'w, Film>,
     veil: Res<'w, Veil>,
+    fade: Res<'w, Fade>,
     card: Res<'w, GameCard>,
     fitted: Res<'w, Fitted>,
     player: Query<'w, 's, PlayerParts, With<Player>>,
@@ -1981,6 +1983,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         wheel: None,
         ring: None,
         veil: (game.veil.0.clamp(0.0, 1.0) * 5.0).round() as u8,
+        fade: (game.fade.0.clamp(0.0, 1.0) * 8.0).round() as u8,
     };
     // The ring of the vehicle lies over the tip and the notices, as the weapon wheel does.
     let shown = match ring_shown(hud, game, car.map(|(c, _)| c.1), &shown.gun, bindings, side) {

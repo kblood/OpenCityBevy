@@ -230,3 +230,7 @@ impl PartialEq for Picture {
         self.count == other.count
     }
 }
+
+/// How dark the picture is, 0 to 1: a cut between two holes. **Core** copies it to the HUD.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fade(pub f32);

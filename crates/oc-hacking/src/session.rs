@@ -2,7 +2,7 @@
 //! outcomes. What the outcome does to the world, and who comes, is decided here too, so the game only has to carry it out.
 
 use crate::{
-    puzzle::{Arrow, Puzzle, Reply},
+    puzzle::{Arrow, KEY, Puzzle, Reply},
     target::{Act, Kind, Target},
     trace::Trace,
 };
@@ -15,7 +15,7 @@ pub const CONNECT: f32 = 1.5;
 pub enum Outcome {
     /// The effect happens.
     In,
-    /// The player stepped off, or ran out of time: nothing happens, and the trace stays where it is.
+    /// The player stepped off: nothing happens, and the trace stays where it is.
     Out,
     /// The meter reached the top: the target answers, see [`Told`].
     Traced,
@@ -36,6 +36,13 @@ pub struct Session {
     pub phase: Phase,
     pub trace: Trace,
     pub seed: u64,
+    /// Seconds for each arrow of the puzzle; the settings set it. See [`Session::set_key_time`].
+    #[serde(default = "default_key_time")]
+    pub key_time: f32,
+}
+
+fn default_key_time() -> f32 {
+    KEY
 }
 
 /// The law broken by an act that went in, for the game to write as a crime.
@@ -75,7 +82,22 @@ pub struct Report {
 impl Session {
     /// A connection for `act`, or `None` when the target does not take it.
     pub fn new(target: Target, act: Act, seed: u64) -> Option<Session> {
-        target.takes(act).then(|| Session { target, act, phase: Phase::Connecting { left: CONNECT }, trace: Trace::default(), seed })
+        target.takes(act).then(|| Session {
+            target,
+            act,
+            phase: Phase::Connecting { left: CONNECT },
+            trace: Trace::default(),
+            seed,
+            key_time: KEY,
+        })
+    }
+
+    /// Seconds for each arrow, from the settings: for the puzzle that runs now, and for the one that comes next.
+    pub fn set_key_time(&mut self, secs: f32) {
+        self.key_time = secs;
+        if let Phase::Puzzle(puzzle) = &mut self.phase {
+            puzzle.set_limit(secs);
+        }
     }
 
     pub fn outcome(&self) -> Option<Outcome> {
@@ -100,7 +122,7 @@ impl Session {
             Phase::Connecting { left } => {
                 *left -= dt;
                 if *left <= 0.0 {
-                    self.phase = Phase::Puzzle(Puzzle::new(self.target.level, self.seed));
+                    self.phase = Phase::Puzzle(Puzzle::new(self.target.level, self.seed).with_limit(self.key_time));
                 }
                 None
             }
@@ -109,8 +131,13 @@ impl Session {
                 if self.trace.traced() {
                     return self.end(Outcome::Traced);
                 }
-                let ran_out = puzzle.tick(dt);
-                if ran_out { self.end(Outcome::Out) } else { None }
+                // Too late for the arrow that is up is a slip: the trace rises, and the same arrow stays up.
+                if !puzzle.tick(dt) {
+                    return None;
+                }
+                puzzle.late();
+                self.trace.miss(self.target.level);
+                if self.trace.traced() { self.end(Outcome::Traced) } else { None }
             }
             Phase::Over(_) => None,
         }

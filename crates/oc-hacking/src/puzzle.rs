@@ -1,5 +1,6 @@
-//! The short puzzle of a connection: a run of arrows, read off the screen, pressed in order while the world goes on. Harder by level:
-//! more steps in less time. Never the same arrow twice in a row, which is hard to see. Deterministic from a seed.
+//! The short puzzle of a connection: a run of arrows, pressed in order while the world goes on. The next arrow is shown, and it is
+//! pressed within a time (1.5 seconds by default, set in the settings); a late or wrong arrow is a slip. Harder by level: more
+//! arrows. Never the same arrow twice in a row, which is hard to see. Deterministic from a seed.
 
 use crate::target::LEVELS;
 use serde::{Deserialize, Serialize};
@@ -15,10 +16,8 @@ impl Arrow {
     pub const ALL: [Arrow; 4] = [Arrow::Up, Arrow::Down, Arrow::Left, Arrow::Right];
 }
 
-/// Seconds the whole run may take, by level: 10 at the easiest, 4 at the hardest.
-pub fn limit(level: u8) -> f32 {
-    [10.0, 8.0, 6.0, 4.0][level.clamp(1, LEVELS) as usize - 1]
-}
+/// Seconds to press each arrow, by default: the same at every level. The settings change it.
+pub const KEY: f32 = 1.5;
 
 /// How many arrows, by level: 3 at the easiest, 6 at the hardest.
 pub fn length(level: u8) -> usize {
@@ -30,9 +29,11 @@ pub fn length(level: u8) -> usize {
 pub struct Puzzle {
     steps: Vec<Arrow>,
     done: usize,
+    /// Seconds left for the arrow that is up.
     left: f32,
+    /// Seconds for each arrow; `f32::INFINITY` is no limit.
     limit: f32,
-    /// Wrong arrows so far.
+    /// Wrong or late arrows so far.
     pub misses: u32,
 }
 
@@ -43,12 +44,12 @@ pub enum Reply {
     Step,
     /// The last arrow was right: the connection is made.
     Done,
-    /// The wrong arrow: the trace jumps and the same step stays up.
+    /// The wrong or late arrow: the trace jumps and the same step stays up. A late one begins its time again.
     Miss,
 }
 
 impl Puzzle {
-    /// A run for `level`, from `seed`.
+    /// A run for `level`, from `seed`, with [`KEY`] seconds for each arrow.
     pub fn new(level: u8, seed: u64) -> Puzzle {
         let mut rng = Seeds(seed);
         let mut steps: Vec<Arrow> = Vec::with_capacity(length(level));
@@ -58,8 +59,21 @@ impl Puzzle {
                 steps.push(next);
             }
         }
-        let limit = limit(level);
-        Puzzle { steps, done: 0, left: limit, limit, misses: 0 }
+        Puzzle { steps, done: 0, left: KEY, limit: KEY, misses: 0 }
+    }
+
+    /// The same run, with `secs` for each arrow.
+    pub fn with_limit(mut self, secs: f32) -> Puzzle {
+        self.set_limit(secs);
+        self
+    }
+
+    /// Changes the time for each arrow. A new time starts the arrow that is up again with it; the same time changes nothing, so
+    /// the settings can be copied every frame.
+    pub fn set_limit(&mut self, secs: f32) {
+        if secs != self.limit {
+            (self.limit, self.left) = (secs, secs);
+        }
     }
 
     pub fn steps(&self) -> &[Arrow] {
@@ -72,10 +86,11 @@ impl Puzzle {
     pub fn done(&self) -> bool {
         self.done >= self.steps.len()
     }
-    /// Seconds left, and the whole time.
+    /// Seconds left for the arrow that is up.
     pub fn left(&self) -> f32 {
         self.left
     }
+    /// Seconds for each arrow.
     pub fn limit(&self) -> f32 {
         self.limit
     }
@@ -85,6 +100,7 @@ impl Puzzle {
         match self.next() {
             Some(want) if want == arrow => {
                 self.done += 1;
+                self.left = self.limit;
                 if self.done() { Reply::Done } else { Reply::Step }
             }
             _ => {
@@ -94,7 +110,14 @@ impl Puzzle {
         }
     }
 
-    /// Time goes on. Returns true when it has run out.
+    /// The time for the arrow that is up has run out: a slip. The same arrow stays up, and its time begins again.
+    pub fn late(&mut self) -> Reply {
+        self.misses += 1;
+        self.left = self.limit;
+        Reply::Miss
+    }
+
+    /// Time goes on. Returns true when the arrow that is up has run out of time; see [`Puzzle::late`].
     pub fn tick(&mut self, dt: f32) -> bool {
         self.left = (self.left - dt.max(0.0)).max(0.0);
         self.left <= 0.0 && !self.done()

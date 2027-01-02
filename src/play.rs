@@ -4977,6 +4977,13 @@ fn act(
                 None
             };
         }
+        "die" => {
+            // A blow that kills, as the ring's `with=die` gives: combat makes the player dead, drops the weapons and turns them over.
+            // Setting the health alone does nothing. `guard off` first, or the guard puts the health back full every frame.
+            let at = w.me.at + Vec3::Y * 1.2;
+            send.hurt.write(Hurt { who: w.me.id, by: None, amount: 900.0, how: Harm::Fall, at, push: Vec3::ZERO });
+            done = Some(true);
+        }
         "hour" => {
             send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
             done = Some(true);
