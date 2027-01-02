@@ -1340,7 +1340,11 @@ impl Mind {
         let culprit = c.near.find(call.by).map_or(call.at, |s| s.at);
         let safe = match self.doing {
             Doing::HandsUp(_) | Doing::Fight(_) | Doing::Cower => false,
-            Doing::Flee(_) => self.at.distance(culprit) > 14.0,
+            // Run far, or get out of the culprit's sight at a real distance, behind cover; then phone.
+            Doing::Flee(_) => {
+                let away = self.at.distance(culprit);
+                away > 30.0 || away >= 15.0 && !sees(c.scene.solids, self.at, self.y, culprit, 0.0)
+            }
             _ => self.at.distance(culprit) > 5.0,
         };
         if safe && !c.streets.on_road(self.at, 0.1) {
