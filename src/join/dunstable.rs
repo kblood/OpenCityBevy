@@ -6,6 +6,7 @@
 
 use crate::{look::Retro, stage::Stage};
 use bevy::{camera::visibility::NoFrustumCulling, mesh::MeshTag, prelude::*};
+use oc_citylife::wants::Posture;
 use oc_combat::wants::HandsFull;
 use oc_contract::*;
 use oc_errands::people::PEOPLE;
@@ -132,6 +133,7 @@ impl Plugin for DunstableJoin {
         let ready = resource_exists::<Town>.and_then(resource_exists::<Prompt>);
         app.add_systems(Update, tend.in_set(Phase::Think).run_if(ready));
         app.add_systems(Update, clothe.run_if(resource_exists::<Stage>));
+        app.add_systems(Update, seat_agatha.run_if(resource_exists::<Town>));
     }
 }
 
@@ -139,6 +141,48 @@ impl Plugin for DunstableJoin {
 fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<Shell>, Without<MeshMaterial3d<Retro>>)>) {
     for e in &naked {
         commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+    }
+}
+
+/// How near the player must be, with him in the arms, for Agatha to get up from the bench.
+const NEAR: f32 = 12.0;
+
+/// Agatha sits on her bench, unless he is carried and the player is near her: then she gets up to meet them.
+pub fn seated(carried: bool, near: bool) -> bool {
+    !(carried && near)
+}
+
+/// Sitting as the player sits on a bench (`sitting.rs`): hips on a seat of 0.48, feet on the floor.
+fn seat_pose() -> Posture {
+    Posture {
+        stands: false,
+        hips: Vec3::Y * 0.50,
+        turn: Quat::IDENTITY,
+        hands: None,
+        feet: [Vec3::new(0.12, 0.0, 0.4), Vec3::new(-0.12, 0.0, 0.4)],
+        lean: 0.02,
+    }
+}
+
+/// While the mission is on, Agatha has a `Posture` that sits her on the bench, and it is taken away when she stands up.
+/// Nothing is kept: a saved game that is loaded in the middle recomputes it from where the player and he are.
+fn seat_agatha(
+    mut commands: Commands,
+    step: Res<missions::Step>,
+    player: Query<(&Body, Has<Carries>), With<Player>>,
+    people: Query<(Entity, &Person, &Body, Has<Posture>)>,
+) {
+    let seed = PEOPLE.iter().find(|p| p.id == "agatha").map(|p| p.seed);
+    let Some((e, _, body, has)) = people.iter().find(|(_, p, ..)| Some(p.seed) == seed) else { return };
+    let (near, carried) = match player.single() {
+        Ok((me, carried)) => (me.at.xz().distance(body.at.xz()) < NEAR, carried),
+        Err(_) => (false, false),
+    };
+    let sits = step.mission == MISSION && seated(carried, near);
+    match (sits, has) {
+        (true, false) => _ = commands.entity(e).try_insert(seat_pose()),
+        (false, true) => _ = commands.entity(e).try_remove::<Posture>(),
+        _ => {}
     }
 }
 
@@ -240,7 +284,61 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use oc_missions::mission::{Mission, What};
+    use std::f32::consts::FRAC_PI_2;
     use std::path::Path;
+
+    fn agatha() -> u32 {
+        PEOPLE.iter().find(|p| p.id == "agatha").map(|p| p.seed).unwrap()
+    }
+
+    /// A world with Agatha on her bench, the mission on, and the player where `me` says (`None`: nowhere near).
+    fn bench(me: Option<(Vec3, bool)>) -> World {
+        let mut world = World::new();
+        world.insert_resource(missions::Step { mission: MISSION.into(), goal: 3, of: 5 });
+        world.spawn((
+            Person { role: Role::Story, seed: agatha() },
+            Body { at: Vec3::new(2457.37, 0.16, 50.2), yaw: -FRAC_PI_2, ..default() },
+        ));
+        if let Some((at, carried)) = me {
+            let mut player = world.spawn((Player, Body { at, ..default() }));
+            if carried {
+                player.insert(Carries { size: Vec3::splat(0.3), colour: 0 });
+            }
+        }
+        world
+    }
+
+    #[test]
+    fn she_sits_unless_he_is_carried_and_the_player_is_near() {
+        assert!(seated(false, false));
+        assert!(seated(false, true));
+        assert!(seated(true, false));
+        assert!(!seated(true, true));
+    }
+
+    #[test]
+    fn agatha_sits_while_the_player_is_far_and_gets_up_when_the_player_comes_with_him() {
+        // Far away, with him in the arms: she sits, and she is still sitting when the walk begins.
+        let mut far = bench(Some((Vec3::new(2377.0, 0.16, 12.6), true)));
+        far.run_system_once(seat_agatha).unwrap();
+        let who = far.query::<(Entity, &Person)>().iter(&far).find(|(_, p)| p.seed == agatha()).unwrap().0;
+        assert!(far.entity(who).contains::<Posture>());
+
+        // Near her, with him in the arms: she gets up.
+        let mut near = bench(Some((Vec3::new(2455.0, 0.16, 48.0), true)));
+        near.run_system_once(seat_agatha).unwrap();
+        let who = near.query::<(Entity, &Person)>().iter(&near).find(|(_, p)| p.seed == agatha()).unwrap().0;
+        assert!(!near.entity(who).contains::<Posture>());
+    }
+
+    #[test]
+    fn a_saved_game_in_the_middle_of_the_carry_gives_the_same_seat() {
+        // Nothing of the seat is saved: the same situation after a load sits or stands her the same way.
+        let mut loaded = bench(Some((Vec3::new(2455.0, 0.16, 48.0), true)));
+        loaded.run_system_once(seat_agatha).unwrap();
+        let who = loaded.query::<(Entity, &Person)>().iter(&loaded).find(|(_, p)| p.seed == agatha()).unwrap().0;
+        assert!(!loaded.entity(who).contains::<Posture>());
+    }
 
     #[test]
     fn his_mesh_wears_the_game_material_or_he_is_never_drawn() {
