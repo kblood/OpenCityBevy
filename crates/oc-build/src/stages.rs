@@ -154,7 +154,8 @@ impl Stage {
             Stage::Side(_) => "building the stone wall",
             Stage::Fittings => "fitting out the rooms",
             Stage::Garden => "laying the lawn and the hedges",
-            Stage::Scaffold(_) => "putting up the scaffold deck and tower",
+            // The same stage puts the scaffold up and takes it down, so the words do not say which.
+            Stage::Scaffold(_) => "working on the scaffold deck and tower",
             Stage::Clear => "taking the hoarding down",
         }
     }
@@ -541,11 +542,13 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
     let up: Vec<(Stage, Piece)> = fence.iter().map(|p| (Stage::Hoarding, p.clone())).collect();
     let down: Vec<(Stage, Piece)> = fence.iter().map(|p| (Stage::Clear, p.clone())).collect();
     let rem: Vec<(Stage, Piece)> = removed.iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
-    // The crew's scaffold goes up before the house is touched, and comes down once the roof is on (the fittings are made from it).
+    // The crew's scaffold goes up before the house is touched, and comes down once the walls and the roof are on: the fittings and the
+    // garden are made inside and after it, with no scaffold left standing round the finished house.
     // Round the house within each level, as the house's own boxes, so that the crew does not walk across the plot between boards.
     let mut scaf: Vec<(Stage, Piece)> = crate::scaffold::pieces(plot, to).iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
     scaf.sort_by(|a, b| a.0.cmp(&b.0).then(ring_angle(&a.1).total_cmp(&ring_angle(&b.1))));
     let add: Vec<(Stage, Piece)> = added.iter().map(|p| (Stage::of(p.tag), p.clone())).collect();
+    let (inner, outer): (Vec<(Stage, Piece)>, Vec<(Stage, Piece)>) = add.into_iter().partition(|(stage, _)| matches!(stage, Stage::Fittings | Stage::Garden));
 
     let mut steps = Vec::new();
     let mut t = 0;
@@ -555,11 +558,26 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
             t += minutes;
         }
     };
+    // The scaffold goes up once the ground walls are half built (about 1.5 m of the 2.9 m storey): the first half of the ground
+    // pieces, in their order, come before it. The minutes are those of the whole house, split between the two parts as they are.
+    let outer_mins = durations(to, &outer);
+    let ground: Vec<usize> = outer.iter().enumerate().filter(|(_, (s, _))| *s == Stage::Ground).map(|(i, _)| i).collect();
+    let mut early_flag = vec![false; outer.len()];
+    for &i in ground.iter().take(ground.len() / 2) {
+        early_flag[i] = true;
+    }
+    let split = |want: bool| -> (Vec<(Stage, Piece)>, Vec<u32>) {
+        outer.iter().zip(&outer_mins).enumerate().filter(|(i, _)| early_flag[*i] == want).map(|(_, (x, m))| (x.clone(), *m)).unzip()
+    };
+    let (early, early_mins) = split(true);
+    let (late, late_mins) = split(false);
     run(&mut steps, true, &up, durations(to, &up));
-    run(&mut steps, true, &scaf, durations(to, &scaf));
     run(&mut steps, false, &rem, durations(from, &rem));
-    run(&mut steps, true, &add, durations(to, &add));
+    run(&mut steps, true, &early, early_mins);
+    run(&mut steps, true, &scaf, durations(to, &scaf));
+    run(&mut steps, true, &late, late_mins);
     run(&mut steps, false, &scaf, durations(to, &scaf));
+    run(&mut steps, true, &inner, durations(to, &inner));
     run(&mut steps, false, &down, durations(to, &down));
 
     let money = if *to == Build::default() { -refund(from) } else { (cost(to).price - cost(from).price).max(0) };
@@ -869,6 +887,23 @@ mod tests {
         let roof_off = work.steps.iter().position(|s| !s.add && s.stage == Stage::Roof).expect("the roof comes off");
         let storey_up = work.steps.iter().position(|s| s.add && s.stage == Stage::Storey(1)).expect("the floor goes up");
         assert!(roof_off < storey_up);
+    }
+
+    /// A finished house has no scaffold left: not a part, and so no collider and no walk spot. The scaffold comes down after the walls
+    /// and the roof, and before the fittings and the garden, which are made inside and after it.
+    #[test]
+    fn the_scaffold_is_gone_from_a_finished_house_and_comes_down_before_the_fittings() {
+        let p = plot("cellar-street");
+        let to = full();
+        let work = plan(&p, &Build::default(), &to);
+        let end = scene_at(&p, &work, work.minutes);
+        let left: Vec<&Piece> = end.standing.iter().filter(|s| matches!(s.tag, crate::shape::Tag::Scaffold(_))).collect();
+        assert!(left.is_empty(), "{} scaffold parts left on the finished house", left.len());
+        let last_down = work.steps.iter().rposition(|s| !s.add && matches!(s.stage, Stage::Scaffold(_))).expect("the scaffold comes down");
+        let first_fitting = work.steps.iter().position(|s| s.add && s.stage == Stage::Fittings).expect("the fittings go in");
+        assert!(last_down < first_fitting, "the scaffold is down before the fittings go in");
+        let roof = work.steps.iter().rposition(|s| s.add && s.stage == Stage::Roof).expect("the roof goes on");
+        assert!(roof < last_down, "the scaffold comes down once the roof is on");
     }
 
     #[test]

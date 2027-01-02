@@ -645,6 +645,10 @@ pub(crate) struct Play {
     side: Option<(f32, f32)>,
     /// `cam x y z yaw pitch`: the picture is taken from this point, in this direction, whoever is where (`cam off` ends it).
     cam: Option<(Vec3, Vec3)>,
+    /// `cam-at hand`: the camera follows the nearest crew member who is up on the ladder or the deck, from 4 m to the side.
+    cam_hand: bool,
+    /// Set once the camera has found such a crew member.
+    cam_found: bool,
     /// `door 25 4`: the picture shows an officer behind the open door of their car, from so many degrees towards its bonnet
     /// and so many metres out.
     door: Option<(f32, f32, Option<Entity>)>,
@@ -4282,7 +4286,23 @@ fn act(
                 let forward = Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
                 (Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0)), forward)
             });
+            play.cam_hand = false;
             done = Some(true);
+        }
+        "cam-at" => {
+            // `cam-at hand 20`: waits up to that many seconds for someone of the crew to be on the ladder or the deck, then follows them.
+            if first {
+                (play.cam_hand, play.cam_found) = (word(1) == "hand", false);
+            }
+            done = if word(1) != "hand" {
+                Some(false)
+            } else if play.cam_found {
+                Some(true)
+            } else if t >= number(2, 20.0) {
+                Some(false)
+            } else {
+                None
+            };
         }
         "hour" => {
             send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
@@ -4872,7 +4892,19 @@ fn look_aside(
     hangar: Option<Res<Hangar>>,
     mut game: ResMut<Game>,
     mut view: ResMut<View>,
+    crew: Query<(&oc_build::plugin::Hand, &Transform)>,
 ) {
+    if play.cam_hand {
+        // Up on the ladder or the deck: the height the hand last reached is above the ground, and they are still at work there or
+        // on the way up or down the tower (`level` keeps its last height after they are back on the ground, so the path counts too).
+        let up = crew.iter().find(|(hand, _)| hand.level > 0.05 && (hand.stance == oc_build::plugin::Stance::Working || !hand.path.is_empty()));
+        if let Some((_, at)) = up {
+            let aim = at.translation + Vec3::Y * 0.9;
+            let eye = aim + Vec3::X * 4.0 + Vec3::Y * 0.5;
+            play.cam = Some((eye, (aim - eye).normalize()));
+            play.cam_found = true;
+        }
+    }
     if let Some((eye, forward)) = play.cam {
         game.eye.place = eye;
         game.eye.own = None;
@@ -5069,6 +5101,8 @@ impl Plugin for PlayPlugin {
                 steps: steps(&script, &|name| fs::read_to_string(self.script.with_file_name(format!("{name}.txt"))).unwrap_or_default()),
                 mark: None,
                 cam: None,
+                cam_hand: false,
+                cam_found: false,
                 t: 0.0,
                 first: true,
                 depth: None,

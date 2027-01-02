@@ -2292,11 +2292,16 @@ mod tests {
         stand_at_gate(&mut app, works_road());
         run_clock(&mut app, 8.0, 0.1, 400);
         // Eight to twelve o'clock, a tenth of a second a frame: 400 game seconds, so the crew are at their spots.
+        // The crew walk between their spots as the stations change, so one frame may find them all on the way: the last two hours must
+        // have somebody at work.
+        let mut working = 0;
         for i in 0..4000 {
             run_clock(&mut app, 8.0 + 4.0 * i as f32 / 4000.0, 0.1, 1);
+            if i >= 2000 {
+                working = working.max(walkers(&mut app).iter().filter(|h| h.stance == Stance::Working).count());
+            }
         }
-        let working = walkers(&mut app).iter().filter(|h| h.stance == Stance::Working).count();
-        assert!(working > 0, "they are at work before closing");
+        assert!(working > 0, "they are at work in the last two hours before closing");
         // Twelve to closing, in the same small steps, then every frame of the walk out.
         // Twelve to closing takes 1200 frames; after that the clock stays at closing, and the walk out goes on.
         for i in 0..2400 {
