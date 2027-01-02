@@ -20,7 +20,7 @@ struct Machine {
     copies: BTreeMap<(u8, NetId), Entity>,
 }
 
-struct Net(Vec<Machine>);
+struct Net(Vec<Machine>, bool);
 
 fn game(number: u8) -> App {
     let mut app = App::new();
@@ -58,7 +58,7 @@ use oc_contract::Role;
 impl Net {
     /// One game for each place: the host and the guests, with their own players there.
     fn new(players: &[Vec3]) -> Net {
-        let mut net = Net(Vec::new());
+        let mut net = Net(Vec::new(), false);
         for (n, &at) in players.iter().enumerate() {
             let mut app = game(n as u8);
             let me = person(&mut app, at);
@@ -71,11 +71,12 @@ impl Net {
         &mut self.0[n].app
     }
     fn friends(&mut self) {
+        let together = self.1;
         let all: Vec<Friend> = (self.0.iter())
             .enumerate()
             .map(|(n, m)| {
                 let at = m.app.world().get::<Body>(m.me).unwrap().at;
-                Friend { number: n as u8, name: String::new(), ping: 0, at, yaw: 0.0, group: n as u8, look: 0.0 }
+                Friend { number: n as u8, name: String::new(), ping: 0, at, yaw: 0.0, group: if together { 0 } else { n as u8 }, look: 0.0 }
             })
             .collect();
         for m in &mut self.0 {
@@ -732,6 +733,31 @@ fn what_drifts_out_of_its_keepers_care_goes_to_the_one_it_is_near() {
     put(net.app(0), me, x(30.0));
     net.run(4);
     assert_eq!(of::<Owner>(net.app(0), walker).0, NET);
+}
+
+#[test]
+fn players_who_are_together_leave_the_street_to_one_master() {
+    // The guest has a walker and a car in the traffic of its own, right beside the host.
+    let mut net = Net::new(&[x(0.0), x(20.0)]);
+    let walker = person(net.app(1), x(30.0));
+    let driven = car(net.app(1), x(35.0));
+    let driver = person(net.app(1), x(35.0));
+    sit(net.app(1), driver, driven, 0);
+    net.app(1).world_mut().get_mut::<Vehicle>(driven).unwrap().keeper = Keeper::Civilian;
+    net.app(1).world_mut().entity_mut(driven).insert((Motion::Guided, Owner("traffic")));
+    net.run(4);
+    // Apart, as the list of friends has it here, each keeps what it made.
+    assert_eq!((of::<Owner>(net.app(1), walker).0, of::<Owner>(net.app(1), driven).0), ("people", "traffic"));
+    let ids = [walker, driven, driver].map(|e| net.id(1, e));
+    let theirs = ids.map(|id| net.puppet(0, id));
+    net.1 = true;
+    net.run(6);
+    for (mine, theirs) in [walker, driven, driver].into_iter().zip(theirs) {
+        assert_eq!((of::<Owner>(net.app(1), mine).0, of::<Owner>(net.app(0), theirs).0), (NET, "core"));
+    }
+    // And the host does not give it back, however near the guest is to it.
+    net.run(20);
+    assert_eq!(of::<Owner>(net.app(1), walker).0, NET);
 }
 
 #[test]

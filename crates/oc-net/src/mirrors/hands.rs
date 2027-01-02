@@ -475,11 +475,25 @@ const WALKER_DRIFTS: f32 = 180.0;
 const CAR_DRIFTS: f32 = 250.0;
 const NEARER: f32 = 30.0;
 
-/// Hands on what is drifting out of its keeper's care towards somebody else, as when players walk or drive apart.
+/// So many a frame a follower gives to its master, so that a whole street does not change hands at once.
+const AT_ONCE: usize = 2;
+
+/// Hands on what is drifting out of its keeper's care towards somebody else, as when players walk or drive apart. And players who are
+/// together have one master: a follower gives it the traffic and passers-by that it still has, however near they are.
 fn drift(world: &mut World, me: Vec3) {
-    let others: Vec<(u8, Vec3)> = world.resource::<Friends>().0.iter().map(|f| (f.number, f.at)).collect();
+    let number = match *world.resource::<Side>() {
+        Side::Guest(n) => n,
+        _ => 0,
+    };
+    let friends = &world.resource::<Friends>().0;
+    let mine_group = friends.iter().find(|f| f.number == number).map_or(number, |f| f.group);
+    let master = (mine_group != number).then_some(mine_group);
+    // Whoever is in one group with us is not drifted to: the master's street would go to a follower and come straight back.
+    let others: Vec<(u8, Vec3)> =
+        friends.iter().filter(|f| f.number != number && f.group != mine_group).map(|f| (f.number, f.at)).collect();
     let mine: Vec<(Entity, u8)> = world.resource::<Mirrored>().all.iter().map(|(&e, m)| (e, m.seen)).collect();
     let mut gifts = Vec::new();
+    let mut follows = Vec::new();
     for (entity, seen) in mine {
         let Some(owner) = world.get::<Owner>(entity).map(|o| o.0) else { continue };
         let limit = if let Some(vehicle) = world.get::<Vehicle>(entity) {
@@ -500,6 +514,12 @@ fn drift(world: &mut World, me: Vec3) {
             continue;
         }
         let Some(at) = world.get::<Body>(entity).map(|b| b.at) else { continue };
+        if let Some(master) = master {
+            if seen & (1 << master) != 0 {
+                follows.push((entity, master));
+            }
+            continue;
+        }
         let far = flat(me, at);
         let sees = others.iter().filter(|o| seen & (1 << o.0) != 0);
         if let Some(&(to, _)) =
@@ -508,6 +528,8 @@ fn drift(world: &mut World, me: Vec3) {
             gifts.push((entity, to));
         }
     }
+    follows.sort();
+    gifts.extend(follows.into_iter().take(AT_ONCE));
     gifts.sort();
     for (entity, to) in gifts {
         give(world, entity, to);

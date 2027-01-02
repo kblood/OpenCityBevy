@@ -1,0 +1,108 @@
+# The car-stop setup of hack-car-stop, with the same start, and a log of the stopped car once a second from `solve` on: speed,
+# hazards, driver seat, bonnet joint, bonnet angle. Used to see when the car stands and when the bonnet goes up.
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 12
+cash 9000
+dirty 200
+place 159.8 262 0
+wait 2
+near driven 4 driven
+wait 1
+wait 1
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: cars
+wait 1
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+tap escape
+wait 0.5
+tap escape
+wait 0.5
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose on the road
+until menu 3
+choose stop
+solve
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
+wait 1
+stopped-log
