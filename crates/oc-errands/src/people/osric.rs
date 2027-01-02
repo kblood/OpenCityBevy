@@ -11,7 +11,7 @@ pub static OSRIC: Person = Person {
     id: "osric",
     name: "Osric Fennimore",
     seed: 7602,
-    looks: Looks { top: 0x4a5a4f, legs: 0x33363b, hat: None },
+    looks: Looks { top: 0x4a5a4f, legs: 0x33363b, hat: None, hair: None },
     about: "Keeps the buses' lost property. Remembers every glove.",
     hail: "Excuse me! Have you lost anything? Take your time. People often don't know.",
     hello: [
@@ -194,7 +194,7 @@ pub static SCENES: &[Scene] = &[
         folk: &[Extra {
             name: "Tobin",
             seed: 7683,
-            looks: Looks { top: COUNTER, legs: 0x33363b, hat: Some(0xc0503a) },
+            looks: Looks { top: COUNTER, legs: 0x33363b, hat: Some(0xc0503a), hair: None },
             at: [-434.4, 18.4],
             yaw: NORTH,
             does: Stand,

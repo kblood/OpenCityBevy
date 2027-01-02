@@ -413,6 +413,7 @@ play/hack-cameras.txt 240
 play/hack-building.txt 300
 play/people-ambrose.txt 780
 play/people-agatha.txt 780
+play/tortoise-cam.txt 200
 play/hack-car.txt 280
 play/hack-city-lamps.txt 400
 

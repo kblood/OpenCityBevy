@@ -11,7 +11,7 @@ pub static LEOPOLDINE: Person = Person {
     id: "leopoldine",
     name: "Leopoldine Marsh",
     seed: 7430,
-    looks: Looks { top: RED, legs: 0xd8cfb8, hat: Some(0xf0ead8) },
+    looks: Looks { top: RED, legs: 0xd8cfb8, hat: Some(0xf0ead8), hair: None },
     about: "Three times winner of the Coast Cup. Gives driving lessons, wanted or not.",
     hail: "You brake like a man shutting a suitcase! Come here!",
     hello: [

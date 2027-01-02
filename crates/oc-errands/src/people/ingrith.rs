@@ -10,7 +10,7 @@ pub static INGRITH: Person = Person {
     id: "ingrith",
     name: "Ingrith Vale",
     seed: 7701,
-    looks: Looks { top: SCRUBS, legs: 0x3f6673, hat: None },
+    looks: Looks { top: SCRUBS, legs: 0x3f6673, hat: None, hair: None },
     about: "Night nurse at the hospital. Knows who's awake.",
     hail: "You there. When did you last sleep? No, a guess will do.",
     hello: [

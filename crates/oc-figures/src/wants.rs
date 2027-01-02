@@ -34,6 +34,10 @@ pub struct Colours {
     pub hat: Option<u32>,
 }
 
+/// The colour of their hair, where a story writes one; otherwise the hair of their face keeps its own. **Anyone** adds it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hair(pub u32);
+
 /// Exactly what somebody wears, whatever their seed or colours say: the player's wardrobe. **Anyone** adds it.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Wears(pub Looks);

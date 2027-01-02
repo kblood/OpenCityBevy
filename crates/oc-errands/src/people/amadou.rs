@@ -15,7 +15,7 @@ pub static AMADOU: Person = Person {
     id: "amadou",
     name: "Amadou Reeve",
     seed: 7811,
-    looks: Looks { top: REED, legs: 0x4a4636, hat: None },
+    looks: Looks { top: REED, legs: 0x4a4636, hat: None, hair: None },
     about: "Counts frogs in the wetland. Approximately.",
     hail: "Softly, please. Two thousand and six. Two thousand and ... no. It's gone.",
     hello: [

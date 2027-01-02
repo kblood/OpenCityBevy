@@ -12,7 +12,7 @@ pub static HATTIE: Person = Person {
     id: "hattie",
     name: "Hattie Quince",
     seed: 8212,
-    looks: Looks { top: APRON, legs: 0x4a4650, hat: None },
+    looks: Looks { top: APRON, legs: 0x4a4650, hat: None, hair: None },
     about: "Keeps the Kettle Corner Shop. Feeds the street.",
     hail: "You're thin. Don't argue. I've a scale here, we can settle it.",
     hello: [

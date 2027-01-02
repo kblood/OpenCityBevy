@@ -8,8 +8,8 @@ use crate::{
     props::{Prop, prop, unknown},
     sculpt::Batch,
     wants::{
-        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Glance, Holds, Lies, Lifted, Loose, Muzzle,
-        OwnEyes, Posed, Rides, Stance, Wears, Wields,
+        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Glance, Hair, Holds, Lies, Lifted, Loose,
+        Muzzle, OwnEyes, Posed, Rides, Stance, Wears, Wields,
     },
 };
 use bevy::{
@@ -194,6 +194,7 @@ type Dressed = (
     Ref<'static, Person>,
     Option<&'static Body>,
     Option<Ref<'static, Colours>>,
+    Option<Ref<'static, Hair>>,
     Option<Ref<'static, FieldDress>>,
     Option<Ref<'static, Wears>>,
     Option<&'static Pastime>,
@@ -213,8 +214,9 @@ fn unseen(at: Vec3, view: &View) -> bool {
 fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res<Weather>>, view: Res<View>) {
     let cold = weather.is_some_and(|w| w.cold > 0.5);
     let mut waits = true;
-    for (entity, person, body, colours, field, wears, pastime, diver, drawn) in &mut people {
+    for (entity, person, body, colours, hair, field, wears, pastime, diver, drawn) in &mut people {
         let other = colours.as_ref().is_some_and(|c| c.is_changed())
+            || hair.as_ref().is_some_and(|h| h.is_changed())
             || field.as_ref().is_some_and(|f| f.is_changed())
             || wears.as_ref().is_some_and(|w| w.is_changed())
             || diver.as_ref().is_some_and(|d| d.is_changed());
@@ -237,6 +239,10 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res
             _ if runs => looks.in_running_clothes(),
             _ if warm => looks.in_winter_clothes(),
             _ => looks,
+        };
+        let looks = match hair {
+            Some(h) => Looks { hair: h.0, ..looks },
+            None => looks,
         };
         let looks = if diver.is_some_and(|d| d.suit) { looks.in_diving_suit() } else { looks };
         match drawn {
