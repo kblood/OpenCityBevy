@@ -368,6 +368,8 @@ impl Default for MapView {
 
 #[derive(Default)]
 pub struct Pages {
+    /// On a guest playing together: the host's season and Snow, shown greyed (see `HostShows`).
+    pub host_shows: Option<(usize, usize)>,
     stack: Vec<(Page, usize)>,
     column: usize,
     pub capture: Option<Capture>,
@@ -690,6 +692,12 @@ impl Pages {
             Item::ToTitle => plain("Main menu"),
             Item::Defaults if page == Page::Settings => plain("All back to normal"),
             Item::Defaults => Row { greyed: !desk.bindings.changed(), ..plain("All back to normal") },
+            Item::Set(set @ (Set::Season | Set::Snow)) if self.host_shows.is_some() => {
+                let (season, snow) = self.host_shows.unwrap_or((0, 0));
+                let mut shown = desk.settings.clone();
+                (shown.season, shown.snow) = (season, snow);
+                Row { greyed: true, ..set_row(set, &shown) }
+            }
             Item::Set(set) => set_row(set, desk.settings),
             Item::Bind(i) => {
                 let d = &DOINGS[i];
@@ -1845,5 +1853,33 @@ impl MapShown {
             }
             c.text(x, y - 3, &name, 1, ink);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn while_playing_together_season_and_snow_show_the_hosts_greyed() {
+        let mut settings = Settings { season: 1, snow: 0, ..Default::default() };
+        let mut bindings = Bindings::default();
+        let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+        let mut pages = Pages::default();
+        let own = pages.row(Page::Settings, Item::Set(Set::Season), &desk);
+        assert!(!own.greyed);
+        assert_eq!(own.right, SEASONS[1]);
+        // The host's season is Autumn (index 3) and its Snow is Winter (index 2).
+        pages.host_shows = Some((3, 2));
+        let season = pages.row(Page::Settings, Item::Set(Set::Season), &desk);
+        let snow = pages.row(Page::Settings, Item::Set(Set::Snow), &desk);
+        assert!(season.greyed && snow.greyed);
+        assert_eq!((season.right.as_str(), snow.right.as_str()), (SEASONS[3], SNOWS[2]));
+        // The guest's own settings are still the ones in the file.
+        assert_eq!(desk.settings.season, 1);
+        // Left: its own values again, not greyed.
+        pages.host_shows = None;
+        let back = pages.row(Page::Settings, Item::Set(Set::Season), &desk);
+        assert!(!back.greyed && back.right == SEASONS[1]);
     }
 }

@@ -91,7 +91,7 @@ for (const again of ['', '-2', '-3']) {
   measures.push(...Object.entries(stops).map(([name, args]) => ({ ...one('play/windows-stops.txt', 90, `windows-stops-${name}${again}`), args })));
 }
 // Only ever played by hand, with --play.
-const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed', 'distance-frames'];
+const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed', 'distance-frames', 'far-cost', 'far-cost-low'];
 // The pictures of each season, which a variable locks, and the frame times of the hacking camera: by hand too. The Christmas plays
 // (christmas-*, car-tree, car-tree-60, frames-q0, frames-q2) are started by hand with OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1,
 // as each script's first comment line says; frames-q0/q2 also with OPENCITY_CHRISTMAS=0 for the comparison.
