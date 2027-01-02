@@ -11,6 +11,8 @@ pub mod finder;
 pub mod gps;
 pub mod handset;
 pub mod latch;
+#[cfg(feature = "game")]
+pub mod one_ring;
 pub mod pages;
 pub mod party;
 pub mod ring;

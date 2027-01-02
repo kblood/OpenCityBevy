@@ -882,6 +882,8 @@ pub struct WheelShown {
 pub struct RingPlate {
     pub labels: Vec<String>,
     pub lit: bool,
+    /// Greyed: it is there, but it cannot be used now.
+    pub off: bool,
 }
 
 /// The ring of a vehicle: each field on its plate round the middle, the one pointed at lit, and what it is told in the middle.
@@ -1236,7 +1238,11 @@ fn draw_ring(c: &mut Canvas, a: Area, s: &RingShown) {
         // The first label that fits the plate: the key with its name when both fit, else the name alone. Every plate is at least as wide
         // as the shortest name, so one always fits.
         let text = plate_of.labels.iter().find(|l| width(l) <= plate - 6).cloned().unwrap_or_default();
-        let ink = if here && !s.acting { AMBER } else { WHITE };
+        let ink = match (here && !s.acting, plate_of.off) {
+            (true, _) => AMBER,
+            (_, true) => FAINT,
+            _ => WHITE,
+        };
         c.text(p.x + (plate - width(&text)) / 2, p.y + 2, &text, 1, ink);
     }
     let room = (a.w - 2 * plate - 6).max(40);

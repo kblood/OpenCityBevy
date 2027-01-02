@@ -19,6 +19,13 @@ pub enum RingSet {
     Show,
 }
 
+/// The one ring (F6) is switched on for a trial with the environment variable `OC_ONE_RING`. Off: the old rings work as before.
+/// Removed with step 4 of F6, when the old rings are gone.
+pub fn trial() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("OC_ONE_RING").is_some())
+}
+
 /// Whether the ring is open this frame, or opens this frame. Written by the HUD in [`RingSet::Input`], before any provider runs,
 /// so the first frame of a ring is already filled. Providers must only build their strings when this is true:
 /// `.run_if(ring_open)`. The ring is closed when the game is paused or the player is not in a place that has a ring.

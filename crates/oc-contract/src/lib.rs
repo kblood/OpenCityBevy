@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 pub mod bribe;
 pub mod ring;
 pub use bribe::Asked;
-pub use ring::{Chose, Entry, RingOffers, RingSet};
+pub use ring::{Chose, Entry, RingOffers, RingOpen, RingSet, ring_open};
 
 /// The order inside a frame, in the `Update` schedule. Core configures it as a chain; it stops all but `Input` and `Show`
 /// while the game is paused.
