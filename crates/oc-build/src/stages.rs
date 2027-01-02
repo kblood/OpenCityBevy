@@ -398,7 +398,7 @@ pub fn spots_near(plot: &Plot, standing: &[Piece], b: &Part, n: usize) -> Vec<[f
 
 /// A way on the ground from `from` to `to` (plot coordinates) round every box that blocks somebody on foot, found by A* on a half-metre
 /// grid that reaches three metres past the plot. Doors are the openings in the walls. Empty when there is no way, or a point is off the grid.
-pub fn route_on(plot: &Plot, standing: &[Piece], from: [f32; 2], to: [f32; 2]) -> Vec<[f32; 2]> {
+pub fn route_on(plot: &Plot, standing: &[Piece], machines: &[Part], from: [f32; 2], to: [f32; 2]) -> Vec<[f32; 2]> {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
     const CELL: f32 = 0.5;
@@ -412,7 +412,13 @@ pub fn route_on(plot: &Plot, standing: &[Piece], from: [f32; 2], to: [f32; 2]) -
         (i >= 0 && j >= 0 && i < nx && j < nz).then_some((i, j))
     };
     let centre = |i: i32, j: i32| [u0 + (i as f32 + 0.5) * CELL, v0 + (j as f32 + 0.5) * CELL];
-    let blockers: Vec<&Part> = standing.iter().map(|p| &p.part).filter(|p| p.role.blocks() && p.min[1] < 1.8 && p.max[1] > 0.05).collect();
+    // The machines on the plot (the mixer, the bricks, the crane) are solid too, and are walked round.
+    let blockers: Vec<&Part> = standing
+        .iter()
+        .map(|p| &p.part)
+        .chain(machines.iter())
+        .filter(|p| p.role.blocks() && p.min[1] < 1.8 && p.max[1] > 0.05)
+        .collect();
     let blocked = |c: [f32; 2]| {
         blockers.iter().any(|q| c[0] >= q.min[0] - BODY && c[0] <= q.max[0] + BODY && c[1] >= q.min[2] - BODY && c[1] <= q.max[2] + BODY)
     };
@@ -778,7 +784,7 @@ mod tests {
             for m in starts {
                 let sc = scene_at(&p, &work, m);
                 for (i, w) in sc.workers.iter().enumerate() {
-                    if route_on(&p, &sc.standing, gate, w.at).is_empty() {
+                    if route_on(&p, &sc.standing, &sc.machines, gate, w.at).is_empty() {
                         none.push(format!("{} minute {m} worker {i} at {:?} stage {:?}", p.id, w.at, sc.stage));
                     }
                 }

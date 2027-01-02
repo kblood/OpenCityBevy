@@ -147,6 +147,10 @@ pub struct Yard {
     pub seen: Option<f64>,
     /// The stage each plot's work was last announced at, so that a stage is told once.
     pub told: BTreeMap<usize, stages::Stage>,
+    /// Real seconds each plot's station has waited for a builder to reach its spot, while the player is near.
+    pub waiting: BTreeMap<usize, f32>,
+    /// How many times the wait gave up after `PATIENCE` seconds and the clock went on without a builder (a counter the tests read).
+    pub gave_up: u32,
 }
 
 /// The menu on one plot: the page, the row chosen, and the build being put together (which is the build on the plot at first).
@@ -364,8 +368,20 @@ fn standing_house(save: &Save, plot: &Plot) -> Vec<Part> {
     }
 }
 
-/// Counts the work on the plots while the crew is on the clock. Only the game's day counts.
-fn work(mut yard: ResMut<Yard>, clock: Res<Clock>, clearing: Res<Clearing>) {
+/// How far the player may be from a plot and still count as near it: within this, a station's minutes wait for a builder at its spot.
+const NEAR: f32 = 150.0;
+/// Real seconds a station waits for a builder before the clock goes on without one, so that nothing can hang.
+const PATIENCE: f32 = 60.0;
+
+/// Counts the work on the plots while the crew is on the clock. Only the game's day counts. Near the player, a plot's station moves on
+/// only while a builder is at work on its spot; far away the clock alone counts.
+fn work(
+    mut yard: ResMut<Yard>,
+    clock: Res<Clock>,
+    clearing: Res<Clearing>,
+    view: Option<Res<View>>,
+    hands: Query<&Hand>,
+) {
     let now = f64::from(clock.day) * 24.0 + f64::from(clock.hour);
     if let Some(last) = yard.seen {
         // The clock jumped while they slept, or lay in a ward or a cell: the working hours in between are worked.
@@ -387,9 +403,28 @@ fn work(mut yard: ResMut<Yard>, clock: Res<Clock>, clearing: Res<Clearing>) {
     let minutes = whole as u32;
     // Each plot's crew works only while it is on site; the rest of the minutes are not spent on a plot whose crew has gone home.
     for (i, plot) in PLOTS.iter().enumerate() {
-        if clearing.ready(i) && on_site(hour, yard.save.remaining(plot)) {
-            yard.save.work(plot, minutes);
+        if !(clearing.ready(i) && on_site(hour, yard.save.remaining(plot))) {
+            continue;
         }
+        let near = view.as_deref().is_some_and(|v| (ground(plot, [0.0, 0.0]) - v.eye).with_y(0.0).length() <= NEAR);
+        if near {
+            let manned = hands.iter().any(|h| h.plot == i && h.stance == Stance::Working);
+            let mut waited = yard.waiting.get(&i).copied().unwrap_or(0.0);
+            if manned {
+                waited = 0.0;
+            } else {
+                waited += clock.dt;
+                if waited < PATIENCE {
+                    yard.waiting.insert(i, waited);
+                    continue;
+                }
+                yard.gave_up += 1;
+                info!("plot {} has waited {PATIENCE} s for a builder; the clock goes on", plot.id);
+                waited = 0.0;
+            }
+            yard.waiting.insert(i, waited);
+        }
+        yard.save.work(plot, minutes);
     }
 }
 
@@ -512,7 +547,9 @@ const WALK_IN_STOP: f32 = 1.0;
 const WALKER_HALF: f32 = 0.3;
 /// How near a point counts as reached, in metres.
 const ARRIVED: f32 = 0.05;
-const REACHED: f32 = 0.5;
+/// How close a crew member must be to a spot or a route's waypoint to count as there: a cell's reach, since two people at neighbouring
+/// spots push each other a little and cannot stand exactly on a point.
+const REACHED: f32 = 0.75;
 const VAN_PAINT: u32 = 0x3e5a5e;
 
 /// Directions on the ground for a yaw: the same convention as the rest of the game, so that `yaw_of(ahead(y)) == y`.
@@ -541,11 +578,12 @@ fn walk_to_spot(
     plot: &Plot,
     goal: [f32; 2],
     standing: &[crate::shape::Piece],
+    machines: &[Part],
     now: f64,
 ) -> f32 {
     if hand.goal != Some(goal) {
         hand.goal = Some(goal);
-        hand.path = stages::route_on(plot, standing, plot.local(Vec2::new(at.x, at.z)), goal);
+        hand.path = stages::route_on(plot, standing, machines, plot.local(Vec2::new(at.x, at.z)), goal);
         hand.detour = 0;
         hand.progress = f32::MAX;
         hand.progress_at = now;
@@ -561,8 +599,11 @@ fn walk_to_spot(
     let target = hand.path.first().map_or(spot, |&w| ground(plot, w));
     if std::env::var("OC_HAND_LOG").is_ok() && ((now * 10.0).round() as i64) % 10 == 0 {
         eprintln!(
-            "HAND plot {} idx {} at {:.2},{:.2} goal {:?} path {} next {:?} dist_spot {:.2} now {:.1}",
+            "HAND plot {} ({:.1},{:.1}) local {:?} idx {} at {:.2},{:.2} goal {:?} path {} next {:?} dist_spot {:.2} now {:.1}",
             plot.id,
+            plot.x,
+            plot.z,
+            plot.local(Vec2::new(at.x, at.z)),
             hand.index,
             at.x,
             at.z,
@@ -1105,9 +1146,9 @@ fn crew(
             let spot = ground(&PLOTS[plot], work_spot(&yard, &PLOTS[plot], hand.index));
             match hand.stance {
                 Stance::Walking => {
-                    let standing = yard.save.scene(&PLOTS[plot]).map(|s| s.standing).unwrap_or_default();
+                    let (standing, machines) = yard.save.scene(&PLOTS[plot]).map(|s| (s.standing, s.machines)).unwrap_or_default();
                     let goal = work_local(&yard, &PLOTS[plot], hand.index);
-                    if walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[plot], goal, &standing, now) < REACHED {
+                    if walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[plot], goal, &standing, &machines, now) < REACHED {
                         hand.stance = Stance::Working;
                         hand.progress = f32::MAX;
                         hand.progress_at = now;
@@ -1155,10 +1196,10 @@ fn crew(
                         get_out.write(GetOut { who: entity, dive: false });
                     }
                 } else if !leaving && {
-                    let standing = yard.save.scene(&PLOTS[hand.plot]).map(|s| s.standing).unwrap_or_default();
+                    let (standing, machines) = yard.save.scene(&PLOTS[hand.plot]).map(|s| (s.standing, s.machines)).unwrap_or_default();
                     let pl = hand.plot;
                     let goal = work_local(&yard, &PLOTS[pl], hand.index);
-                    walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[pl], goal, &standing, now) < REACHED
+                    walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[pl], goal, &standing, &machines, now) < REACHED
                 } {
                     hand.stance = Stance::Working;
                     hand.progress = f32::MAX;
@@ -1944,6 +1985,13 @@ mod tests {
         real_town()
     }
 
+    /// The player stands at the gate of `plot`, so the plot is near: its station waits for a builder at its spot.
+    fn stand_at_gate(app: &mut App, plot: usize) {
+        let p = &PLOTS[plot];
+        let eye = ground(p, [0.0, -p.deep / 2.0 - 4.0]);
+        app.world_mut().insert_resource(View { eye: Vec3::new(eye.x, 1.7, eye.z), forward: Vec3::Z });
+    }
+
     fn walkers(app: &mut App) -> Vec<Hand> {
         hands_now(app).into_iter().filter(|h| h.van == Entity::PLACEHOLDER).collect()
     }
@@ -1954,14 +2002,24 @@ mod tests {
         let mut app = world();
         app.insert_resource(town);
         start_job_on(&mut app, works_road());
+        stand_at_gate(&mut app, works_road());
         run_clock(&mut app, 8.0, 0.1, 400);
         assert_eq!(crew_count(&mut app).0, 0, "no van can come to works-road");
         let wanted = app.world().resource::<Yard>().save.scene(&PLOTS[works_road()]).map_or(0, |s| s.workers.len());
         let on_foot = walkers(&mut app);
         assert_eq!(on_foot.len(), wanted, "the crew come on foot");
         assert!(on_foot.iter().all(|h| h.plot == works_road()));
-        run_clock(&mut app, 8.0, 0.1, 300);
-        let working = walkers(&mut app).iter().filter(|h| h.stance == Stance::Working).count();
+        let mut frames = 0;
+        while frames < 3000 && walkers(&mut app).iter().any(|h| h.stance != Stance::Working) {
+            run_clock(&mut app, 8.0, 0.1, 100);
+            frames += 100;
+            for h in walkers(&mut app) {
+                eprintln!("HANDS at {frames} idx {} stance {:?} at {:?} goal {:?} path {}", h.index, h.stance, h.goal, h.path.len(), frames);
+            }
+        }
+        let hands = walkers(&mut app);
+        eprintln!("GAVE UP {}", app.world().resource::<Yard>().gave_up);
+        let working = hands.iter().filter(|h| h.stance == Stance::Working).count();
         assert_eq!(working, wanted, "they are at work at their spots");
         run_clock(&mut app, 18.5, 0.1, 1200);
         assert_eq!(crew_count(&mut app), (0, 0), "they walk back out of sight and are gone by six");
