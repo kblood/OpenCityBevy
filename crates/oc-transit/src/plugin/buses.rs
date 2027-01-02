@@ -10,7 +10,7 @@ use crate::{
     roads::DWELL,
     wants::Shows,
 };
-use oc_contract::{AlarmKind, CrimeKind, Held, Keeper, Motion, Owner, Pedals, Role, Turf, Wallet, Wanted};
+use oc_contract::{AlarmKind, CrimeKind, Held, Keeper, Motion, Owner, Pedals, PlayGroup, Role, Turf, Wallet, Wanted};
 
 /// A bus at a stop waits no longer than this for people who come running, and for those who walk to their seats and out.
 const PATIENT: f32 = 24.0;
@@ -24,7 +24,7 @@ const WATCHED: f32 = 90.0;
 
 /// Drives the far buses, gives the near ones a body and takes it away again, and notices when one is not ours any more.
 pub(super) fn dispatch(
-    (clock, view, turf): (Res<Clock>, Eye, Option<Res<Turf>>),
+    (clock, view, turf, group): (Res<Clock>, Eye, Option<Res<Turf>>, Option<Res<PlayGroup>>),
     mut office: ResMut<Office>,
     mut commands: Commands,
     mut out: Out,
@@ -48,7 +48,7 @@ pub(super) fn dispatch(
             let fits = |s: f32| {
                 let (at, far) = (Rig::new(route, s).pose().0, far(s));
                 let hidden = coach.called && far > 50.0 || !in_picture(view.eye, view.forward, at, 150.0);
-                COMES.contains(&far) && hidden && vacant(&p.others, at) && Turf::fills_flat(turf.as_deref(), at)
+                COMES.contains(&far) && hidden && vacant(&p.others, at) && PlayGroup::fills_flat(group.as_deref(), turf.as_deref(), at)
             };
             // Near the player it cannot appear before their eyes, and must not stand there as a ghost for as long as they look:
             // then it comes from farther back on its line. A bus they wait for comes in any case.

@@ -4,6 +4,7 @@
 mod baggage;
 mod homing;
 mod marks;
+mod newcomer;
 mod things;
 mod twins;
 
@@ -65,6 +66,7 @@ impl Plugin for NetPlugin {
             marks::MarksPlugin,
             things::ThingsPlugin,
             homing::HomingPlugin,
+            newcomer::NewcomerPlugin,
         ));
         app.add_message::<Teleport>();
         #[cfg(not(target_arch = "wasm32"))]
@@ -101,13 +103,15 @@ fn reach(ask: Res<NetAsk>, mut wire: ResMut<oc_net::wire::WireSettings>) {
 }
 
 /// The nearest player's machine fills a place.
-fn turf(mut commands: Commands, side: Res<Side>, friends: Res<Friends>, me: Query<&Body, With<Player>>) {
+fn turf(mut commands: Commands, (side, just): (Res<Side>, Res<newcomer::Newcomer>), friends: Res<Friends>, me: Query<&Body, With<Player>>) {
     let Ok(body) = me.single() else { return };
     let mine = number(*side);
     let others = friends.0.iter().filter(|f| f.number != mine).map(|f| (f.at, if f.number < mine { EDGE } else { -EDGE }));
     commands.insert_resource(Turf { me: body.at, others: others.collect() });
     // Those whose surroundings overlap with ours, as the host has it, and whether one of them is the master.
-    let master = friends.0.iter().find(|f| f.number == mine).map_or(mine, |f| f.group);
+    // A guest who has only just come is put down beside the host, and follows it before the host has had time to say so.
+    let grouped = friends.0.iter().find(|f| f.number == mine).map_or(mine, |f| f.group);
+    let master = if just.follows(*side) { 0 } else { grouped };
     let mates = friends.0.iter().filter(|f| f.number != mine && f.group == master);
     let (mates, looks) = mates.map(|f| (f.at, f.look)).unzip();
     commands.insert_resource(PlayGroup { mates, looks, follows: master != mine });

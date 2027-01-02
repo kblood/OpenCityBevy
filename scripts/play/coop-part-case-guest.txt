@@ -1,0 +1,14 @@
+# The guest's half of coop-part-case: stands beside the scene until the host is done.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 500
+unseen
+place 264 234 0
+wait 1
+friend seen 240
+say g-there
+told done 300
