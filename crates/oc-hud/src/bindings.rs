@@ -337,6 +337,8 @@ pub struct Bindings {
     own: [BTreeMap<&'static str, Chord>; 2],
     /// Modifiers that took part in a chord since they went down; letting go of one does nothing more.
     used: Vec<&'static str>,
+    /// Buttons a chord also uses, per side: when they went down, and whether they were already said.
+    waiting: [BTreeMap<&'static str, (f32, bool)>; 2],
     /// Whose pad was used last. Not kept.
     pub brand: Brand,
 }
@@ -528,9 +530,10 @@ impl Bindings {
             .collect()
     }
 
-    /// What is done in `place` with these controls. A plain press gives way to a chord on the same control whose modifier is
-    /// held; a control that is also a modifier counts when it is let go, unless a chord used it.
-    pub fn read(&mut self, place: u8, sides: [&Controls; 2], did: &mut Did) {
+    /// What is done in `place` with these controls, at `now` seconds on the real clock. A plain press gives way to a chord on the same
+    /// control whose modifier is held. A control that a chord also uses is said once it is let go, or after [`SHARED_WAIT`], unless a
+    /// chord used it first.
+    pub fn read(&mut self, place: u8, sides: [&Controls; 2], did: &mut Did, now: f32) {
         did.down.clear();
         did.just.clear();
         for side in SIDES {
@@ -544,6 +547,24 @@ impl Bindings {
                     self.used.push(x.with);
                 }
             }
+            let shared: Vec<&'static str> = chords.iter().map(|o| o.with).collect();
+            let waiting = &mut self.waiting[side as usize];
+            for &m in &shared {
+                if c.down.contains(&m) {
+                    waiting.entry(m).or_insert((now, false));
+                }
+            }
+            // Said now: let go before any chord came, or held for the wait without one. Once.
+            let mut ready: Vec<&'static str> = Vec::new();
+            for &m in &shared {
+                if let Some((since, said)) = waiting.get_mut(m) {
+                    let over = now - *since >= SHARED_WAIT - 1e-4;
+                    if (c.up.contains(&m) || over) && !*said && !self.used.contains(&m) {
+                        *said = true;
+                        ready.push(m);
+                    }
+                }
+            }
             for d in here() {
                 for x in [get(d), d.too(side)] {
                     if x.is_none() {
@@ -552,9 +573,9 @@ impl Bindings {
                     let (down, just) = if !x.with.is_empty() {
                         let held = c.down.contains(&x.with);
                         (held && c.down.contains(&x.control), held && c.just.contains(&x.control))
-                    } else if chords.iter().any(|o| o.with == x.control) {
-                        let tapped = c.up.contains(&x.control) && !self.used.contains(&x.control);
-                        // Held things, such as running, still work while the modifier is down.
+                    } else if shared.contains(&x.control) {
+                        let tapped = ready.contains(&x.control);
+                        // Held things, such as aiming, start on the press and still work while the modifier is down.
                         (tapped || c.down.contains(&x.control) && !self.used.contains(&x.control), tapped)
                     } else if chords.iter().any(|o| o.control == x.control && c.down.contains(&o.with)) {
                         (false, false)
@@ -570,6 +591,7 @@ impl Bindings {
                 }
             }
             self.used.retain(|m| !c.up.contains(m));
+            waiting.retain(|m, _| !c.up.contains(m));
         }
     }
 
@@ -604,6 +626,10 @@ impl Bindings {
         (out, problems)
     }
 }
+
+/// How long a press of a button that a chord also uses waits for the chord, in seconds: a chord is never said as a plain press
+/// as well. A hold is said at once, as `down`; only the `just` of a plain press waits, and it is said at the release or after this.
+pub const SHARED_WAIT: f32 = 0.1;
 
 /// Pad buttons on the pad side only, everything else on the keys side.
 fn belongs(chord: Chord, side: Side) -> bool {

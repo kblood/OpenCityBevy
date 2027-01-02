@@ -85,7 +85,17 @@ a chord, which is the pad's way.
   (the phone on the cross, Start pauses, the page takes the cross, B goes back), `a_pad_alone_drives_a_boat_and_flies_an_aircraft`
   (throttle RT, brake LT, handbrake A, horn L3; in the air the triggers climb and dive, the shoulders turn, A fires, B uses), and
   `the_pad_and_the_keys_take_turns_for_the_prompts`. `a_pad_hides_a_tip_and_shows_the_car_keys_with_x` covers X+B and X+Y.
-- X is a modifier (a chord key), so a solo press is said on its release: the test reads that frame (`tap_read_at_release`).
+- X is a chord key (X+B hides a tip, X+Y car keys, X+A boost, X+D-pad and X+L3 more), so a solo X is a button a chord also uses.
+  Its `down` is on the press, as a hold; its `now` (the one-off press) is said on the release or after 100 ms of holding with no chord
+  (`SHARED_WAIT` in `crates/oc-hud/src/bindings.rs`). Read in frames, with 50 ms frames in the tests:
+  - before: a held X for reload was said on frame 7, the frame after a 6-frame hold (the release), i.e. as late as the hold;
+  - now: said on frame 3 while still held (100 ms), or on the release if it is a quick tap.
+  Affected in the default bindings: reload (on foot, in a car, on a bike, swimming), the one-off of "Aim in the air" (X), and anything
+  else bound to X solo where a chord uses X in the same place. Not affected: the holds (aim, brake, handbrake, fire, run, block), which
+  were and are down on frame 1. LB, RB and LT are not chord keys in the defaults, so they were said on frame 1 (measured) and still are.
+  A user who binds a chord on LB, RB or LT gets the same 100 ms wait for a one-off on that button, and nothing for its holds.
+  Tests: `a_held_x_for_reload_is_said_within_a_tenth_of_a_second_not_only_on_release`, `a_quick_x_tap_for_reload_is_said_on_the_release`,
+  `x_with_a_chord_does_not_say_reload`, `a_held_x_for_a_hold_action_starts_on_the_press`, `the_shoulders_and_lt_are_said_on_the_press`.
 - Not covered by a fake pad yet: the shops' own lists, the card table's pairs, and a whole game played from start to end. The co-op
   text fields can be written with a pad (up and down turn the letters, Right adds one, as the hint says), but no test presses that yet.
 - Stopping at once (`src/join/dualsense.rs`, pure decision `plan` checked against `Pad::fake()`, which writes to a channel and no HID
@@ -93,7 +103,6 @@ a chord, which is the pad's way.
   shakes (`paused_the_pad_goes_to_rest_and_the_shakes_stop` and the five tests after it). The coils go silent on the same frames
   (`Plan.coils`). What is not tested: the Bevy system `drive` itself reads these flags from the world; that wiring is checked only by the
   owner-only check 1 below, not by a test.
-- Not yet measured: how long a press takes to act for X (and LB, RB, LT) on a release. Read on release is the cost of a chord key.
 - The byte reports (triggers, rumble, light) are tested in `crates/oc-dualsense` against the layout in `DUALSENSE.md`.
 - The fine haptics' device (`crates/oc-dualsense/src/audio.rs`) is tested with a fake list of devices and a fake buffer; no test opens a
   device.
