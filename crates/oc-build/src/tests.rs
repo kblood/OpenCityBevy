@@ -190,8 +190,9 @@ fn the_front_of_the_house_faces_the_road() {
         let door = s.place("front door").unwrap();
         assert!(door.v < -p.deep / 2.0 + crate::plots::SETBACK, "{}", p.id);
         // The step and the path are the garden in front of the house, on the ground; only the raised parts must stay behind the setback.
-        for part in s.parts().filter(|x| x.role != Role::Roof && x.max[1] > 0.15) {
-            assert!(part.min[2] >= -p.deep / 2.0 + crate::plots::SETBACK - 0.05 - 1e-3, "{} has a house box in the front band", p.id);
+        // The garden's hedges stand in the front band on purpose: they are the garden, not the house.
+        for piece in s.pieces.iter().filter(|x| x.tag != Tag::Garden && x.part.role != Role::Roof && x.part.max[1] > 0.15) {
+            assert!(piece.part.min[2] >= -p.deep / 2.0 + crate::plots::SETBACK - 0.05 - 1e-3, "{} has a house box in the front band", p.id);
         }
     }
 }

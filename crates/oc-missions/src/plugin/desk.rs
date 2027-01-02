@@ -28,7 +28,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     }
 
     desk.since_ring += st.dt();
-    if desk.since_ring >= LISTEN && !hero.dead {
+    if desk.since_ring >= LISTEN && !hero.dead && !desk.quiet {
         let since = std::mem::take(&mut desk.since_ring);
         let mut phone = std::mem::take(&mut desk.phone);
         if phone.ring(&facts(desk, st, hero, false), since) {

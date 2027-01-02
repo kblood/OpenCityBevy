@@ -141,13 +141,132 @@ fn is_big(size: [f32; 3]) -> bool {
     s[1] >= 1.2 || s[2] >= 7.0 && s[1] >= 0.25
 }
 
-fn add_box(out: &mut Builder, b: &BoxRow, tile: &Tile) {
+fn add_box(out: &mut Builder, b: &BoxRow, tile: &Tile, hidden: u8) {
     let (side, top) = box_paint(b, tile);
     let axes = Mat3::from_quat(Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch));
     let (c, half) = (Vec3::from(b.centre), Vec3::from(b.size) / 2.0);
     // A box that stands on the ground needs no bottom.
     let faces = if b.pitch == 0.0 && c.y - half.y < CURB + 0.05 { 0x37 } else { 0x3f };
-    out.cuboid(c, half, axes, faces, side, top);
+    out.cuboid(c, half, axes, faces & !hidden, side, top);
+}
+
+/// A quick hash for the small integer keys of [`hidden_faces`]: a tile has a few hundred thousand faces, and the default hash is
+/// the slow part of that pass.
+#[derive(Default)]
+struct MixHasher(u64);
+
+/// The map's hasher, see [`MixHasher`].
+type Mix = std::hash::BuildHasherDefault<MixHasher>;
+
+impl MixHasher {
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for MixHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.add(*b as u64);
+        }
+    }
+    fn write_u32(&mut self, v: u32) {
+        self.add(v as u64);
+    }
+    fn write_i32(&mut self, v: i32) {
+        self.add(v as u32 as u64);
+    }
+    fn write_usize(&mut self, v: usize) {
+        self.add(v as u64);
+    }
+}
+
+/// Bits of the faces of a box in its own frame: +x, -x, +y, -y, +z and -z, as `Builder::cuboid` counts them.
+const PLUS_BIT: [u8; 3] = [1, 4, 16];
+const MINUS_BIT: [u8; 3] = [2, 8, 32];
+/// Planes closer than this are the same plane, and neighbours are looked up in buckets this wide.
+const PLANE_EPS: f32 = 0.002;
+const PLANE_BUCKET: f32 = 0.05;
+/// Neighbours are looked up in cells this wide, on the plane of a face.
+const COVER_CELL: f32 = 16.0;
+
+/// The faces of each box that neighbours hide. A face lies in the plane of a neighbour's opposite face, and that face covers it
+/// completely: the two boxes abut, both sides of the face are solid, and nobody can see it. Only a drawn box hides a face, as
+/// an undrawn one (a collider, a glass pane, a painted door) leaves its neighbour's face visible. A face that is only partly
+/// covered stays whole, so no hole can open in a wall.
+fn hidden_faces(boxes: &[&BoxRow]) -> Vec<u8> {
+    // Each box in its own frame: the frame of its turn, the centre and the half size.
+    let frames: Vec<((u32, u32), Vec3, Vec3)> = boxes
+        .iter()
+        .map(|b| {
+            let axes = Mat3::from_quat(Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch));
+            ((b.yaw.to_bits(), b.pitch.to_bits()), axes.transpose() * Vec3::from(b.centre), Vec3::from(b.size) / 2.0)
+        })
+        .collect();
+    // The faces of every box by turn, axis, side, bucket of plane and the cells of its rectangle. A neighbour that covers a face
+    // has its own rectangle over the face's centre, so a face is only compared with the faces in the cell of its centre.
+    let bucket = |p: f32| (p / PLANE_BUCKET).floor() as i32;
+    let cell = |v: f32| (v / COVER_CELL).floor() as i32;
+    let plane = |at: Vec3, half: Vec3, a: usize, side: usize| if side == 0 { at[a] - half[a] } else { at[a] + half[a] };
+    type Key = ((u32, u32), usize, usize, i32, i32, i32);
+    // Each key leads to the first of its faces, and each face to the next one with the same key: one list, no allocation per key.
+    const NONE: u32 = u32::MAX;
+    let mut heads: HashMap<Key, u32, Mix> = HashMap::default();
+    let mut links: Vec<(u32, usize)> = Vec::new();
+    for (i, (turn, at, half)) in frames.iter().enumerate() {
+        for a in 0..3 {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            let (lb, hb) = (at[b] - half[b] - PLANE_EPS, at[b] + half[b] + PLANE_EPS);
+            let (lc, hc) = (at[c] - half[c] - PLANE_EPS, at[c] + half[c] + PLANE_EPS);
+            for side in 0..2 {
+                let k = bucket(plane(*at, *half, a, side));
+                for cb in cell(lb)..=cell(hb) {
+                    for cc in cell(lc)..=cell(hc) {
+                        let head = heads.entry((*turn, a, side, k, cb, cc)).or_insert(NONE);
+                        links.push((*head, i));
+                        *head = links.len() as u32 - 1;
+                    }
+                }
+            }
+        }
+    }
+    let mut hidden = vec![0u8; boxes.len()];
+    for (i, (turn, at, half)) in frames.iter().enumerate() {
+        for a in 0..3 {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            let (cb, cc) = (cell(at[b]), cell(at[c]));
+            for side in 0..2 {
+                let p = plane(*at, *half, a, side);
+                // The neighbour's face that meets this one is on the other side of the plane.
+                let other = 1 - side;
+                let k = bucket(p);
+                let covered = (k - 1..=k + 1).any(|k| {
+                    let mut link = heads.get(&(*turn, a, other, k, cb, cc)).copied().unwrap_or(NONE);
+                    while link != NONE {
+                        let (next, j) = links[link as usize];
+                        let (_, oat, ohalf) = frames[j];
+                        if j != i
+                            && (plane(oat, ohalf, a, other) - p).abs() < PLANE_EPS
+                            && [b, c].into_iter().all(|c| {
+                                oat[c] - ohalf[c] <= at[c] - half[c] + PLANE_EPS && oat[c] + ohalf[c] >= at[c] + half[c] - PLANE_EPS
+                            })
+                        {
+                            return true;
+                        }
+                        link = next;
+                    }
+                    false
+                });
+                if covered {
+                    hidden[i] |= if side == 1 { PLUS_BIT[a] } else { MINUS_BIT[a] };
+                }
+            }
+        }
+    }
+    hidden
 }
 
 /// A tree in three parts: its trunk in `big`, its leaves of summer in `summer`, and its bare crown of winter in `winter` (limbs and twig
@@ -558,6 +677,22 @@ fn open_ground(b: &mut Builder, rect: [f32; 4], y: f32, paint: Paint) {
     }
 }
 
+/// The boxes of a tile that are drawn, and so hide each other's faces.
+fn drawn_boxes(tile: &Tile) -> Vec<&BoxRow> {
+    let mut drawn = Vec::new();
+    for b in &tile.boxes {
+        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
+        // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
+        // Handles and rails that are painted into an open doorway: a real door hangs there, see `join::doors`.
+        let painted = b.flags & SOLID == 0 && oc_interiors::doors::is_drawn(b.centre.into(), b.size.into(), b.colour);
+        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) || painted {
+            continue;
+        }
+        drawn.push(b);
+    }
+    drawn
+}
+
 /// The meshes of one export tile.
 pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     let mut parts = Parts::new();
@@ -616,15 +751,10 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
         let lift = if f.kind == 0 { 0.012 } else { 0.006 };
         split(x0, z0, x1, z1, |k, r| parts.entry(k).or_default()[0].floor(r[0], r[1], r[2], r[3], f.y + lift, paint));
     }
-    for b in &tile.boxes {
-        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
-        // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
-        // Handles and rails that are painted into an open doorway: a real door hangs there, see `join::doors`.
-        let painted = b.flags & SOLID == 0 && oc_interiors::doors::is_drawn(b.centre.into(), b.size.into(), b.colour);
-        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) || painted {
-            continue;
-        }
-        add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile);
+    let drawn = drawn_boxes(tile);
+    let hidden = hidden_faces(&drawn);
+    for (b, hidden) in drawn.into_iter().zip(hidden) {
+        add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile, hidden);
     }
     // Lamps, benches and thin trees can be knocked over, so they are drawn one by one (`lamp`, `prop`, `thin_tree`).
     for t in tile.trees.iter().filter(|t| !is_thin(t)) {
@@ -1315,6 +1445,57 @@ mod tests {
             let area = floors(x0, z0, kind);
             assert!(area.len() == 1 && (area[&(Layer::Pavement as u8)] - whole).abs() < 2.0, "{area:?}");
         }
+    }
+
+    /// `OPENCITY_CITY=<folder of the city> cargo test --release -- --ignored --nocapture probe_hidden_faces`: what the pass that leaves
+    /// out hidden faces costs over all the tiles of the city, in milliseconds.
+    #[test]
+    #[ignore = "a measurement"]
+    fn probe_hidden_faces() {
+        let folder = oc_platform::env::var("OPENCITY_CITY").unwrap_or("assets/imported/city-export".into());
+        let city = oc_city::export::City::read(std::path::Path::new(&folder)).unwrap();
+        let (mut total, mut boxes) = (0.0f32, 0);
+        for tile in &city.tiles {
+            let drawn = drawn_boxes(tile);
+            boxes += drawn.len();
+            let begun = std::time::Instant::now();
+            std::hint::black_box(hidden_faces(&drawn));
+            total += begun.elapsed().as_secs_f32() * 1000.0;
+        }
+        println!("hidden faces: {boxes} boxes in {} tiles took {total:.1} ms in all", city.tiles.len());
+    }
+
+    fn a_box(centre: [f32; 3], size: [f32; 3]) -> BoxRow {
+        BoxRow { centre, size, yaw: 0.0, pitch: 0.0, colour: 0x8a8070, flags: 0, facade: -1 }
+    }
+
+    #[test]
+    fn a_wall_between_two_abutting_boxes_is_not_drawn_and_a_partly_covered_one_stays() {
+        // Two walls that meet face to face: the face between them is in both boxes, and nobody sees it.
+        let (x, y) = (a_box([0.0, 1.0, 0.0], [2.0, 2.0, 2.0]), a_box([2.0, 1.0, 0.0], [2.0, 2.0, 2.0]));
+        let hidden = hidden_faces(&[&x, &y]);
+        assert_eq!(hidden, vec![PLUS_BIT[0], MINUS_BIT[0]], "the two faces between them are hidden, and nothing else");
+        // A neighbour that covers only the lower half of the face leaves the whole face: no hole may open in the wall.
+        let low = a_box([2.0, 0.5, 0.0], [2.0, 1.0, 2.0]);
+        assert_eq!(hidden_faces(&[&x, &low])[0] & PLUS_BIT[0], 0, "a partly covered face stays");
+        // Its neighbour's face, on the other hand, lies wholly inside the wall's face and is hidden.
+        assert_ne!(hidden_faces(&[&x, &low])[1] & MINUS_BIT[0], 0, "the neighbour's face is inside the wall's face");
+        assert_eq!(hidden_faces(&[&x])[0], 0, "a box by itself hides none of its faces");
+        // A box turned by a different yaw is not in the same plane, whatever its size.
+        let turned = BoxRow { yaw: 0.5, ..a_box([2.0, 1.0, 0.0], [2.0, 2.0, 2.0]) };
+        assert_eq!(hidden_faces(&[&x, &turned])[0], 0, "a turned neighbour does not cover a face");
+    }
+
+    #[test]
+    fn a_face_on_a_tile_border_stays_while_the_neighbour_is_in_another_tile() {
+        // `tile_chunks` hides faces among one tile's boxes only, so a box across the border never hides a face: the face is drawn.
+        // When the neighbour is gone, the face is still drawn, and a rebuild of the tile that has it (`forget_cleared` rebuilds
+        // every tile whose bounds touch the cleared ground) finds it whole again.
+        let (x, y) = (a_box([0.0, 1.0, 0.0], [2.0, 2.0, 2.0]), a_box([2.0, 1.0, 0.0], [2.0, 2.0, 2.0]));
+        assert_eq!(hidden_faces(&[&x]), vec![0], "tile A alone: x's face on the border is drawn");
+        assert_eq!(hidden_faces(&[&y]), vec![0], "tile B alone: y's face on the border is drawn");
+        assert_eq!(hidden_faces(&[&x, &y])[0] & PLUS_BIT[0], PLUS_BIT[0], "in one tile, the face between them is hidden");
+        assert_eq!(hidden_faces(&[&x])[0] & PLUS_BIT[0], 0, "the face comes back once the neighbour is gone");
     }
 
     /// Feet hear the ground that eyes see: `oc_sound::steps` has the same rule in its own words.

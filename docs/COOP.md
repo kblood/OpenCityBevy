@@ -70,6 +70,7 @@ A far passer-by is one of the crowd like any other, so nothing changes when some
 | --- | --- | --- |
 | `Place` of what a player keeps, to those near it | by the distance of the nearest who sees it, see below | do not matter |
 | `ShownPerson`, `ShownVehicle`, `Kept` | when they change | sent again |
+| `ShownThing`: a stretcher, a nozzle, a piece of hose or water | when it changes, at most 10 a second (hose and water 5) | sent again |
 | `Word` | when it happens | sent again, in order |
 | `SharedState` from the host (day, weather, and the host's season lock and Snow choice) | once a second and at a change | sent again |
 | `Friend`: where everybody is | twice a second, at any distance | do not matter |
@@ -87,6 +88,18 @@ The player's own person is a mirror like any other, with `player: Some(number)`.
 without `SeenBy`. When it is no longer seen or no longer there, the copy is despawned.
 
 `ShownVehicle` carries `Marks`: health and engine, dents, glass, lamps, tyres, and which doors, bonnet and boot are broken, torn off, held open or not caught. The game writes them on its own cars (`src/net/marks.rs`) and puts the keeper's on the puppets. A puppet's car never burns to a blast or becomes a wreck here, so a friend's burnt-out car has its dents and broken glass but not its soot.
+
+### Things, and who lies on or carries them
+
+What is neither a person nor a vehicle, and is to be seen by the others, has a mirror with `ShownThing`: what it is, and optionally
+a tie to somebody who lies on it or carries it (`Bond::Lies`, `Bond::Carries`), how far they are onto it, and their looks. The game
+writes `oc_net::mirrors::Thing` on its own entity and reads it from the puppet (`src/net/things.rs`). Somebody who lies on a thing
+altogether is drawn as part of it: their puppet goes in the same frame as the thing says so, and not before. A bag on a courier's
+back is `ThingKind::Loose("bag")` with `Bond::Carries`; the wire carries it, and `src/net/things.rs` has still to write and draw it.
+
+At a change of keeper the stretcher goes with the nearest medic and is pushed to the ambulance, water and nozzle stop, and a hose
+goes with a firefighter.
+Whoever walks home goes round walls and cars as passers-by do (`src/net/homing.rs`).
 
 ## Tests stay on this machine
 
@@ -114,6 +127,33 @@ are. When a friend's connection is lost, each game keeps the mirrors it is the n
 away and is not heard of again within a few seconds goes too. Not handed over: the cast of a mission, a story's cars, and a car with
 the leaving player in it. Open: in one pair play a city bus with its riders went at 95 m from the host (the bus service has no
 hand-over), and it has not been reproduced since.
+
+## What changes hands goes on, or goes home
+
+Whoever takes over a person or a car goes on with what it was doing, or, where that cannot be carried over, sends it home in a way
+that can be believed. Nobody is left standing for good.
+
+- Passers-by and traffic go on: the crowd and the traffic of the new keeper take them up.
+- A police car with its officers goes to the new keeper's police (`oc_contract::TakeOver`), who drive it off.
+- Officers, medics and firefighters on foot walk back to a car of their own service that came with them, get in and leave: the
+  police as above, an ambulance or fire engine as a car of the traffic. With no such car within 60 m, or no way to it (5 s without
+  getting nearer, 40 s altogether), they walk off among the passers-by. What they were doing is not carried over: a fire burns out
+  by itself.
+- Somebody living who was lying in the road gets up after a few seconds.
+- A mission's cast and a story's cars stay with the host, also when the host goes far away: a guest who is near goes on being told of
+  them, and sees them move. When the mission then lets go of them (failed, won, given up) with another player within 200 m of a person
+  or 250 m of a car, nothing is removed: people join the passers-by, a driven car joins the traffic, an empty one is left parked.
+  The same holds for a second try, which clears the street at once behind the host's black screen: the guest's is not black.
+
+### A raid that changes hands (not built)
+
+A raid (`oc-laundry`) is to move to the player who is master where it is. Until it is on this line, its people and cars change hands
+by the rules above. To move the raid itself, the laundry part must provide:
+
+1. Its state as a string for `Baggage` or a word of its own: the front, the stage and the time in it, each car's part, line and leg,
+   and each officer's place in it, with people and cars named by `NetId`.
+2. A way to start a raid from that state on the new keeper's machine, with the entities already there and now its own.
+3. A way to drop a raid on the old keeper's machine that removes nothing.
 
 ## The first version: what is left out on purpose
 

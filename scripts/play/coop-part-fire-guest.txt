@@ -1,0 +1,59 @@
+# The guest's half of coop-part-fire.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 500
+unseen
+place 231 286 180
+wait 1
+friend seen 240
+say g-there
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+told k0 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-00
+told k1 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-01
+told k2 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-02
+told k3 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-03
+told k4 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-04
+told k5 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-05
+told k6 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-06
+told k7 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-07
+told k8 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-08
+told k9 300
+near fire_engine 9
+gaze fire_engine 0.2
+shot fire-09
+told k-done 300
+state

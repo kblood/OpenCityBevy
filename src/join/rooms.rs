@@ -51,11 +51,20 @@ pub fn houses_of(yard: &Yard) -> Vec<Room> {
     oc_build::plots::PLOTS.iter().filter(|p| yard.save.owned(p)).flat_map(|plot| rooms_of_build(plot, &yard.save.build(plot))).collect()
 }
 
+/// Writes the new list only when it differs: a changed yard is not always a changed house, and `show` clears its state on every write.
+fn renew(current: &mut Vec<Room>, next: Vec<Room>) -> bool {
+    if *current == next {
+        return false;
+    }
+    *current = next;
+    true
+}
+
 /// Keeps the houses in step with the yard: a house that is torn down is gone the same frame.
 fn houses(yard: Option<Res<Yard>>, mut houses: ResMut<Houses>) {
     let Some(yard) = yard else { return };
     if yard.is_changed() {
-        houses.0 = houses_of(&yard);
+        renew(&mut houses.0, houses_of(&yard));
     }
 }
 
@@ -195,6 +204,18 @@ impl Plugin for RoomsPlugin {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn a_house_list_is_written_only_when_it_differs() {
+        let rooms = Rooms::default().0;
+        let mut current = rooms[..2].to_vec();
+        assert!(!renew(&mut current, rooms[..2].to_vec()), "the same houses are not written again");
+        assert_eq!(current, rooms[..2].to_vec());
+        assert!(renew(&mut current, rooms[..3].to_vec()), "a new house is written");
+        assert_eq!(current.len(), 3);
+        assert!(renew(&mut current, Vec::new()), "a house torn down is written");
+        assert!(current.is_empty());
+    }
 
     #[test]
     fn the_ears_know_the_room_they_are_in() {

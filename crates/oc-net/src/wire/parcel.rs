@@ -1,6 +1,6 @@
 //! What the wire itself sends: the words of the protocol, the mirrors, and its own greetings.
 
-use crate::protocol::{Friend, Kept, NetId, Place, ShownPerson, ShownVehicle, Word};
+use crate::protocol::{Friend, Kept, NetId, Place, ShownPerson, ShownThing, ShownVehicle, Word};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +58,7 @@ pub enum Parcel {
         place: Place,
         person: Option<ShownPerson>,
         vehicle: Option<ShownVehicle>,
+        thing: Option<ShownThing>,
     },
     Gone {
         to: u8,

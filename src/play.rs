@@ -603,6 +603,8 @@ pub(crate) struct Play {
     quiet: f32,
     shut_out: HashSet<Entity>,
     pending: Arc<AtomicUsize>,
+    /// Set once the play has run out of time: one picture of the moment is taken, then the play ends.
+    timed_out: bool,
     /// The mean brightness of picture regions, taken by `measure` once each picture is drawn: name and mean (0 dark, 255 light).
     gauges: Arc<std::sync::Mutex<Vec<(String, f32)>>>,
     /// Set once `hazards on` has passed: `hazards off` means nothing until a car has been seen with its hazards on.
@@ -1762,7 +1764,8 @@ struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
     loader: Option<Res<'w, Loader>>,
     doors: Option<Res<'w, crate::join::doors::Doors>>,
-    built: Option<Res<'w, oc_build::plugin::Yard>>,
+    built: Option<ResMut<'w, oc_build::plugin::Yard>>,
+    clearing: Option<ResMut<'w, oc_build::plugin::Clearing>>,
     sitting: Option<Res<'w, crate::join::sitting::Sitting>>,
     partner: Option<Res<'w, crate::join::partner::Partner>>,
     shaders: Option<Res<'w, crate::warm::Shaders>>,
@@ -1822,6 +1825,7 @@ struct Look<'w, 's> {
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
     desk: custody::Desk<'w, 's>,
+    phone: Option<ResMut<'w, oc_missions::plugin::Desk>>,
     showing: Res<'w, Showing>,
     /// The other players' figures, and every vehicle with whose it is.
     friends: Query<
@@ -1875,6 +1879,12 @@ struct Send<'w> {
     plug: pad::Plug<'w>,
 }
 
+/// Whether the house on Cellar Street is committed: the plot has no job left and its build has a shell.
+fn cellar_built(yard: &oc_build::plugin::Yard) -> bool {
+    let Some(p) = oc_build::plots::PLOTS.iter().find(|p| p.id == "cellar-street") else { return false };
+    yard.save.remaining(p).is_none() && yard.save.build(p).shell.is_some()
+}
+
 /// Where `plot NAME` puts the player: the named place of the plot that is being built, on the floor of its storey, facing the farthest
 /// wall of the room. The names of the places are printed, so that a script that asks for a name the plot does not have says so.
 fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<(Vec3, f32), String> {
@@ -1903,6 +1913,40 @@ fn plot_place(yard: &oc_build::plugin::Yard, town: &Town, name: &str) -> Result<
     } else {
         yaw
     };
+    // A table's place is seen from a free point 2 to 3.5 m from the table, with nothing between, looking at its middle.
+    if name.starts_with("table") || name.starts_with("dining") {
+        use oc_build::shape::{Fit, Tag};
+        let tops =
+            shape.pieces.iter().filter(|p| matches!(p.tag, Tag::Fitting(Fit::Table))).map(|p| oc_build::frame::placed(plot, &p.part));
+        let anchor = tops.filter(|b| b.centre[1] > floor + 0.5 && b.centre[1] < floor + 1.0).min_by(|a, b| {
+            let da = Vec2::new(a.centre[0], a.centre[2]).distance_squared(at);
+            let db = Vec2::new(b.centre[0], b.centre[2]).distance_squared(at);
+            da.total_cmp(&db)
+        });
+        if let Some(anchor) = anchor {
+            let middle = Vec3::new(anchor.centre[0], floor + 0.72, anchor.centre[2]);
+            let eye_at = |feet: Vec2| Vec3::new(feet.x, floor + 1.2, feet.y);
+            // Rooms are a few metres across, so the nearer points are tried when no point 2 to 3.5 m away lies in the room.
+            for radius in [2.5f32, 2.0, 3.0, 3.5, 1.5, 1.2] {
+                for step in 0..24 {
+                    let angle = step as f32 * std::f32::consts::PI / 12.0;
+                    let feet = Vec2::new(middle.x + radius * angle.sin(), middle.z + radius * angle.cos());
+                    let eye = eye_at(feet);
+                    let to = Vec3::new(middle.x - eye.x, 0.0, middle.z - eye.z);
+                    let dist = to.length();
+                    let dir = to / dist;
+                    let in_room = shape.spaces.iter().any(|sp| {
+                        sp.storey == place.storey && feet.x >= sp.low.x && feet.x <= sp.high.x && feet.y >= sp.low.y && feet.y <= sp.high.y
+                    });
+                    let clear = town.solids.sweep(eye, dir, dist - 0.4, 0.0) >= dist - 0.4 - 0.01;
+                    if in_room && clear {
+                        let yaw = dir.x.atan2(dir.z);
+                        return Ok((Vec3::new(feet.x, floor + 0.5, feet.y), yaw));
+                    }
+                }
+            }
+        }
+    }
     Ok((Vec3::new(at.x, floor + 0.5, at.y), yaw))
 }
 
@@ -1925,9 +1969,27 @@ fn act(
     let late = play.started.elapsed().as_secs_f32() > play.limit;
     let (Some(game), Some(loader)) = (look.game.as_deref_mut(), look.loader.as_deref()) else { return };
     if late || loader.error.is_some() {
-        println!("play: stopped at '{}' ({:?})", play.steps.front().map_or("", String::as_str), loader.error);
-        play.failed.push("out of time".into());
-        finish(play, &mut send);
+        if !play.timed_out {
+            play.timed_out = true;
+            println!("play: stopped at '{}' ({:?})", play.steps.front().map_or("", String::as_str), loader.error);
+            play.failed.push("out of time".into());
+            // One picture of the moment it ran out, so a failed play still shows where everybody was.
+            if let Some(image) = output.as_ref().and_then(|o| o.image.clone()) {
+                play.pending.fetch_add(1, Ordering::SeqCst);
+                let (path, pending) = (play.dir.join("out-of-time.png"), play.pending.clone());
+                commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
+                    smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                        if let Err(e) = written {
+                            println!("play: {e}");
+                        }
+                    });
+                });
+            }
+        }
+        // The picture is written before the play ends, so the report is never without it.
+        if play.pending.load(Ordering::SeqCst) == 0 {
+            finish(play, &mut send);
+        }
         return;
     }
     let Some(town) = look.town.as_deref().filter(|_| game.ready) else { return };
@@ -2420,6 +2482,40 @@ fn act(
             let at = Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0));
             send.teleport.write(Teleport { who: me_id, at, yaw: number(4, 0.0).to_radians() });
             done = Some(true);
+        }
+        "plot-built" => {
+            // Play only: the finished house on the plot, through the same commit as a job that is worked to its end.
+            let house = oc_build::shells::Build {
+                shell: Some(oc_build::shells::Shell::S),
+                floors: 2,
+                garages: 1,
+                roof: Some(oc_build::shells::Roof::Pitched),
+                fitting: Some(oc_build::shells::Use::Home),
+                ..Default::default()
+            };
+            let plot = oc_build::plots::PLOTS.iter().find(|p| p.id == "cellar-street");
+            let index = plot.and_then(|p| oc_build::plots::PLOTS.iter().position(|q| q.id == p.id));
+            done = Some(match (look.built.as_deref_mut(), plot) {
+                (Some(yard), Some(p)) => {
+                    if !yard.save.owned(p) {
+                        yard.save.buy(p);
+                    }
+                    match yard.save.finish_at_once(p, house) {
+                        Ok(()) => {
+                            // The play does not wait for the lot to be out of sight: it is taken out at once.
+                            if let (Some(clearing), Some(k)) = (look.clearing.as_deref_mut(), index) {
+                                clearing.clear_now(k);
+                            }
+                            true
+                        }
+                        Err(e) => {
+                            println!("play: plot-built refused: {e:?}");
+                            false
+                        }
+                    }
+                }
+                _ => false,
+            });
         }
         "plot" => {
             // `plot NAME` puts the player in the named place of the plot being built, and looks at the farthest wall of its room.
@@ -3433,6 +3529,15 @@ fn act(
                     let here = look.crew.iter().filter(|(h, _, _)| Some(h.plot) == plot).count();
                     if what == "crew" { here >= usize::from(n) } else { here == 0 }
                 }
+                // The house on the plot stands, and no job is left on it: the build is committed, not only the crew gone.
+                "built" => {
+                    let lot = oc_build::plots::PLOTS.iter().position(|p| p.id == "cellar-street");
+                    look.built.as_deref().is_some_and(cellar_built)
+                        && match (look.clearing.as_deref(), lot) {
+                            (Some(c), Some(k)) => c.ready(k),
+                            _ => true,
+                        }
+                }
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.
@@ -4429,6 +4534,19 @@ fn act(
             }
             done = Some(near.is_some());
         }
+        "no" => {
+            // `no calls`: the phone does not ring for the rest of the play (a picture of a house is not a call).
+            if let Some(phone) = look.phone.as_deref_mut().filter(|_| word(1) == "calls") {
+                phone.quiet = true;
+            }
+            // `no tips`: no tip card for the rest of the play. Change detection is bypassed, so the player's saved settings are not written.
+            if word(1) == "tips" {
+                commands.queue(|world: &mut bevy::prelude::World| {
+                    world.resource_mut::<oc_hud::wants::Settings>().bypass_change_detection().tips = false;
+                });
+            }
+            done = Some(true);
+        }
         "guard" => {
             play.guard = word(1) != "off";
             done = Some(true);
@@ -5090,6 +5208,7 @@ impl Plugin for PlayPlugin {
                 quiet: 0.0,
                 shut_out: HashSet::new(),
                 pending: Arc::default(),
+                timed_out: false,
                 gauges: Arc::default(),
                 hazards_on: false,
                 hazards_last: None,

@@ -55,6 +55,8 @@ pub struct Stage<'w, 's> {
     pub laden: Res<'w, Laden>,
     pub armed: Res<'w, Armed>,
     pub along: Res<'w, Along>,
+    /// Only with friends in the city.
+    pub turf: Option<Res<'w, Turf>>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,

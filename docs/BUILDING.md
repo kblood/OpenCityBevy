@@ -75,6 +75,25 @@ Harrow Point. `drive` is the driveway from the front edge to the kerb.
   in (`GetIn`), and the van leaves once they are in, or after `LEFT_WAIT` (60 s).
 - The crane is built of parts: base, tower, cab, jib, counter-jib, cable and hook. It shows in the storey, stair and roof stages.
 
+## Crew at the walls (plan)
+
+The owner's rule: a piece goes up only when a builder stands within 2 m of it and works on it; nobody is carried by the clock alone.
+Four steps, each with one short play and six side frames:
+
+1. Spots and order: for each piece, or a group of neighbours that go up together, a standable point within 2 m, computed from the
+   existing collision and navigation (ground outside, floor inside, stair treads, scaffold). Pieces are ordered so that the crew goes
+   round the house and does not run back and forth; three builders share the groups. Test: `every_piece_has_a_builder_within_two_metres_as_it_goes_up`
+   and its list of the rest.
+2. Trigger: a piece appears when a builder has arrived and worked on its spot. The clock sets how many pieces a day may bring. If
+   nobody sees the site, the clock alone decides, as now. Arriving in the middle of a day finds the crew at the current spots.
+3. Scaffold and ladder: above reach from outside, one scaffold with a ladder on each side, part of the stage, taken down at the end.
+   The roof is worked from the scaffold's top deck. Climbing uses the existing ladder action; nobody glides or teleports.
+4. Carrying: reuse the existing carry poses (boxes, suitcases, the raid's books, couriers) from the pile to the spot, every few pieces.
+   Work poses reuse the hammer, kneel and lay ones. Inside rooms, fittings nobody can see from outside or inside may still go up by
+   the clock.
+
+Roof-on picture: in the last step, framed from 1.5 times the roof edge height, aimed at two thirds of it.
+
 ## Hooks needed from the other crates
 
 These are not built. Nothing in `oc-economy`, `oc-interiors`, `oc-city` or `oc-contract` was changed.

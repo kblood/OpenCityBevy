@@ -230,6 +230,11 @@ impl Filming {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Cast;
 
+/// On somebody with a part of their own (officer, medic, firefighter, story) for whom it is over: the crowd may take them in as a
+/// passer-by. Set by whoever releases them to it; without it the crowd takes only civilians and criminals.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Strays;
+
 /// Written by the wanted system.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wanted {

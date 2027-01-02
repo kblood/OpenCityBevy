@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    protocol::{Friend, Word},
+    protocol::{Friend, ShownThing, ThingKind, Word},
     seam::{HeardWord, Leave, SendWord},
 };
 use bevy::ecs::message::MessageCursor;
@@ -97,9 +97,12 @@ impl Net {
         for from in 0..self.0.len() {
             let m = &mut self.0[from];
             let words: Vec<SendWord> = m.said.read(m.app.world().resource::<Messages<SendWord>>()).cloned().collect();
-            let mut query = m.app.world_mut().query::<(&NetId, &Kept, &Place, Option<&ShownPerson>, Option<&ShownVehicle>, &SeenBy)>();
+            let mut query =
+                m.app
+                    .world_mut()
+                    .query::<(&NetId, &Kept, &Place, Option<&ShownPerson>, Option<&ShownVehicle>, Option<&ShownThing>, &SeenBy)>();
             let mirrors: Vec<_> = (query.iter(m.app.world()))
-                .map(|(id, kept, place, p, v, seen)| (*id, *kept, *place, p.cloned(), v.cloned(), *seen))
+                .map(|(id, kept, place, p, v, t, seen)| (*id, *kept, *place, p.cloned(), v.cloned(), t.cloned(), *seen))
                 .collect();
             for word in words {
                 for to in 0..self.0.len() {
@@ -113,7 +116,7 @@ impl Net {
                     continue;
                 }
                 let mut left: Vec<(u8, NetId)> = there.copies.keys().filter(|k| k.0 == from as u8).copied().collect();
-                for (id, kept, place, p, v, seen) in &mirrors {
+                for (id, kept, place, p, v, t, seen) in &mirrors {
                     if seen.0 & (1 << to) == 0 {
                         continue;
                     }
@@ -129,10 +132,25 @@ impl Net {
                     if let Some(v) = v {
                         e.insert(v.clone());
                     }
+                    if let Some(t) = t {
+                        e.insert(t.clone());
+                    }
                     if world.resource::<Known>().entity(*id).is_none() {
-                        let puppet = if v.is_some() { car(&mut there.app, place.at) } else { person(&mut there.app, place.at) };
+                        let puppet = match (v, t) {
+                            (Some(_), _) => car(&mut there.app, place.at),
+                            (_, Some(_)) => there
+                                .app
+                                .world_mut()
+                                .spawn(Body { at: place.at, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::splat(0.5) })
+                                .id(),
+                            _ => person(&mut there.app, place.at),
+                        };
                         let world = there.app.world_mut();
-                        world.entity_mut(puppet).insert((Owner(NET), Motion::Guided));
+                        world.entity_mut(puppet).insert(Owner(NET));
+                        // A thing's puppet has no `Motion`.
+                        if t.is_none() {
+                            world.entity_mut(puppet).insert(Motion::Guided);
+                        }
                         world.resource_mut::<Known>().enter(*id, puppet);
                     }
                 }
@@ -744,4 +762,194 @@ fn what_is_sudden_does_not_wait_for_its_turn() {
     assert_eq!(step(0.2, 3.0, Act::Move), 0.1, "it waits for its turn");
     assert_eq!(step(0.3, -3.0, Act::Move), 0.3, "turned round");
     assert_eq!(step(0.4, -3.0, Act::Aim(0.0)), 0.4, "and did something");
+}
+
+#[test]
+fn a_police_car_that_is_handed_over_goes_to_the_police_with_its_officers() {
+    let mut net = Net::new(&[x(0.0), x(50.0)]);
+    let patrol = car(net.app(1), x(60.0));
+    net.app(1).world_mut().get_mut::<Vehicle>(patrol).unwrap().keeper = Keeper::Police;
+    let officers = [0, 1].map(|seat| {
+        let officer = person(net.app(1), x(60.0));
+        net.app(1).world_mut().get_mut::<Person>(officer).unwrap().role = Role::Officer;
+        sit(net.app(1), officer, patrol, seat);
+        officer
+    });
+    net.run(3);
+    let (id, crew) = (net.id(1, patrol), officers.map(|o| net.id(1, o)));
+    // As the game's own puppets are made: with the keeper of the car, the officers' role and their seats.
+    let theirs = net.puppet(0, id);
+    let crew = crew.map(|c| net.puppet(0, c));
+    net.app(0).world_mut().get_mut::<Vehicle>(theirs).unwrap().keeper = Keeper::Police;
+    for (seat, &officer) in crew.iter().enumerate() {
+        net.app(0).world_mut().get_mut::<Person>(officer).unwrap().role = Role::Officer;
+        sit(net.app(0), officer, theirs, seat as u8);
+    }
+    net.app(1).world_mut().write_message(Leave);
+    net.run(4);
+    let crew = crew.to_vec();
+    let mut taken = MessageCursor::<oc_contract::TakeOver>::default();
+    let mut all = Vec::new();
+    for _ in 0..60 {
+        net.tick();
+        let messages = net.app(0).world().resource::<Messages<oc_contract::TakeOver>>();
+        all.extend(taken.read(messages).cloned());
+    }
+    assert_eq!(all, [oc_contract::TakeOver { car: theirs, crew }]);
+}
+
+/// The host keeps a car of the services, if any, and its crew at the places given; the guest gets it all when the host leaves, and
+/// a minute goes by on the guest's machine with a stand-in for core that walks and seats people. What the guest's game was told.
+struct Orphaned {
+    net: Net,
+    car: Option<Entity>,
+    crew: Vec<Entity>,
+    told: Vec<(Entity, &'static str)>,
+    taken: Vec<oc_contract::TakeOver>,
+}
+
+fn orphaned(role: Role, car_of: Option<(&str, Keeper)>, places: &[(Vec3, Option<u8>)], limp: Option<Vec3>) -> Orphaned {
+    let mut net = Net::new(&[x(0.0), x(50.0)]);
+    let parked = car_of.map(|(model, keeper)| {
+        let parked = car(net.app(1), x(60.0));
+        let mut world = net.app(1).world_mut().entity_mut(parked);
+        let mut vehicle = world.get_mut::<Vehicle>().unwrap();
+        (vehicle.model, vehicle.keeper) = (model.into(), keeper);
+        (parked, model.to_string(), keeper)
+    });
+    let mut crew: Vec<Entity> = places
+        .iter()
+        .map(|&(at, seat)| {
+            let one = person(net.app(1), at);
+            net.app(1).world_mut().get_mut::<Person>(one).unwrap().role = role;
+            if let Some(seat) = seat {
+                sit(net.app(1), one, parked.as_ref().unwrap().0, seat);
+            }
+            one
+        })
+        .collect();
+    let patient = limp.map(|at| {
+        let patient = person(net.app(1), at);
+        net.app(1).world_mut().entity_mut(patient).insert(Act::Limp);
+        patient
+    });
+    crew.extend(patient);
+    net.run(3);
+    let car_id = parked.as_ref().map(|p| net.id(1, p.0));
+    let ids: Vec<NetId> = crew.iter().map(|&c| net.id(1, c)).collect();
+    // As the game's own puppets are made: keeper, model, roles, acts and seats.
+    let theirs = car_id.map(|id| net.puppet(0, id));
+    if let (Some(car), Some((_, model, keeper))) = (theirs, &parked) {
+        let mut vehicle = net.app(0).world_mut().get_mut::<Vehicle>(car).unwrap();
+        (vehicle.model, vehicle.keeper) = (model.clone(), *keeper);
+    }
+    let crew: Vec<Entity> = ids.iter().map(|&id| net.puppet(0, id)).collect();
+    for (&one, &(_, seat)) in crew.iter().zip(places) {
+        net.app(0).world_mut().get_mut::<Person>(one).unwrap().role = role;
+        if let Some(seat) = seat {
+            sit(net.app(0), one, theirs.unwrap(), seat);
+        }
+    }
+    if limp.is_some() {
+        net.app(0).world_mut().entity_mut(*crew.last().unwrap()).insert(Act::Limp);
+    }
+    net.app(1).world_mut().write_message(Leave);
+    let (mut told, mut taken) = (Vec::new(), Vec::new());
+    let mut releases = MessageCursor::<oc_contract::Release>::default();
+    let mut takes = MessageCursor::<oc_contract::TakeOver>::default();
+    let mut gets = MessageCursor::<oc_contract::GetIn>::default();
+    for _ in 0..3600 {
+        net.tick();
+        let world = net.app(0).world_mut();
+        told.extend(releases.read(world.resource::<Messages<oc_contract::Release>>()).map(|r| (r.entity, r.to)));
+        taken.extend(takes.read(world.resource::<Messages<oc_contract::TakeOver>>()).cloned());
+        let asked: Vec<oc_contract::GetIn> = gets.read(world.resource::<Messages<oc_contract::GetIn>>()).copied().collect();
+        for g in asked {
+            sit(net.app(0), g.who, g.car, g.seat);
+        }
+        let mut walking = net.app(0).world_mut().query_filtered::<(&mut Body, &oc_contract::Walk), Without<Seated>>();
+        for (mut body, walk) in walking.iter_mut(net.app(0).world_mut()) {
+            body.at += Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed * FRAME.as_secs_f32();
+        }
+    }
+    Orphaned { net, car: theirs, crew, told, taken }
+}
+
+impl Orphaned {
+    fn told(&self, entity: Entity) -> Option<&'static str> {
+        self.told.iter().rev().find(|t| t.0 == entity).map(|t| t.1)
+    }
+    fn seated(&mut self, one: Entity) -> bool {
+        self.net.app(0).world().get::<Seated>(one).is_some()
+    }
+}
+
+#[test]
+fn officers_on_foot_go_back_to_their_car_and_leave() {
+    let places = [(x(60.0), Some(0)), (x(75.0), None)];
+    let mut left = orphaned(Role::Officer, Some(("police_saloon", Keeper::Police)), &places, None);
+    let (car, crew) = (left.car.unwrap(), left.crew.clone());
+    assert!(crew.iter().all(|&c| left.seated(c)));
+    assert_eq!(left.taken, [oc_contract::TakeOver { car, crew }]);
+}
+
+#[test]
+fn medics_drive_home_and_the_one_they_were_seeing_to_gets_up() {
+    let places = [(x(75.0), None), (x(70.0), None)];
+    let mut left = orphaned(Role::Medic, Some(("ambulance_van", Keeper::Civilian)), &places, Some(x(74.0)));
+    let (car, crew) = (left.car.unwrap(), left.crew.clone());
+    assert!(left.seated(crew[0]) && left.seated(crew[1]));
+    assert_eq!([left.told(car), left.told(crew[0]), left.told(crew[1])], [Some("traffic"); 3]);
+    assert_eq!(left.told(crew[2]), Some("people"));
+    assert_eq!(of::<Act>(left.net.app(0), crew[2]), Act::Move);
+}
+
+#[test]
+fn with_no_way_to_a_car_of_their_own_they_walk_off_among_the_rest() {
+    // No engine at all, and one too far off to be looked for.
+    for car_of in [None, Some(("fire_engine", Keeper::Civilian))] {
+        let mut left = orphaned(Role::Firefighter, car_of, &[(x(160.0), None), (x(165.0), None)], None);
+        assert_eq!([left.told(left.crew[0]), left.told(left.crew[1])], [Some("people"); 2]);
+        assert!(left.crew.clone().into_iter().all(|one| left.net.app(0).world().get::<oc_contract::Strays>(one).is_some()));
+    }
+}
+
+#[test]
+fn a_stretcher_and_a_hose_go_to_the_new_keeper_with_their_people() {
+    let mut net = Net::new(&[x(0.0), x(50.0)]);
+    let ambulance = car(net.app(1), x(60.0));
+    net.app(1).world_mut().get_mut::<Vehicle>(ambulance).unwrap().model = "ambulance_van".into();
+    let medic = person(net.app(1), x(70.0));
+    net.app(1).world_mut().get_mut::<Person>(medic).unwrap().role = Role::Medic;
+    let mut thing = |kind, at: Vec3| {
+        let body = Body { at, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::splat(0.5) };
+        net.app(1).world_mut().spawn((body, Thing { at, yaw: 0.0, kind, tie: None })).id()
+    };
+    let stretcher = thing(ThingKind::Stretcher { covered: false }, x(71.0));
+    let water = thing(ThingKind::Bar { of: 1, thick: 0.1, span: Vec3::X }, x(72.0));
+    net.run(3);
+    let (car_id, medic_id, on, wet) = (net.id(1, ambulance), net.id(1, medic), net.id(1, stretcher), net.id(1, water));
+    let (theirs_car, theirs_medic) = (net.puppet(0, car_id), net.puppet(0, medic_id));
+    let (theirs_on, theirs_wet) = (net.puppet(0, on), net.puppet(0, wet));
+    net.app(0).world_mut().get_mut::<Vehicle>(theirs_car).unwrap().model = "ambulance_van".into();
+    net.app(0).world_mut().get_mut::<Person>(theirs_medic).unwrap().role = Role::Medic;
+    for (puppet, kind) in
+        [(theirs_on, ThingKind::Stretcher { covered: false }), (theirs_wet, ThingKind::Bar { of: 1, thick: 0.1, span: Vec3::X })]
+    {
+        let at = of::<Body>(net.app(0), puppet).at;
+        net.app(0).world_mut().entity_mut(puppet).insert((Owner(NET), Thing { at, yaw: 0.0, kind, tie: None }));
+    }
+    net.app(1).world_mut().write_message(Leave);
+    net.run(60);
+    assert!(net.app(0).world().get_entity(theirs_wet).is_err(), "nobody is left at the tap");
+    assert_eq!(of::<Owner>(net.app(0), theirs_on).0, "core", "the stretcher is this game's now");
+    // The medic walks back to the ambulance, pushing it ahead.
+    net.app(0).world_mut().get_mut::<Body>(theirs_medic).unwrap().at = x(65.0);
+    net.run(3);
+    assert!(net.app(0).world().get::<Motion>(theirs_on).is_none());
+    let (medic_at, pushed) = (of::<Body>(net.app(0), theirs_medic).at, of::<Body>(net.app(0), theirs_on).at);
+    assert!((pushed.distance(medic_at) - 1.45).abs() < 0.1, "{pushed} {medic_at}");
+    sit(net.app(0), theirs_medic, theirs_car, 0);
+    net.run(3);
+    assert!(net.app(0).world().get_entity(theirs_on).is_err(), "it went in with the medic");
 }
