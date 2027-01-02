@@ -146,7 +146,11 @@ impl Net {
                             _ => person(&mut there.app, place.at),
                         };
                         let world = there.app.world_mut();
-                        world.entity_mut(puppet).insert((Owner(NET), Motion::Guided));
+                        world.entity_mut(puppet).insert(Owner(NET));
+                        // A thing's puppet has no `Motion`.
+                        if t.is_none() {
+                            world.entity_mut(puppet).insert(Motion::Guided);
+                        }
                         world.resource_mut::<Known>().enter(*id, puppet);
                     }
                 }
@@ -933,7 +937,7 @@ fn a_stretcher_and_a_hose_go_to_the_new_keeper_with_their_people() {
         [(theirs_on, ThingKind::Stretcher { covered: false }), (theirs_wet, ThingKind::Bar { of: 1, thick: 0.1, span: Vec3::X })]
     {
         let at = of::<Body>(net.app(0), puppet).at;
-        net.app(0).world_mut().entity_mut(puppet).insert((Owner(NET), Motion::Guided, Thing { at, yaw: 0.0, kind, tie: None }));
+        net.app(0).world_mut().entity_mut(puppet).insert((Owner(NET), Thing { at, yaw: 0.0, kind, tie: None }));
     }
     net.app(1).world_mut().write_message(Leave);
     net.run(60);
@@ -942,6 +946,7 @@ fn a_stretcher_and_a_hose_go_to_the_new_keeper_with_their_people() {
     // The medic walks back to the ambulance, pushing it ahead.
     net.app(0).world_mut().get_mut::<Body>(theirs_medic).unwrap().at = x(65.0);
     net.run(3);
+    assert!(net.app(0).world().get::<Motion>(theirs_on).is_none());
     let (medic_at, pushed) = (of::<Body>(net.app(0), theirs_medic).at, of::<Body>(net.app(0), theirs_on).at);
     assert!((pushed.distance(medic_at) - 1.45).abs() < 0.1, "{pushed} {medic_at}");
     sit(net.app(0), theirs_medic, theirs_car, 0);

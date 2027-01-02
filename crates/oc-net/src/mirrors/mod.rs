@@ -8,7 +8,7 @@ mod hands;
 mod tests;
 mod things;
 
-pub use hands::Baggage;
+pub use hands::{Baggage, Homing};
 pub use things::{Thing, Tie};
 
 use crate::{

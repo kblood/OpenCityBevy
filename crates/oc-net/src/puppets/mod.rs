@@ -203,7 +203,8 @@ fn arrive(
         } else if let Some(p) = person {
             makes.person.write(MakePerson { entity, owner: NET, role: p.role, seed: p.seed, at, yaw: place.yaw });
         } else if thing.is_some() {
-            commands.entity(entity).try_insert((things::body(at, place.yaw), Owner(NET), Motion::Guided));
+            // No `Motion`: the game would draw it at its body, unscaled, over what draws a thing.
+            commands.entity(entity).try_insert((things::body(at, place.yaw), Owner(NET)));
         }
     }
 }
@@ -230,6 +231,7 @@ fn retire(
     players: Query<(), With<Player>>,
     (friends, view, bodies): (Res<Friends>, Option<Res<View>>, Query<&Body>),
     (mine, seats, cars, who): (Query<&Body, With<Player>>, Query<&Seated>, Query<&Vehicle>, Query<&Person>),
+    standing: Query<(Entity, &Body, &Vehicle)>,
     mut release: MessageWriter<Release>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -246,7 +248,9 @@ fn retire(
             commands.entity(entity).try_remove::<(Puppet, Follow, FriendName)>();
             if net {
                 let street = person.is_some_and(|p| matches!(p.role, Role::Civilian | Role::Criminal));
-                commands.entity(entity).try_insert(Motion::Free);
+                if !thing {
+                    commands.entity(entity).try_insert(Motion::Free);
+                }
                 let to = if street { "people" } else { "core" };
                 if vehicle.is_some_and(|v| steered(to, v.seats[0].is_some_and(|d| players.contains(d)))) {
                     drive_on(&mut commands, entity, follow.track.last_velocity());
@@ -302,6 +306,11 @@ fn retire(
                 && body.at.distance(view.eye) < 100.0
             {
                 let why = if playing { "its keeper no longer sends it" } else { "no longer together" };
+                // One of two copies of a parked car going leaves the other in its place: nothing is seen to go.
+                let twin = vehicle.is_some_and(|v| {
+                    standing.iter().any(|o| o.0 != entity && o.2.model == v.model && o.2.paint == v.paint && o.1.at.distance(body.at) < 0.5)
+                });
+                let why = if twin { "one of two in the same spot, the other stays" } else { why };
                 let what = person.map(|p| format!("{:?}", p.role)).or_else(|| vehicle.map(|v| v.model.clone()));
                 let (what, keeper, far) = (what.unwrap_or_default(), follow.keeper, body.at.distance(view.eye));
                 info!("coop: {what} of player {keeper} taken away in sight, {far:.0} m off, at {:.0}: {why}", body.at);
@@ -340,7 +349,7 @@ fn disown(mut commands: Commands, orphans: Query<Entity, (With<Follow>, Without<
 type Guided = (
     &'static mut Follow,
     &'static mut Body,
-    &'static mut Motion,
+    Option<&'static mut Motion>,
     Option<&'static Seated>,
     Option<&'static Owner>,
     Option<&'static people::Ways>,
@@ -350,7 +359,7 @@ type Guided = (
 fn guide(time: Res<Time<Real>>, view: Option<Res<View>>, mut clocks: ResMut<Clocks>, mut puppets: Query<Guided, With<Puppet>>) {
     let (now, dt) = (time.elapsed_secs_f64(), time.delta_secs_f64());
     clocks.0.values_mut().for_each(|c| c.settle(now));
-    for (mut follow, mut body, mut motion, seated, owner, ways) in &mut puppets {
+    for (mut follow, mut body, motion, seated, owner, ways) in &mut puppets {
         let f = &mut *follow;
         let Some(skew) = clocks.0.get(&f.keeper) else { continue };
         let target = now - skew.offset - skew.behind(f.track.interval());
@@ -377,7 +386,9 @@ fn guide(time: Res<Time<Real>>, view: Option<Res<View>>, mut clocks: ResMut<Cloc
         let at = pose.at + f.shift.at;
         (body.at, body.yaw, body.velocity) = (at, motion::wrap(pose.yaw + f.shift.yaw), pose.velocity);
         f.drawn = Some(at);
-        motion.set_if_neq(Motion::Guided);
+        if let Some(mut motion) = motion {
+            motion.set_if_neq(Motion::Guided);
+        }
     }
 }
 

@@ -886,7 +886,8 @@ fn whoever_lies_on_a_thing_is_part_of_it_and_no_longer_a_person_of_their_own() {
     let mirror = app.world_mut().spawn((id(2), Kept(1), place(Vec3::new(1.0, 0.0, 2.5), 1.0), thing)).id();
     run(&mut app, 0.1);
     let (who, on) = (puppet(&app, 1), puppet(&app, 2));
-    assert_eq!((get::<Owner>(&app, on).0, get::<Motion>(&app, on)), (NET, Motion::Guided));
+    assert_eq!(get::<Owner>(&app, on).0, NET);
+    assert!(!has::<Motion>(&app, on), "the game would draw it over what draws a thing");
     let tie = get::<Thing>(&app, on).tie.unwrap();
     assert_eq!((tie.bond, tie.who, tie.share), (Bond::Lies, Some(who), 5), "still on the way onto it");
 

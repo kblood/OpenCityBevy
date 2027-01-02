@@ -95,6 +95,14 @@ impl Default for Baggage {
 #[derive(Resource, Default)]
 pub(super) struct Coming(pub Vec<(NetId, Option<String>, f64)>);
 
+/// On whoever is walking home to a car after a change of keeper. The [`Walk`] on them is the straight way; the game bends it round
+/// what is in between, and `side` is its memory of which side they pass.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Homing {
+    pub car: Entity,
+    pub side: f32,
+}
+
 /// Only whoever made a person or a car of the services knew what it was doing, so one that is handed over goes home in a way that
 /// can be believed, and nobody is left standing: on foot to a car of their own service that came with them, and away in it; with
 /// no such car, or no way to it, off down the street among the passers-by.
@@ -276,6 +284,9 @@ fn go_home(world: &mut World, now: f64) {
 
     home.walkers.retain_mut(|w| {
         if world.get_entity(w.who).is_err() || net(world, w.who) || dead(world, w.who) || world.get::<Seated>(w.who).is_some() {
+            if let Ok(mut who) = world.get_entity_mut(w.who) {
+                who.remove::<Homing>();
+            }
             return false;
         }
         let (Some(at), car) = (world.get::<Body>(w.who).map(|b| b.at), world.get::<Body>(w.car).map(|b| b.at)) else { return false };
@@ -286,12 +297,14 @@ fn go_home(world: &mut World, now: f64) {
         }
         let near = far < AT_DOOR;
         if way.is_none() || now - w.since > GIVE_UP || !near && now - w.best.1 > STUCK {
-            world.entity_mut(w.who).insert(Walk::default());
+            world.entity_mut(w.who).insert(Walk::default()).remove::<Homing>();
             pass(world, w.who, "people");
             return false;
         }
         let way = way.unwrap_or_default().normalize_or_zero();
-        world.entity_mut(w.who).insert(Walk { way: if near { Vec2::ZERO } else { way }, speed: PACE, ..Walk::default() });
+        let mut who = world.entity_mut(w.who);
+        who.insert(Walk { way: if near { Vec2::ZERO } else { way }, speed: PACE, ..Walk::default() });
+        who.insert_if_new(Homing { car: w.car, side: 0.0 });
         if near && now - w.asked > 1.0 {
             w.asked = now;
             world.write_message(GetIn { who: w.who, car: w.car, seat: w.seat, force: false });
@@ -374,8 +387,13 @@ fn let_go(world: &mut World, entity: Entity) {
     if let Some(mine) = world.resource_mut::<Mirrored>().all.remove(&entity) {
         world.despawn(mine.mirror);
     }
+    let thing = world.get::<Thing>(entity).is_some();
     let mut e = world.entity_mut(entity);
-    e.insert((Owner(NET), Motion::Guided));
+    e.insert(Owner(NET));
+    // A thing has none: see `puppets`.
+    if !thing {
+        e.insert(Motion::Guided);
+    }
     if let Some(mut pedals) = e.get_mut::<Pedals>() {
         *pedals = Pedals::default();
     }
@@ -415,7 +433,7 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
     if net(world, entity) && world.get::<Thing>(entity).is_some() {
         // Nobody walks or drives it: no one is to be told.
         let mut taken = world.entity_mut(entity);
-        taken.insert((Owner("core"), Motion::Free));
+        taken.insert(Owner("core"));
         crate::puppets::let_be(&mut taken);
         let due = world.resource::<Time<Real>>().elapsed_secs_f64() + SETTLE;
         world.resource_mut::<Homeward>().new.push((entity, due));
