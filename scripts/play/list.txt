@@ -442,3 +442,4 @@ play/murals-round3.txt 120
 play/flicker-mural-round3.txt 120
 play/flicker-quay-round3.txt 120
 play/flicker-painting-round3.txt 120
+play/fb-molotov-hand.txt 200
