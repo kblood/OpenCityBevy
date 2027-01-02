@@ -13,7 +13,7 @@ use crate::{
     lot::{self, Parks, Place, Step, Trip, Turning},
     pilot::{Pilot, Pose},
     signals::Pole,
-    street::{Event, FAR, Kind, Street, Thing},
+    street::{AFAR_SHARE, Event, FAR, Kind, NEARBY, Street, Thing},
     temper::{AfterCrash, Fright, Honked, Rest, Wear, after_crash, at_gun, honked_at},
     trouble::{BLAST, BLOCK, IMPACT, SHOT, SOLDIERS, Size},
     wants::{BrokeRule, CallWalk, ClosedStreet, PEOPLE, SignalHold, Signals, TRAFFIC, WaitThere},
@@ -42,8 +42,8 @@ const MAX_LEFT: usize = 6;
 /// An empty car stands in a lane when it is this near to the middle of one.
 const IN_LANE: f32 = 1.6;
 /// An empty car goes beyond this whether anybody looks or not, and one the player stole beyond [`TOWED`].
-const LEFT_GOES: f32 = 90.0;
-const TOWED: f32 = 150.0;
+const LEFT_GOES: f32 = 230.0;
+const TOWED: f32 = 260.0;
 /// Drivers know what is on the street this near to the player, or to a friend.
 const SEEN: f32 = 220.0;
 /// Seconds until an empty car goes when nobody looks: one in a lane, and any other.
@@ -101,7 +101,7 @@ const TURN_IN: f32 = 0.4;
 /// Seconds from one car that comes out of a car park to the next.
 const COMES_OUT: (f32, f32) = (18.0, 40.0);
 /// They come from bays so far from the player, and are taken away from so far on.
-const LOTS: (f32, f32) = (45.0, 150.0);
+const LOTS: (f32, f32) = (45.0, 280.0);
 /// A car that stands on its way for so long gets a line in the log.
 const STOOD: f32 = 30.0;
 /// What is counted at the car parks, beside the reasons for not turning in.
@@ -1321,7 +1321,7 @@ fn fill(
         let to = p - eye;
         let look = flat(view.forward).normalize_or_zero();
         // Behind the camera, too far to tell, or behind a house.
-        if far > 122.0 || (far > 28.0 && to.normalize_or_zero().dot(look) < 0.55) {
+        if far > 240.0 || (far > 28.0 && to.normalize_or_zero().dot(look) < 0.55) {
             return true;
         }
         let ray = Vec3::new(p.x, 1.2, p.y) - view.eye;
@@ -1367,7 +1367,7 @@ fn fill(
         let in_lane = vehicle.seats[0].is_none() && t.street.graph.nearest(at, None, IN_LANE).is_some();
         let long = if in_lane { GOES.0 } else { GOES.1 };
         let old = stood > long && (far > LEFT_GOES || (far > 30.0 && hidden(at))) && !friend(at, LEFT_GOES);
-        if old || (spare > 0 && stood > 1.0 && far > 60.0 && !mate_sees(at)) {
+        if old || (spare > 0 && stood > 1.0 && far > 60.0 && hidden(at)) {
             spare = spare.saturating_sub(1);
             towed.push((a.car, vehicle.seats[0]));
         }
@@ -1397,8 +1397,14 @@ fn fill(
     t.street.cycles = plenty.of(CYCLISTS);
     let mut away_from_lanes = t.autos.iter().filter(|a| !matches!(a.state, State::Lane(_) | State::Left { .. })).count();
     // The quality was lowered: a few at a time go, and never one that the player sees, sits in or has had.
-    // Only the master says that there are too many.
-    let spare = if follows { 0 } else { (t.street.cars.len() + away_from_lanes).saturating_sub(limit).min(2) };
+    // Only the master says that there are too many. Near and far are counted each for themselves.
+    let (by, beyond) = t.street.cars.iter().fold((0, 0), |(by, beyond), c| match away(c.at) <= NEARBY {
+        true => (by + 1, beyond),
+        false => (by, beyond + 1),
+    });
+    let over = |have: usize, limit: usize| if follows { 0 } else { have.saturating_sub(limit).min(2) };
+    let spare = over(by + away_from_lanes, limit);
+    let far_limit = (limit as f32 * AFAR_SHARE).round() as usize;
     let may_go = |c: &crate::street::Car| {
         let auto = t.autos.iter().find(|a| a.thief.is_none() && matches!(a.state, State::Lane(l) if l == c.id));
         let car = auto.and_then(|a| bodies.get(a.car).ok());
@@ -1406,7 +1412,8 @@ fn fill(
             && !friend(c.at, FAR)
             && view.as_deref().is_none_or(|v| unseen(v, &town.solids, c.at))
     };
-    let thinned = t.street.thin(near, spare, &may_go);
+    let mut thinned = t.street.thin(near, (0.0, NEARBY), spare, &may_go);
+    thinned.extend(t.street.thin(near, (NEARBY, f32::MAX), over(beyond, far_limit), &may_go));
     for id in thinned {
         if let Some(car) = t.autos.iter().find(|a| matches!(a.state, State::Lane(l) if l == id)).map(|a| a.car) {
             remove(t, &mut commands, car);
@@ -1426,9 +1433,10 @@ fn fill(
         .map(|(_, b, _)| flat(b.at))
         .filter(|&p| away(p) <= FAR)
         .collect();
+    let (theirs, theirs_afar): (Vec<Vec2>, Vec<Vec2>) = theirs.into_iter().partition(|&p| away(p) <= NEARBY);
     // One of those that are missing may come out of a car park.
     let busy = t.autos.iter().any(|a| a.parks.is_some() || matches!(a.state, State::Lot));
-    if !t.lots.is_empty() && !busy && clock.seconds >= t.out_at && t.street.cars.len() + away_from_lanes < limit {
+    if !t.lots.is_empty() && !busy && clock.seconds >= t.out_at && by + away_from_lanes < limit {
         t.out_at = clock.seconds + 3.0;
         if let Some((lot, model, trip)) = come_out(t, near, &unfilled, &town) {
             t.out_at = clock.seconds + f64::from(t.lot_dice.between(COMES_OUT.0, COMES_OUT.1));
@@ -1442,7 +1450,9 @@ fn fill(
     let most = if t.street.cars.len() < 4 { limit } else { 3 };
     let centres: Vec<Vec2> = std::iter::once(near).chain(mates.iter().map(|&m| flat(m))).collect();
     let want = limit.saturating_sub(away_from_lanes + theirs.len());
-    for id in t.street.populate_round(&centres, &theirs, want, most, &unfilled) {
+    let mut new = t.street.populate_round(&centres, &theirs, want, most, &unfilled);
+    new.extend(t.street.populate_afar(&centres, far_limit.saturating_sub(theirs_afar.len()), most, &unfilled));
+    for id in new {
         let Some(c) = t.street.car(id) else { continue };
         let (model, pose) = (c.model, (c.at, c.forward));
         let paint = fleet::paint(model, t.dice.below(PAINTS.len()));
@@ -2146,6 +2156,9 @@ mod tests {
         assert!(moved * 2 > before.len(), "{moved} of {} moved", before.len());
     }
 
+    /// Near and far together, round one player.
+    const ALL: usize = (CARS[1] as f32 * (1.0 + AFAR_SHARE)) as usize + 1;
+
     #[test]
     fn some_turn_into_a_car_park_and_others_come_out_within_the_same_number() {
         let mut app = game();
@@ -2168,7 +2181,7 @@ mod tests {
         let mut me = app.world_mut().query_filtered::<&mut Body, With<Player>>();
         me.single_mut(app.world_mut()).unwrap().at = Vec3::new(-14.0, 0.16, 30.0);
         let within = |t: &Traffic| {
-            assert!(t.autos.iter().filter(|a| !matches!(a.state, State::Left { .. })).count() <= CARS[1]);
+            assert!(t.autos.iter().filter(|a| !matches!(a.state, State::Left { .. })).count() <= ALL);
             assert!(t.autos.iter().filter(|a| matches!(a.state, State::Lot)).count() <= 1);
             let stands = || t.autos.iter().filter(|a| matches!(a.state, State::Stands { .. }));
             assert!(stands().count() <= STAND && stands().all(|a| a.driver.is_none()));
@@ -2226,7 +2239,7 @@ mod tests {
         run(&mut app, 8.0);
         let all = ours(&mut app);
         let cycles = all.iter().filter(|c| c.3.pedalled()).count();
-        assert!((1..=CYCLISTS[1]).contains(&cycles) && all.len() <= CARS[1], "{cycles} of {}", all.len());
+        assert!((1..=CYCLISTS[1]).contains(&cycles) && all.len() <= ALL, "{cycles} of {}", all.len());
         assert!(all.iter().filter(|c| c.3.pedalled()).all(|c| c.3.seats[0].is_some() && c.1.velocity.length() < 8.0));
     }
 
@@ -2236,7 +2249,13 @@ mod tests {
         let view = View { eye: Vec3::new(30.0, 2.0, 30.0), forward: Vec3::X };
         app.insert_resource(view);
         run(&mut app, 12.0);
-        let many = ours(&mut app).len();
+        // Those in the near street, round the player at the middle of the town.
+        let mut me = app.world_mut().query_filtered::<&Body, With<Player>>();
+        let stands = me.single(app.world()).unwrap().at;
+        let near = |cars: &[(Entity, Body, Motion, Vehicle)]| {
+            cars.iter().filter(|c: &&(Entity, Body, Motion, Vehicle)| c.1.at.distance(stands) <= NEARBY).count()
+        };
+        let many = near(&ours(&mut app));
         assert!((CARS[0] + 1..=CARS[1]).contains(&many), "{many} cars");
         app.insert_resource(Plenty(0));
         let mut there = ours(&mut app);
@@ -2245,17 +2264,17 @@ mod tests {
             let now = ours(&mut app);
             for (car, body, ..) in there.iter().filter(|b| now.iter().all(|a| a.0 != b.0)) {
                 let to = body.at - view.eye;
-                assert!(to.length() > 38.0 && to.normalize().x < 0.4 || to.length() > 150.0, "{car} goes in sight, at {}", body.at);
+                assert!(to.length() > 38.0 && to.normalize().x < 0.4 || to.length() > 240.0, "{car} goes in sight, at {}", body.at);
             }
             there = now;
-            if there.len() <= CARS[0] {
+            if near(&there) <= CARS[0] {
                 break;
             }
         }
-        assert!(there.len() <= CARS[0], "still {} cars", there.len());
+        assert!(near(&there) <= CARS[0], "still {} cars", near(&there));
         // Nobody comes back, and those who are left drive on.
         run(&mut app, 3.0);
-        assert!((4..=CARS[0]).contains(&ours(&mut app).len()));
+        assert!((4..=CARS[0]).contains(&near(&ours(&mut app))));
     }
 
     #[test]
@@ -2297,9 +2316,27 @@ mod tests {
                 assert!(all.iter().all(|c| before.contains(&c.0)), "a follower made a car");
             } else {
                 assert!(all.len() > before.len() && theirs >= 3, "{} after {}, {theirs} by the mate", all.len(), before.len());
-                assert!(all.len() <= CARS[1] * 2, "{}", all.len());
+                assert!(all.len() <= ALL * 2, "{}", all.len());
             }
         }
+    }
+
+    /// Beyond the near street there are fewer cars, and none beyond where they are taken away.
+    #[test]
+    fn cars_are_thinly_about_far_off() {
+        let mut app = game();
+        let corner = Vec3::new(-150.0, 0.16, -150.0);
+        let mut me = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        me.single_mut(app.world_mut()).unwrap().at = corner;
+        run(&mut app, 40.0);
+        let all = ours(&mut app);
+        let count = |from: f32, to: f32| all.iter().filter(|c| (from..to).contains(&c.1.at.distance(corner))).count();
+        let (near, far, beyond) = (count(0.0, NEARBY), count(NEARBY, FAR), count(FAR, f32::MAX));
+        println!("{near} near, {far} far");
+        assert!(
+            far >= 2 && near <= CARS[1] + 4 && far as f32 <= CARS[1] as f32 * AFAR_SHARE + 2.0 && beyond == 0,
+            "{near}, {far}, {beyond}"
+        );
     }
 
     #[test]
@@ -2323,7 +2360,8 @@ mod tests {
             let by = |p: Vec3| all.iter().filter(|c| c.1.at.distance(p) < 160.0).count();
             println!("minute {}: {} cars, {} by the friend, {} by the player, most {most}", minute + 1, all.len(), by(there), by(here));
         }
-        assert!(most <= CARS[1], "{most} cars for a cap of {}", CARS[1]);
+        // The friend's street is kept beside this player's own, but it does not grow without end.
+        assert!(most <= ALL + CARS[1] * 2, "{most} cars for a cap of {ALL}");
         // And those by the friend do not stand in the way of this player's own.
         let by_me = ours(&mut app).iter().filter(|c| c.1.at.distance(here) < 160.0).count();
         assert!(by_me > CARS[1] / 2, "only {by_me} cars by this player");

@@ -1,0 +1,17 @@
+# The same with a friend on the next flagstone: the host measures. Start with --host, the other with --join and
+# scripts/play/distance-pair-guest.txt. Both print the bytes that went over the wire.
+title off
+guard
+tap backspace 3
+weather clear
+hour 12
+quality 1
+place 126 84 -90
+friend seen 240
+wait 10
+census pair
+friend wire 15
+frames 12 pair
+shot distance-host
+say h-done
+wait 3

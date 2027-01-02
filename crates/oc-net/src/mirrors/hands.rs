@@ -192,9 +192,9 @@ fn heir_of(world: &World, entity: Entity) -> &'static str {
 
 /// A passer-by or a car in the traffic farther than this from its keeper, and [`NEARER`] to a player who sees it, becomes that
 /// player's: the crowd and the traffic take away what is far from their own player, and must not do it in front of another. Both
-/// are inside the distances at which they do (110 m and 160 m).
-const WALKER_DRIFTS: f32 = 90.0;
-const CAR_DRIFTS: f32 = 130.0;
+/// are inside the distances at which they do (215 m and 280 m).
+const WALKER_DRIFTS: f32 = 180.0;
+const CAR_DRIFTS: f32 = 250.0;
 const NEARER: f32 = 30.0;
 
 /// Hands on what is drifting out of its keeper's care towards somebody else, as when players walk or drive apart.

@@ -91,13 +91,13 @@ for (const again of ['', '-2', '-3']) {
   measures.push(...Object.entries(stops).map(([name, args]) => ({ ...one('play/windows-stops.txt', 90, `windows-stops-${name}${again}`), args })));
 }
 // Only ever played by hand, with --play.
-const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
+const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed', 'distance-frames'];
 // The pictures of each season, which a variable locks, and the frame times of the hacking camera: by hand too. The Christmas plays
 // (christmas-*, car-tree, car-tree-60, frames-q0, frames-q2) are started by hand with OPENCITY_EARLY=1 OPENCITY_SEASON=Winter OPENCITY_MUTE=1,
 // as each script's first comment line says; frames-q0/q2 also with OPENCITY_CHRISTMAS=0 for the comparison.
 const byHandToo = /^((seasons|hack-fps|christmas)-|car-tree(-60)?$|frames-q[02]$|beach-(season-change|walkers)$|citylife-beach-seasons$)/;
 // Two games against each other: scripts/pair.mjs plays them.
-const pair = /^coop(-.*)?-(host|guest)$/;
+const pair = /^(coop(-.*)?|distance-pair)-(host|guest)$/;
 if (!script) {
   // Nothing goes missing without a word: a name nobody knows, a script nobody plays, and a line of the list without its script.
   const all = [...listed, ...speed].map(s => s.name).concat('route');

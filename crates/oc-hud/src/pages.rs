@@ -744,6 +744,9 @@ impl Pages {
             Some(Item::Load) if self.guests() => "No loading while friends are in. Close to friends first.".into(),
             Some(Item::Rule(_)) if !self.party.may_choose() => "The host chooses.".into(),
             Some(Item::Save) => desk.no_save.into(),
+            Some(Item::Set(Set::Season | Set::Snow)) if self.party.state == PartyState::Joined => {
+                "The host decides while you play together. Your own choice comes back when you leave.".into()
+            }
             Some(Item::Set(set)) => set_note(*set).into(),
             Some(Item::Hint(i)) => self.help[*i].1.clone(),
             Some(Item::Bind(i)) => {
@@ -1091,7 +1094,9 @@ fn set_note(set: Set) -> &'static str {
         Set::Stops => "A patrol that sees you drive wildly stops you for a fine.",
         Set::Tips => "Short hints, each once, when something is new.",
         Set::Fuel => "Engines use fuel. Filling stations sell it.",
-        Set::Snow => "Rare turns a rain to snow now and then. In a winter all of them, and it stays. Roads get slippery.",
+        Set::Snow => {
+            "Snow falls only in winter. Rare turns a rain to snow now and then; Winter turns all of them, and it stays. Roads get slippery."
+        }
         Set::Season => "Automatic follows the calendar: a season is seven game days. Pick one to keep it.",
         Set::Replays => "Says for a few seconds that a crash or a big jump can be seen again. The key works without it.",
         _ => "",
