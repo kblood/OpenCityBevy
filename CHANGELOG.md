@@ -4,6 +4,10 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Next release (draft)
+
+- Jumping out of a moving car: you keep the car's speed and roll on the ground. Jumping out at walking pace hurts nobody; at 40 km/h it is a scrape, and at 90 km/h it is serious.
+
 ## 0.5.90 · 2 January 2027
 
 The year has seasons now, and friends see further when they play together.
