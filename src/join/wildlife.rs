@@ -66,7 +66,7 @@ fn drivers(
     (mut brakes, mut bumps): (MessageReader<Brake>, MessageReader<Bump>),
     (mut wait, mut shove): (MessageWriter<WaitThere>, MessageWriter<Shove>),
 ) {
-    wait.write_batch(brakes.read().map(|b| WaitThere { car: b.car, seconds: b.seconds }));
+    wait.write_batch(brakes.read().map(|b| WaitThere { car: b.car, seconds: b.seconds, hazards: false }));
     shove.write_batch(bumps.read().map(|b| Shove { who: b.car, change: b.change, spin: 0.0 }));
 }
 

@@ -13,6 +13,8 @@ dirty 200
 place 159.8 262 0
 face 152.24 1.5 252.68
 wait 2
+signal ns red 152.24 252.68
+shot 00-ns-red-before-hack
 tap t
 until menu 5
 choose hacking
@@ -37,8 +39,12 @@ choose traffic lights
 until menu 3
 choose green, north and south
 solve
+signal ns green 152.24 252.68
 wait 2
 shot 01-crossing-held
-wait 10
-state
-shot 02-still-held
+wait 14
+signal ns green 152.24 252.68
+shot 02-shortly-before-end
+wait 8
+signal ns red 152.24 252.68
+shot 03-let-go

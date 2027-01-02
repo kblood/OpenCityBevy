@@ -121,9 +121,10 @@ impl Plugin for TrafficPlugin {
             .add_message::<SignalHold>()
             .add_message::<BrokeRule>()
             .add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>).before(see))
-            .add_systems(Update, (holds, see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
+            // Waits come first in Think, so a stop asked for last frame is in force before think judges a freed car.
+            .add_systems(Update, (waits, holds, see, think, fill).chain().in_set(Phase::Think).run_if(resource_exists::<Traffic>))
             .add_systems(Update, place.in_set(Phase::Move).run_if(resource_exists::<Traffic>))
-            .add_systems(Update, (hear, waits, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>))
+            .add_systems(Update, (hear, crash).chain().in_set(Phase::React).run_if(resource_exists::<Traffic>))
             .add_systems(Update, judge.in_set(Phase::React).run_if(resource_exists::<Traffic>.and_then(resource_exists::<Town>)));
     }
 }
@@ -193,6 +194,11 @@ struct Auto {
     lot: usize,
     trip: Option<Trip>,
     pause: f64,
+    /// Until when the car shows its hazard lights, for a wait that asked for them: at most until the ceiling, and only until the
+    /// driver is back at the wheel after they have been out of it.
+    hazards_until: f64,
+    /// Whether the driver has been out of the car during that wait.
+    hazards_out: bool,
 }
 
 #[derive(Resource)]
@@ -571,8 +577,10 @@ fn think(
         match cars.get(a.car) {
             Ok((body, _, motion, ..)) => {
                 a.made = true;
+                // While a car waits for its driver with its hazards on, the driver's leaving has set its motion free: that is no crash.
                 if let State::Lane(id) = a.state
                     && *motion != Motion::Guided
+                    && now >= a.hazards_until
                 {
                     t.street.take(id);
                     a.state = State::Loose(Rest::default());
@@ -694,10 +702,30 @@ fn think(
         }
         let mut blinker = 0;
         let mut controls = crate::pilot::Controls { handbrake: true, ..Default::default() };
+        // A car that waits for its driver with its hazards on does not take the driver back in meanwhile, and the wait is over as
+        // soon as the driver, who has been out of the car, is at the wheel again.
+        let stopped = if now < a.hazards_until {
+            if !seated {
+                a.hazards_out = true;
+            } else if a.hazards_out {
+                a.hazards_until = now;
+                if let State::Lane(id) = a.state {
+                    street.halt(id, 0.0);
+                }
+            }
+            now < a.hazards_until
+        } else {
+            // The wait ran out with the driver still away: they are not coming back, so the car is an ordinary abandoned car.
+            if a.hazards_out && !seated {
+                (a.driver, a.hazards_out) = (None, false);
+            }
+            false
+        };
 
         // The driver takes the seat as soon as both are there.
         if let Some(d) = a.driver
             && !seated
+            && !stopped
             && a.thief.is_none()
             && matches!(a.state, State::Lane(_) | State::GetsIn { .. } | State::Lot)
             && vehicle.seats[0].is_none()
@@ -717,7 +745,7 @@ fn think(
         } else if long {
             leave = Some("stood there for too long");
         }
-        let waits = matches!(a.state, State::Lane(_) | State::Lot) && a.driver.is_some() && !seated && a.thief.is_none();
+        let waits = matches!(a.state, State::Lane(_) | State::Lot) && a.driver.is_some() && !seated && a.thief.is_none() && !stopped;
         a.alone = if waits { a.alone + dt } else { 0.0 };
         match &mut a.state {
             State::Lane(id) => {
@@ -734,6 +762,10 @@ fn think(
                     leave = Some("was taken away");
                 }
                 blinker = street.car(id).map_or(0, |c| c.blinker);
+                // Once the stop is over and the driver is back at the wheel, the car is driven again.
+                if seated && !stopped && *motion != Motion::Guided {
+                    *motion = Motion::Guided;
+                }
                 if limp {
                     street.halt(id, 0.5);
                 } else if gives_up {
@@ -1116,6 +1148,9 @@ fn think(
             // The alarm of the car has its lamps and horn for the first moments.
             continue;
         }
+        if stopped {
+            blinker = HAZARDS;
+        }
         let horn = now < a.horn_until;
         let lights = dark && !matches!(a.state, State::Left { .. } | State::Stands { .. });
         if vehicle.blinker != blinker || vehicle.horn != horn || vehicle.lights != lights {
@@ -1495,6 +1530,8 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
         lot: 0,
         trip: None,
         pause: 0.0,
+        hazards_until: f64::NEG_INFINITY,
+        hazards_out: false,
     }
 }
 
@@ -1563,11 +1600,20 @@ fn hear(
     (folk, players): (Query<&Person>, Query<(), With<Player>>),
     (mut alarms, mut fired, mut say): (MessageReader<Alarm>, MessageReader<Fired>, MessageWriter<Say>),
     mut got_in: MessageReader<GotIn>,
+    mut asked: MessageReader<WaitThere>,
     mut releases: ParamSet<(MessageReader<Release>, MessageWriter<Release>)>,
 ) {
     let began = Instant::now();
     let t = &mut *traffic;
     let now = clock.seconds;
+    // A car asked to wait with its hazards on is still its driver's when the driver gets out: the stop is in force before the
+    // leaving is heard, whichever of the two was sent first in this frame.
+    for w in asked.read().filter(|w| w.hazards) {
+        if let Some(a) = t.autos.iter_mut().find(|a| a.car == w.car && a.fright.is_none()) {
+            a.hazards_until = now + f64::from(w.seconds);
+            a.hazards_out = false;
+        }
+    }
     let heard: Vec<Release> = releases.p0().read().copied().collect();
     let mut release = releases.p1();
     for r in heard {
@@ -1595,7 +1641,8 @@ fn hear(
             }
             continue;
         }
-        if let Some(a) = t.autos.iter_mut().find(|a| a.driver == Some(r.entity)) {
+        // A driver who gets out of a car that waits for them on the road (with its hazards on) is still its driver.
+        if let Some(a) = t.autos.iter_mut().find(|a| a.driver == Some(r.entity) && now >= a.hazards_until) {
             a.driver = None;
         }
         if let Some(a) = forget(t, r.entity)
@@ -1713,11 +1760,18 @@ fn holds(mut traffic: ResMut<Traffic>, mut asked: MessageReader<SignalHold>) {
     }
 }
 
+/// The hazard lights of a car that waits with them on, as `Vehicle::blinker` counts them (both indicators).
+const HAZARDS: i8 = 2;
+
 /// A driver who was asked to wait does so.
 fn waits(mut traffic: ResMut<Traffic>, clock: Res<Clock>, mut asked: MessageReader<WaitThere>) {
     let t = &mut *traffic;
     for w in asked.read() {
         let Some(a) = t.autos.iter_mut().find(|a| a.car == w.car && a.fright.is_none()) else { continue };
+        if w.hazards {
+            a.hazards_until = clock.seconds + f64::from(w.seconds);
+            a.hazards_out = false;
+        }
         match a.state {
             State::Lane(id) => t.street.halt(id, w.seconds),
             State::Lot => a.pause = clock.seconds + f64::from(w.seconds),
@@ -1877,6 +1931,104 @@ mod tests {
         all.map(|c| (c.0, *c.1, *c.2, c.3.clone())).collect()
     }
 
+    /// A car asked to wait with its hazards on shows them for the whole wait, and puts them out when it is over.
+    #[test]
+    fn a_car_that_waits_with_hazards_shows_them_until_the_wait_is_over() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let fast = |c: &(Entity, Body, Motion, Vehicle)| c.1.velocity.length() > 5.0;
+        let far = |c: &(Entity, Body, Motion, Vehicle)| flat(c.1.at).distance(Vec2::splat(30.0));
+        let near = ours(&mut app).into_iter().filter(fast).min_by(|a, b| far(a).total_cmp(&far(b)));
+        let car = near.expect("one that drives").0;
+        app.world_mut().write_message(WaitThere { car, seconds: 8.0, hazards: true });
+        let blinker = |app: &App| app.world().get::<Vehicle>(car).unwrap().blinker;
+        for _ in 0..12 {
+            run(&mut app, 0.5);
+            assert_eq!(blinker(&app), 2, "the hazards are on while the car waits");
+        }
+        run(&mut app, 4.0);
+        assert_ne!(blinker(&app), 2, "the hazards go out once the wait is over");
+    }
+
+    /// A car in its lane with its driver at the wheel: the car, and the driver.
+    fn lane_car_with_driver(app: &mut App) -> (Entity, Entity) {
+        let t = app.world().resource::<Traffic>();
+        let a = t.autos.iter().find(|a| matches!(a.state, State::Lane(_)) && a.driver.is_some()).expect("a car in a lane with its driver");
+        (a.car, a.driver.unwrap())
+    }
+
+    /// What doors do when the driver gets out: the seat is empty and the car's motion is free.
+    fn driver_gets_out(app: &mut App, car: Entity, driver: Entity) {
+        app.world_mut().entity_mut(driver).remove::<Seated>();
+        app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = None;
+        *app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Free;
+    }
+
+    /// A driver who walks back for 40 s: the car waits for them with its hazards on the whole time, is never taken for a crash,
+    /// and drives on with its hazards out once the driver is back at the wheel.
+    #[test]
+    fn a_driver_who_walks_back_after_forty_seconds_finds_the_car_waiting_with_hazards() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let (car, driver) = lane_car_with_driver(&mut app);
+        driver_gets_out(&mut app, car, driver);
+        app.world_mut().write_message(WaitThere { car, seconds: 90.0, hazards: true });
+        let blinker = |app: &App| app.world().get::<Vehicle>(car).unwrap().blinker;
+        let state = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).map(|a| a.state);
+        for _ in 0..80 {
+            run(&mut app, 0.5);
+            assert_eq!(blinker(&app), 2, "the hazards are on while the driver is out");
+            assert!(matches!(state(&app), Some(State::Lane(_))), "{:?}", state(&app));
+        }
+        app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
+        app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = Some(driver);
+        run(&mut app, 0.5);
+        assert_ne!(blinker(&app), 2, "the hazards go out once the driver is back");
+        assert!(matches!(state(&app), Some(State::Lane(_))), "the car is still in its lane: {:?}", state(&app));
+        assert_eq!(*app.world().get::<Motion>(car).unwrap(), Motion::Guided, "and it is driven again");
+        run(&mut app, 4.0);
+        assert!(matches!(state(&app), Some(State::Lane(_))), "{:?}", state(&app));
+    }
+
+    /// A driver who never comes back: the wait ends at its ceiling, and the car is then an ordinary empty car, never a crash.
+    /// Hacking asks for the wait and releases the driver in the same frame. Over 20 timings of that frame the car keeps its driver
+    /// and stays in its lane: the leaving is never heard before the stop is.
+    #[test]
+    fn a_driver_released_in_the_frame_the_stop_is_asked_for_is_still_the_cars_driver() {
+        for step in 0..20 {
+            let mut app = game();
+            run(&mut app, 8.0 + step as f32 * 0.05);
+            let (car, driver) = lane_car_with_driver(&mut app);
+            driver_gets_out(&mut app, car, driver);
+            app.world_mut().write_message(WaitThere { car, seconds: 90.0, hazards: true });
+            app.world_mut().write_message(Release { entity: driver, to: "walker" });
+            run(&mut app, 0.5);
+            let a = app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).expect("the car is still traffic's");
+            assert_eq!(a.driver, Some(driver), "timing {step}: the driver is still the car's");
+            assert!(matches!(a.state, State::Lane(_)), "timing {step}: {:?}", a.state);
+        }
+    }
+
+    #[test]
+    fn a_driver_who_never_comes_back_leaves_an_ordinary_empty_car_after_the_ceiling() {
+        let mut app = game();
+        run(&mut app, 8.0);
+        let (car, driver) = lane_car_with_driver(&mut app);
+        driver_gets_out(&mut app, car, driver);
+        app.world_mut().write_message(WaitThere { car, seconds: 90.0, hazards: true });
+        let state = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).map(|a| a.state);
+        // The wait starts at about 8 s and its ceiling is 90 s: 170 steps of 0.5 s stay inside it.
+        for step in 0..200 {
+            run(&mut app, 0.5);
+            if step < 170 {
+                assert!(!matches!(state(&app), Some(State::Loose(_))), "never a crash while waiting: {:?}", state(&app));
+            }
+        }
+        let driver_left = app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).map(|a| a.driver);
+        assert_eq!(driver_left, Some(None), "the driver who never came back is let go, so the car is an ordinary empty car");
+        assert!(!matches!(state(&app), Some(State::Lane(_))), "the car has left its lane: {:?}", state(&app));
+    }
+
     #[test]
     fn a_driver_waits_when_asked_and_then_drives_on() {
         let mut app = game();
@@ -1885,7 +2037,7 @@ mod tests {
         let far = |c: &(Entity, Body, Motion, Vehicle)| flat(c.1.at).distance(Vec2::splat(30.0));
         let near = ours(&mut app).into_iter().filter(fast).min_by(|a, b| far(a).total_cmp(&far(b)));
         let car = near.expect("one that drives").0;
-        app.world_mut().write_message(WaitThere { car, seconds: 8.0 });
+        app.world_mut().write_message(WaitThere { car, seconds: 8.0, hazards: false });
         run(&mut app, 6.0);
         let speed = |app: &App| app.world().get::<Body>(car).unwrap().velocity.length();
         assert!(speed(&app) < 0.3, "{}", speed(&app));

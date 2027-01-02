@@ -6,16 +6,17 @@
 use crate::join::laundry_road::{flat, walk_to};
 use crate::join::rooms::Rooms;
 use bevy::prelude::*;
-use oc_bodywork::{BOOT, wants::OpenPanel};
+use oc_bodywork::{BONNET, BOOT, wants::OpenPanel};
 use oc_cash::places::MACHINES;
 use oc_contract::{
-    Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release, Role,
-    Seated, Town, Unstarted, Vehicle, Walk,
+    Alarm, AlarmKind, Body, Clock, Dead, GetIn, GetOut, Hacked, Hint, Keeper, Motion, Owner, Person, Phase, PlaySound, Player, Release,
+    Role, Seated, Town, Unstarted, Vehicle, Walk,
 };
 use oc_economy::backroom::BACKS;
 use oc_figures::wants::Glance;
 use oc_hacking::{
     cameras::Camera as HackCamera,
+    gear::Tool,
     plugin::{Hacks, Installation, Installed, Open, Summon, act_name},
     session::Told,
     target::{Act, Axis as HackAxis, Kind, Target},
@@ -36,12 +37,19 @@ pub const BLOCK: f32 = 45.0;
 /// Seconds a car's boot is held open for the player, and a crossing kept to a hack's light.
 const BOOT_OPEN: f32 = 40.0;
 const HOLD: f32 = 20.0;
-/// Seconds a car on the road stands while its driver gets out, looks at the engine and gets back in: about 25 s in all.
-const STOPPED: f32 = 25.0;
+/// The longest a car on the road waits for its driver, who gets out, looks at the engine and gets back in. Traffic ends the wait as
+/// soon as the driver is back at the wheel; this is the ceiling for a driver who cannot come back (dead, arrested, gone).
+const STOP_WAIT: f32 = 90.0;
 /// The driver's part: seconds to get out before giving up on it, the look at the engine, and seconds to get back in.
 const GETS_OUT: f64 = 4.0;
 const LOOKS_AT_ENGINE: f64 = 6.0;
 const GETS_IN: f64 = 8.0;
+/// Seconds the driver waits for the bonnet to shut before getting in, at most (it shuts in about `HAND` s once let go).
+const SHUTS_FOR: f64 = 3.0;
+/// A car stopped on the road brakes on its own: nothing drives it once its driver is out, and a free car with nobody at the wheel
+/// only coasts. Its speed falls off by this rate a second (from 4 m/s it stands in about 3 s), for `BRAKES_FOR` seconds at most.
+const BRAKE_RATE: f32 = 1.2;
+const BRAKES_FOR: f64 = 6.0;
 /// The horn that a hacked car sounds to draw its owner out.
 const HORN: &str = "horn_short";
 /// The horn sounds for this long, one short blast after another: the sample is a second or so, and nothing stops it early.
@@ -85,6 +93,8 @@ enum Leave {
     Out,
     ToEngine,
     Look,
+    /// Waits for the bonnet to shut, if it was open, before getting in.
+    Shut,
     Back,
 }
 
@@ -95,14 +105,43 @@ struct Driver {
     who: Entity,
     stage: Leave,
     until: f64,
+    /// The model has a bonnet panel: the driver opens it and looks at the engine. Otherwise they look at a front tyre.
+    bonnet: bool,
 }
 
 #[derive(Resource, Default)]
 pub struct Stopping(Option<Driver>);
 
+/// On a car that has been stopped on the road, until `until`: see `BRAKE_RATE`.
+#[derive(Component)]
+struct StopBrake {
+    until: f64,
+}
+
+impl Stopping {
+    /// The driver who is out of a stopped car and on their way to its bonnet, for the play harness to follow.
+    pub fn driver(&self) -> Option<Entity> {
+        self.0.as_ref().map(|d| d.who)
+    }
+}
+
 /// The point in front of the car where its driver stands to look at the engine.
 pub fn bonnet(car: Vec2, yaw: f32) -> Vec2 {
     car + flat_ahead(yaw) * 2.5
+}
+
+/// Where the driver stands to look at a car that has no bonnet to open: round the front corner, by the near wheel.
+fn corner(car: Vec2, yaw: f32) -> Vec2 {
+    car + flat_ahead(yaw) * 2.2 + side(yaw) * 1.2
+}
+
+/// The front tyre on the driver's side, which the driver looks at from the corner when there is no bonnet.
+fn tyre(car: Vec2, yaw: f32) -> Vec2 {
+    car + flat_ahead(yaw) * 1.4 + side(yaw) * 0.9
+}
+
+fn side(yaw: f32) -> Vec2 {
+    Vec2::new(yaw.cos(), -yaw.sin())
 }
 
 fn flat_ahead(yaw: f32) -> Vec2 {
@@ -210,6 +249,7 @@ impl Plugin for HackingGlue {
     fn build(&self, app: &mut App) {
         app.init_resource::<Blackout>()
             .init_resource::<Near>()
+            .init_resource::<LastStop>()
             .add_message::<HackDone>()
             .add_message::<Hacked>()
             .add_message::<Honk>()
@@ -233,11 +273,61 @@ impl Plugin for HackingGlue {
                     honk.after(effects),
                     driver_out.after(effects),
                     horn.after(effects),
+                    brake_stops.after(effects),
+                    prompt,
+                    help_line.after(landed),
                     screen,
                 ),
             )
             .init_resource::<Glances>()
-            .add_systems(Update, summon.in_set(Phase::React).run_if(resource_exists::<Hacks>));
+            .add_systems(Update, (summon.in_set(Phase::React).run_if(resource_exists::<Hacks>), watch_driver));
+    }
+}
+
+/// Diagnostic for a car stop: the car it landed on and whoever is at its wheel. Every change of who sits there, and of what moves
+/// them, is logged with the clock, and so is every GetIn, GetOut and Release that is sent, so that a way out and back in can be read.
+#[allow(clippy::type_complexity)]
+fn watch_driver(
+    last: Res<LastStop>,
+    clock: Res<Clock>,
+    vehicles: Query<(&Body, &Vehicle, &Motion, Option<&Owner>)>,
+    people: Query<(Option<&Seated>, Has<crate::doors::Entering>, Has<Walk>)>,
+    mut gets_in: MessageReader<GetIn>,
+    mut gets_out: MessageReader<GetOut>,
+    mut releases: MessageReader<Release>,
+    mut watched: Local<Option<(Entity, Option<Entity>)>>,
+    mut before: Local<String>,
+) {
+    let now = clock.seconds;
+    for m in gets_in.read() {
+        info!("driver watch {now:.2} s: GetIn {:?} into {:?} seat {} force {}", m.who, m.car, m.seat, m.force);
+    }
+    for m in gets_out.read() {
+        info!("driver watch {now:.2} s: GetOut {:?} dive {}", m.who, m.dive);
+    }
+    for m in releases.read() {
+        info!("driver watch {now:.2} s: Release {:?} to {:?}", m.entity, m.to);
+    }
+    let Some(car) = last.0 else { return };
+    let Ok((body, vehicle, motion, owner)) = vehicles.get(car) else { return };
+    // The driver is kept while the car is watched, even after they have left the seat.
+    let kept = watched.filter(|(c, _)| *c == car).and_then(|(_, d)| d);
+    let who = vehicle.seats[0].or(kept);
+    *watched = Some((car, who));
+    let (seated, entering, walking) =
+        who.and_then(|w| people.get(w).ok()).map_or((None, false, false), |(s, e, walk)| (s.map(|s| (s.car, s.seat)), e, walk));
+    let line = format!(
+        "car {car:?} at ({:.1}, {:.1}) speed {:.1} motion {motion:?} owner {} blinker {} | seat 0 {:?} | driver {who:?} seated {seated:?} entering {entering} walking {walking}",
+        body.at.x,
+        body.at.z,
+        body.velocity.length(),
+        owner.map_or("-", |o| o.0),
+        vehicle.blinker,
+        vehicle.seats[0],
+    );
+    if *before != line {
+        info!("driver watch {now:.2} s: {line}");
+        *before = line;
     }
 }
 
@@ -248,11 +338,67 @@ fn row(mut phone: ResMut<PhoneApps>) {
     }
 }
 
-fn forward(mut opened: MessageReader<AppOpened>, mut open: MessageWriter<Open>) {
+fn forward(mut opened: MessageReader<AppOpened>, mut open: MessageWriter<Open>, mut hint: MessageWriter<Hint>) {
     for a in opened.read() {
         if a.id == APP {
             open.write(Open);
+            // Where the gear comes from. The HUD shows it once and keeps it under Help.
+            hint.write(Hint { id: "hacking-gear".into(), title: "Hacking".into(), text: GEAR.into() });
         }
+    }
+}
+
+/// Where the gear is bought, for the hint the first time the app is opened.
+const GEAR: &str = "Gear: the field handset and software at Quayle's Radio & Repairs, Port Wren.";
+
+/// The help line for each kind of hack: its title and its text, as the Help page shows them. `{phone}` is the player's key for the
+/// phone, as in the other hints. Every kind has one, and a test checks them all.
+pub fn guide(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::Camera => ("Cameras", "{phone}, then Hacking: watch, turn, loop or wipe a camera."),
+        Kind::Door => ("Doors", "Hacking opens a place's front or back door. Software: Doors."),
+        Kind::Alarm => ("Alarm boxes", "Hacking switches off a place's alarm box. Software: Doors."),
+        Kind::Lights => ("Lights", "Hacking switches off the lights inside a place."),
+        Kind::Lamps => ("Street lamps", "Hacking puts a block's street lamps out for 3 minutes. Software: City."),
+        Kind::Signal => ("Crossings", "Hacking holds the lights at a crossing. Software: City."),
+        Kind::Cash => ("Cash machines", "Hacking makes a cash machine pay out. Software: City."),
+        Kind::ParkedCar => ("Parked cars", "Hacking unlocks a parked car. Software: Cars."),
+        Kind::CarEngine => ("Car engines", "Hacking starts the engine of a car beside you. Software: Cars."),
+        Kind::CarLure => ("Car owners", "Hacking sounds a car's horn to draw its owner out. Software: Cars."),
+        Kind::CarBoot => ("Car boots", "Hacking opens a car's boot. Software: Cars."),
+        Kind::CarStop => ("Moving cars", "Hacking stops a car on the road; its driver gets out. Software: Cars."),
+    }
+}
+
+/// The help line of a kind of hack, sent when one of that kind has landed. The HUD keeps it under Help once it has been shown.
+fn help_line(mut done: MessageReader<HackDone>, mut hint: MessageWriter<Hint>) {
+    for d in done.read() {
+        let (title, text) = guide(d.kind);
+        hint.write(Hint { id: format!("hacking-{:?}", d.kind), title: title.into(), text: text.into() });
+    }
+}
+
+/// Metres from the player within which a car of somebody else is named as something the car software can hack.
+const PROMPT: f32 = 8.0;
+
+/// A prompt, once for a save: a player who carries the software for cars and stands by a car of somebody else is told what the phone
+/// can do with it.
+fn prompt(
+    hacks: Option<Res<Hacks>>,
+    player: Query<&Body, With<Player>>,
+    cars: Query<(&Body, &Vehicle)>,
+    mut hint: MessageWriter<Hint>,
+    mut told: Local<bool>,
+) {
+    let (Some(hacks), Ok(body)) = (hacks, player.single()) else { return };
+    if *told || !hacks.kit.tools.contains(&Tool::Cars) {
+        return;
+    }
+    let here = Vec2::new(body.at.x, body.at.z);
+    if cars.iter().any(|(b, v)| v.keeper != Keeper::Player && here.distance(Vec2::new(b.at.x, b.at.z)) <= PROMPT) {
+        *told = true;
+        let (title, text) = guide(Kind::ParkedCar);
+        hint.write(Hint { id: "hacking-ParkedCar".into(), title: title.into(), text: text.into() });
     }
 }
 
@@ -277,13 +423,20 @@ pub struct HackDone {
 pub struct Near {
     added: usize,
     cars: Vec<(u32, Entity)>,
+    /// The phone was open or a connection ran last frame.
+    busy: bool,
 }
+
+/// The car the last car stop landed on, so that the play scripts can watch that one and no other.
+#[derive(Resource, Default)]
+pub struct LastStop(pub Option<Entity>);
 
 /// The Hacking app reports a hack that went in; this turns it into a [`HackDone`] with the installation it was made on.
 fn landed(mut hacked: MessageReader<Hacked>, installed: Res<Installed>, mut done: MessageWriter<HackDone>) {
     for h in hacked.read() {
         let Some(inst) = installed.0.iter().find(|i| i.target.id == h.target) else {
-            warn!("a hack on target {} went in, but no installation has it: it is lost", h.target);
+            let listed: Vec<u32> = installed.0.iter().map(|i| i.target.id).collect();
+            warn!("a hack on target {} went in, but no installation has it: it is lost (installed: {listed:?})", h.target);
             continue;
         };
         let Some(act) = inst.target.kind.acts().iter().copied().find(|a| act_name(*a) == h.act) else {
@@ -308,6 +461,17 @@ fn nearby(
     town: Option<Res<Town>>,
 ) {
     let opened = opens.read().count() > 0;
+    let busy = opened || hacks.open || hacks.session.is_some() || hacks.watching.is_some();
+    // The frame the phone shuts, the list stays: a hack that went in is read by `landed` a frame after the phone is shut, and
+    // needs its installation and its car still here. The list is cleared on the frame after.
+    let shut_now = near.busy && !busy;
+    near.busy = busy;
+    // While a connection runs on a target that was already chosen from the phone, that target is kept as it was: a car stop takes
+    // the car off the road, and the offer that made it would go with it before the hack lands.
+    let chosen = hacks.session.as_ref().is_some_and(|s| installed.0.iter().any(|i| i.target.id == s.target.id));
+    if shut_now || chosen {
+        return;
+    }
     // What was added last time is taken out first: the list is made anew while the phone is open, and is empty when it is shut.
     let keep = installed.0.len().saturating_sub(near.added);
     installed.0.truncate(keep);
@@ -320,6 +484,13 @@ fn nearby(
     let here = Vec2::new(body.at.x, body.at.z);
     let mut street = Vec::new();
     let mut found = Vec::new();
+    // One car on the road is the one a stop is for: the nearest that is moving with its driver at the wheel.
+    let on_the_road = |(_, _, vehicle, motion, _, _): &(Entity, &Body, &Vehicle, &Motion, Option<&Guarded>, bool)| {
+        vehicle.keeper != Keeper::Player && **motion == Motion::Guided && vehicle.seats[0].is_some()
+    };
+    let distance = |body: &Body| here.distance(Vec2::new(body.at.x, body.at.z));
+    let stopping =
+        cars.iter().filter(|c| on_the_road(c) && distance(c.1) <= NEAR).min_by(|a, b| distance(a.1).total_cmp(&distance(b.1))).map(|c| c.0);
 
     for (entity, body, vehicle, motion, guard, unstarted) in &cars {
         let at = Vec2::new(body.at.x, body.at.z);
@@ -340,14 +511,14 @@ fn nearby(
             }
             offers.push((LURE, Kind::CarLure, level(1), "parked"));
             offers.push((BOOTED, Kind::CarBoot, level(1), "parked"));
-        } else if *motion == Motion::Guided && vehicle.seats[0].is_some() {
+        } else if Some(entity) == stopping {
             offers.push((STOP, Kind::CarStop, level(3), "on the road"));
         }
         for (sub, kind, lvl, state) in offers {
             let id = CARS.wrapping_add(entity.index().index().wrapping_mul(8)).wrapping_add(sub);
             street.push(Installation {
                 target: Target::new(id, kind, lvl, None, [at.x, at.y]),
-                label: format!("{name}, {state}"),
+                label: if sub == STOP { format!("{name}, {state}, {:.0} m", here.distance(at)) } else { format!("{name}, {state}") },
                 camera: None::<HackCamera>,
             });
             found.push((id, entity));
@@ -422,6 +593,9 @@ fn effects(
     mut panels: MessageWriter<OpenPanel>,
     mut honks: MessageWriter<Honk>,
     mut stops: MessageWriter<CarStopped>,
+    cars: Query<(&Body, &Vehicle)>,
+    player: Query<&Body, With<Player>>,
+    mut last: ResMut<LastStop>,
 ) {
     for d in done.read() {
         let at = Vec2::new(d.at.x, d.at.z);
@@ -456,9 +630,21 @@ fn effects(
                 panels.write(OpenPanel { car, slot: BOOT, seconds: BOOT_OPEN });
             }
             (Kind::CarStop, Act::Stop) => {
-                let Some(car) = car else { continue };
-                waits.write(WaitThere { car, seconds: STOPPED });
+                let Some(car) = car else {
+                    info!("car stop lost: target {} is not among the {} near cars", d.target, near.cars.len());
+                    continue;
+                };
+                waits.write(WaitThere { car, seconds: STOP_WAIT, hazards: true });
                 stops.write(CarStopped { car });
+                commands.entity(car).try_insert(StopBrake { until: clock.seconds + BRAKES_FOR });
+                let (place, speed, driver) =
+                    cars.get(car).map_or((Vec3::ZERO, 0.0, None), |(b, v)| (b.at, b.velocity.length(), v.seats[0]));
+                let away = player.single().map_or(f32::NAN, |p| p.at.distance(place));
+                last.0 = Some(car);
+                info!(
+                    "car stop lands: target {} entity {car:?} at ({:.1}, {:.1}), {away:.1} m from the player, driver {driver:?}, speed {speed:.1} m/s",
+                    d.target, place.x, place.z
+                );
             }
             (Kind::Signal, Act::GreenFor(axis)) => {
                 let along = match axis {
@@ -605,20 +791,21 @@ fn honk(
     honking.0 = (!done).then_some(w);
 }
 
-/// The hazard lights of a stopped car, as `Vehicle::blinker` counts them (both indicators).
-const HAZARDS: i8 = 2;
-
-/// A car stopped on the road: its hazard lights go on, its driver gets out, walks to the bonnet, looks at the engine, and gets back in.
-/// The car stands meanwhile, and its lights go out when the driver is back.
+/// A car stopped on the road: its driver gets out, walks to the bonnet, looks at the engine, and gets back in.
+/// A car with no bonnet to open is looked at from the front corner instead: the driver looks at a tyre, and nothing opens.
+/// The car stands meanwhile. Its hazard lights are traffic's to show, for as long as the stop lasts (`WaitThere::hazards`).
 fn driver_out(
     mut stops: MessageReader<CarStopped>,
     mut stopping: ResMut<Stopping>,
     clock: Res<Clock>,
-    mut vehicles: Query<&mut Vehicle>,
+    vehicles: Query<&Vehicle>,
     bodies: Query<&Body>,
+    cars_panels: Query<&oc_bodywork::wants::Panels>,
+    shapes: Option<Res<oc_bodywork::wants::Shapes>>,
     mut releases: MessageWriter<Release>,
     mut get_out: MessageWriter<GetOut>,
     mut get_in: MessageWriter<GetIn>,
+    mut panels: MessageWriter<OpenPanel>,
     mut glances: ResMut<Glances>,
     mut commands: Commands,
     mut walks: Query<(&Body, &mut Walk)>,
@@ -630,13 +817,12 @@ fn driver_out(
         if stopping.0.is_some() {
             continue;
         }
-        let Some(who) = vehicles.get(s.car).ok().and_then(|v| v.seats[0]) else { continue };
+        let Ok(vehicle) = vehicles.get(s.car) else { continue };
+        let Some(who) = vehicle.seats[0] else { continue };
+        let bonnet = shapes.as_deref().and_then(|sh| sh.0.get(&vehicle.model)).is_some_and(|sh| sh.plan.panels[BONNET].is_some());
         get_out.write(GetOut { who, dive: false });
         releases.write(Release { entity: who, to: WALKER });
-        if let Ok(mut vehicle) = vehicles.get_mut(s.car) {
-            vehicle.blinker = HAZARDS;
-        }
-        stopping.0 = Some(Driver { car: s.car, who, stage: Leave::Out, until: now + GETS_OUT });
+        stopping.0 = Some(Driver { car: s.car, who, stage: Leave::Out, until: now + GETS_OUT, bonnet });
     }
     let Some(mut d) = stopping.0 else { return };
     let Ok((body, mut walk)) = walks.get_mut(d.who) else {
@@ -662,18 +848,37 @@ fn driver_out(
             }
         }
         Leave::ToEngine => {
-            let to = bonnet(car, yaw);
+            let to = if d.bonnet { bonnet(car, yaw) } else { corner(car, yaw) };
             if walk_to(at, to, &mut walk) < 0.5 {
                 *walk = Walk::default();
                 d.stage = Leave::Look;
                 d.until = now + LOOKS_AT_ENGINE;
-                commands.entity(d.who).try_insert(Glance { at: Vec3::new(car.x, 0.8, car.y), lag: 0.2 });
+                let eye = if d.bonnet {
+                    Vec3::new(car.x, 0.8, car.y)
+                } else {
+                    let t = tyre(car, yaw);
+                    Vec3::new(t.x, 0.4, t.y)
+                };
+                commands.entity(d.who).try_insert(Glance { at: eye, lag: 0.2 });
                 glances.until.push((d.who, now + LOOKS_AT_ENGINE));
+                // The bonnet is up only while the driver looks at the engine: it shuts once they step back.
+                if d.bonnet {
+                    panels.write(OpenPanel { car: d.car, slot: BONNET, seconds: LOOKS_AT_ENGINE as f32 });
+                }
             }
         }
         Leave::Look => {
             *walk = Walk::default();
             if now >= d.until {
+                d.stage = Leave::Shut;
+                d.until = now + SHUTS_FOR;
+            }
+        }
+        Leave::Shut => {
+            *walk = Walk::default();
+            // The driver does not get in over an open bonnet: they wait for it to shut, or for SHUTS_FOR to run out.
+            let open = d.bonnet && cars_panels.get(d.car).is_ok_and(|p| p.all[BONNET].angle > 0.0 || p.all[BONNET].held > 0.0);
+            if !open || now >= d.until {
                 get_in.write(GetIn { who: d.who, car: d.car, seat: 0, force: false });
                 d.stage = Leave::Back;
                 d.until = now + GETS_IN;
@@ -683,14 +888,29 @@ fn driver_out(
             *walk = Walk::default();
             if now >= d.until || seated.contains(d.who) {
                 releases.write(Release { entity: d.who, to: CROWD });
-                if let Ok(mut vehicle) = vehicles.get_mut(d.car) {
-                    vehicle.blinker = 0;
-                }
                 done = true;
             }
         }
     }
     stopping.0 = (!done).then_some(d);
+}
+
+/// The stopped car slows to a stand. Traffic holds its hazard lights; this only takes off its speed.
+fn brake_stops(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(Entity, &mut Body, &Motion, &StopBrake)>) {
+    for (car, mut body, motion, brake) in &mut cars {
+        if clock.seconds >= brake.until {
+            commands.entity(car).remove::<StopBrake>();
+            continue;
+        }
+        // Only a `Free` car is braked here: a car in its lane is slowed by its lane, and a car that is steered by its owner is the owner's to move.
+        // Nothing else drives a `Free` car once its driver is out, so this is the only thing that stops it.
+        if *motion != Motion::Free {
+            continue;
+        }
+        let keep = (-BRAKE_RATE * clock.dt).exp();
+        body.velocity.x *= keep;
+        body.velocity.z *= keep;
+    }
 }
 
 /// The blocks that are out are kept only while the hack's lamps are off in the world.
@@ -825,14 +1045,51 @@ mod tests {
     fn the_driver_looks_at_the_engine_from_in_front_of_the_car() {
         let p = bonnet(Vec2::ZERO, 0.0);
         assert!(p.distance(Vec2::new(0.0, 2.5)) < 1e-4, "{p:?}");
-        // The wait is about 25 s, not a few seconds: checked when the crate is built.
-        const _: () = assert!(STOPPED >= 20.0);
+        // The ceiling covers the driver's whole part: about 25 s on foot and in the seat, with room to spare.
+        const _: () = assert!(STOP_WAIT >= 60.0);
     }
 
     #[test]
     fn a_model_reads_as_a_word() {
         assert_eq!(pretty("mote_hatch"), "Mote hatch");
         assert_eq!(pretty(""), "");
+    }
+
+    #[test]
+    fn every_hack_has_a_help_line_with_its_keys_and_its_software_written_as_the_tables_write_them() {
+        let kinds = [
+            Kind::Camera,
+            Kind::Door,
+            Kind::Alarm,
+            Kind::Lights,
+            Kind::Lamps,
+            Kind::Signal,
+            Kind::Cash,
+            Kind::ParkedCar,
+            Kind::CarEngine,
+            Kind::CarLure,
+            Kind::CarBoot,
+            Kind::CarStop,
+        ];
+        let mut titles = std::collections::BTreeSet::new();
+        for kind in kinds {
+            let (title, text) = guide(kind);
+            assert!(!title.is_empty() && !text.is_empty(), "{kind:?} has no help line");
+            assert!(titles.insert(title), "{title} is a line twice");
+            // Keys are written in braces as the hints write them, and the software as its own name.
+            for word in text.split(['{', '}']).skip(1).step_by(2) {
+                assert!(["phone"].contains(&word), "{kind:?} names an unknown key {word}");
+            }
+            if let Some(software) = kind.software() {
+                assert!(text.contains(&format!("Software: {software:?}")), "{kind:?} does not name its software");
+            }
+        }
+    }
+
+    #[test]
+    fn the_gear_hint_says_where_the_gear_is_bought() {
+        assert!(GEAR.contains("Quayle's Radio & Repairs, Port Wren"));
+        assert!(GEAR.contains("field handset"));
     }
 
     /// The world the glue needs, with the real messages and the phone's hacks: nothing else.
@@ -849,6 +1106,7 @@ mod tests {
             .init_resource::<HornPlay>()
             .init_resource::<Clock>()
             .init_resource::<Near>()
+            .init_resource::<LastStop>()
             .init_resource::<Hacks>()
             .init_resource::<Blackout>()
             .init_resource::<Seen>()
@@ -863,6 +1121,7 @@ mod tests {
         waits: Vec<WaitThere>,
         holds: Vec<SignalHold>,
         sounds: Vec<PlaySound>,
+        stops: usize,
     }
 
     fn tally(
@@ -871,11 +1130,38 @@ mod tests {
         mut waits: MessageReader<WaitThere>,
         mut holds: MessageReader<SignalHold>,
         mut sounds: MessageReader<PlaySound>,
+        mut stops: MessageReader<CarStopped>,
     ) {
         seen.panels.extend(panels.read().copied());
         seen.waits.extend(waits.read().copied());
         seen.holds.extend(holds.read().copied());
         seen.sounds.extend(sounds.read().cloned());
+        seen.stops += stops.read().count();
+    }
+
+    /// Plays a connection out the way the player does: the arrow the puzzle asks for, one a frame, until the connection ends.
+    fn press_out(app: &mut App) {
+        let mut frames = 0;
+        while app.world().resource::<oc_hacking::plugin::Hacks>().session.is_some() {
+            frames += 1;
+            assert!(frames < 3000, "the connection ends");
+            let arrow = {
+                let hacks = app.world().resource::<oc_hacking::plugin::Hacks>();
+                hacks.session.as_ref().and_then(|s| s.puzzle()).and_then(|p| p.next())
+            };
+            let just = arrow
+                .map(|a| match a {
+                    oc_hacking::puzzle::Arrow::Up => oc_contract::Action::Up,
+                    oc_hacking::puzzle::Arrow::Down => oc_contract::Action::Down,
+                    oc_hacking::puzzle::Arrow::Left => oc_contract::Action::Left,
+                    oc_hacking::puzzle::Arrow::Right => oc_contract::Action::Right,
+                })
+                .into_iter()
+                .collect();
+            app.world_mut().resource_mut::<oc_contract::Pressed>().just = just;
+            app.update();
+            app.world_mut().resource_mut::<oc_contract::Pressed>().just.clear();
+        }
     }
 
     fn hack(app: &mut App, target: u32, kind: Kind, act: Act) {
@@ -916,14 +1202,39 @@ mod tests {
         assert!(guard_of(&app, e).key, "it runs with its key in it");
     }
 
-    /// The driver of a stopped car: the car's hazards are on while the driver is out, and off once the driver is back.
+    /// The driver of a stopped car gets out, and is back in once they have looked at the engine. Traffic shows the hazards, not this.
     #[test]
-    fn a_stopped_car_has_its_hazards_on_until_its_driver_is_back() {
+    fn a_car_stopped_on_the_road_stands_within_a_few_seconds_and_a_lane_car_is_left_alone() {
+        let mut app = App::new();
+        app.init_resource::<Clock>().add_systems(Update, brake_stops);
+        let free = app
+            .world_mut()
+            .spawn((Body { velocity: Vec3::new(3.0, 0.0, 4.0), ..Body::default() }, Motion::Free, StopBrake { until: 4.0 }))
+            .id();
+        let lane = app
+            .world_mut()
+            .spawn((Body { velocity: Vec3::new(0.0, 0.0, 4.0), ..Body::default() }, Motion::Guided, StopBrake { until: 60.0 }))
+            .id();
+        // Five seconds at 30 frames a second: the brake is on for its first four.
+        for frame in 0..150 {
+            let seconds = f64::from(frame) / 30.0;
+            *app.world_mut().resource_mut::<Clock>() = Clock { seconds, dt: 1.0 / 30.0, day: 0, hour: 12.0 };
+            app.update();
+        }
+        let speed = app.world().get::<Body>(free).unwrap().velocity.length();
+        assert!(speed < 0.3, "a free car stopped on the road stands after 5 s, at {speed} m/s");
+        assert_eq!(app.world().get::<Body>(lane).unwrap().velocity.z, 4.0, "a car in its lane is slowed by its lane, not here");
+        assert!(app.world().get::<StopBrake>(free).is_none(), "the brake is let go once the car stands");
+    }
+
+    #[test]
+    fn a_stopped_car_has_its_driver_out_and_back_again() {
         let mut app = App::new();
         app.add_message::<CarStopped>()
             .add_message::<Release>()
             .add_message::<GetOut>()
             .add_message::<GetIn>()
+            .add_message::<OpenPanel>()
             .init_resource::<Stopping>()
             .init_resource::<Clock>()
             .init_resource::<Glances>()
@@ -933,12 +1244,86 @@ mod tests {
         app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
         app.world_mut().write_message(CarStopped { car });
         app.update();
-        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, HAZARDS, "the stopped car's hazards are on");
-        // The driver is back: the stop is over and the lights go out.
+        assert!(app.world().resource::<Stopping>().0.is_some(), "the driver is out of the car and on their way to the bonnet");
+        // The driver is back: the stop is over.
         app.world_mut().resource_mut::<Stopping>().0.as_mut().expect("the driver is out").stage = Leave::Back;
         app.update();
         assert!(app.world().resource::<Stopping>().0.is_none(), "the driver is done");
-        assert_eq!(app.world().get::<Vehicle>(car).unwrap().blinker, 0, "the hazards go out with the driver");
+    }
+
+    #[derive(Resource, Default)]
+    struct Opened(Vec<OpenPanel>);
+
+    fn note_opened(mut asked: MessageReader<OpenPanel>, mut opened: ResMut<Opened>) {
+        opened.0.extend(asked.read().copied());
+    }
+
+    fn driver_app() -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_message::<CarStopped>()
+            .add_message::<Release>()
+            .add_message::<GetOut>()
+            .add_message::<GetIn>()
+            .add_message::<OpenPanel>()
+            .init_resource::<Stopping>()
+            .init_resource::<Clock>()
+            .init_resource::<Glances>()
+            .init_resource::<Opened>()
+            .add_systems(Update, (driver_out, note_opened.after(driver_out)));
+        let driver = app.world_mut().spawn((Body::default(), Walk::default())).id();
+        let car = app.world_mut().spawn((Body::default(), Vehicle { seats: [Some(driver), None, None, None], ..default() })).id();
+        app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
+        app.world_mut().write_message(CarStopped { car });
+        app.update();
+        (app, driver, car)
+    }
+
+    /// Walks the driver to `at` and runs the look to its end: the stage after the look is the one the test checks.
+    fn finish_the_look(app: &mut App, driver: Entity, at: Vec3) {
+        let now = app.world().resource::<Clock>().seconds + GETS_OUT + 0.1;
+        app.world_mut().resource_mut::<Clock>().seconds = now;
+        app.update();
+        app.world_mut().entity_mut(driver).insert(Body { at, ..default() });
+        app.update();
+        let look = app.world().resource::<Clock>().seconds + LOOKS_AT_ENGINE + 0.1;
+        app.world_mut().resource_mut::<Clock>().seconds = look;
+    }
+
+    #[test]
+    fn a_car_with_no_bonnet_is_looked_at_from_the_corner_and_no_panel_opens() {
+        let (mut app, driver, _car) = driver_app();
+        // Car at the origin, facing +z: the corner by the near wheel is (1.2, 2.2).
+        finish_the_look(&mut app, driver, Vec3::new(1.2, 0.0, 2.2));
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Look), "the driver is at the corner, looking");
+        assert!(app.world().resource::<Opened>().0.is_empty(), "nothing is opened on a car with no bonnet");
+        // The look is over, and there is no bonnet to wait for: the driver gets back in.
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Shut));
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Back), "back to the car without waiting");
+        assert!(app.world().resource::<Opened>().0.is_empty());
+    }
+
+    #[test]
+    fn a_car_with_a_bonnet_has_it_opened_for_the_look_and_the_driver_waits_for_it_to_shut() {
+        let (mut app, driver, car) = driver_app();
+        app.world_mut().resource_mut::<Stopping>().0.as_mut().expect("the driver is out").bonnet = true;
+        app.world_mut().entity_mut(car).insert(oc_bodywork::wants::Panels::default());
+        // The bonnet point is 2.5 m ahead of the car: (0, 2.5).
+        finish_the_look(&mut app, driver, Vec3::new(0.0, 0.0, 2.5));
+        let opened = app.world().resource::<Opened>().0.clone();
+        assert_eq!(opened.len(), 1, "the bonnet is opened once for the look");
+        assert_eq!((opened[0].car, opened[0].slot), (car, BONNET));
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Look));
+        // The look ends, and the bonnet is still up: the driver waits at it rather than getting in.
+        app.world_mut().entity_mut(car).get_mut::<oc_bodywork::wants::Panels>().expect("panels").all[BONNET].angle = 0.6;
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Shut), "not in over an open bonnet");
+        // The bonnet is shut: the driver gets in.
+        app.world_mut().entity_mut(car).get_mut::<oc_bodywork::wants::Panels>().expect("panels").all[BONNET].angle = 0.0;
+        app.update();
+        assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Back), "in once the bonnet is shut");
     }
 
     #[test]
@@ -955,7 +1340,8 @@ mod tests {
         hack(&mut app, CARS + 20, Kind::CarStop, Act::Stop);
         let waits = app.world().resource::<Seen>().waits.clone();
         assert_eq!(waits.len(), 1);
-        assert_eq!((waits[0].car, waits[0].seconds), (road, STOPPED));
+        assert_eq!((waits[0].car, waits[0].seconds), (road, STOP_WAIT));
+        assert!(waits[0].hazards, "a stopped car shows its hazards");
         car(&mut app, CARS + 24, Guard::default());
         hack(&mut app, CARS + 24, Kind::CarLure, Act::Lure);
         let sounds = app.world().resource::<Seen>().sounds.clone();
@@ -1010,6 +1396,7 @@ mod tests {
             .add_message::<oc_contract::Crime>()
             .add_message::<Alarm>()
             .add_message::<oc_contract::Notice>()
+            .add_message::<Hint>()
             .add_message::<oc_missions::wants::AppOpened>()
             .add_message::<SignalHold>()
             .add_message::<WaitThere>()
@@ -1046,32 +1433,37 @@ mod tests {
         let target = Target::new(SIGNALS, Kind::Signal, 2, None, [1.0, 2.0]);
         let session = oc_hacking::session::Session::new(target, Act::GreenFor(HackAxis::NorthSouth), 7).expect("a session for this gear");
         app.world_mut().resource_mut::<oc_hacking::plugin::Hacks>().session = Some(session);
-        // The player presses the arrow the puzzle asks for, one a frame, until the connection ends.
-        let mut frames = 0;
-        while app.world().resource::<oc_hacking::plugin::Hacks>().session.is_some() {
-            frames += 1;
-            assert!(frames < 3000, "the connection ends");
-            let arrow = {
-                let hacks = app.world().resource::<oc_hacking::plugin::Hacks>();
-                hacks.session.as_ref().and_then(|s| s.puzzle()).and_then(|p| p.next())
-            };
-            let just = arrow
-                .map(|a| match a {
-                    oc_hacking::puzzle::Arrow::Up => oc_contract::Action::Up,
-                    oc_hacking::puzzle::Arrow::Down => oc_contract::Action::Down,
-                    oc_hacking::puzzle::Arrow::Left => oc_contract::Action::Left,
-                    oc_hacking::puzzle::Arrow::Right => oc_contract::Action::Right,
-                })
-                .into_iter()
-                .collect();
-            app.world_mut().resource_mut::<oc_contract::Pressed>().just = just;
-            app.update();
-            app.world_mut().resource_mut::<oc_contract::Pressed>().just.clear();
-        }
+        press_out(&mut app);
         // The connection ended in the frame it was carried out: the crossing is held then, not a frame later.
         assert_eq!(app.world().resource::<Seen>().holds.len(), 1, "the crossing is held in the frame the hack goes in");
         app.update();
         assert_eq!(app.world().resource::<Seen>().holds.len(), 1, "and it is still one hold a frame later");
+    }
+
+    /// The same hand-off for a car on the road: its stop is carried out in the frame the connection ends, so the car's hazards go on
+    /// in that frame, with its driver out of it.
+    #[test]
+    fn a_finished_car_stop_on_the_road_puts_its_hazards_on_in_its_own_frame() {
+        let mut app = real_app();
+        let driver = app.world_mut().spawn((Body::default(), Walk::default())).id();
+        let car = app
+            .world_mut()
+            .spawn((
+                Body { at: Vec3::new(1.0, 0.0, 2.0), ..default() },
+                Motion::Guided,
+                Vehicle { keeper: Keeper::Civilian, model: "mote_hatch".into(), seats: [Some(driver), None, None, None], ..default() },
+            ))
+            .id();
+        app.world_mut().entity_mut(driver).insert(Seated { car, seat: 0 });
+        app.world_mut().spawn((Player, Body { at: Vec3::new(1.0, 0.0, 2.0), ..default() }, oc_contract::Act::Move));
+        let id = CARS.wrapping_add(car.index().index().wrapping_mul(8)).wrapping_add(STOP);
+        let target = Target::new(id, Kind::CarStop, 3, None, [1.0, 2.0]);
+        let session = oc_hacking::session::Session::new(target, Act::Stop, 7).expect("a session for this gear");
+        app.world_mut().resource_mut::<oc_hacking::plugin::Hacks>().session = Some(session);
+        press_out(&mut app);
+        assert_eq!(app.world().resource::<Seen>().stops, 1, "the car is stopped in the frame the hack goes in");
+        let waits = app.world().resource::<Seen>().waits.clone();
+        assert!(waits.iter().any(|w| w.car == car && w.hazards), "and traffic is asked for its hazards in that frame: {waits:?}");
     }
 
     #[test]
