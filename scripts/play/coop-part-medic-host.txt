@@ -1,0 +1,36 @@
+# The host leaves while medics have somebody of theirs on the stretcher.
+# Needs a time limit of 700 s: a patrol car can take minutes, and in some runs never comes (then run again).
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 500
+place 250 260 90
+wait 4
+friend seen 240
+told g-there 300
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+case put theft arrest complies 420
+case upto 7
+case until cuffs 40
+case hurt 0.15
+case until medics 15
+case look 3
+case until treated 92
+case look 2
+case over 75
+case stretcher 3 5
+shot host-stretcher
+say look
+wait 3
+shot host-before
+say go
+wait 4
+place 2237 -60 0
+told g-done 200

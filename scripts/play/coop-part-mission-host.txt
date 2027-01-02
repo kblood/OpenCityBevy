@@ -1,0 +1,28 @@
+# The host goes far away and gives up a mission while the guest stands among its cast.
+#   node scripts/pair.mjs coop-part-mission
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 500
+friend seen 240
+told g-there 300
+mission final-notice
+wait 2
+tap e
+reach 6 find the owner
+wait 2
+shot host-cast
+state
+say go
+wait 4
+place 2237 -60 0
+wait 1
+tap t
+until menu 3
+choose abandon mission
+tap enter
+until nomenu 3
+told g-done 200
