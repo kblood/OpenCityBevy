@@ -1,0 +1,93 @@
+# The quick things of 0.5.92 in one run, in a normal build (no OPENCITY_EARLY): a parked car's window broken with one tap of Fire (the
+# swing runs on its own, no holding); then the corner market's alarm and the safe's bolts, the arrows shown one at a time, pressed
+# partly with W A S D and partly with the arrow keys, once wrong (a slip: the same arrow stays) and once too late (the same arrow
+# stays, with its time begun again); then the opened safe emptied with one press.
+# Expect: the window breaks after one tap (picture 02 mid-swing, 03 broken), the alarm and the bolts end with "the safe is open",
+# the packing is done by one tap, and the log has no FAILED line. The walker does not move on the wrong press (shots 07 and 08).
+#   python C:/Devstuff/GameDev/temp/q.py --main node scripts/smoke.mjs --play scripts/play/fb-quick-signs.txt --out G:/opencity-build/lane-hacking-cars/c-out/fb-quick-signs --limit 900
+title off
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+
+# ---- the car window: a locked car at the kerb, the player beside its door; one tap of Fire
+place 152.24 260.28 0
+wait 2
+set car 146.0 262.0 0 mote_hatch c8482e parked
+set resident 137.0 270.0 0
+theft lock mote_hatch 1 alarm
+wait 1
+beside left mote_hatch
+wait 4
+shot 01-at-the-window
+tap fire
+wait 0.2
+shot 02-the-swing
+wait 1
+shot 03-the-window
+state
+
+# ---- the corner market: the back room, the alarm and the safe (as robbery.txt up to the box)
+hour 13
+place 72.97 98 0
+wait 2
+walk 72.97 102.6
+turn 0 0.12
+wait 0.5
+place 69.87 112.6 0
+wait 0.5
+tap e
+wait 1
+walk 69.87 114.6
+wait 0.3
+walk 67.37 114.1
+wait 0.2
+tap e
+wait 1
+shot 04-alarm-up
+
+# ---- the alarm: four arrows, W A S D then the arrow keys; one wrong, one late, the same arrow stays
+sign wasd
+shot 05-first-arrow-in
+sign wasd
+shot 06-second-arrow-in
+shot 07-before-wrong
+sign wrong
+wait 0.5
+shot 08-after-wrong
+wait 2
+shot 09-after-late
+sign arrows
+sign wasd
+wait 1
+shot 10-alarm-done
+state
+
+# ---- the safe: the list, the dial (a pick, as a rehearsal: it is answered by the play), then the bolts, five arrows, W A S D and the arrow keys
+walk 66.07 116.7
+wait 0.3
+tap e
+until menu 5
+theft pick
+tap enter
+wait 1
+shot 11-the-dial
+reads 15 now the bolts
+wait 2
+shot 12-the-bolts-up
+sign arrows
+sign wasd
+sign arrows
+sign wasd
+sign arrows
+reads 15 the safe is open
+shot 13-open
+
+# ---- the safe emptied: one press, about 1.5 s for everything
+tap e
+wait 2.5
+shot 14-emptied
+reads 3 The safe of Wren Corner Market
+state

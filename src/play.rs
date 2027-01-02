@@ -2345,6 +2345,7 @@ struct Look<'w, 's> {
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
     hacks: Option<Res<'w, oc_hacking::plugin::Hacks>>,
+    robs: Option<Res<'w, crate::join::rob::Robberies>>,
     last_stop: Option<Res<'w, crate::hacking::LastStop>>,
     prompt: Res<'w, Prompt>,
     blips: Res<'w, Blips>,
@@ -2883,6 +2884,40 @@ fn act(
                 .is_none_or(|s| !matches!(s.phase, oc_hacking::session::Phase::Puzzle(_) | oc_hacking::session::Phase::Connecting { .. }));
             done = (t >= 2.0 && over).then_some(true);
         }
+        // `sign wasd|arrows|wrong`: presses the arrow that is up in the alarm or the bolts: with W A S D, with the arrow keys, or the
+        // opposite arrow (a wrong one: a slip). Fails when no arrow is up.
+        "sign" => match look.robs.as_ref().and_then(|r| r.shown_sign()) {
+            None => {
+                let state = look.robs.as_ref().map_or_else(|| "none".to_string(), |r| r.describe());
+                println!("play: sign {} with no arrow up; robbery {state}", word(1));
+                done = Some(false);
+            }
+            Some(shown) => {
+                use oc_theft::games::Sign;
+                let how = word(1);
+                let sign = match (how == "wrong", shown) {
+                    (false, s) => s,
+                    (true, Sign::Up) => Sign::Down,
+                    (true, Sign::Down) => Sign::Up,
+                    (true, Sign::Left) => Sign::Right,
+                    (true, Sign::Right) => Sign::Left,
+                };
+                let letters = how == "wasd";
+                if t < 0.4 && t % 0.4 < 0.12 {
+                    hands.keys.push(match (letters, sign) {
+                        (true, Sign::Up) => KeyCode::KeyW,
+                        (true, Sign::Down) => KeyCode::KeyS,
+                        (true, Sign::Left) => KeyCode::KeyA,
+                        (true, Sign::Right) => KeyCode::KeyD,
+                        (false, Sign::Up) => KeyCode::ArrowUp,
+                        (false, Sign::Down) => KeyCode::ArrowDown,
+                        (false, Sign::Left) => KeyCode::ArrowLeft,
+                        (false, Sign::Right) => KeyCode::ArrowRight,
+                    });
+                }
+                done = (t >= 0.4).then_some(true);
+            }
+        },
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
             let aimed = word(1).split('+').any(|k| k == "aim");

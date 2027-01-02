@@ -187,6 +187,19 @@ pub struct Robberies {
     fresh: bool,
 }
 impl Robberies {
+    /// What the robbery is doing now, for the play's log.
+    pub fn describe(&self) -> String {
+        format!("{:?}", self.job)
+    }
+
+    /// The arrow that is up now, in the alarm or the bolts (the play's `sign` verb reads it).
+    pub fn shown_sign(&self) -> Option<oc_theft::games::Sign> {
+        match &self.job {
+            Some(Job { game: Game::Signs { row, done, .. }, .. }) => row.get(*done).copied(),
+            _ => None,
+        }
+    }
+
     /// What the workshops sell for it.
     pub fn for_sale(&self) -> [Row; 2] {
         [
