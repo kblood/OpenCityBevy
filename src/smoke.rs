@@ -838,17 +838,19 @@ fn hands(
                         o.entity != me.entity && d.length() < 40.0 && d.dot(fwd) > 0.0
                     })
                 });
-                if speed.abs() < *least && ahead && smoke.tries < 3 {
-                    if let Some(i) = game.driving {
-                        let me = &game.vehicles[i];
-                        let to = flat(me.car.position) + crate::car::forward(me.car.yaw) * 60.0;
-                        smoke.steps.pop_front();
-                        smoke.steps.push_front(Do::Brake(*least));
-                        smoke.steps.push_front(Do::Drive { through: vec![to], speed: *least + 3.0 });
-                        smoke.clearing = true;
-                        (smoke.t, smoke.frames) = (0.0, 0);
-                        return;
-                    }
+                if speed.abs() < *least
+                    && ahead
+                    && smoke.tries < 3
+                    && let Some(i) = game.driving
+                {
+                    let me = &game.vehicles[i];
+                    let to = flat(me.car.position) + crate::car::forward(me.car.yaw) * 60.0;
+                    smoke.steps.pop_front();
+                    smoke.steps.push_front(Do::Brake(*least));
+                    smoke.steps.push_front(Do::Drive { through: vec![to], speed: *least + 3.0 });
+                    smoke.clearing = true;
+                    (smoke.t, smoke.frames) = (0.0, 0);
+                    return;
                 }
             }
             if speed > 0.65 {
