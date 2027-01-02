@@ -890,7 +890,8 @@ fn medics_drive_home_and_the_one_they_were_seeing_to_gets_up() {
 fn with_no_way_to_a_car_of_their_own_they_walk_off_among_the_rest() {
     // No engine at all, and one too far off to be looked for.
     for car_of in [None, Some(("fire_engine", Keeper::Civilian))] {
-        let left = orphaned(Role::Firefighter, car_of, &[(x(160.0), None), (x(165.0), None)], None);
+        let mut left = orphaned(Role::Firefighter, car_of, &[(x(160.0), None), (x(165.0), None)], None);
         assert_eq!([left.told(left.crew[0]), left.told(left.crew[1])], [Some("people"); 2]);
+        assert!(left.crew.clone().into_iter().all(|one| left.net.app(0).world().get::<oc_contract::Strays>(one).is_some()));
     }
 }

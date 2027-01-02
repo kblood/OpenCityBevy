@@ -8,7 +8,7 @@ use crate::{
 use bevy::{ecs::message::MessageCursor, platform::collections::HashMap, prelude::*};
 use oc_contract::{
     Act, Body, Cast, Dead, GetIn, GetOut, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled,
-    TakeOver, Unstarted, Vehicle, Walk,
+    Strays, TakeOver, Unstarted, Vehicle, Walk,
 };
 use serde_json::{Map, Value};
 
@@ -146,7 +146,11 @@ fn dead(world: &World, entity: Entity) -> bool {
 
 /// Gives a person or a car to whoever of the game looks after it from here on.
 fn pass(world: &mut World, entity: Entity, to: &'static str) {
-    world.entity_mut(entity).insert(Owner(to));
+    let mut given = world.entity_mut(entity);
+    given.insert(Owner(to));
+    if to == "people" {
+        given.insert(Strays);
+    }
     world.write_message(Release { entity, to });
 }
 

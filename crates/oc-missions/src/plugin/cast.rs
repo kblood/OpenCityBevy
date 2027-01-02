@@ -376,6 +376,7 @@ impl Troupe {
                     if seated.is_some() {
                         st.get_out.write(GetOut { who: e.entity, dive: false });
                     }
+                    st.commands.entity(e.entity).try_insert(Strays);
                     st.release.write(Release { entity: e.entity, to: PEOPLE });
                 }
             } else {
@@ -492,6 +493,7 @@ impl Troupe {
                         return false;
                     }
                     None => {
+                        st.commands.entity(e.entity).try_insert(Strays);
                         st.release.write(Release { entity: e.entity, to: PEOPLE });
                         return false;
                     }

@@ -169,6 +169,7 @@ struct Around<'w, 's> {
     pressed: Option<Res<'w, Pressed>>,
     plenty: Option<Res<'w, Plenty>>,
     folk: Query<'w, 's, OnOther, Without<Mine>>,
+    strays: Query<'w, 's, (), With<Strays>>,
     owners: Query<'w, 's, &'static Owner>,
     cars: Query<'w, 's, OnCar>,
     goal: Option<Res<'w, Goal>>,
@@ -487,8 +488,9 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
             return false;
         }
         let Ok((_, body, person, dead, seated, _)) = folk else { return true };
-        if !matches!(person.role, Role::Civilian | Role::Criminal) {
-            return false;
+        if !matches!(person.role, Role::Civilian | Role::Criminal) && !around.strays.contains(j.who) {
+            // The mark may come a frame after the release.
+            return now - j.since < 0.5;
         }
         if seated || !around.ours(j.who) {
             return true;
@@ -1196,6 +1198,23 @@ mod tests {
         app.world_mut().get_mut::<Body>(hero).unwrap().at.x += 300.0;
         (0..60).for_each(|_| app.update());
         assert!(app.world().get_entity(who).is_err());
+    }
+
+    #[test]
+    fn somebody_in_uniform_joins_the_crowd_only_when_marked_as_a_stray() {
+        for stray in [false, true] {
+            let (mut app, _) = game();
+            let body = Body { at: Vec3::new(60.0, 0.0, 8.5), ..default() };
+            let stands = (body, Person { role: Role::Officer, seed: 3 }, Owner(PEOPLE), Motion::Free, Walk::default(), Act::Move);
+            let who = app.world_mut().spawn(stands).id();
+            app.world_mut().write_message(Release { entity: who, to: PEOPLE });
+            app.update();
+            if stray {
+                app.world_mut().entity_mut(who).insert(Strays);
+            }
+            (0..60).for_each(|_| app.update());
+            assert_eq!(app.world().get::<Mine>(who).is_some(), stray);
+        }
     }
 
     #[test]

@@ -467,6 +467,7 @@ fn nothing_of_a_mission_vanishes_beside_a_friend() {
     for entity in cast {
         let owner = game.app.world().get::<Owner>(entity).map(|o| o.0);
         assert!(owner.is_some_and(|o| o != MISSIONS), "{entity}: {owner:?}");
+        assert!(owner != Some("people") || game.app.world().get::<Strays>(entity).is_some(), "{entity}: taken in by the crowd");
     }
 }
 
