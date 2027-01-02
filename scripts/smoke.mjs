@@ -98,12 +98,16 @@ const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed', 'distan
 const byHandToo = /^((seasons|hack-fps|christmas)-|car-tree(-60)?$|frames-q[02]$|beach-(season-change|walkers)$|citylife-beach-seasons$)/;
 // Two games against each other: scripts/pair.mjs plays them.
 const pair = /^(coop(-.*)?|distance-pair)-(host|guest)$/;
+// Plays of features that are not in 0.5.91 yet (hacking, laundry and building plots are behind early() in src/systems.rs): only ever
+// played by hand, with --play, until they are released. Nothing in list.txt plays them.
+const byFeature = /^(hack-|laundry-|build-house-short$)/;
 if (!script) {
   // Nothing goes missing without a word: a name nobody knows, a script nobody plays, and a line of the list without its script.
   const all = [...listed, ...speed].map(s => s.name).concat('route');
   const unknown = [...skip, ...only].filter(l => !all.some(name => among([l], name)) && !measures.some(m => m.name === l));
   const played = [...listed, ...speed, ...measures];
-  const files = readdirSync(join(root, 'scripts/play')).map(file => basename(file, '.txt')).filter(name => name !== 'list' && !byHand.includes(name) && !byHandToo.test(name) && !pair.test(name));
+  // Only .txt files are plays; check-raid.mjs is a tool that reads a play's log, and is not counted.
+  const files = readdirSync(join(root, 'scripts/play')).filter(file => file.endsWith('.txt')).map(file => basename(file, '.txt')).filter(name => name !== 'list' && !byHand.includes(name) && !byHandToo.test(name) && !byFeature.test(name) && !pair.test(name));
   const wrong = [
     ...unknown.map(l => `no script is called ${l} (OPENCITY_SMOKE_ONLY or _SKIP)`),
     ...files.filter(name => !played.some(s => s.file === `play/${name}.txt`)).map(name => `scripts/play/${name}.txt is not in scripts/play/list.txt, so nobody plays it`),
