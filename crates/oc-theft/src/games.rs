@@ -183,9 +183,9 @@ impl Game {
                     }
                     // In time, and nothing pressed yet.
                     None if *idle <= *limit => {}
-                    // Wrong, or late: a slip, and the run starts again with new arrows.
+                    // Wrong, or late: a slip. The same arrow stays up, with its time begun again (as the hacking's arrows do).
                     _ => {
-                        (*row, *done, *idle) = (Sign::row(dice, row.len()), 0, 0.0);
+                        *idle = 0.0;
                         return Word::Slip;
                     }
                 }
@@ -394,6 +394,27 @@ mod tests {
         // No limit: nothing is late.
         let mut free = Game::signs(d, 3, f32::INFINITY);
         assert!((0..(60.0 / DT) as usize).all(|_| free.step(Keys::default(), DT, 1.0, d) == Word::Works));
+    }
+
+    #[test]
+    fn a_slip_keeps_the_same_arrow_up_with_its_time_begun_again() {
+        let d = &mut Dice(8);
+        let mut g = Game::signs(d, 3, KEY);
+        let (row0, first) = match &g {
+            Game::Signs { row, .. } => (row.clone(), row[0]),
+            _ => unreachable!(),
+        };
+        // A wrong arrow is a slip, and the same row is still there with the same arrow first.
+        let wrong = if first == Sign::Down { Sign::Up } else { Sign::Down };
+        assert_eq!(g.step(Game::hand(wrong), DT, 1.0, d), Word::Slip);
+        assert!(matches!(&g, Game::Signs { row, done: 0, idle, .. } if *row == row0 && *idle == 0.0));
+        // Late: the time runs out on the same arrow, which is still the one to press.
+        let slips = (0..(KEY / DT) as usize + 2).filter(|_| g.step(Keys::default(), DT, 1.0, d) == Word::Slip).count();
+        assert_eq!(slips, 1);
+        assert!(matches!(&g, Game::Signs { row, done: 0, .. } if *row == row0));
+        // And the right arrow after that is taken.
+        assert_eq!(g.step(Game::hand(first), DT, 1.0, d), Word::Works);
+        assert!(matches!(&g, Game::Signs { done: 1, .. }));
     }
 
     #[test]
