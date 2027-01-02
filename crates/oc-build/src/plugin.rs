@@ -461,7 +461,7 @@ pub struct Van {
 
 /// One of the crew on foot. Riding, the person sits in the van. Walking, they go to their spot. Working, they stay there.
 /// Boarding, they go back to the door of the van and climb in.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq)]
 pub struct Hand {
     pub plot: usize,
     pub index: usize,
@@ -476,6 +476,9 @@ pub struct Hand {
     pub progress_at: f64,
     /// Whether a walker on foot has reached the path inside the plot on the way out.
     pub out: bool,
+    /// The spot they walk to now, in the plot's own coordinates, and the way on the ground to it (see `stages::route_on`).
+    pub goal: Option<[f32; 2]>,
+    pub path: Vec<[f32; 2]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -527,6 +530,47 @@ fn yaw_of(way: Vec2) -> f32 {
 fn ground(plot: &Plot, uv: [f32; 2]) -> Vec3 {
     let p = plot.at(uv[0], uv[1]);
     Vec3::new(p.x, frame::BASE, p.y)
+}
+
+/// Walks a crew member to `goal` on the plot, round what stands, by the way `stages::route_on` gives. The way is worked out again only
+/// when the spot changes. Returns how far they are from the spot, in metres.
+fn walk_to_spot(
+    hand: &mut Hand,
+    walk: &mut Walk,
+    at: Vec3,
+    plot: &Plot,
+    goal: [f32; 2],
+    standing: &[crate::shape::Piece],
+    now: f64,
+) -> f32 {
+    if hand.goal != Some(goal) {
+        hand.goal = Some(goal);
+        hand.path = stages::route_on(plot, standing, plot.local(Vec2::new(at.x, at.z)), goal);
+        hand.detour = 0;
+        hand.progress = f32::MAX;
+        hand.progress_at = now;
+    }
+    while let Some(&w) = hand.path.first() {
+        if Vec2::new(at.x - ground(plot, w).x, at.z - ground(plot, w).z).length() < REACHED {
+            hand.path.remove(0);
+        } else {
+            break;
+        }
+    }
+    let spot = ground(plot, goal);
+    let target = hand.path.first().map_or(spot, |&w| ground(plot, w));
+    route(hand, walk, at, target, WALK_SPEED, now);
+    Vec2::new(at.x - spot.x, at.z - spot.z).length()
+}
+
+/// Where crew member `index` works on the plot now: the spot the scene gives them for the piece in hand, or the fixed spot when the
+/// scene has none.
+fn work_local(yard: &Yard, plot: &Plot, index: usize) -> [f32; 2] {
+    work_spot(yard, plot, index)
+}
+
+fn work_spot(yard: &Yard, plot: &Plot, index: usize) -> [f32; 2] {
+    yard.save.scene(plot).and_then(|s| s.workers.get(index).map(|w| w.at)).unwrap_or_else(|| stages::spot(plot, index))
 }
 
 /// Where the van parks, and where it comes from: the parking spot moved `VAN_OUT` metres back along the plot's `v`.
@@ -958,6 +1002,8 @@ fn crew(
                 progress: f32::MAX,
                 progress_at: now,
                 out: false,
+                goal: None,
+                path: Vec::new(),
             });
             have.insert((i, k));
         }
@@ -996,6 +1042,8 @@ fn crew(
                 progress: f32::MAX,
                 progress_at: now,
                 out: false,
+                goal: None,
+                path: Vec::new(),
             });
             have.insert((i, k));
         }
@@ -1040,17 +1088,24 @@ fn crew(
                 }
                 continue;
             }
-            let spot = ground(&PLOTS[plot], stages::spot(&PLOTS[plot], hand.index));
+            let spot = ground(&PLOTS[plot], work_spot(&yard, &PLOTS[plot], hand.index));
             match hand.stance {
                 Stance::Walking => {
-                    if route(&mut hand, &mut walk, body.at, spot, WALK_SPEED, now) < REACHED {
+                    let standing = yard.save.scene(&PLOTS[plot]).map(|s| s.standing).unwrap_or_default();
+                    let goal = work_local(&yard, &PLOTS[plot], hand.index);
+                    if walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[plot], goal, &standing, now) < REACHED {
                         hand.stance = Stance::Working;
                         hand.progress = f32::MAX;
                         hand.progress_at = now;
                         walk.way = Vec2::ZERO;
                     }
                 }
-                Stance::Working => {}
+                Stance::Working => {
+                    // The piece in hand has moved: the crew walks to its new spot.
+                    if Vec2::new(body.at.x - spot.x, body.at.z - spot.z).length() > REACHED {
+                        hand.stance = Stance::Walking;
+                    }
+                }
                 Stance::Riding | Stance::Boarding => hand.stance = Stance::Walking,
             }
             continue;
@@ -1067,7 +1122,7 @@ fn crew(
         }
         let leaving = !lost && (!wanted.contains_key(&plot) || wanted.get(&plot).is_some_and(|n| hand.index >= *n));
         let parked = parked || lost;
-        let spot = ground(&PLOTS[hand.plot], stages::spot(&PLOTS[hand.plot], hand.index));
+        let spot = ground(&PLOTS[hand.plot], work_spot(&yard, &PLOTS[hand.plot], hand.index));
         let seat_door = door(van_at, van_yaw, hand.index);
         match hand.stance {
             Stance::Riding => {
@@ -1085,7 +1140,12 @@ fn crew(
                         hand.ask_at = now + ASK_EVERY;
                         get_out.write(GetOut { who: entity, dive: false });
                     }
-                } else if !leaving && route(&mut hand, &mut walk, body.at, spot, WALK_SPEED, now) < REACHED {
+                } else if !leaving && {
+                    let standing = yard.save.scene(&PLOTS[hand.plot]).map(|s| s.standing).unwrap_or_default();
+                    let pl = hand.plot;
+                    let goal = work_local(&yard, &PLOTS[pl], hand.index);
+                    walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[pl], goal, &standing, now) < REACHED
+                } {
                     hand.stance = Stance::Working;
                     hand.progress = f32::MAX;
                     hand.progress_at = now;
@@ -1098,6 +1158,8 @@ fn crew(
             Stance::Working => {
                 if leaving {
                     hand.stance = Stance::Boarding;
+                } else if Vec2::new(body.at.x - spot.x, body.at.z - spot.z).length() > REACHED {
+                    hand.stance = Stance::Walking;
                 }
             }
             Stance::Boarding => {
@@ -1491,7 +1553,7 @@ mod tests {
 
     fn hands_now(app: &mut App) -> Vec<Hand> {
         let mut q = app.world_mut().query::<&Hand>();
-        q.iter(app.world()).copied().collect()
+        q.iter(app.world()).cloned().collect()
     }
 
     fn run_clock(app: &mut App, hour: f32, dt: f32, updates: usize) {
@@ -1558,6 +1620,8 @@ mod tests {
             progress: f32::MAX,
             progress_at: 0.0,
             out: false,
+            goal: None,
+            path: Vec::new(),
         };
         let mut walk = Walk::default();
         let gate = Vec3::new(0.0, 0.0, -20.0);
@@ -1585,6 +1649,8 @@ mod tests {
             progress: f32::MAX,
             progress_at: 0.0,
             out: false,
+            goal: None,
+            path: Vec::new(),
         };
         let mut walk = Walk::default();
         let (from, to) = (Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0));

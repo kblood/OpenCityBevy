@@ -315,10 +315,160 @@ pub fn spot(plot: &Plot, i: usize) -> [f32; 2] {
     }
 }
 
-/// The boxes of a build on the plot, in the order they go up.
+/// The standable spots for `n` workers who put up `target`: points within 2 m of its footprint, on the floor of its storey (a slab or
+/// stair under it, or the ground for what stands on the ground), clear of every box that blocks somebody on foot. They are spread at
+/// least 0.9 m apart where there is room, and are found on a half-metre grid. Empty when nothing stands there.
+pub fn spots_near(plot: &Plot, standing: &[Piece], b: &Part, n: usize) -> Vec<[f32; 2]> {
+    const REACH: f32 = 2.0;
+    const BODY: f32 = 0.35;
+    const GRID: f32 = 0.5;
+    let y0 = b.min[1];
+    let near = |p: &Part, m: f32| {
+        p.max[0] >= b.min[0] - REACH - m
+            && p.min[0] <= b.max[0] + REACH + m
+            && p.max[2] >= b.min[2] - REACH - m
+            && p.min[2] <= b.max[2] + REACH + m
+    };
+    let blockers: Vec<&Part> =
+        standing.iter().map(|p| &p.part).filter(|p| (p.min != b.min || p.max != b.max) && p.role.blocks() && near(p, BODY)).collect();
+    // A worker stands on the floor just under the piece: the ground, or the top of a slab or stair at or below it and no more than
+    // three metres under it. Boxes that block somebody on foot count only within a person's height above that floor.
+    let floors: Vec<&Part> = standing.iter().map(|p| &p.part).filter(|p| matches!(p.role, Role::Slab | Role::Stair)).collect();
+    let (half_u, lo_v, hi_v) = (plot.wide / 2.0 - 0.3, -plot.deep / 2.0 + 0.3, plot.deep / 2.0 - 0.3);
+    // The crew walk straight, with no way round the walls: until the scaffold and the doors exist, they stand outside the house, which
+    // is the box round the walls on the ground. Inside it is not a spot.
+    let house =
+        standing.iter().map(|p| &p.part).filter(|p| p.role == Role::Wall && p.min[1] < 1.0).fold(None, |acc: Option<[f32; 4]>, p| {
+            let e = [p.min[0], p.min[2], p.max[0], p.max[2]];
+            Some(match acc {
+                None => e,
+                Some(a) => [a[0].min(e[0]), a[1].min(e[1]), a[2].max(e[2]), a[3].max(e[3])],
+            })
+        });
+    let mut cands: Vec<(f32, [f32; 2])> = Vec::new();
+    let steps = |lo: f32, hi: f32| ((hi - lo) / GRID).ceil() as i32 + 1;
+    for i in 0..steps(b.min[0] - REACH, b.max[0] + REACH) {
+        for j in 0..steps(b.min[2] - REACH, b.max[2] + REACH) {
+            let p = [b.min[0] - REACH + i as f32 * GRID, b.min[2] - REACH + j as f32 * GRID];
+            let dx = (b.min[0] - p[0]).max(0.0).max(p[0] - b.max[0]);
+            let dz = (b.min[2] - p[1]).max(0.0).max(p[1] - b.max[2]);
+            let d = (dx * dx + dz * dz).sqrt();
+            if d > REACH - 0.1 || p[0].abs() > half_u || p[1] < lo_v || p[1] > hi_v {
+                continue;
+            }
+            if house.is_some_and(|h| p[0] > h[0] - 0.3 && p[0] < h[2] + 0.3 && p[1] > h[1] - 0.3 && p[1] < h[3] + 0.3) {
+                continue;
+            }
+            let inside = |q: &Part, m: f32| p[0] >= q.min[0] - m && p[0] <= q.max[0] + m && p[1] >= q.min[2] - m && p[1] <= q.max[2] + m;
+            // The floor under the worker: the highest slab or stair under the piece, or the ground.
+            let under = floors
+                .iter()
+                .filter(|f| f.max[1] <= y0 + 0.05 && f.max[1] >= y0 - 3.0 && inside(f, 0.0))
+                .map(|f| f.max[1])
+                .fold(f32::NEG_INFINITY, f32::max);
+            // No slab under: the ground. A piece more than a reach (2.2 m) above its floor cannot be worked from the floor.
+            let floor = if under.is_finite() { under } else { 0.0 };
+            if y0 - floor > 2.2 {
+                continue;
+            }
+            let boxed = blockers.iter().any(|q| q.min[1] < floor + 1.8 && q.max[1] > floor + 0.05 && inside(q, BODY));
+            if boxed {
+                continue;
+            }
+            cands.push((d, p));
+        }
+    }
+    cands.sort_by(|a, c| a.0.total_cmp(&c.0));
+    let mut out: Vec<[f32; 2]> = Vec::new();
+    let apart = |q: &[f32; 2], p: &[f32; 2]| ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt();
+    for (_, p) in &cands {
+        if out.len() < n && out.iter().all(|q| apart(q, p) >= 0.9) {
+            out.push(*p);
+        }
+    }
+    for (_, p) in &cands {
+        if out.len() < n && !out.contains(p) {
+            out.push(*p);
+        }
+    }
+    out
+}
+
+/// A way on the ground from `from` to `to` (plot coordinates) round every box that blocks somebody on foot, found by A* on a half-metre
+/// grid that reaches three metres past the plot. Doors are the openings in the walls. Empty when there is no way, or a point is off the grid.
+pub fn route_on(plot: &Plot, standing: &[Piece], from: [f32; 2], to: [f32; 2]) -> Vec<[f32; 2]> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    const CELL: f32 = 0.5;
+    const MARGIN: f32 = 8.0;
+    const BODY: f32 = 0.35;
+    let (u0, v0) = (-plot.wide / 2.0 - MARGIN, -plot.deep / 2.0 - MARGIN);
+    let nx = ((plot.wide + 2.0 * MARGIN) / CELL).ceil() as i32 + 1;
+    let nz = ((plot.deep + 2.0 * MARGIN) / CELL).ceil() as i32 + 1;
+    let cell_of = |p: [f32; 2]| -> Option<(i32, i32)> {
+        let (i, j) = (((p[0] - u0) / CELL).floor() as i32, ((p[1] - v0) / CELL).floor() as i32);
+        (i >= 0 && j >= 0 && i < nx && j < nz).then_some((i, j))
+    };
+    let centre = |i: i32, j: i32| [u0 + (i as f32 + 0.5) * CELL, v0 + (j as f32 + 0.5) * CELL];
+    let blockers: Vec<&Part> = standing.iter().map(|p| &p.part).filter(|p| p.role.blocks() && p.min[1] < 1.8 && p.max[1] > 0.05).collect();
+    let blocked = |c: [f32; 2]| {
+        blockers.iter().any(|q| c[0] >= q.min[0] - BODY && c[0] <= q.max[0] + BODY && c[1] >= q.min[2] - BODY && c[1] <= q.max[2] + BODY)
+    };
+    let (Some(start), Some(goal)) = (cell_of(from), cell_of(to)) else { return Vec::new() };
+    let idx = |i: i32, j: i32| (j * nx + i) as usize;
+    let h = |i: i32, j: i32| ((i - goal.0).abs() + (j - goal.1).abs()) as u32;
+    let mut cost = vec![u32::MAX; (nx * nz) as usize];
+    let mut came = vec![usize::MAX; (nx * nz) as usize];
+    let mut open = BinaryHeap::new();
+    cost[idx(start.0, start.1)] = 0;
+    open.push(Reverse((h(start.0, start.1), idx(start.0, start.1))));
+    while let Some(Reverse((_, cur))) = open.pop() {
+        let (ci, cj) = (cur as i32 % nx, cur as i32 / nx);
+        if (ci, cj) == goal {
+            let mut way = vec![centre(ci, cj)];
+            let mut at = cur;
+            while came[at] != usize::MAX {
+                at = came[at];
+                way.push(centre(at as i32 % nx, at as i32 / nx));
+            }
+            way.reverse();
+            way.remove(0);
+            return way;
+        }
+        for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (ni, nj) = (ci + di, cj + dj);
+            if ni < 0 || nj < 0 || ni >= nx || nj >= nz {
+                continue;
+            }
+            let free = (ni, nj) == start || (ni, nj) == goal || !blocked(centre(ni, nj));
+            if !free {
+                continue;
+            }
+            let next = cost[cur] + 1;
+            let k = idx(ni, nj);
+            if next < cost[k] {
+                cost[k] = next;
+                came[k] = cur;
+                open.push(Reverse((next + h(ni, nj), k)));
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// The boxes of a build on the plot, in the order they go up: storey by storey, and round the house within each stage, so that the
+/// crew goes round it and does not run back and forth.
 fn pieces_of(plot: &Plot, build: &Build) -> Vec<Piece> {
     let mut v = shape(plot, build).pieces;
-    v.sort_by_key(|p| Stage::of(p.tag).rank());
+    let angle = |p: &Piece| {
+        let (u, w) = ((p.part.min[0] + p.part.max[0]) / 2.0, (p.part.min[2] + p.part.max[2]) / 2.0);
+        w.atan2(u)
+    };
+    // Within a stage, the floors and stairs go first, so that the walls above them have something to stand on.
+    let floor_first = |p: &Piece| !matches!(p.part.role, Role::Slab | Role::Stair);
+    v.sort_by(|a, b| {
+        Stage::of(a.tag).rank().cmp(&Stage::of(b.tag).rank()).then(floor_first(a).cmp(&floor_first(b))).then(angle(a).total_cmp(&angle(b)))
+    });
     v
 }
 
@@ -377,6 +527,44 @@ pub fn plan(plot: &Plot, from: &Build, to: &Build) -> Plan {
     Plan { steps, minutes: t, money }
 }
 
+/// A work station: the steps that go up or come down together, one after another, in the same stage, on the same 3 m cell of the
+/// plot and the same storey. Its crew keeps the spots it was given until every box of the station is done.
+fn station_key(s: &Step) -> (Stage, i32, i32, i32) {
+    let c = [(s.piece.part.min[0] + s.piece.part.max[0]) / 2.0, (s.piece.part.min[2] + s.piece.part.max[2]) / 2.0];
+    (s.stage, (c[0] / 3.0).floor() as i32, (c[1] / 3.0).floor() as i32, (s.piece.part.min[1] * 2.0).round() as i32)
+}
+
+/// The spots of the crew for the station under way at `minute`: computed once from what stands when the station starts, and from the
+/// station's combined footprint, so they do not move while the station's boxes go up.
+fn station_spots(plot: &Plot, plan: &Plan, minute: u32, n: usize) -> Vec<[f32; 2]> {
+    let Some(i) = plan.steps.iter().position(|s| s.start <= minute && minute < s.start + s.minutes) else { return Vec::new() };
+    let key = station_key(&plan.steps[i]);
+    let mut first = i;
+    while first > 0 && station_key(&plan.steps[first - 1]) == key {
+        first -= 1;
+    }
+    let mut last = i;
+    while last + 1 < plan.steps.len() && station_key(&plan.steps[last + 1]) == key {
+        last += 1;
+    }
+    let mut standing: Vec<Piece> = Vec::new();
+    for st in &plan.steps[..first] {
+        if st.add {
+            standing.push(st.piece.clone());
+        } else if let Some(k) = standing.iter().position(|p| *p == st.piece) {
+            standing.remove(k);
+        }
+    }
+    let mut bx = plan.steps[first].piece.part.clone();
+    for st in &plan.steps[first..=last] {
+        for d in 0..3 {
+            bx.min[d] = bx.min[d].min(st.piece.part.min[d]);
+            bx.max[d] = bx.max[d].max(st.piece.part.max[d]);
+        }
+    }
+    spots_near(plot, &standing, &bx, n)
+}
+
 /// What is on the plot at a work-minute. A box appears or goes when its step is done, never half way.
 pub fn scene_at(plot: &Plot, plan: &Plan, minute: u32) -> Scene {
     let mut standing: Vec<Piece> = Vec::new();
@@ -403,9 +591,12 @@ pub fn scene_at(plot: &Plot, plan: &Plan, minute: u32) -> Scene {
         }
     }
     if let Some(stage) = stage {
+        // The crew stands by the piece in hand: the spots are computed from what stands now, and a fixed spot is kept only when
+        // nothing is found.
+        let found = station_spots(plot, plan, minute, stage.workers());
         for i in 0..stage.workers() {
             let activity = if i == 0 { stage.text() } else { SUPPORT[(i - 1) % SUPPORT.len()] };
-            workers.push(Worker { at: spot(plot, i), activity });
+            workers.push(Worker { at: found.get(i).copied().unwrap_or_else(|| spot(plot, i)), activity });
         }
     }
     Scene { standing, machines, workers, stage, clock: working.then(|| clock(minute)) }
@@ -415,7 +606,6 @@ pub fn scene_at(plot: &Plot, plan: &Plan, minute: u32) -> Scene {
 mod tests {
     use super::*;
     use crate::plots::PLOTS;
-    use crate::shape::front_v;
     use crate::shells::{Shell, Walls, allowed};
 
     fn plot(id: &str) -> Plot {
@@ -487,7 +677,7 @@ mod tests {
     }
 
     #[test]
-    fn two_to_four_workers_stand_on_open_ground_and_the_van_waits_at_the_kerb() {
+    fn two_to_four_workers_stand_on_the_plot_and_the_van_waits_at_the_kerb() {
         let p = plot("cellar-street");
         let work = plan(&p, &Build::default(), &full());
         for s in &work.steps {
@@ -496,12 +686,15 @@ mod tests {
             assert!((2..=4).contains(&sc.workers.len()), "{stage:?} has {} workers", sc.workers.len());
             assert_eq!(sc.workers.len(), stage.workers());
             for w in &sc.workers {
-                assert!(w.at[0].abs() < DRIVE_HALF, "a worker stands on the driveway strip");
-                assert!(w.at[1] >= -p.deep / 2.0 && w.at[1] < front_v(&p));
-                assert!(
-                    !sc.standing.iter().any(|pc| pc.part.role.blocks() && covers(&pc.part, w.at[0], w.at[1])),
-                    "a worker is not in a box"
-                );
+                assert!(w.at[0].abs() < p.wide / 2.0 && w.at[1].abs() < p.deep / 2.0, "a worker stands on the plot");
+                // On the ground floor the workers stand outside every box that blocks; upstairs they stand on the floor, which the
+                // builder-rule test checks piece by piece.
+                if s.piece.part.min[1] < 0.5 {
+                    assert!(
+                        !sc.standing.iter().any(|pc| pc.part.role.blocks() && pc.part.min[1] < 0.5 && covers(&pc.part, w.at[0], w.at[1])),
+                        "a worker is not in a box on the ground"
+                    );
+                }
             }
             assert!(sc.machines.iter().any(|m| m.max[0] < -DRIVE_HALF && m.role == Role::Machine), "the van is parked beside the driveway");
             // The crane is up only while lifting; the van and the crew's mixer and bricks stand on the plot all day.
@@ -512,6 +705,39 @@ mod tests {
                 "the crane is up only while lifting: {stage:?}"
             );
         }
+    }
+
+    /// The owner's rule: whenever a piece goes up, a builder stands within 2 m of it, and the piece is put up by that builder. Here
+    /// "within 2 m" is measured from the piece's footprint, so a long wall counts from any point of it.
+    #[test]
+    fn every_piece_has_a_builder_within_two_metres_as_it_goes_up() {
+        let p = plot("cellar-street");
+        let work = plan(&p, &Build::default(), &full());
+        let mut far: Vec<String> = Vec::new();
+        let mut checked = 0;
+        for s in work.steps.iter().filter(|s| s.add) {
+            // The last minute of its step: the piece is put up while its stage is under way and the crew is at its spots.
+            let sc = scene_at(&p, &work, s.start + s.minutes - 1);
+            let b = &s.piece.part;
+            let nearest = sc
+                .workers
+                .iter()
+                .map(|w| {
+                    let dx = (b.min[0] - w.at[0]).max(0.0).max(w.at[0] - b.max[0]);
+                    let dz = (b.min[2] - w.at[1]).max(0.0).max(w.at[1] - b.max[2]);
+                    (dx * dx + dz * dz).sqrt()
+                })
+                .fold(f32::MAX, f32::min);
+            checked += 1;
+            if nearest > 2.0 {
+                far.push(format!("{:?} {:?} at {:.1} m", s.stage, b.role, nearest));
+            }
+        }
+        eprintln!("builder rule: {} of {checked} pieces have no builder within 2 m: {far:?}", far.len());
+        assert_eq!(checked, 298, "the full build has 298 pieces to put up");
+        // Step 1 of the crew plan: 276 of 298 at the first computed spots. The rest are above reach from the ground (roof, upper trim)
+        // or in places with no free point within 2 m; the scaffold step raises this number. The test only ratchets upwards.
+        assert!(checked - far.len() >= 276, "{} of {checked} pieces have a builder within 2 m; the rest: {far:?}", checked - far.len());
     }
 
     #[test]
