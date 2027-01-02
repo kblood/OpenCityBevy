@@ -15,6 +15,7 @@ use crate::{
 use bevy::{math::Vec3Swizzles, prelude::*};
 use oc_city::{clear, fill::footprint};
 use oc_contract::*;
+use oc_figures::wants::Carries;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -547,6 +548,10 @@ pub struct Hand {
     /// The spot they walk to now, in the plot's own coordinates, and the way on the ground to it (see `stages::route_on`).
     pub goal: Option<[f32; 2]>,
     pub path: Vec<[f32; 2]>,
+    /// Material for the station: 0 for none, `FETCH_OUT` on the way to the pile, `FETCH_BACK` carrying a load to the spot.
+    pub fetch: u8,
+    /// Seconds worked since the last fetch.
+    pub worked: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -584,6 +589,48 @@ const ARRIVED: f32 = 0.05;
 /// spots push each other a little and cannot stand exactly on a point.
 const REACHED: f32 = 0.75;
 const VAN_PAINT: u32 = 0x3e5a5e;
+/// Material: a hand who has worked this many seconds, while another covers the box in hand, fetches a load from the pile. Not for each box.
+const FETCH_EVERY: f32 = 240.0;
+const FETCH_OUT: u8 = 1;
+const FETCH_BACK: u8 = 2;
+
+/// Whether a working hand goes for material now: it has worked long enough, and somebody else holds the box in hand. Then it is on its way.
+fn fetch_due(hand: &mut Hand, dt: f32, others: bool) -> bool {
+    if hand.fetch != 0 {
+        return false;
+    }
+    hand.worked += dt;
+    if others && hand.worked >= FETCH_EVERY {
+        hand.worked = 0.0;
+        hand.fetch = FETCH_OUT;
+        true
+    } else {
+        false
+    }
+}
+
+/// Where a walker aims: the pile on the way out for material, otherwise the spot for the box.
+fn goal_of(yard: &Yard, plot: &Plot, hand: &Hand, at: Vec3, others: bool) -> [f32; 2] {
+    if hand.fetch == FETCH_OUT { stages::pile_spot(plot) } else { work_goal(yard, plot, hand.index, at, others) }
+}
+
+/// A walker has reached its aim. At the pile it takes the load and turns back, and is not yet at work; at the spot with a load it puts
+/// it down. Returns whether they are now to work.
+fn arrived(hand: &mut Hand, entity: Entity, commands: &mut Commands) -> bool {
+    match hand.fetch {
+        FETCH_OUT => {
+            hand.fetch = FETCH_BACK;
+            commands.entity(entity).insert(Carries::default());
+            false
+        }
+        FETCH_BACK => {
+            hand.fetch = 0;
+            commands.entity(entity).remove::<Carries>();
+            true
+        }
+        _ => true,
+    }
+}
 
 /// Directions on the ground for a yaw: the same convention as the rest of the game, so that `yaw_of(ahead(y)) == y`.
 fn ahead(yaw: f32) -> Vec2 {
@@ -1084,6 +1131,8 @@ fn crew(
                 out: false,
                 goal: None,
                 path: Vec::new(),
+                fetch: 0,
+                worked: 0.0,
             });
             have.insert((i, k));
         }
@@ -1124,6 +1173,8 @@ fn crew(
                 out: false,
                 goal: None,
                 path: Vec::new(),
+                fetch: 0,
+                worked: 0.0,
             });
             have.insert((i, k));
         }
@@ -1182,8 +1233,10 @@ fn crew(
             match hand.stance {
                 Stance::Walking => {
                     let (standing, machines) = yard.save.scene(&PLOTS[plot]).map(|s| (s.standing, s.machines)).unwrap_or_default();
-                    let goal = work_goal(&yard, &PLOTS[plot], hand.index, body.at, others);
-                    if walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[plot], goal, &standing, &machines, now) < REACHED {
+                    let goal = goal_of(&yard, &PLOTS[plot], &hand, body.at, others);
+                    if walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[plot], goal, &standing, &machines, now) < REACHED
+                        && arrived(&mut hand, entity, &mut commands)
+                    {
                         hand.stance = Stance::Working;
                         hand.progress = f32::MAX;
                         hand.progress_at = now;
@@ -1191,10 +1244,18 @@ fn crew(
                     }
                 }
                 Stance::Working => {
-                    // The piece in hand has moved out of reach: the crew walks to its new spot.
-                    let spot = ground(&PLOTS[plot], work_goal(&yard, &PLOTS[plot], hand.index, body.at, others));
-                    if Vec2::new(body.at.x - spot.x, body.at.z - spot.z).length() > REACHED {
+                    if fetch_due(&mut hand, dt, others) {
+                        walk.way = Vec2::ZERO;
                         hand.stance = Stance::Walking;
+                        hand.progress = f32::MAX;
+                        hand.progress_at = now;
+                        hand.detour = 0;
+                    } else {
+                        // The piece in hand has moved out of reach: the crew walks to its new spot.
+                        let spot = ground(&PLOTS[plot], work_goal(&yard, &PLOTS[plot], hand.index, body.at, others));
+                        if Vec2::new(body.at.x - spot.x, body.at.z - spot.z).length() > REACHED {
+                            hand.stance = Stance::Walking;
+                        }
                     }
                 }
                 Stance::Riding | Stance::Boarding => hand.stance = Stance::Walking,
@@ -1233,8 +1294,9 @@ fn crew(
                 } else if !leaving && {
                     let (standing, machines) = yard.save.scene(&PLOTS[hand.plot]).map(|s| (s.standing, s.machines)).unwrap_or_default();
                     let pl = hand.plot;
-                    let goal = work_goal(&yard, &PLOTS[pl], hand.index, body.at, others);
+                    let goal = goal_of(&yard, &PLOTS[pl], &hand, body.at, others);
                     walk_to_spot(&mut hand, &mut walk, body.at, &PLOTS[pl], goal, &standing, &machines, now) < REACHED
+                        && arrived(&mut hand, entity, &mut commands)
                 } {
                     hand.stance = Stance::Working;
                     hand.progress = f32::MAX;
@@ -1248,6 +1310,12 @@ fn crew(
             Stance::Working => {
                 if leaving {
                     hand.stance = Stance::Boarding;
+                } else if fetch_due(&mut hand, dt, others) {
+                    walk.way = Vec2::ZERO;
+                    hand.stance = Stance::Walking;
+                    hand.progress = f32::MAX;
+                    hand.progress_at = now;
+                    hand.detour = 0;
                 } else {
                     let spot = ground(&PLOTS[hand.plot], work_goal(&yard, &PLOTS[hand.plot], hand.index, body.at, others));
                     if Vec2::new(body.at.x - spot.x, body.at.z - spot.z).length() > REACHED {
@@ -1723,6 +1791,8 @@ mod tests {
             out: false,
             goal: None,
             path: Vec::new(),
+            fetch: 0,
+            worked: 0.0,
         };
         let mut walk = Walk::default();
         let gate = Vec3::new(0.0, 0.0, -20.0);
@@ -1752,6 +1822,8 @@ mod tests {
             out: false,
             goal: None,
             path: Vec::new(),
+            fetch: 0,
+            worked: 0.0,
         };
         let mut walk = Walk::default();
         let (from, to) = (Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0));
@@ -2095,6 +2167,36 @@ mod tests {
         }
         let gave_up = app.world().resource::<Yard>().gave_up;
         (seconds, with_builder, went_up, gave_up)
+    }
+
+    /// Material: now and then a crew member fetches a load from the pile and carries it to its spot (a `Carries` on them for the walk).
+    /// Not for each box: there are far fewer fetches than pieces.
+    #[test]
+    fn crew_fetches_material_now_and_then_and_not_for_each_box() {
+        let Some(town) = town_in_the_test() else { return };
+        let mut app = world();
+        app.insert_resource(town);
+        start_job_on(&mut app, works_road());
+        stand_at_gate(&mut app, works_road());
+        let plot = PLOTS[works_road()];
+        let mut fetches = 0usize;
+        let mut carrying: BTreeSet<Entity> = BTreeSet::new();
+        let mut pieces = 0;
+        for _ in 0..40_000 {
+            run_clock(&mut app, 8.0, 0.1, 1);
+            pieces = pieces.max(app.world().resource::<Yard>().save.scene(&plot).map_or(0, |s| s.standing.len()));
+            let now: BTreeSet<Entity> = {
+                let mut q = app.world_mut().query::<(Entity, &Hand, Has<Carries>)>();
+                q.iter(app.world()).filter(|(_, h, c)| h.plot == works_road() && *c).map(|(e, _, _)| e).collect()
+            };
+            fetches += now.iter().filter(|e| !carrying.contains(e)).count();
+            carrying = now;
+            if app.world().resource::<Yard>().save.remaining(&plot).is_none() {
+                break;
+            }
+        }
+        assert!(fetches > 0, "no crew member fetched material from the pile in a whole house");
+        assert!(fetches * 3 < pieces, "{fetches} fetches for {pieces} pieces: material must come now and then, not for each box");
     }
 
     /// A whole house goes up in about the time the pure clock gives it, with a builder within reach of nearly every piece as it appears
