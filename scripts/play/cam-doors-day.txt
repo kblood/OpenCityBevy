@@ -1,7 +1,7 @@
 # A parked mote_hatch on the street, unlocked by day, pictured with `cam` from 4 m off its front-left corner at eye height 1.6 m.
 # The car is set at (146.0, 262.0), yaw 0; the camera is at (149.83, 1.6, 266.86), yaw -132.8 degrees, pitch 6.5 degrees down.
 # Tips and subtitles are off (`quiet`). It is locked and alarmed at first, the Cars software and the field handset are bought, and
-# the first connection unlocks it ("Done."); the picture is then taken with the doors unlocked, by day.
+# the first connection unlocks it ("Done."); then the front-left door is opened (`open-door`) and the picture is taken by day.
 #   node scripts/smoke.mjs --play scripts/play/cam-doors-day.txt --out <dir> --limit 900 (OPENCITY_EARLY=1 OPENCITY_MUTE=1; no --exe)
 
 title off
@@ -44,6 +44,9 @@ choose mote hatch
 until menu 3
 choose unlock
 solve
+wait 2
+# The front-left door is opened by the game's own door panel, as it opens when somebody gets in.
+open-door mote_hatch
 wait 2
 place 140 236 0
 cam 149.83 1.6 266.86 -132.8 6.5

@@ -318,7 +318,9 @@ fn near_ids(installed: &Installed, at: Vec3) -> Vec<(u32, String)> {
 /// The installations that are one thing on the phone: the same name at the same place (a car's parked acts, its horn and its boot).
 fn group_of(installed: &Installed, id: u32) -> Vec<u32> {
     let Some(me) = thing(installed, id) else { return vec![id] };
-    installed.0.iter().filter(|i| i.label == me.label && i.target.at == me.target.at).map(|i| i.target.id).collect()
+    // The labels say what each installation is doing (`parked`, `engine off`), so the name is compared, not the whole label.
+    let name = short_name(&me.label);
+    installed.0.iter().filter(|i| short_name(&i.label) == name && i.target.at == me.target.at).map(|i| i.target.id).collect()
 }
 
 fn thing(installed: &Installed, id: u32) -> Option<&Installation> {
@@ -1084,6 +1086,22 @@ mod menu_tests {
         let ids: Vec<u32> = near_ids(&Installed(things), Vec3::ZERO).into_iter().map(|(id, _)| id).collect();
         assert!(ids.contains(&99), "the street lamp is listed: {ids:?}");
         assert_eq!(ids.len(), NEAREST + 1);
+    }
+
+    #[test]
+    fn a_cars_engine_is_on_its_own_page_with_its_parked_acts() {
+        // One car, with its parked acts and its engine: one row, and the page of that row offers the engine's start.
+        let car = |id: u32, label: &str| Installation {
+            target: Target::new(id, Kind::ParkedCar, 1, None, [5.0, 0.0]),
+            label: label.into(),
+            camera: None,
+        };
+        let mut engine = car(2, "Mote hatch, engine off");
+        engine.target.kind = Kind::CarEngine;
+        let inst = Installed(vec![car(1, "Mote hatch, parked"), engine]);
+        assert_eq!(group_of(&inst, 1), vec![1, 2], "the engine belongs to the car");
+        let listed: Vec<u32> = near_ids(&inst, Vec3::ZERO).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(listed, vec![1], "one row for the car");
     }
 
     #[test]

@@ -64,6 +64,9 @@ until menu 3
 choose alarm off
 solve
 wait 2
+# The engine is set off on purpose: a car whose engine runs offers no start, and the seeded roll may say it runs.
+engine mote_hatch off
+wait 0.5
 shot 04-alarm-off
 tap backspace
 wait 0.3

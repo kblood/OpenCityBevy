@@ -4472,6 +4472,40 @@ fn act(
             });
             done = Some(true);
         }
+        "open-door" => {
+            // `open-door mote_hatch`: the nearest car of that model has its front-left door opened, as the bodywork opens it when somebody
+            // gets in there (the same panel message, for the door that `door_for` gives the driver's seat). It stays open for the play.
+            let of = |c: &&Wagon| named(c, word(1));
+            let near = w.cars.iter().filter(of).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let (id, model) = (c.id, word(1).to_string());
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    let slot = world.resource::<oc_bodywork::wants::Shapes>().0.get(&model).and_then(|s| s.plan.door_for(0, 1.0));
+                    if let Some(slot) = slot {
+                        world.write_message(oc_bodywork::wants::OpenPanel { car: id, slot, seconds: 30.0 });
+                    }
+                });
+            }
+            done = Some(near.is_some());
+        }
+        "engine" => {
+            // `engine mote_hatch off`: the nearest car of that model has its engine off, so that its engine act is offered; `on` runs it.
+            // Set on purpose, not by the seeded roll of the car's guard, so that a play says which state it needs.
+            let of = |c: &&Wagon| named(c, word(1));
+            let near = w.cars.iter().filter(of).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let (id, off) = (c.id, word(2) != "on");
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if off {
+                        world.entity_mut(id).insert(Unstarted);
+                    } else {
+                        world.entity_mut(id).remove::<Unstarted>();
+                    }
+                    info!("play: engine {id:?} {}", if off { "off" } else { "on" });
+                });
+            }
+            done = Some(near.is_some());
+        }
         "theft" if word(1) == "lock" => {
             // The nearest car of this model is locked and guarded, as if it stood at the kerb.
             let of = |c: &&Wagon| named(c, word(2));
