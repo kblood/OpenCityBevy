@@ -7,8 +7,8 @@ use crate::{
 };
 use bevy::{ecs::message::MessageCursor, platform::collections::HashMap, prelude::*};
 use oc_contract::{
-    Act, Body, Cast, Dead, GetIn, GetOut, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared, Stalled,
-    Strays, TakeOver, Unstarted, Vehicle, View, Walk,
+    Act, Body, Cast, Crossing, Dead, GetIn, GetOut, Health, Keeper, Motion, Owner, Pedals, Person, Player, Release, Role, Seated, Spared,
+    Stalled, Strays, TakeOver, Unstarted, Vehicle, View, Walk,
 };
 use serde_json::{Map, Value};
 
@@ -499,7 +499,8 @@ fn drift(world: &mut World, me: Vec3) {
         let limit = if let Some(vehicle) = world.get::<Vehicle>(entity) {
             let driven = vehicle.seats[0].is_some();
             let ours = vehicle.seats.iter().flatten().any(|&s| world.get::<Player>(s).is_some());
-            if owner != "traffic" || !driven || ours || vehicle.keeper != Keeper::Civilian {
+            // One in a junction is handed on when it is through: another street could not know its way.
+            if owner != "traffic" || !driven || ours || vehicle.keeper != Keeper::Civilian || world.get::<Crossing>(entity).is_some() {
                 continue;
             }
             CAR_DRIFTS
