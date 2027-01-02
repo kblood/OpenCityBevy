@@ -76,8 +76,8 @@ pub enum Game {
     Blow { up: f32 },
     /// Turn until it gives, and let go there. So many pins are left.
     Pick { at: f32, right: f32, pins: u8, strain: f32, turns: bool },
-    /// Look, then repeat.
-    Signs { row: Vec<Sign>, shown: f32, done: usize, idle: f32, last: Option<Sign> },
+    /// The arrows, one at a time: the next one is shown, and it is pressed within `limit` seconds. A late or wrong one is a slip.
+    Signs { row: Vec<Sign>, done: usize, idle: f32, last: Option<Sign>, limit: f32 },
     /// Hold the key; so many seconds of work are done, of so many. Let go, what is done stays done.
     Hold { done: f32, all: f32 },
 }
@@ -90,9 +90,8 @@ const FELT: f32 = 0.16;
 const TURNED: f32 = 0.38;
 /// Pushing on past the right place for so long is a hard twist.
 const TOO_HARD: f32 = 0.4;
-/// Each sign is shown for so long, and the board waits so long for an answer.
-pub const BLINK: f32 = 0.7;
-const WAITS: f32 = 3.0;
+/// The time for each arrow of a sequence by default: the owner's 1.5 seconds. The settings change it.
+pub const KEY: f32 = 1.5;
 /// The most pins a lock has, or numbers a dial.
 const PINS: u8 = 3;
 
@@ -100,8 +99,8 @@ impl Game {
     pub fn pick(dice: &mut Dice, pins: u8) -> Game {
         Game::Pick { at: 0.0, right: dice.between(0.3, 0.9), pins: pins.clamp(1, PINS), strain: 0.0, turns: false }
     }
-    pub fn signs(dice: &mut Dice, n: usize) -> Game {
-        Game::Signs { row: Sign::row(dice, n), shown: 0.0, done: 0, idle: 0.0, last: None }
+    pub fn signs(dice: &mut Dice, n: usize, limit: f32) -> Game {
+        Game::Signs { row: Sign::row(dice, n), done: 0, idle: 0.0, last: None, limit }
     }
     /// The same work by holding one key.
     pub fn held(self) -> Game {
@@ -150,14 +149,10 @@ impl Game {
                 (*at, *right, *strain) = (0.0, dice.between(0.3, 0.9), 0.0);
                 if *pins == 0 { Word::Done } else { Word::Works }
             }
-            Game::Signs { row, shown, done, idle, last } => {
-                *shown += dt;
+            Game::Signs { row, done, idle, last, limit } => {
                 let sign = keys.sign();
                 let pressed = sign.filter(|_| *last != sign);
                 *last = sign;
-                if *shown < BLINK * row.len() as f32 {
-                    return Word::Works;
-                }
                 *idle += dt;
                 match pressed {
                     Some(s) if s == row[*done] => {
@@ -166,11 +161,12 @@ impl Game {
                             return Word::Done;
                         }
                     }
-                    None if *idle < WAITS => {}
+                    // In time, and nothing pressed yet.
+                    None if *idle <= *limit => {}
+                    // Wrong, or late: a slip, and the run starts again with new arrows.
                     _ => {
-                        let word = if pressed.is_some() { Word::Slip } else { Word::Works };
-                        (*row, *shown, *done, *idle) = (Sign::row(dice, row.len()), 0.0, 0, 0.0);
-                        return word;
+                        (*row, *done, *idle) = (Sign::row(dice, row.len()), 0, 0.0);
+                        return Word::Slip;
                     }
                 }
                 Word::Works
@@ -192,7 +188,7 @@ impl Game {
             Game::Hold { .. } => Keys { hold: true, ..Keys::default() },
             Game::Blow { up } => Keys { hold: *up < RAISED + 0.1, ..Keys::default() },
             Game::Pick { at, right, .. } => Keys { x: if right - at < 0.01 { 0.0 } else { 1.0 }, ..Keys::default() },
-            Game::Signs { row, shown, done, last, .. } if *shown >= BLINK * row.len() as f32 && last.is_none() => Self::hand(row[*done]),
+            Game::Signs { row, done, last, .. } if last.is_none() => Self::hand(row[*done]),
             Game::Signs { .. } => Keys::default(),
         }
     }
@@ -265,19 +261,22 @@ impl Game {
                 }
                 parts
             }
-            Game::Signs { row, shown, done, .. } => {
-                let lit = (shown / BLINK) as usize;
-                let shows = lit < row.len();
+            Game::Signs { row, done, idle, limit, .. } => {
+                // The arrows pressed so far in a strip on top, the one that is up in the middle, and the time left under it.
                 let step = 1.0 / row.len() as f32;
-                let part = |(i, sign): (usize, &Sign)| {
-                    let at = [step * (i as f32 + 0.5), 0.5];
-                    match () {
-                        _ if shows && i == lit => Part::Arrow { at, sign: *sign, ink: Ink::Near },
-                        _ if !shows && i < *done => Part::Arrow { at, sign: *sign, ink: Ink::Good },
-                        _ => Part::Box { at: [at[0] - 0.03, 0.44], size: [0.06, 0.12], ink: if shows { Ink::Frame } else { Ink::Hand } },
-                    }
-                };
-                row.iter().enumerate().map(part).collect()
+                let mut parts: Vec<Part> = row
+                    .iter()
+                    .take(*done)
+                    .enumerate()
+                    .map(|(i, sign)| Part::Arrow { at: [step * (i as f32 + 0.5), 0.2], sign: *sign, ink: Ink::Good })
+                    .collect();
+                parts.push(Part::Arrow { at: [0.5, 0.5], sign: row[*done], ink: Ink::Near });
+                if limit.is_finite() {
+                    let left = (1.0 - idle / limit).clamp(0.0, 1.0);
+                    parts.push(bx(0.05, 0.85, 0.9, 0.05, Ink::Frame));
+                    parts.push(bx(0.05, 0.85, 0.9 * left, 0.05, Ink::Hand));
+                }
+                parts
             }
         }
     }
@@ -287,7 +286,7 @@ impl Game {
             Game::Hold { .. } => "Hold {jump}",
             Game::Blow { .. } => "Hold {jump}, let go to strike",
             Game::Pick { .. } => "Hold right: turn · let go where it gives",
-            Game::Signs { .. } => "Look, then repeat the arrows",
+            Game::Signs { .. } => "Press the arrow that is shown, in time",
         }
     }
 }
@@ -325,7 +324,7 @@ mod tests {
             };
             clean(Game::pick(d, 1), 3.5);
             clean(Game::pick(d, 3), 10.0);
-            clean(Game::signs(d, 5), 6.5);
+            clean(Game::signs(d, 5, KEY), 6.5);
             assert!(clean(Game::pick(d, 1).held(), 3.6) > 3.4);
         }
     }
@@ -340,7 +339,7 @@ mod tests {
         assert!(t.is_infinite() && slips == 0 && twists > 10);
         let wrong =
             |g: &Game, t: f32| if t < 2.0 { Keys::default() } else { Keys { x: -g.answer().x, y: -g.answer().y, ..Keys::default() } };
-        assert!(play(Game::signs(&mut Dice(3), 3), wrong, 1.0).1 > 5);
+        assert!(play(Game::signs(&mut Dice(3), 3, KEY), wrong, 1.0).1 > 5);
     }
 
     #[test]
@@ -348,6 +347,21 @@ mod tests {
         let turned = || Game::Pick { at: 0.42, right: 0.5, pins: 1, strain: 0.0, turns: true };
         let gives = |wide: f32| turned().step(Keys::default(), DT, wide, &mut Dice(1));
         assert_eq!([gives(1.0), gives(2.0)], [Word::Works, Word::Done]);
+    }
+
+    #[test]
+    fn each_arrow_has_its_own_time_and_nothing_is_to_be_remembered() {
+        let d = &mut Dice(4);
+        // Waiting past the time is one slip, and the run starts again; nothing is late before it.
+        let mut late = Game::signs(d, 3, KEY);
+        let slips = (0..(2.0 / DT) as usize).filter(|_| late.step(Keys::default(), DT, 1.0, d) == Word::Slip).count();
+        assert_eq!(slips, 1);
+        // Each arrow pressed in time is never a slip.
+        let (t, slips, twists) = play(Game::signs(d, 6, KEY), |g, _| g.answer(), 1.0);
+        assert!(t < 3.0 && slips == 0 && twists == 0, "{t} s, {slips} slips");
+        // No limit: nothing is late.
+        let mut free = Game::signs(d, 3, f32::INFINITY);
+        assert!((0..(60.0 / DT) as usize).all(|_| free.step(Keys::default(), DT, 1.0, d) == Word::Works));
     }
 
     #[test]
@@ -363,7 +377,7 @@ mod tests {
     #[test]
     fn every_picture_stays_in_its_frame() {
         let d = &mut Dice(9);
-        let all = [Game::pick(d, 3), Game::signs(d, 5), Game::pick(d, 1).held(), Game::Blow { up: 9.0 }];
+        let all = [Game::pick(d, 3), Game::signs(d, 5, KEY), Game::pick(d, 1).held(), Game::Blow { up: 9.0 }];
         for mut game in all {
             for _ in 0..600 {
                 let keys = game.answer();

@@ -27,6 +27,9 @@ pub const VIEWS: (usize, usize) = (4, 5);
 pub const FILMS: [&str; 3] = ["Full", "Short", "Off"];
 /// The small games at a lock: as they are, with twice the room to hit, or a key held down instead.
 pub const LOCKS: [&str; 3] = ["Normal", "Easier", "Hold a key"];
+/// How long there is to press each arrow of a sequence (the next one is shown): 1.0, 1.5 or 2.5 seconds, or no limit. Index into [`KEY_TIMES`].
+pub const KEY_TIMES: [&str; 4] = ["1.0 s", "1.5 s", "2.5 s", "No limit"];
+pub const KEY_SECS: [f32; 4] = [1.0, 1.5, 2.5, f32::INFINITY];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 /// How often it snows: never, now and then, or whenever it would rain.
 pub const SNOWS: [&str; 3] = ["Off", "Rare", "Winter"];
@@ -102,6 +105,8 @@ pub struct Settings {
     pub toggle_crouch: bool,
     /// How the small games at a lock are played; index into [`LOCKS`].
     pub locks: usize,
+    /// Time per arrow of a sequence; index into [`KEY_TIMES`].
+    pub key_time: usize,
     /// Index into [`TEXTS`].
     pub text: usize,
     pub subtitles: bool,
@@ -174,6 +179,7 @@ impl Default for Settings {
             fine: false,
             feel: 10,
             locks: 0,
+            key_time: 1,
             toggle_run: false,
             toggle_aim: false,
             toggle_crouch: false,
@@ -247,6 +253,7 @@ impl Settings {
         self.back = self.back.min(BACKS.len() - 1);
         self.films = self.films.min(FILMS.len() - 1);
         self.locks = self.locks.min(LOCKS.len() - 1);
+        self.key_time = self.key_time.min(KEY_TIMES.len() - 1);
         self.snow = self.snow.min(SNOWS.len() - 1);
         self.season = self.season.min(SEASONS.len() - 1);
         self.colours = self.colours.min(COLOURS.len() - 1);

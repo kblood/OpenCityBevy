@@ -364,7 +364,7 @@ fn doors(
 
 /// Listens, drills, blows up; empties, cuts and wipes.
 fn work(
-    (town, clock, easier, script, theft): (Res<Town>, Res<Clock>, Res<Easier>, Res<Rehearsal>, Res<Theft>),
+    (town, clock, easier, script, theft, key): (Res<Town>, Res<Clock>, Res<Easier>, Res<Rehearsal>, Res<Theft>, Res<KeyTime>),
     mut rob: ResMut<Robberies>,
     (mut pressed, mut menu, mut prompt): (ResMut<Pressed>, ResMut<Menu>, ResMut<Prompt>),
     mut working: ResMut<Working>,
@@ -427,7 +427,7 @@ fn work(
         } else if at(&back.recorder) && !p.recorder_off && asks("E  WIPE THE RECORDER") {
             begin = Some((Task::Wipe, Game::Hold { done: 0.0, all: WIPES }));
         } else if at(&back.alarm) && !p.alarm_off && asks("E  CUT OFF THE ALARM") {
-            begin = Some((Task::Alarm, Game::signs(&mut r.dice, 4)));
+            begin = Some((Task::Alarm, Game::signs(&mut r.dice, 4, key.0)));
         } else if at_case(back) {
             if !p.broken {
                 if asks("E  BREAK THE GLASS") {
@@ -547,7 +547,7 @@ fn work(
             out.play("click", hands, 0.7, 0.5);
         }
         Word::Done if job.task == Task::Dial && matches!(job.game, Game::Pick { .. }) => {
-            job.game = Game::signs(&mut r.dice, BOLTS);
+            job.game = Game::signs(&mut r.dice, BOLTS, key.0);
             out.play("click", hands, 1.0, 0.8);
             out.note("THE NUMBERS ARE RIGHT · NOW THE BOLTS");
         }
