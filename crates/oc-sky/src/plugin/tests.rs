@@ -34,6 +34,8 @@ fn town(name: &str) -> Town {
     fs::write(folder.join("layout.json"), LAYOUT).unwrap();
     let pole = SignalPole { x: 9.0, z: 9.0, dx: -1.0, dz: -1.0, intersection: "j:a".into() };
     let tile = Tile {
+        houses: Vec::new(),
+        known: Vec::new(),
         key: "0".into(),
         bounds: Bounds { min_x: -200.0, min_z: -200.0, max_x: 200.0, max_z: 200.0 },
         roads: Vec::new(),

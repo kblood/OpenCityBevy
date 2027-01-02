@@ -1,7 +1,8 @@
-//! Two machines may each have made the car of one parking place. One of the two goes, and both machines say the same one: an empty
+//! Two machines may each have made the car of one parking place: the economy's parked cars, and the cars core keeps round the
+//! start. One of the two goes, and both machines say the same one: an empty
 //! copy gives way to an occupied one, else the player with the higher number gives way. A machine only ever removes its own car.
 
-use crate::doors::Entering;
+use crate::{core::CORE, doors::Entering};
 use bevy::prelude::*;
 use oc_contract::{Body, GetIn, Owner, Player, Seated, Vehicle};
 use oc_economy::plugin::Parked;
@@ -11,7 +12,7 @@ use oc_net::{
 };
 
 /// So near two cars are the same car, and so slow they stand.
-const SAME: f32 = 0.5;
+const SAME: f32 = 1.0;
 const STILL: f32 = 0.1;
 /// So long a key pressed on the copy that goes counts for the one that stays.
 const PRESSED: f32 = 5.0;
@@ -25,7 +26,7 @@ fn empty(v: &Vehicle) -> bool {
 /// My car at a parking place and a friend's copy of the like car in the same spot: the one that goes, and the one that stays.
 fn pairs(cars: &Cars, me: u8) -> Vec<(Entity, Entity)> {
     let theirs: Vec<_> = cars.iter().filter(|c| c.3.0 == NET && c.1.velocity.length() < STILL).collect();
-    let mine = cars.iter().filter(|c| c.3.0 != NET && c.5 && c.1.velocity.length() < STILL);
+    let mine = cars.iter().filter(|c| c.3.0 != NET && (c.5 || c.3.0 == CORE) && c.1.velocity.length() < STILL);
     mine.filter_map(|(own, body, v, ..)| {
         let (other, _, o, _, id, _) =
             theirs.iter().find(|t| t.2.model == v.model && t.2.paint == v.paint && t.1.at.distance(body.at) < SAME)?;

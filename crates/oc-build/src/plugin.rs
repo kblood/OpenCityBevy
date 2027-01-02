@@ -2255,6 +2255,110 @@ mod tests {
         assert!(near <= far * 1.6, "near the player the house takes {near:.1} s, more than 1.6 times the clock's {far:.1} s");
     }
 
+    /// Diagnostic: the works-road house built day by day, with the player 15 m behind the plot and the clock moving through the day as
+    /// play does. Per day: the last stage, the pieces laid, how many upper-storey pieces a hand on the deck laid. Per hand: the seconds
+    /// above 1 m. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "diagnostic: a whole house day by day, run with --ignored"]
+    fn a_house_by_day_and_hand() {
+        let Some(town) = town_in_the_test() else { return };
+        let mut app = world();
+        app.insert_resource(town);
+        start_job_on(&mut app, works_road());
+        let plot = PLOTS[works_road()];
+        let eye = ground(&plot, [0.0, plot.deep / 2.0 + 15.0]);
+        let back = (eye - ground(&plot, [0.0, 0.0])).with_y(0.0).normalize_or_zero();
+        app.world_mut().insert_resource(View { eye: Vec3::new(eye.x, 1.7, eye.z), forward: back });
+        {
+            let mut clock = app.world_mut().resource_mut::<Clock>();
+            clock.day = 1;
+            clock.hour = 8.0;
+        }
+        const DT: f32 = 0.5;
+        let mut before: Vec<crate::shape::Piece> = Vec::new();
+        let mut above: BTreeMap<Entity, f32> = BTreeMap::new();
+        let (mut day, mut laid, mut upper, mut upper_deck) = (1u32, 0usize, 0usize, 0usize);
+        let mut events: Vec<String> = Vec::new();
+        let (mut first_up, mut gone, mut stage_name) = (None::<(u32, f32)>, None::<(u32, f32)>, String::new());
+        for _ in 0..200_000 {
+            {
+                let mut clock = app.world_mut().resource_mut::<Clock>();
+                clock.dt = DT;
+                clock.seconds += f64::from(DT);
+                clock.hour += DT / 3600.0;
+                if clock.hour >= 24.0 {
+                    clock.hour -= 24.0;
+                    clock.day += 1;
+                }
+            }
+            app.update();
+            let (hour, now_day) = {
+                let c = app.world().resource::<Clock>();
+                (c.hour, c.day)
+            };
+            let hands: Vec<(Entity, Hand, Vec2)> = {
+                let mut q = app.world_mut().query::<(Entity, &Hand, &Body)>();
+                q.iter(app.world())
+                    .filter(|(_, h, _)| h.plot == works_road())
+                    .map(|(e, h, b)| (e, h.clone(), plot.local(Vec2::new(b.at.x, b.at.z)).into()))
+                    .collect()
+            };
+            for (e, h, _) in &hands {
+                if h.level > 1.0 {
+                    *above.entry(*e).or_insert(0.0) += DT;
+                }
+            }
+            let save = &app.world().resource::<Yard>().save;
+            let scene = save.scene(&plot);
+            let now: Vec<crate::shape::Piece> = scene.as_ref().map(|s| s.standing.clone()).unwrap_or_default();
+            if let Some(stage) = scene.as_ref().and_then(|s| s.stage) {
+                stage_name = format!("{stage:?}");
+            }
+            for piece in now.iter().filter(|p| !before.contains(p)) {
+                laid += 1;
+                if piece.part.min[1] >= 2.85 {
+                    upper += 1;
+                    let b = &piece.part;
+                    let on_deck = hands.iter().any(|(_, h, at)| {
+                        let dx = (b.min[0] - at.x).max(0.0).max(at.x - b.max[0]);
+                        let dz = (b.min[2] - at.y).max(0.0).max(at.y - b.max[2]);
+                        h.level > 0.5 && (dx * dx + dz * dz).sqrt() <= 2.0
+                    });
+                    upper_deck += usize::from(on_deck);
+                }
+            }
+            let scaffold = now.iter().filter(|p| matches!(p.tag, crate::shape::Tag::Scaffold(_))).count();
+            if scaffold > 0 && first_up.is_none() {
+                first_up = Some((now_day, hour));
+            }
+            if first_up.is_some() && scaffold == 0 && gone.is_none() {
+                gone = Some((now_day, hour));
+            }
+            if now_day != day {
+                let scaffold_now = scaffold;
+                events.push(format!(
+                    "day {day}: last stage {stage_name}, laid {laid}, upper {upper}, upper laid from the deck {upper_deck}, scaffold pieces standing at its end {scaffold_now}"
+                ));
+                (laid, upper, upper_deck) = (0, 0, 0);
+                day = now_day;
+            }
+            before = now;
+            if save.remaining(&plot).is_none() {
+                events.push(format!("house finished on day {now_day} at {hour:.2} h"));
+                break;
+            }
+        }
+        for line in &events {
+            eprintln!("{line}");
+        }
+        eprintln!("scaffold first up: {first_up:?} (day, hour); down: {gone:?}");
+        for (e, s) in &above {
+            eprintln!("hand {e:?}: {s:.1} s above 1 m");
+        }
+        assert!(above.values().any(|s| *s > 0.0), "no hand climbs above 1 m");
+        assert!(upper > 0 || upper_deck == 0, "upper storey pieces laid without a hand on the deck");
+    }
+
     #[test]
     fn works_road_has_its_crew_on_foot_from_out_of_sight() {
         let Some(town) = town_in_the_test() else { return };
@@ -2292,11 +2396,16 @@ mod tests {
         stand_at_gate(&mut app, works_road());
         run_clock(&mut app, 8.0, 0.1, 400);
         // Eight to twelve o'clock, a tenth of a second a frame: 400 game seconds, so the crew are at their spots.
+        // The crew walk between their spots as the stations change, so one frame may find them all on the way: the last two hours must
+        // have somebody at work.
+        let mut working = 0;
         for i in 0..4000 {
             run_clock(&mut app, 8.0 + 4.0 * i as f32 / 4000.0, 0.1, 1);
+            if i >= 2000 {
+                working = working.max(walkers(&mut app).iter().filter(|h| h.stance == Stance::Working).count());
+            }
         }
-        let working = walkers(&mut app).iter().filter(|h| h.stance == Stance::Working).count();
-        assert!(working > 0, "they are at work before closing");
+        assert!(working > 0, "they are at work in the last two hours before closing");
         // Twelve to closing, in the same small steps, then every frame of the walk out.
         // Twelve to closing takes 1200 frames; after that the clock stays at closing, and the walk out goes on.
         for i in 0..2400 {

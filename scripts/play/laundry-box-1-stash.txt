@@ -1,0 +1,84 @@
+# BOX (laundry-box-1-stash): the money box of two owned places, and the dirty money put in and taken out of it.
+# The player starts with dirty money and no front. (The for-sale $ mark is not checked here.)
+# 1) Room 6 (Ledger Motor Inn): the home is bought, and its garage's money box (the garage is the home's place) is used.
+# 2) Gull Cabin: a house with no garage, bought, and its money box inside, used the same way.
+# Pictures: box-* in the garage and the house; the dialog's rows, and what it says after each choice.
+tap backspace 3
+title off
+weather clear
+hour 12
+wait 3
+cash 60000
+dirty 600
+wait 1
+shot box-00-start
+wait 1
+# ---- Room 6: the home first, at its door
+place -107.4 -184.6 0
+wait 2
+tap e
+wait 0.5
+choose buy it
+reads 3 Press again
+choose buy it
+wait 1
+shot box-01-home-bought
+tap backspace 2
+wait 1
+# ---- the garage: the box stands at the back wall, on the right as one goes in; the player walks to it through the garage door
+walk -121.0 -170.0 120
+wait 1
+turn 0 0.05
+wait 1
+walk -122.2 -172.2 120
+wait 1
+turn 0 0.05
+wait 1
+tap e
+wait 0.5
+reads 3 Put in
+shot box-02-garage-choice
+choose Put in all that fits
+reads 3 The box holds
+wait 1
+shot box-03-garage-put-in
+choose Take out all
+reads 3 Taken out
+wait 1
+shot box-04-garage-taken-out
+choose Take out all
+reads 3 box is empty
+shot box-05-garage-empty
+tap escape
+wait 1
+# ---- Gull Cabin: the house, at its door
+place 578.0 -28.8 0
+wait 2
+tap e
+wait 0.5
+choose buy it
+reads 3 Press again
+choose buy it
+wait 1
+shot box-06-house-bought
+tap backspace 2
+wait 1
+# ---- inside, by the box (in the house: its back corner)
+place 580.8 -36.0 0
+wait 2
+turn 0 0.05
+wait 1
+tap e
+wait 0.5
+reads 3 Put in
+choose Put in $500
+reads 3 The box holds
+wait 1
+shot box-07-house-put-in
+choose Take out all
+reads 3 Taken out
+wait 1
+shot box-08-house-taken-out
+tap escape
+wait 1
+shot box-end

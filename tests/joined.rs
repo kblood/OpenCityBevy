@@ -26,10 +26,19 @@ use std::{
 struct Heard {
     crimes: Vec<Crime>,
     setbacks: usize,
+    /// Every line the game put on the screen for a player, in order: why a step was refused.
+    notices: Vec<String>,
 }
-fn hear(mut heard: ResMut<Heard>, mut crimes: MessageReader<Crime>, mut setbacks: MessageReader<Setback>) {
+fn hear(
+    mut heard: ResMut<Heard>,
+    mut crimes: MessageReader<Crime>,
+    mut setbacks: MessageReader<Setback>,
+    mut notices: MessageReader<Notice>,
+) {
     heard.crimes.extend(crimes.read().copied());
     heard.setbacks += setbacks.read().count();
+    let said: Vec<String> = notices.read().map(|n| n.text.to_string()).collect();
+    heard.notices.extend(said);
 }
 
 /// One frame, and whatever it gave another thread to work out. In the game such a result arrives when it is ready; here always at
@@ -99,11 +108,12 @@ fn city(assets: &Path) -> App {
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
     }
-    let ready = (0..60).any(|_| {
+    // The city and the residents are both ready: the residents are read in the background, and nobody leaves a door before.
+    let ready = (0..600).any(|_| {
         step(&mut app);
-        app.world().get_resource::<Game>().is_some_and(|g| g.ready)
+        app.world().get_resource::<Game>().is_some_and(|g| g.ready) && opencity_bevy::lives::loaded(&app)
     });
-    assert!(ready, "the city never came");
+    assert!(ready, "the city or the residents never came");
     app
 }
 fn at(app: &App, e: Entity) -> Vec3 {
@@ -223,6 +233,7 @@ fn life(app: &mut App) {
     guards(app, me);
     reserved(app);
     bystanders(app, me);
+    residents_come_out(app, me);
 }
 
 /// What the systems built into the city leaves the places of the side stories free, for people and for cars.
@@ -584,13 +595,25 @@ fn drivers(app: &mut App, me: Entity) {
     assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
 }
 
+/// What the game said and where the player stood when nobody came out of the car: the refusal, in the game's own words.
+fn why_nobody(app: &mut App, me: Entity, car: Entity) -> String {
+    let world = app.world_mut();
+    let people = world.query_filtered::<(), With<Person>>().iter(world).count();
+    let heard = &world.resource::<Heard>().notices;
+    let recent = heard[heard.len().saturating_sub(5)..].to_vec();
+    let entering = world.get::<opencity_bevy::doors::Entering>(me).copied();
+    let vehicle = world.get::<Vehicle>(car).map(|v| (v.keeper, v.seats));
+    format!("player entering {entering:?}, car {vehicle:?}, last notices {recent:?}, people {people}")
+}
+
 /// A car of the traffic whose driver nobody has seen yet: the player lets go of it once they are out, and they walk away.
 fn broken_off(app: &mut App, me: Entity) {
     let home = at(app, me);
     let car = app.world_mut().spawn_empty().id();
-    // The empty plaza, where no traffic comes by.
+    // The empty plaza, where no traffic comes by. A model without a lock: a bolted car (`oc_theft::locks::grade` above 0, and one in
+    // four by the car's own number) holds the player at the door until the lock is broken, so no driver comes out, as designed.
     let from = Vec3::new(73.0, 0.2, 66.0);
-    let (model, keeper, motion) = ("mote_hatch".into(), Keeper::Civilian, Motion::Guided);
+    let (model, keeper, motion) = ("wisp_scooter".into(), Keeper::Civilian, Motion::Guided);
     let owner = oc_traffic::wants::TRAFFIC;
     app.world_mut().write_message(MakeCar { entity: car, owner, model, paint: 0xffffff, keeper, at: from, yaw: 0.0, motion });
     // Beside the driver's door.
@@ -601,7 +624,7 @@ fn broken_off(app: &mut App, me: Entity) {
         step(app);
         app.world_mut().query_filtered::<Entity, With<Invented>>().iter(app.world()).next()
     });
-    let driver = driver.expect("nobody was pulled out");
+    let driver = driver.unwrap_or_else(|| panic!("nobody was pulled out: {}", why_nobody(app, me, car)));
     app.world_mut().write_message(Teleport { who: me, at: from + Vec3::X * 5.0, yaw: 0.0 });
     run(app, 1.0);
     let stood = at(app, driver);
@@ -824,4 +847,58 @@ fn bystanders(app: &mut App, me: Entity) {
     (health.now, health.full) = (full, full);
     app.world_mut().write_message(oc_police::wants::ClearStars);
     run(app, 0.1);
+}
+
+/// At the Key Lime corner at 07:30, nine metres to the side of the nearest door: within three minutes a resident comes out of a door
+/// within 60 m, and nobody is first seen more than 1 m from a door line. A resident is first seen where they are born, out of sight
+/// behind the glass, a little way inside their door; a passer-by in the street is born 30 m or more off and is not counted here.
+fn residents_come_out(app: &mut App, me: Entity) {
+    use oc_people::plugin::People;
+    app.world_mut().write_message(oc_sky::wants::SkyOrder { hour: Some(7.5), weather: None, seconds: 0.0 });
+    run(app, 1.0);
+    let doors = opencity_bevy::lives::doors(app);
+    let corner = Vec2::new(-166.2, 33.1);
+    let (out, _) = *doors.iter().min_by(|a, b| a.0.distance(corner).total_cmp(&b.0.distance(corner))).expect("the city has no known doors");
+    let stand = out + Vec2::new(9.0, 0.0);
+    app.world_mut().write_message(Teleport { who: me, at: Vec3::new(stand.x, 0.2, stand.y), yaw: 0.0 });
+    run(app, 1.0);
+    let here = |app: &App| {
+        let at = at(app, me);
+        Vec2::new(at.x, at.z)
+    };
+    let mut known: std::collections::HashSet<u64> = app.world().resource::<People>().crowd.minds.iter().map(|m| m.id).collect();
+    let (mut came_out, mut born_at_doors, mut worst, mut first) = (0usize, 0usize, 0f32, None);
+    for frame in 0..(180 * 30) {
+        step(app);
+        let centre = here(app);
+        let news: Vec<(u64, Vec2)> =
+            app.world().resource::<People>().crowd.minds.iter().filter(|m| !known.contains(&m.id)).map(|m| (m.id, m.at)).collect();
+        for (id, p) in news {
+            known.insert(id);
+            // Its door, if it was born just inside one: how far off that door's line, and how far along it.
+            let across = doors.iter().find_map(|(out, inside)| {
+                let axis = (*inside - *out).normalize_or_zero();
+                let rel = p - *inside;
+                let along = rel.dot(axis);
+                let across = (rel - axis * along).length();
+                (along.abs() <= 3.0 && across <= 3.0).then_some(across)
+            });
+            let Some(across) = across else { continue };
+            born_at_doors += 1;
+            worst = worst.max(across);
+            if across > 1.0 {
+                let _ = writeln!(std::io::stderr(), "joined: resident {id} first seen {across:.2} m from a door line at {p}");
+            }
+            if p.distance(centre) <= 60.0 {
+                came_out += 1;
+                first.get_or_insert(frame);
+            }
+        }
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "joined: doors at the corner: {born_at_doors} born beside a door, {came_out} within 60 m, worst {worst:.2} m from a door line, first at frame {first:?}"
+    );
+    assert!(came_out >= 1, "no resident came out of a door within 60 m in three minutes");
+    assert!(worst <= 1.0, "a resident was first seen {worst:.2} m from a door line");
 }

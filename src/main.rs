@@ -132,7 +132,7 @@ fn main() -> ExitCode {
     }
     let seed = value("--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
     if flag("--bot") {
-        app.add_plugins(bot::BotPlugin { seed });
+        app.add_plugins(bot::BotPlugin { seed, pace: flag("--pace") });
         if !bare && !offscreen {
             app.add_plugins(smoke::PacePlugin);
         }

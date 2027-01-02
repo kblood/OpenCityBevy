@@ -1641,3 +1641,72 @@ mod city_places {
         }
     }
 }
+
+#[cfg(test)]
+mod menu_room {
+    use super::*;
+    use oc_hacking::{
+        plugin::{Installation, Installed, Page, menu_of},
+        target::{Kind, Target},
+    };
+    use oc_hud::pages::{Look, Row, Sheet, list_shown};
+
+    /// Every row of every page is drawn whole by the HUD at 1280 by 720 and at 1920 by 1080: nothing is cut, neither by the
+    /// HUD nor by a name shortened to an ellipsis. The whole label of the chosen thing is in the note.
+    #[test]
+    fn every_menu_row_is_drawn_whole_at_720p_and_1080p() {
+        let mut hacks = Hacks::default();
+        let mut things: Vec<Installation> = (1..=10)
+            .map(|i| Installation {
+                target: Target::new(i, Kind::ParkedCar, 1, None, [i as f32 * 3.0, 0.0]),
+                label: format!("Bobbin city, parked car number {i}"),
+                camera: None,
+            })
+            .collect();
+        things.push(Installation {
+            target: Target::new(40, Kind::Alarm, 2, Some(1), [1.0, 0.0]),
+            label: "Quay Credit Bank, alarm box by the door".into(),
+            camera: None,
+        });
+        things.push(Installation {
+            target: Target::new(41, Kind::Lights, 2, None, [2.0, 0.0]),
+            label: "Traffic lights, the very long junction by the quay".into(),
+            camera: None,
+        });
+        let inst = Installed(things);
+        hacks.listed = inst.0.iter().map(|i| (i.target.id, i.label.clone())).collect();
+        for (w, h) in [(1280, 720), (1920, 1080)] {
+            for page in [Page::Things, Page::Thing(1), Page::Thing(40), Page::Shop] {
+                hacks.page = page;
+                let menu = menu_of(&mut hacks, &inst, Vec3::ZERO);
+                let sheet = Sheet {
+                    rows: menu
+                        .rows
+                        .iter()
+                        .map(|r| Row { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed, ..Default::default() })
+                        .collect(),
+                    look: Look::Panel,
+                    ..Default::default()
+                };
+                let places = sheet.places(w, h);
+                assert!(!sheet.rows.is_empty(), "{page:?} has rows");
+                for row in &sheet.rows {
+                    let (text, right) = list_shown(row, places.text_room());
+                    assert!(
+                        !row.text.contains('…') && !row.right.contains('…'),
+                        "{w} x {h}, {page:?}: '{}' + '{}' is cut short",
+                        row.text,
+                        row.right
+                    );
+                    assert_eq!(
+                        (text.as_str(), right.as_str()),
+                        (row.text.trim_start(), row.right.as_str()),
+                        "{w} x {h}, {page:?}: '{}' + '{}' is cut on the screen",
+                        row.text,
+                        row.right
+                    );
+                }
+            }
+        }
+    }
+}

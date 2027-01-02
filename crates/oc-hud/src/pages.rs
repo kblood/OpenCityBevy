@@ -1478,33 +1478,36 @@ impl Sheet {
             }
             return;
         }
-        let mut room = p.text_room();
-        let end = a.x + 3 + room;
+        let end = a.x + 3 + p.text_room();
+        let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
         if let Some(part) = row.slider {
             let bar = Area::new(end - SLIDER, a.y + 3, SLIDER, 5);
             c.rect(bar, DARK);
             c.rect(Area::new(bar.x + 1, bar.y + 1, ((SLIDER - 2) as f32 * part) as i32, 3), if whole { WHITE } else { AMBER });
-            room -= SLIDER + 6;
-        } else if !row.right.is_empty() {
-            let right = cut(&row.right, room * 6 / 10);
-            c.text(
-                end - width(&right),
-                y,
-                &right,
-                1,
-                if row.greyed {
-                    faint
-                } else if whole {
-                    on
-                } else {
-                    AMBER
-                },
-            );
-            room -= width(&right) + 6;
+            c.text(a.x + 3 + indent, y, &cut(row.text.trim_start(), p.text_room() - SLIDER - 6 - indent), 1, ink);
+            return;
         }
-        let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
-        c.text(a.x + 3 + indent, y, &cut(row.text.trim_start(), room - indent), 1, ink);
+        let (text, right) = list_shown(row, p.text_room());
+        if !right.is_empty() {
+            let color = if row.greyed {
+                faint
+            } else if whole {
+                on
+            } else {
+                AMBER
+            };
+            c.text(end - width(&right), y, &right, 1, color);
+        }
+        c.text(a.x + 3 + indent, y, &text, 1, ink);
     }
+}
+
+/// What a list row shows at a text room: its text and its right-hand part, cut exactly as the drawing cuts them.
+pub fn list_shown(row: &Row, room: i32) -> (String, String) {
+    let right = if row.right.is_empty() { String::new() } else { cut(&row.right, room * 6 / 10) };
+    let left = room - if right.is_empty() { 0 } else { width(&right) + 6 };
+    let indent = row.text.chars().take_while(|c| *c == ' ').count() as i32 * 4;
+    (cut(row.text.trim_start(), left - indent), right)
 }
 
 /// The city at night: three rows of houses with lit windows, the same every time.

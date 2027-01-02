@@ -9,11 +9,18 @@ use crate::shape::{Part, Piece, Role, STOREY, Tag, shape};
 use crate::shells::Build;
 use crate::stages::route_on;
 
-/// The colour of the scaffold steel.
+/// The colour of the scaffold steel, and of the wooden planks on the deck and the treads.
 const STEEL_C: u32 = 0x8a9096;
-/// Thickness of a deck board or a tread, and half the width of a post.
-const BOARD: f32 = 0.2;
-const POST_HALF: f32 = 0.15;
+const WOOD_C: u32 = 0x9c7a4e;
+/// Thickness of a deck plank or a tread, and half the width of a steel tube (about 7 cm across).
+const BOARD: f32 = 0.05;
+const POST_HALF: f32 = 0.035;
+/// The rail and the toe board on the outer edge of the deck, and the height of the toe board.
+const RAIL_H: f32 = 1.0;
+const TOE_H: f32 = 0.15;
+/// A base plate under each post: a square of this half width, and its thickness.
+const PLATE_HALF: f32 = 0.15;
+const PLATE_T: f32 = 0.02;
 /// Inside the flights, as `stair_tower`: the walking width of each flight, and the gap between the two.
 const FLIGHT_W: f32 = 0.8;
 const GAP: f32 = 0.05;
@@ -24,6 +31,8 @@ const TREADS_A: usize = 7;
 const TREADS_B: usize = 8;
 const BAND_IN: f32 = 0.3;
 const BAND_OUT: f32 = 1.3;
+/// The width of the strip on the outer edge of the deck that carries the rail, the toe board and the ledgers.
+const STRIP: f32 = 0.07;
 
 /// The deck levels for a build: one for each storey above the ground, and one for a house with no storey yet. Nothing for no shell.
 pub fn levels(build: &Build) -> u8 {
@@ -44,8 +53,10 @@ pub fn pieces(plot: &Plot, build: &Build) -> Vec<Piece> {
     out
 }
 
+/// Planks and treads are wood, the tubes are steel.
 fn part(role: Role, min: [f32; 3], max: [f32; 3]) -> Part {
-    Part { role, min, max, colour: STEEL_C }
+    let colour = if matches!(role, Role::Slab | Role::Stair) { WOOD_C } else { STEEL_C };
+    Part { role, min, max, colour }
 }
 
 /// A box in plot coordinates, from (u0, v0) to (u1, v1), between the heights y0 and y1.
@@ -69,7 +80,19 @@ fn deck(env: [f32; 4], j: u8) -> Vec<Piece> {
     for (u, v) in boards {
         out.push(Piece { tag, part: block(Role::Slab, u, y, v) });
     }
-    // Posts at the corners of the band's centre line and at the middle of each side, down to the ground.
+    // The outer edge of each side: a rail at waist height and a toe board at the deck, both on a strip of the outer edge.
+    let strips = [
+        ([u0 - BAND_OUT, u1 + BAND_OUT], [v1 + BAND_OUT - STRIP, v1 + BAND_OUT]),
+        ([u0 - BAND_OUT, u1 + BAND_OUT], [v0 - BAND_OUT, v0 - BAND_OUT + STRIP]),
+        ([u0 - BAND_OUT, u0 - BAND_OUT + STRIP], [v0 - BAND_OUT, v1 + BAND_OUT]),
+        ([u1 + BAND_OUT - STRIP, u1 + BAND_OUT], [v0 - BAND_OUT, v1 + BAND_OUT]),
+    ];
+    for (u, v) in strips {
+        out.push(Piece { tag, part: block(Role::Trim, u, [top + RAIL_H - STRIP, top + RAIL_H], v) });
+        out.push(Piece { tag, part: block(Role::Trim, u, [top, top + TOE_H], v) });
+    }
+    // Posts at the corners of the band's centre line and at the middle of each side, down to the ground, each with a base plate,
+    // and a ledger tube at every metre of height below the deck on the outer edge of each side.
     let m = BAND_MID;
     let mu = (u0 + u1) / 2.0;
     let mv = (v0 + v1) / 2.0;
@@ -80,6 +103,17 @@ fn deck(env: [f32; 4], j: u8) -> Vec<Piece> {
             tag,
             part: block(Role::Trim, [x - POST_HALF, x + POST_HALF], [0.0, top - BOARD], [z - POST_HALF, z + POST_HALF]),
         });
+        out.push(Piece {
+            tag,
+            part: block(Role::Trim, [x - PLATE_HALF, x + PLATE_HALF], [0.0, PLATE_T], [z - PLATE_HALF, z + PLATE_HALF]),
+        });
+    }
+    for h in [1.0_f32, 2.0] {
+        if h < top - BOARD {
+            for (u, v) in strips {
+                out.push(Piece { tag, part: block(Role::Trim, u, [h - POST_HALF, h + POST_HALF], v) });
+            }
+        }
     }
     out
 }

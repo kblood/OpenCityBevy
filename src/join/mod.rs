@@ -50,6 +50,7 @@ pub mod lamplight;
 pub mod lately;
 pub mod laundry;
 pub mod laundry_bag;
+pub mod laundry_box;
 pub mod laundry_road;
 pub mod laundry_runs;
 pub mod leisure;
@@ -114,6 +115,10 @@ impl Plugin for JoinPlugin {
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
         app.add_plugins(laundry::LaundryJoin).add_plugins(laundry_bag::LaundryBagPlugin);
+        // The money boxes come with the laundry runs: only where `early()` is.
+        if crate::systems::early_in(app) {
+            app.add_plugins(laundry_box::LaundryBoxJoin);
+        }
         // The runs act out the laundry's couriers and raids: a work in progress, so only where `early()` is (see `systems.rs`).
         if crate::systems::early_in(app) {
             app.add_plugins(laundry_runs::LaundryRuns);

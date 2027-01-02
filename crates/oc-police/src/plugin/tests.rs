@@ -839,6 +839,23 @@ fn a_patrol_arrests_a_criminal_it_sees() {
     assert!(g.app.world().get::<Owner>(thief).is_none_or(|o| o.0 == POLICE));
 }
 
+#[test]
+fn with_friends_in_town_a_crime_waits_longer_for_a_free_patrol() {
+    for (friends, waits) in [(false, 0), (true, 1)] {
+        let mut g = Game::new(vec![]);
+        if friends {
+            g.app.insert_resource(oc_contract::Turf { me: Vec3::ZERO, others: vec![] });
+        }
+        g.police().next_patrol = f64::INFINITY;
+        let thief = Game::put(&mut g.app, Role::Criminal, Vec3::new(30.0, 0.0, -94.0), 0.0);
+        let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
+        let crime = g.crime(CrimeKind::Robbery, thief);
+        g.send(Report { who: witness, crime, calls_in_seconds: 0.0 });
+        g.run(40.0);
+        assert_eq!(g.police().cases.len(), waits, "friends: {friends}");
+    }
+}
+
 /// Everybody who saw it calls, and the last of them once it is all over.
 #[test]
 fn late_calls_about_somebody_in_custody_bring_nobody_back() {

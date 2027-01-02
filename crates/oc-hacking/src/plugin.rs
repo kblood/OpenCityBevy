@@ -33,12 +33,12 @@ const LOCKED_NEAR: f32 = 40.0;
 /// Why a hack cannot be done yet, as the right-hand word of a greyed row: short, so that the row fits the menu.
 pub fn why_short(why: Refusal) -> String {
     match why {
-        Refusal::TooHard => "needs better gear".into(),
+        Refusal::TooHard => "buy gear".into(),
         Refusal::NoSoftware(need) => match [Tool::Doors, Tool::Cars, Tool::City].into_iter().find(|t| t.software() == need) {
-            Some(Tool::Doors) => "needs door software".into(),
-            Some(Tool::Cars) => "needs car software".into(),
-            Some(Tool::City) => "needs city software".into(),
-            None => "needs software".into(),
+            Some(Tool::Doors) => "buy doors".into(),
+            Some(Tool::Cars) => "buy cars".into(),
+            Some(Tool::City) => "buy city".into(),
+            None => "buy software".into(),
         },
         Refusal::TooFar => "stand nearer".into(),
     }
@@ -115,7 +115,7 @@ impl Blocked {
     /// The right-hand word of the row.
     pub fn short(self) -> &'static str {
         match self {
-            Blocked::NotOnRoad => "not on the road",
+            Blocked::NotOnRoad => "not on road",
             Blocked::Nearer => "stand nearer",
             Blocked::Another => "another car",
             Blocked::HostOnly => "host only",
@@ -214,10 +214,10 @@ fn act_label(act: Act) -> &'static str {
         Act::Unlock => "Unlock",
         Act::Lock => "Lock",
         Act::AlarmOff => "Alarm off",
-        Act::Divert => "Alarm on, to draw them",
+        Act::Divert => "Alarm on: draw them",
         Act::LightsOut => "Lights out",
-        Act::GreenFor(Axis::NorthSouth) => "Green, north and south",
-        Act::GreenFor(Axis::EastWest) => "Green, east and west",
+        Act::GreenFor(Axis::NorthSouth) => "Green north-south",
+        Act::GreenFor(Axis::EastWest) => "Green east-west",
         Act::AllRed => "All red",
         Act::Payout => "Take the cash",
         Act::Start => "Start the engine",
@@ -333,6 +333,12 @@ fn greyed_name(name: &str, right: &str) -> MenuRow {
     MenuRow { text: fit(name, room), right: right.to_string(), greyed: true }
 }
 
+/// The short name of a thing for a row: its label before the first comma ("Bobbin city, on the road" is "Bobbin city").
+/// The whole label is in the note when the row is chosen.
+fn short_name(name: &str) -> &str {
+    name.split(',').next().unwrap_or(name).trim()
+}
+
 /// The name cut to `max` characters, with an ellipsis when it is longer.
 fn fit(name: &str, max: usize) -> String {
     if name.chars().count() <= max {
@@ -368,6 +374,13 @@ fn shop_items(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Item> {
         }
     }
     out
+}
+
+/// The menu of the page that is open, as the phone draws it (for the HUD's measuring test).
+pub fn menu_of(hacks: &mut Hacks, installed: &Installed, at: Vec3) -> Menu {
+    let mut menu = Menu::default();
+    draw(hacks, installed, at, &mut menu, String::new());
+    menu
 }
 
 /// The rows of the page that is open. The first page lists the things it listed when it was opened, so nothing moves under
@@ -407,7 +420,7 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
     let plain = |text: String| MenuRow { text, right: String::new(), greyed: false };
     match *row {
         Row::Thing { id } => {
-            let name = name_of(hacks, installed, id);
+            let name = short_name(&name_of(hacks, installed, id)).to_string();
             match thing(installed, id) {
                 Some(inst) => {
                     let dist = here.distance(Vec2::from(inst.target.at));
@@ -458,10 +471,11 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
     let (title, default_note) = match hacks.page {
         Page::Things => (
             "Hacking".to_string(),
-            if hacks.listed.is_empty() {
-                "Nothing in reach from here. Stand nearer, or plant a box at a place.".to_string()
-            } else {
-                String::new()
+            match hacks.rows.get(hacks.chosen) {
+                _ if hacks.listed.is_empty() => "Nothing in reach from here. Stand nearer, or plant a box at a place.".to_string(),
+                // The whole label of the row that is chosen, as its row shows only the short name.
+                Some(Row::Thing { id }) => name_of(hacks, installed, *id),
+                _ => String::new(),
             },
         ),
         Page::Thing(id) => (name_of(hacks, installed, id), String::new()),
@@ -783,10 +797,22 @@ fn at_distance(target: &Target, at: Vec3) -> f32 {
     Vec2::new(at.x, at.z).distance(Vec2::from(target.at))
 }
 
+/// The things in reach as the first page lists them: those the player can act on now first, then the greyed ones, each nearest first.
+fn listed_now(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<(u32, String)> {
+    let mut out = near_ids(installed, at);
+    let here = Vec2::new(at.x, at.z);
+    out.sort_by_key(|(id, _)| {
+        let ready = blocked_by(hacks, *id).is_none()
+            && thing(installed, *id).is_some_and(|inst| hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))).is_ok());
+        !ready
+    });
+    out
+}
+
 /// Shows a page of the app. The first page lists the things in reach again, nearest first.
 fn go(hacks: &mut Hacks, page: Page, installed: &Installed, at: Vec3, menu: &mut Menu) {
     if page == Page::Things {
-        hacks.listed = near_ids(installed, at);
+        hacks.listed = listed_now(hacks, installed, at);
     }
     hacks.page = page;
     hacks.chosen = 0;
@@ -800,7 +826,7 @@ fn open_app(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu,
         hacks.cameras = installed.0.iter().filter_map(|i| i.camera.clone()).collect();
     }
     hacks.page = Page::Things;
-    hacks.listed = near_ids(installed, at);
+    hacks.listed = listed_now(hacks, installed, at);
     hacks.chosen = 0;
     pressed.focus = Focus::Menu;
     pressed.just.clear();
@@ -1062,7 +1088,7 @@ mod menu_tests {
         let first = row_text(&Row::Thing { id: 1 }, &hacks, &inst, Vec3::ZERO);
         assert!(first.greyed && first.right == "host only", "a guest sees why: {first:?}");
         let second = row_text(&Row::Act { id: 2, act }, &hacks, &inst, Vec3::ZERO);
-        assert!(second.greyed && second.right == "not on the road", "{second:?}");
+        assert!(second.greyed && second.right == "not on road", "{second:?}");
         assert_eq!(blocked_by(&hacks, 1), Some(Blocked::HostOnly));
         assert_eq!(blocked_by(&hacks, 3), None, "only the listed things are blocked");
         // Blocked is said in full when the row is chosen, and is never the gear or the reach.

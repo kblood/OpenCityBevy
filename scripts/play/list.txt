@@ -393,6 +393,8 @@ play/end-a-pinch-of-salt.txt 600
 play/end-dead-centre.txt 600
 play/end-a-speaking-part.txt 600
 play/end-curtain.txt 780
+play/lives.txt 200
+play/lives-larkhaven.txt 200
 play/build-buy.txt 300
 play/build-house.txt 300
 play/build-look-crew.txt 700
@@ -406,6 +408,7 @@ play/slack-water.txt 480
 play/save-far.txt 120
 play/feel.txt 300
 play/films-seek.txt 300
+play/home-doors.txt 1200
 play/hack-cameras.txt 240
 play/hack-building.txt 300
 play/people-ambrose.txt 780
