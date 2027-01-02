@@ -30,7 +30,21 @@ const PLANT_NEAR: f32 = 15.0;
 /// How near a target must be for its greyed row to show in the menu, with the reason it cannot be used yet.
 const LOCKED_NEAR: f32 = 40.0;
 
-/// Why a hack cannot be done yet, in the words of the menu.
+/// Why a hack cannot be done yet, as the right-hand word of a greyed row: short, so that the row fits the menu.
+pub fn why_short(why: Refusal) -> String {
+    match why {
+        Refusal::TooHard => "needs better gear".into(),
+        Refusal::NoSoftware(need) => match [Tool::Doors, Tool::Cars, Tool::City].into_iter().find(|t| t.software() == need) {
+            Some(Tool::Doors) => "needs door software".into(),
+            Some(Tool::Cars) => "needs car software".into(),
+            Some(Tool::City) => "needs city software".into(),
+            None => "needs software".into(),
+        },
+        Refusal::TooFar => "stand nearer".into(),
+    }
+}
+
+/// Why a hack cannot be done yet, in the words of the menu: said when the row is chosen, with the full list of what the software does.
 pub fn why_text(why: Refusal) -> String {
     match why {
         Refusal::TooHard => "needs better gear".into(),
@@ -84,10 +98,47 @@ pub struct Installation {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Installed(pub Vec<Installation>);
 
+/// Why a thing cannot be used at all for now, whatever the gear. Its row is greyed with the short reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blocked {
+    /// A car the player is near is not on the road with its driver at the wheel, so there is nothing to stop.
+    NotOnRoad,
+    /// The car is on the road, but more than the stop's reach away.
+    Nearer,
+    /// The car on the road is not the nearest one the player can stop.
+    Another,
+    /// A guest: the city is the host's, and the host decides what changes in it.
+    HostOnly,
+}
+
+impl Blocked {
+    /// The right-hand word of the row.
+    pub fn short(self) -> &'static str {
+        match self {
+            Blocked::NotOnRoad => "not on the road",
+            Blocked::Nearer => "stand nearer",
+            Blocked::Another => "another car",
+            Blocked::HostOnly => "host only",
+        }
+    }
+
+    /// What the player is told when they choose the row.
+    pub fn long(self) -> &'static str {
+        match self {
+            Blocked::NotOnRoad => "Only a car on the road, with somebody at the wheel, can be stopped.",
+            Blocked::Nearer => "Stand nearer to it: a car on the road can be stopped from within 30 m.",
+            Blocked::Another => "Another car on the road is nearer: stop that one first.",
+            Blocked::HostOnly => "Only the host can do that for now.",
+        }
+    }
+}
+
 /// The player's hacking: the kit (saved), what is in force and cooling (not saved), the cameras and the connection in progress.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Hacks {
     pub kit: Kit,
+    /// The installations that cannot be used for now, and why: the first reason for an installation is the one shown.
+    pub blocked: Vec<(u32, Blocked)>,
     pub world: World,
     /// The cameras, copied from `Installed` the first time the app opens.
     pub cameras: Vec<Camera>,
@@ -176,6 +227,19 @@ fn act_label(act: Act) -> &'static str {
     }
 }
 
+/// What a shop row calls the item: short, so that the row fits the menu. `item_label` says in full what it does (the note).
+fn item_short(item: Item) -> &'static str {
+    match item {
+        Item::Device(Device::Phone) => "Phone",
+        Item::Device(Device::Handset) => "field handset",
+        Item::Device(Device::Rig) => "ruggedised rig",
+        Item::Tool(Tool::Doors) => "software: doors",
+        Item::Tool(Tool::Cars) => "software: cars",
+        Item::Tool(Tool::City) => "software: city",
+        Item::Plant(_) => "network plant",
+    }
+}
+
 fn item_label(item: Item) -> (&'static str, i64) {
     match item {
         Item::Device(Device::Phone) => ("Phone", 0),
@@ -187,6 +251,9 @@ fn item_label(item: Item) -> (&'static str, i64) {
         Item::Plant(_) => ("network plant for this place", PLANT_PRICE),
     }
 }
+
+/// What the shop's software does, said under the rows (the rows say only the name).
+const SHOP_NOTE: &str = "Software: doors and alarms (doors, alarm boxes). Cars: parked cars, engines, horns, boots, road stops. City: street lamps, traffic lights, cash machines.";
 
 /// How many things the first page lists, nearest first.
 const NEAREST: usize = 10;
@@ -330,6 +397,11 @@ pub fn rows(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<Row> {
     out
 }
 
+/// Why the installation cannot be used at all, if it cannot.
+pub fn blocked_by(hacks: &Hacks, id: u32) -> Option<Blocked> {
+    hacks.blocked.iter().find(|(i, _)| *i == id).map(|(_, b)| *b)
+}
+
 fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRow {
     let here = Vec2::new(at.x, at.z);
     let plain = |text: String| MenuRow { text, right: String::new(), greyed: false };
@@ -339,12 +411,15 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
             match thing(installed, id) {
                 Some(inst) => {
                     let dist = here.distance(Vec2::from(inst.target.at));
+                    if let Some(b) = blocked_by(hacks, id) {
+                        return greyed_name(&name, b.short());
+                    }
                     match hacks.kit.reaches(&inst.target, dist) {
                         Ok(()) => {
                             MenuRow { text: format!("{} · {:.0} m", fit(&name, LABEL_MAX), dist), right: String::new(), greyed: false }
                         }
                         Err(Refusal::TooFar) => greyed_name(&name, "out of reach"),
-                        Err(why) => greyed_name(&name, &why_text(why)),
+                        Err(why) => greyed_name(&name, &why_short(why)),
                     }
                 }
                 // It has driven out of the list's reach: still listed, under its own name, greyed.
@@ -356,16 +431,19 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
             let Some(inst) = thing(installed, id) else {
                 return MenuRow { text: label, right: "out of reach".into(), greyed: true };
             };
+            if let Some(b) = blocked_by(hacks, id) {
+                return greyed_name(&label, b.short());
+            }
             match hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))) {
                 Err(Refusal::TooFar) => MenuRow { text: label, right: "out of reach".into(), greyed: true },
-                Err(why) => greyed_name(&label, &why_text(why)),
+                Err(why) => greyed_name(&label, &why_short(why)),
                 Ok(()) if !hacks.world.ready(&inst.target, act) => MenuRow { text: label, right: "cooling".into(), greyed: true },
                 Ok(()) => plain(label),
             }
         }
         Row::Buy(item) => {
-            let (name, price) = item_label(item);
-            MenuRow { text: format!("Buy {name}"), right: format!("${price}"), greyed: false }
+            let (_, price) = item_label(item);
+            MenuRow { text: format!("Buy {}", item_short(item)), right: format!("${price}"), greyed: false }
         }
         Row::Shop => plain("Shop".into()),
         Row::Back => plain("Back".into()),
@@ -387,7 +465,7 @@ fn draw(hacks: &mut Hacks, installed: &Installed, at: Vec3, menu: &mut Menu, not
             },
         ),
         Page::Thing(id) => (name_of(hacks, installed, id), String::new()),
-        Page::Shop => ("Shop".to_string(), String::new()),
+        Page::Shop => ("Shop".to_string(), SHOP_NOTE.to_string()),
     };
     let note = if note.is_empty() { default_note } else { note };
     hacks.ready_shown = ready_now(hacks, installed);
@@ -682,6 +760,10 @@ fn menu_keys(
                     return;
                 };
                 let target = inst.target;
+                if let Some(b) = blocked_by(hacks, id) {
+                    notice.write(Notice { text: b.long().into(), big: false, answer: true });
+                    return;
+                }
                 if let Err(why) = hacks.kit.reaches(&target, at_distance(&target, at)) {
                     let text = if why == Refusal::TooFar { "Out of reach.".to_string() } else { format!("Not yet: {}.", why_text(why)) };
                     notice.write(Notice { text, big: false, answer: true });
@@ -968,6 +1050,24 @@ mod menu_tests {
         let now: Vec<u32> = hacks.listed.iter().map(|(id, _)| *id).collect();
         assert_eq!(now, before, "the list is fixed while the page is open");
         assert_eq!(hacks.rows[0], Row::Thing { id: 1 });
+    }
+
+    #[test]
+    fn a_blocked_thing_is_greyed_with_its_reason_and_its_acts_say_so() {
+        let mut hacks = Hacks::default();
+        let inst = installed(2);
+        open_for_test(&mut hacks, &inst);
+        hacks.blocked = vec![(1, Blocked::HostOnly), (2, Blocked::NotOnRoad)];
+        let act = Kind::Lights.acts()[0];
+        let first = row_text(&Row::Thing { id: 1 }, &hacks, &inst, Vec3::ZERO);
+        assert!(first.greyed && first.right == "host only", "a guest sees why: {first:?}");
+        let second = row_text(&Row::Act { id: 2, act }, &hacks, &inst, Vec3::ZERO);
+        assert!(second.greyed && second.right == "not on the road", "{second:?}");
+        assert_eq!(blocked_by(&hacks, 1), Some(Blocked::HostOnly));
+        assert_eq!(blocked_by(&hacks, 3), None, "only the listed things are blocked");
+        // Blocked is said in full when the row is chosen, and is never the gear or the reach.
+        assert!(Blocked::HostOnly.long().contains("host"));
+        assert!(Blocked::NotOnRoad.long().contains("on the road"));
     }
 
     #[test]

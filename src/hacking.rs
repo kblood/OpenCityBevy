@@ -17,7 +17,7 @@ use oc_figures::wants::Glance;
 use oc_hacking::{
     cameras::Camera as HackCamera,
     gear::Tool,
-    plugin::{Hacks, Installation, Installed, Open, Summon, act_name},
+    plugin::{Blocked, Hacks, Installation, Installed, Open, Summon, act_name},
     session::Told,
     target::{Act, Axis as HackAxis, Kind, Target},
     world::What,
@@ -32,6 +32,8 @@ use oc_traffic::{
 const APP: &str = "hacking";
 /// Metres from the player within which a car, a crossing, a cash machine or a lamp is in the phone's list.
 const NEAR: f32 = 30.0;
+/// How far a car with somebody at the wheel is still named in the menu, greyed, when it cannot be stopped from here.
+const LOOKS_FROM: f32 = 40.0;
 /// Metres from a lamp that is hacked within which the lamps are out with it.
 pub const BLOCK: f32 = 45.0;
 /// Seconds a car's boot is held open for the player, and a crossing kept to a hack's light.
@@ -451,7 +453,7 @@ fn landed(mut hacked: MessageReader<Hacked>, installed: Res<Installed>, mut done
 /// The things near the player that a hack can change, while the phone is open or a connection runs. Nothing is looked at otherwise.
 #[allow(clippy::type_complexity)]
 fn nearby(
-    hacks: Res<Hacks>,
+    mut hacks: ResMut<Hacks>,
     mut installed: ResMut<Installed>,
     mut near: ResMut<Near>,
     mut opens: MessageReader<Open>,
@@ -459,6 +461,7 @@ fn nearby(
     cars: Query<(Entity, &Body, &Vehicle, &Motion, Option<&Guarded>, Has<Unstarted>)>,
     signals: Option<Res<Signals>>,
     town: Option<Res<Town>>,
+    side: Option<Res<oc_net::seam::Side>>,
 ) {
     let opened = opens.read().count() > 0;
     let busy = opened || hacks.open || hacks.session.is_some() || hacks.watching.is_some();
@@ -477,6 +480,7 @@ fn nearby(
     installed.0.truncate(keep);
     near.added = 0;
     near.cars.clear();
+    hacks.blocked.clear();
     if !(opened || hacks.open || hacks.session.is_some() || hacks.watching.is_some()) {
         return;
     }
@@ -491,6 +495,13 @@ fn nearby(
     let distance = |body: &Body| here.distance(Vec2::new(body.at.x, body.at.z));
     let stopping =
         cars.iter().filter(|c| on_the_road(c) && distance(c.1) <= NEAR).min_by(|a, b| distance(a.1).total_cmp(&distance(b.1))).map(|c| c.0);
+    // The nearest car with somebody at the wheel, on the road or not, within `LOOKS_FROM`: when it cannot be stopped, its row says why.
+    let nearest_driven = cars
+        .iter()
+        .filter(|c| c.2.keeper != Keeper::Player && c.2.seats[0].is_some() && distance(c.1) <= LOOKS_FROM)
+        .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
+        .map(|c| c.0);
+    let mut not_on_road = Vec::new();
 
     for (entity, body, vehicle, motion, guard, unstarted) in &cars {
         let at = Vec2::new(body.at.x, body.at.z);
@@ -502,6 +513,7 @@ fn nearby(
         let level = |base: u8| if police { 4 } else { base };
         let name = pretty(&vehicle.model);
         let mut offers: Vec<(u32, Kind, u8, &str)> = Vec::new();
+        let mut blocked_now: Option<Blocked> = None;
         if *motion == Motion::Still && !seated {
             if guard.is_some() {
                 offers.push((PARKED, Kind::ParkedCar, level(1), "parked"));
@@ -513,9 +525,23 @@ fn nearby(
             offers.push((BOOTED, Kind::CarBoot, level(1), "parked"));
         } else if Some(entity) == stopping {
             offers.push((STOP, Kind::CarStop, level(3), "on the road"));
+        } else if Some(entity) == nearest_driven {
+            // Nothing to stop here, but the row stays, greyed, so that the player is told why.
+            let why = if *motion != Motion::Guided {
+                Blocked::NotOnRoad
+            } else if here.distance(at) > NEAR {
+                Blocked::Nearer
+            } else {
+                Blocked::Another
+            };
+            offers.push((STOP, Kind::CarStop, level(3), why.short()));
+            blocked_now = Some(why);
         }
         for (sub, kind, lvl, state) in offers {
             let id = CARS.wrapping_add(entity.index().index().wrapping_mul(8)).wrapping_add(sub);
+            if let Some(why) = blocked_now {
+                not_on_road.push((id, why));
+            }
             street.push(Installation {
                 target: Target::new(id, kind, lvl, None, [at.x, at.y]),
                 label: if sub == STOP { format!("{name}, {state}, {:.0} m", here.distance(at)) } else { format!("{name}, {state}") },
@@ -567,6 +593,15 @@ fn nearby(
     near.added = street.len();
     installed.0.extend(street);
     near.cars = found;
+    // A guest cannot change the host's city for now: every installation is refused with the reason, and the rest are as found here.
+    let guest = matches!(side.as_deref(), Some(oc_net::seam::Side::Guest(_)));
+    hacks.blocked = host_only(&installed.0, guest);
+    hacks.blocked.extend(not_on_road);
+}
+
+/// For a guest, every installation is refused: the city is the host's. For the host or alone, none is.
+fn host_only(installed: &[Installation], guest: bool) -> Vec<(u32, Blocked)> {
+    if guest { installed.iter().map(|i| (i.target.id, Blocked::HostOnly)).collect() } else { Vec::new() }
 }
 
 /// A model name as a word on the phone: `mote_hatch` is "Mote hatch".
@@ -1324,6 +1359,14 @@ mod tests {
         app.world_mut().entity_mut(car).get_mut::<oc_bodywork::wants::Panels>().expect("panels").all[BONNET].angle = 0.0;
         app.update();
         assert_eq!(app.world().resource::<Stopping>().0.map(|d| d.stage), Some(Leave::Back), "in once the bonnet is shut");
+    }
+
+    #[test]
+    fn a_guest_is_refused_every_hack_and_the_host_or_alone_is_not() {
+        let things =
+            [Installation { target: Target::new(CARS + 8, Kind::CarStop, 3, None, [1.0, 2.0]), label: "Car".into(), camera: None }];
+        assert_eq!(host_only(&things, true), vec![(CARS + 8, Blocked::HostOnly)], "a guest's hack is refused with the reason");
+        assert!(host_only(&things, false).is_empty(), "the host and a lone player are not refused");
     }
 
     #[test]
