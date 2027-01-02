@@ -695,6 +695,10 @@ pub(crate) struct Play {
     timed_out: bool,
     /// The mean brightness of picture regions, taken by `measure` once each picture is drawn: name and mean (0 dark, 255 light).
     gauges: Arc<std::sync::Mutex<Vec<(String, f32)>>>,
+    /// Set once `hazards on` has passed: `hazards off` means nothing until a car has been seen with its hazards on.
+    hazards_on: bool,
+    /// What `hazards` last saw of the car: its blinker and whether its driver is in it.
+    hazards_last: Option<(i8, bool)>,
     dir: PathBuf,
     /// The sequence that runs, and its second.
     film: String,
@@ -2314,6 +2318,7 @@ struct Look<'w, 's> {
     menu: Res<'w, Menu>,
     goal: Res<'w, Goal>,
     hacks: Option<Res<'w, oc_hacking::plugin::Hacks>>,
+    last_stop: Option<Res<'w, crate::hacking::LastStop>>,
     prompt: Res<'w, Prompt>,
     blips: Res<'w, Blips>,
     lights: Res<'w, Signals>,
@@ -2715,7 +2720,13 @@ fn act(
     let mut aim: Option<f32> = None;
     let to = Vec2::new(number(1, 0.0), number(2, 0.0));
     let tipped = play.tipped;
-    let named = |c: &Wagon, name: &str| if name == "tipped" { tipped == Some(c.id) } else { c.is(name) };
+    // `stopped` is the car a car stop landed on (the one `hazards` watches), whoever is at its wheel.
+    let stopped = look.last_stop.as_ref().and_then(|l| l.0);
+    let named = |c: &Wagon, name: &str| match name {
+        "tipped" => tipped == Some(c.id),
+        "stopped" => stopped == Some(c.id),
+        _ => c.is(name),
+    };
     let drives = matches!(word(0), "drive" | "taxi" | "tail" | "trail" | "laps" | "onto" | "hop");
     let mounts = drives && play.mounts(&w, &mut hands);
     match word(0) {
@@ -5084,6 +5095,37 @@ fn act(
             play.tipped = near.map(|c| c.id);
             done = Some(near.is_some());
         }
+        "stopped-log" => {
+            // What the camera is set from: the car a car stop landed on, its place and heading, its bonnet (the angle of its panel,
+            // over 0.3 is open) and where its driver is. Logged at once, so that `beside front stopped OUT ASIDE` can be checked against it.
+            let car = look.last_stop.as_ref().and_then(|l| l.0);
+            match w.cars.iter().find(|c| Some(c.id) == car) {
+                None => done = Some(false),
+                Some(c) => {
+                    let (id, at, yaw) = (c.id, c.at, c.yaw);
+                    let driver = c.vehicle.seats[0];
+                    let speed = c.velocity.length();
+                    let (model, blinker) = (c.vehicle.model.clone(), c.vehicle.blinker);
+                    commands.queue(move |world: &mut bevy::ecs::world::World| {
+                        let bonnet = world.get::<oc_bodywork::wants::Panels>(id).map(|p| p.all[oc_bodywork::BONNET].angle);
+                        // Whether the model has a bonnet the code knows how to open (its shape plan has a panel for it).
+                        let joint = world.get_resource::<oc_bodywork::wants::Shapes>().map(|s| s.0.get(&model).is_some_and(|s| s.plan.panels[oc_bodywork::BONNET].is_some()));
+                        // The driver who got out of the car (the seat is empty by now), followed by the stop itself.
+                        let out = world.resource::<crate::hacking::Stopping>().driver();
+                        let seat = out.and_then(|d| world.get::<Body>(d).map(|b| (d, b.at)));
+                        let walk = out.and_then(|d| world.get::<Walk>(d).map(|w| (w.speed, w.way)));
+                        let seated = out.is_some_and(|d| world.get::<oc_contract::Seated>(d).is_some());
+                        let motion = world.get::<oc_contract::Motion>(id).copied();
+                        let pedals = world.get::<oc_contract::Pedals>(id).copied();
+                        info!(
+                            "play: stopped-log t {:.2} car {id:?} model {model} bonnet joint {joint:?} at {at:?} yaw {yaw:.3} speed {speed:.2} hazards {blinker} motion {motion:?} pedals {pedals:?} seat0 {driver:?} seated {seated} driver {seat:?} walk {walk:?} bonnet angle {bonnet:?}",
+                            world.resource::<oc_contract::Clock>().seconds
+                        );
+                    });
+                    done = Some(true);
+                }
+            }
+        }
         "beside" => {
             // On foot at one side of the nearest car, looking at it.
             let of = |c: &&Wagon| word(2).is_empty() || named(c, word(2));
@@ -5247,6 +5289,97 @@ fn act(
                 done = Some(ok);
             }
         }
+        "hazards" => {
+            // `hazards on|off`: the hazard lights of the car nearest the player (within 8 m), and whether its driver is out of it. `on`
+            // wants the lights on and the seat empty; `off` the lights out and the driver back in. Waits up to 60 s, and says what it saw.
+            // The car a car stop landed on is the one watched; before any stop, the nearest car within 8 m.
+            let want_on = word(1) == "on";
+            let landed = look.last_stop.as_ref().and_then(|l| l.0);
+            let near = match landed {
+                Some(car) => w.cars.iter().find(|c| c.id == car),
+                None => w
+                    .cars
+                    .iter()
+                    .filter(|c| c.at.distance(w.me.at) < 8.0)
+                    .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))),
+            };
+            // Every change of what the watch sees is written to play.log, with no car too, so that a failed watch says why.
+            let seen = near.map_or((-1, false), |c| (c.vehicle.blinker, c.vehicle.seats[0].is_some()));
+            if play.hazards_last != Some(seen) {
+                play.hazards_last = Some(seen);
+                // Printed as well as recorded: the smoke script writes play.log from what the game prints.
+                let line = match near {
+                    Some(c) => format!(
+                        "play: hazards watch at {t:.1} s: car {:?} blinker {}, driver {}, at {:.1}, {:.1}, {:.1} m from the player, landed {landed:?}",
+                        c.id,
+                        c.vehicle.blinker,
+                        if c.vehicle.seats[0].is_some() { "in the car" } else { "out" },
+                        c.at.x,
+                        c.at.z,
+                        c.at.distance(w.me.at)
+                    ),
+                    None => format!("play: hazards watch at {t:.1} s: no car within 8 m, landed {landed:?}"),
+                };
+                println!("{line}");
+                record(&line);
+            }
+            match near {
+                None => done = (t > 60.0).then_some(false),
+                // Off means nothing before a car has been seen with its hazards on.
+                Some(_) if !want_on && !play.hazards_on => {
+                    let line = "play: hazards off: no car was seen with its hazards on before it: NOT as expected";
+                    println!("{line}");
+                    record(line);
+                    done = Some(false);
+                }
+                Some(c) => {
+                    let (lights, driver_in) = (c.vehicle.blinker, c.vehicle.seats[0].is_some());
+                    let ok = if want_on { lights == 2 && !driver_in } else { lights == 0 && driver_in };
+                    if ok || t > 60.0 {
+                        let verdict = if ok { "as expected" } else { "NOT as expected" };
+                        let driver = if driver_in { "in the car" } else { "out" };
+                        let line = format!("play: hazards {} at {t:.1} s: blinker {lights}, driver {driver}: {verdict}", word(1));
+                        println!("{line}");
+                        record(&line);
+                        if ok && want_on {
+                            play.hazards_on = true;
+                        }
+                        done = Some(ok);
+                    }
+                }
+            }
+        }
+        "signal" => {
+            // `signal ns|ew green|red [x z]`: the lamps of the crossing nearest x, z (152.24, 252.68 by default), as traffic set them.
+            // North and south are the z approaches, east and west the x ones. Waits up to 120 s; the line says what the lamps showed.
+            let (axis, want) = (word(1), word(2));
+            let at = Vec2::new(number(3, 152.24), number(4, 252.68));
+            let pair = if axis == "ns" { [2, 3] } else { [0, 1] };
+            let crossing = look.lights.junctions.iter().min_by(|a, b| a.at.distance(at).total_cmp(&b.at.distance(at)));
+            match crossing {
+                None => {
+                    record("play: signal: no crossing with lights near the place");
+                    done = Some(false);
+                }
+                Some(j) => {
+                    let shown = pair.map(|i| j.lamps[i]);
+                    let ok = shown.iter().all(|&l| match want {
+                        "green" => l == oc_traffic::wants::Lamp::Green,
+                        _ => l == oc_traffic::wants::Lamp::Red,
+                    });
+                    if ok || t > 120.0 {
+                        let verdict = if ok { "as expected" } else { "NOT as expected" };
+                        let line = format!(
+                            "play: signal {axis} {want} at {:.2}, {:.2}: {:?} {:?} at {t:.1} s: {verdict}",
+                            j.at.x, j.at.y, shown[0], shown[1]
+                        );
+                        println!("{line}");
+                        record(&line);
+                        done = Some(ok);
+                    }
+                }
+            }
+        }
         "set" | "sweep" | "lay" | "arm" | "holds" | "stun" | "upto" | "regard" | "how" | "fell" | "helped" => {
             let mut range = std::mem::take(&mut play.range);
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
@@ -5398,6 +5531,10 @@ fn finish(play: &mut Play, send: &mut Send) {
     );
     let good = play.failed.is_empty() && errors.is_empty() && faults.is_empty();
     record(&format!("play: {} steps failed {:?}, {} errors, {} faults", play.failed.len(), play.failed, errors.len(), faults.len()));
+    // A failed step is no logged error, so the game's fault file would say it did not know why: it is logged here, after the counts.
+    if !play.failed.is_empty() {
+        bevy::log::error!("play: steps failed {:?}", play.failed);
+    }
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
 }
 
@@ -5691,6 +5828,8 @@ impl Plugin for PlayPlugin {
                 pending: Arc::default(),
                 timed_out: false,
                 gauges: Arc::default(),
+                hazards_on: false,
+                hazards_last: None,
                 dir: self.dir.clone(),
                 started: Instant::now(),
                 limit: self.limit,

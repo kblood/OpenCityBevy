@@ -193,9 +193,12 @@ fn rows(apps: Res<camera::Apps>, mut phone: ResMut<missions::PhoneApps>) {
             note: a.note.clone(),
             why: a.why.clone(),
         };
-        phone.0 = apps.0.iter().map(row).collect();
+        phone.put(&CAMERA_ROWS, apps.0.iter().map(row).collect());
     }
 }
+
+/// The ids of the camera's rows on the phone (`oc_camera`'s camera, pictures and feed), which are put in their place.
+const CAMERA_ROWS: [&str; 3] = ["camera", "pictures", "feed"];
 
 fn opened(mut opened: MessageReader<missions::AppOpened>, mut open: MessageWriter<camera::OpenApp>) {
     open.write_batch(opened.read().map(|o| camera::OpenApp(o.id.clone())));

@@ -1,0 +1,57 @@
+# A car with a bonnet (mote_hatch) stopped from the phone, at dusk: the stopped car, the driver at the open bonnet, and the driver back in.
+# The car is picked the way hack-car-stop picks it, but the shopping is done first: the car drives on while the player is at the phone.
+# The pictures are taken from a few metres off, at an angle to the car's front, with the driver at the bonnet (shots 02 to 05).
+#   node scripts/smoke.mjs --play scripts/play/hack-mote-bonnet-dusk.txt --out <dir> --limit 900 (OPENCITY_EARLY=1 OPENCITY_MUTE=1; no --exe)
+
+title off
+tap backspace 3
+guard
+unseen
+weather clear
+hour 18
+cash 9000
+dirty 200
+place 159.8 262 0
+wait 2
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose Shop
+wait 1
+choose buy software: cars
+wait 1
+choose buy field handset
+wait 1
+choose buy ruggedised rig
+wait 1
+tap escape
+wait 0.5
+tap escape
+near mote_hatch 4 driven
+wait 0.5
+wait 0.5
+tap backspace
+wait 0.3
+tap t
+until menu 5
+choose hacking
+until menu 3
+choose on the road
+until menu 3
+choose stop
+solve
+wait 6
+stopped-log
+beside front stopped 6 4
+wait 0.5
+stopped-log
+shot 01-mote-dusk-a
+wait 0.25
+shot 02-mote-dusk-b
+wait 0.25
+shot 03-mote-dusk-c
+wait 3
+shot 04-mote-dusk-open-bonnet
+wait 5
+shot 05-mote-dusk-back-in

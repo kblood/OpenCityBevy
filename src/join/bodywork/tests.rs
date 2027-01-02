@@ -493,3 +493,45 @@ fn an_open_door_is_in_the_way_of_bullets_and_a_police_car_has_two_to_hide_behind
     run(&mut app, 2.0);
     assert!(app.world().get::<combat::OpenDoors>(car).is_none(), "it fell shut");
 }
+
+/// Which car models have a bonnet panel the code can open (`cut.rs` gives none where the driver sits over the engine).
+/// The hacking docs table (`docs/HACKING.md`) is this list: a change here changes it too.
+const BONNETS: [(&str, bool); 25] = [
+    ("ambulance_van", true),
+    ("army_scout", false),
+    ("army_tracked", false),
+    ("army_truck", false),
+    ("bobbin_city", false),
+    ("brannock_muscle", true),
+    ("burdock_tractor", false),
+    ("carter_van", false),
+    ("city_bus", false),
+    ("city_taxi", true),
+    ("dray_box", false),
+    ("fire_engine", false),
+    ("halden_suv", true),
+    ("harrow_pickup", true),
+    ("linden_saloon", true),
+    ("marlow_cabrio", false),
+    ("merrow_sedan", true),
+    ("mote_hatch", true),
+    ("police_saloon", true),
+    ("sirel_sport", false),
+    ("skarv_gt", true),
+    ("tarn_offroad", true),
+    ("tolvan_box", false),
+    ("tow_truck", false),
+    ("vireo_coupe", true),
+];
+
+#[test]
+fn which_models_have_a_bonnet_panel() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let models = crate::game::read_fleet(&dir).unwrap();
+    let cars: Vec<_> = models.iter().filter(|m| m.bike.is_none()).collect();
+    assert_eq!(cars.len(), BONNETS.len(), "every car model is in the table");
+    for (id, bonnet) in BONNETS {
+        let m = cars.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("{id} is a model"));
+        assert_eq!(shape(m).plan.panels[BONNET].is_some(), bonnet, "{id} has a bonnet panel: {bonnet}");
+    }
+}
