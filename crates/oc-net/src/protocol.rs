@@ -9,7 +9,7 @@ use oc_vehicles::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 /// The host is 0, the guests are 1 to 3.
 pub const MOST_GUESTS: u8 = 3;
 
@@ -73,6 +73,47 @@ pub struct ShownVehicle {
     pub off_road: Option<OffRoad>,
     /// Dents, glass, lamps, tyres and what stands open. Only a car with something that can break has them.
     pub marks: Option<Box<Marks>>,
+}
+
+/// A thing that is neither a person nor a vehicle and that the others are to see too: a stretcher, a hose, later a bag.
+/// Where it is, its [`Place`] says.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShownThing {
+    pub kind: ThingKind,
+    /// Who has to do with it, and how.
+    pub tie: Option<ShownTie>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ThingKind {
+    /// Covered over the face: whoever lies on it is dead.
+    Stretcher { covered: bool },
+    /// The nozzle of a hose, `up` in radians.
+    Nozzle { open: bool, up: f32 },
+    /// Something thin from its place to `span` away: `of` 0 hose, 1 water, 2 cable.
+    Bar { of: u8, thick: f32, span: Vec3 },
+    /// A loose thing the figures know by name, such as "bag".
+    Loose(String),
+}
+
+/// A person and a thing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShownTie {
+    pub bond: Bond,
+    pub who: Option<NetId>,
+    /// In twentieths: how far they are onto it. At [`ShownTie::WHOLE`] they are on it and are no longer a person of their own.
+    pub share: u8,
+    /// What they look like, for whoever is drawn as part of the thing once the person is gone.
+    pub looks: Option<Box<Looks>>,
+}
+impl ShownTie {
+    pub const WHOLE: u8 = 20;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bond {
+    Lies,
+    Carries,
 }
 
 /// What can be seen of a car's damage, and of its doors, bonnet and boot. Numbers are in steps, so that a car which only burns
