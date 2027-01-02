@@ -206,7 +206,7 @@ fn work(
         return;
     }
 
-    let blows = door && (strikes && t.fresh || script.0 == Some(Tool::Blow));
+    let blows = door && (breaks(strikes, pressed.is(Action::Jump), job.tool.is_some()) && t.fresh || script.0 == Some(Tool::Blow));
     let quiet = !door || job.tool.is_some();
     let busy = quiet && !blows && (works && t.fresh || script.0.is_some_and(|s| s != Tool::Blow));
     let struck = door && {
@@ -217,6 +217,7 @@ fn work(
         drop_it(t, &mut pressed, &menu, &mut working);
         // The key that struck may still be down: it must not shoot.
         pressed.down.clear();
+        pressed.just.clear();
         let alarm = guard.smash();
         out.did(&at, What::Smashed, alarm);
         return;
@@ -275,11 +276,14 @@ fn work(
     };
     let mut hint = String::new();
     if door {
-        if let Some(tool) = job.tool {
-            let wakes = if guard.hears(tool) { ", wakes the alarm" } else { "" };
-            hint = format!("{{jump}}: {}{wakes} · ", tool.name().to_lowercase());
+        match job.tool {
+            Some(tool) => {
+                let wakes = if guard.hears(tool) { ", wakes the alarm" } else { "" };
+                hint = format!("Hold {{jump}}: {}{wakes} · {{fire}}: break the window", tool.name().to_lowercase());
+            }
+            // Without a tool one press of either key breaks it.
+            None => hint = "{fire} or {jump}: break the window".into(),
         }
-        hint += "{fire}: break the window";
     } else {
         hint = format!("Hold {{jump}}: start it{}", if job.loud { ", loudly" } else { "" });
     }
@@ -289,10 +293,15 @@ fn work(
         at_it: busy || raised > 0.0,
         raised,
         title,
-        hint: if door { format!("Hold {hint} · {LEAVE}") } else { format!("{hint} · {LEAVE}") },
+        hint: format!("{hint} · {LEAVE}"),
         parts: if raised > 0.0 || !quiet { job.blow.picture() } else { job.work.picture() },
         gear: None,
     };
+}
+
+/// Whether a press breaks the window: Fire always does; Space (Jump) does too when there is no tool, as the hands have none to use.
+pub fn breaks(fire: bool, jump: bool, tool: bool) -> bool {
+    fire || (jump && !tool)
 }
 
 /// The hands leave the lock. The keys go back to the game.
@@ -334,5 +343,23 @@ fn save(mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>, theft: 
         && let Ok(kit) = serde_json::to_value(&theft.kit)
     {
         parts.0.insert(OWNER.into(), kit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::breaks;
+
+    #[test]
+    fn fire_breaks_the_window_with_or_without_a_tool() {
+        assert!(breaks(true, false, true));
+        assert!(breaks(true, false, false));
+    }
+
+    #[test]
+    fn space_breaks_the_window_only_when_there_is_no_tool() {
+        assert!(breaks(false, true, false), "no tool: one press of Space breaks it");
+        assert!(!breaks(false, true, true), "with a tool Space works the tool");
+        assert!(!breaks(false, false, false), "no key, no blow");
     }
 }

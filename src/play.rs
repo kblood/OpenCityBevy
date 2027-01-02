@@ -608,6 +608,8 @@ pub(crate) struct Play {
     mark: Option<[i64; 4]>,
     t: f32,
     first: bool,
+    /// The arrow key that a `sign` step presses, chosen on its first frame and held to its end.
+    sign_key: Option<KeyCode>,
     /// How high the feet have to be beside an animal in the water.
     depth: Option<f32>,
     keys: Vec<KeyCode>,
@@ -2884,9 +2886,20 @@ fn act(
                 .is_none_or(|s| !matches!(s.phase, oc_hacking::session::Phase::Puzzle(_) | oc_hacking::session::Phase::Connecting { .. }));
             done = (t >= 2.0 && over).then_some(true);
         }
-        // `sign wasd|arrows|wrong`: presses the arrow that is up in the alarm or the bolts: with W A S D, with the arrow keys, or the
-        // opposite arrow (a wrong one: a slip). Fails when no arrow is up.
+        // `sign wasd|arrows|wrong|hold`: presses the arrow that is up in the alarm or the bolts: with W A S D, with the arrow keys, or
+        // the opposite arrow (a wrong one: a slip). The key is chosen on the first frame and held for 0.12 s (`hold`: for 0.9 s, the
+        // one press that counts, as a player's held key). Fails when no arrow is up.
         "sign" => match look.robs.as_ref().and_then(|r| r.shown_sign()) {
+            // The last press of the row leaves no arrow up: the step that made it runs on to its end.
+            None if play.sign_key.is_some() => {
+                let hold = word(1) == "hold";
+                let length = if hold { 0.9 } else { 0.4 };
+                done = (t >= length).then_some(true);
+                if done.is_some() {
+                    let state = look.robs.as_ref().map_or_else(|| "none".to_string(), |r| r.describe());
+                    println!("play: sign {} ends | after {state}", word(1));
+                }
+            }
             None => {
                 let state = look.robs.as_ref().map_or_else(|| "none".to_string(), |r| r.describe());
                 println!("play: sign {} with no arrow up; robbery {state}", word(1));
@@ -2895,16 +2908,16 @@ fn act(
             Some(shown) => {
                 use oc_theft::games::Sign;
                 let how = word(1);
-                let sign = match (how == "wrong", shown) {
-                    (false, s) => s,
-                    (true, Sign::Up) => Sign::Down,
-                    (true, Sign::Down) => Sign::Up,
-                    (true, Sign::Left) => Sign::Right,
-                    (true, Sign::Right) => Sign::Left,
-                };
-                let letters = how == "wasd";
-                if t < 0.4 && t % 0.4 < 0.12 {
-                    hands.keys.push(match (letters, sign) {
+                if first {
+                    let sign = match (how == "wrong", shown) {
+                        (false, s) => s,
+                        (true, Sign::Up) => Sign::Down,
+                        (true, Sign::Down) => Sign::Up,
+                        (true, Sign::Left) => Sign::Right,
+                        (true, Sign::Right) => Sign::Left,
+                    };
+                    let letters = how == "wasd";
+                    play.sign_key = Some(match (letters, sign) {
                         (true, Sign::Up) => KeyCode::KeyW,
                         (true, Sign::Down) => KeyCode::KeyS,
                         (true, Sign::Left) => KeyCode::KeyA,
@@ -2914,8 +2927,21 @@ fn act(
                         (false, Sign::Left) => KeyCode::ArrowLeft,
                         (false, Sign::Right) => KeyCode::ArrowRight,
                     });
+                    let state = look.robs.as_ref().map_or_else(|| "none".to_string(), |r| r.describe());
+                    println!("play: sign {how} shown {shown:?}, presses {:?} | before {state}", play.sign_key);
                 }
-                done = (t >= 0.4).then_some(true);
+                let hold = how == "hold";
+                let length = if hold { 0.9 } else { 0.4 };
+                if let Some(key) = play.sign_key
+                    && (hold || (t < 0.4 && t % 0.4 < 0.12))
+                {
+                    hands.keys.push(key);
+                }
+                done = (t >= length).then_some(true);
+                if done.is_some() {
+                    let state = look.robs.as_ref().map_or_else(|| "none".to_string(), |r| r.describe());
+                    println!("play: sign {how} ends | after {state}");
+                }
             }
         },
         "hold" => {
@@ -4536,14 +4562,25 @@ fn act(
         }
         "theft" => {
             // The tool is there and is the one in hand; the lock has to be opened all the same.
+            // `theft <tool> until-bolts`: the rehearsal answers the dial, and is switched off when the bolts begin (they are the player's).
             let tool = oc_theft::kit::Tool::ALL.into_iter().find(|t| format!("{t:?}").eq_ignore_ascii_case(word(1)));
-            if let Some(tool) = tool {
+            let until_bolts = word(2) == "until-bolts";
+            if let Some(tool) = tool.filter(|_| first || !until_bolts) {
                 commands.queue(move |world: &mut bevy::prelude::World| {
                     world.insert_resource(oc_theft::wants::Rehearsal(Some(tool)));
                     world.write_message(oc_theft::wants::Bought(tool));
                 });
             }
-            done = Some(tool.is_some());
+            if until_bolts {
+                let bolts = look.robs.as_ref().is_some_and(|r| r.describe().contains("Signs"));
+                if bolts {
+                    commands.queue(|world: &mut bevy::prelude::World| world.insert_resource(oc_theft::wants::Rehearsal(None)));
+                    println!("play: rehearsal off, the bolts begin");
+                }
+                done = bolts.then_some(true);
+            } else {
+                done = Some(tool.is_some());
+            }
         }
         "rob" => {
             // What one needs for a safe is in the pocket.
@@ -5960,6 +5997,7 @@ impl Plugin for PlayPlugin {
                 cam_found: false,
                 t: 0.0,
                 first: true,
+                sign_key: None,
                 depth: None,
                 keys: Vec::new(),
                 buttons: Vec::new(),
