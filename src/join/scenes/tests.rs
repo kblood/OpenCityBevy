@@ -268,10 +268,8 @@ fn a_scene_file_dresses_a_named_person_as_written() {
             let Some(looks) = dressed(seed, made) else { continue };
             let want = |text: &Option<String>| text.as_deref().and_then(colour);
             let (top, coat, legs, hat) = (want(&made.top), want(&made.coat), want(&made.legs), want(&made.hat));
-            if let Some(c) = coat.or(top) {
-                if looks.cloth != c {
-                    wrong.push(format!("{}: {who} has top {:#08x}, the file says {c:#08x}", s.id, looks.cloth));
-                }
+            if let Some(c) = coat.or(top).filter(|c| looks.cloth != *c) {
+                wrong.push(format!("{}: {who} has top {:#08x}, the file says {c:#08x}", s.id, looks.cloth));
             }
             if let Some(c) = legs.filter(|c| looks.leg_cloth != *c) {
                 wrong.push(format!("{}: {who} has legs {:#08x}, the file says {c:#08x}", s.id, looks.leg_cloth));
