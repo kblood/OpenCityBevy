@@ -30,6 +30,15 @@ const PLANT_NEAR: f32 = 15.0;
 /// How near a target must be for its greyed row to show in the menu, with the reason it cannot be used yet.
 const LOCKED_NEAR: f32 = 40.0;
 
+/// How far a held installation (see [`Hacks::held`]) stays in reach while it is in sight: the far end of the handset's reach.
+pub const HELD_REACH: f32 = 60.0;
+
+/// Whether the reach holds for the target at that distance: a held installation within [`HELD_REACH`] is in reach whatever the distance.
+pub fn reach(hacks: &Hacks, target: &Target, distance: f32) -> Result<(), Refusal> {
+    let distance = if hacks.held.contains(&target.id) && distance <= HELD_REACH { 0.0 } else { distance };
+    hacks.kit.reaches(target, distance)
+}
+
 /// Why a hack cannot be done yet, as the right-hand word of a greyed row: short, so that the row fits the menu.
 pub fn why_short(why: Refusal) -> String {
     match why {
@@ -155,6 +164,11 @@ pub struct Hacks {
     pub page: Page,
     /// The things the first page lists, nearest first, with their names. Fixed while that page is open.
     pub listed: Vec<(u32, String)>,
+    /// The installations the list listed when it opened, that stay in reach out to [`HELD_REACH`] while they are in sight (the root
+    /// crate keeps this up to date).
+    pub held: Vec<u32>,
+    /// Which way the player faces, on the ground: the row of the thing they look at comes first among the ready ones.
+    pub facing: Vec2,
     /// Whether each act of each installed target was ready when the menu was last drawn: the list is drawn again when one changes.
     pub ready_shown: Vec<bool>,
     /// Counts the connections, for their seeds.
@@ -427,7 +441,7 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
                     if let Some(b) = blocked_by(hacks, id) {
                         return greyed_name(&name, b.short());
                     }
-                    match hacks.kit.reaches(&inst.target, dist) {
+                    match reach(hacks, &inst.target, dist) {
                         Ok(()) => {
                             MenuRow { text: format!("{} · {:.0} m", fit(&name, LABEL_MAX), dist), right: String::new(), greyed: false }
                         }
@@ -447,7 +461,7 @@ fn row_text(row: &Row, hacks: &Hacks, installed: &Installed, at: Vec3) -> MenuRo
             if let Some(b) = blocked_by(hacks, id) {
                 return greyed_name(&label, b.short());
             }
-            match hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))) {
+            match reach(hacks, &inst.target, here.distance(Vec2::from(inst.target.at))) {
                 Err(Refusal::TooFar) => MenuRow { text: label, right: "out of reach".into(), greyed: true },
                 Err(why) => greyed_name(&label, &why_short(why)),
                 Ok(()) if !hacks.world.ready(&inst.target, act) => MenuRow { text: label, right: "cooling".into(), greyed: true },
@@ -778,7 +792,7 @@ fn menu_keys(
                     notice.write(Notice { text: b.long().into(), big: false, answer: true });
                     return;
                 }
-                if let Err(why) = hacks.kit.reaches(&target, at_distance(&target, at)) {
+                if let Err(why) = reach(hacks, &target, at_distance(&target, at)) {
                     let text = if why == Refusal::TooFar { "Out of reach.".to_string() } else { format!("Not yet: {}.", why_text(why)) };
                     notice.write(Notice { text, big: false, answer: true });
                     return;
@@ -801,11 +815,19 @@ fn at_distance(target: &Target, at: Vec3) -> f32 {
 fn listed_now(hacks: &Hacks, installed: &Installed, at: Vec3) -> Vec<(u32, String)> {
     let mut out = near_ids(installed, at);
     let here = Vec2::new(at.x, at.z);
-    out.sort_by_key(|(id, _)| {
-        let ready = blocked_by(hacks, *id).is_none()
-            && thing(installed, *id).is_some_and(|inst| hacks.kit.reaches(&inst.target, here.distance(Vec2::from(inst.target.at))).is_ok());
-        !ready
-    });
+    let ready = |id: u32| {
+        blocked_by(hacks, id).is_none()
+            && thing(installed, id).is_some_and(|inst| reach(hacks, &inst.target, here.distance(Vec2::from(inst.target.at))).is_ok())
+    };
+    // How squarely the thing is in front of the player: 1 is straight ahead, and a thing on the spot counts as straight ahead.
+    let looked_at = |id: u32| {
+        thing(installed, id).map_or(-1.0, |inst| {
+            let to = Vec2::from(inst.target.at) - here;
+            if to.length_squared() < 1e-6 { 1.0 } else { to.normalize().dot(hacks.facing.normalize_or_zero()) }
+        })
+    };
+    // Stable, so that the nearest still comes first among those that are equally ready and looked at.
+    out.sort_by(|(a, _), (b, _)| (!ready(*a)).cmp(&!ready(*b)).then(looked_at(*b).total_cmp(&looked_at(*a))));
     out
 }
 
@@ -867,7 +889,7 @@ fn camera_act(
         notice.write(Notice { text: "That camera is still cooling down.".into(), big: false, answer: true });
         return;
     }
-    if hacks.kit.reaches(&target, Vec2::new(at.x, at.z).distance(Vec2::from(target.at))).is_err() {
+    if reach(hacks, &target, Vec2::new(at.x, at.z).distance(Vec2::from(target.at))).is_err() {
         notice.write(Notice { text: "Too far from it to reach.".into(), big: false, answer: true });
         return;
     }
@@ -1062,6 +1084,31 @@ mod menu_tests {
         let ids: Vec<u32> = near_ids(&Installed(things), Vec3::ZERO).into_iter().map(|(id, _)| id).collect();
         assert!(ids.contains(&99), "the street lamp is listed: {ids:?}");
         assert_eq!(ids.len(), NEAREST + 1);
+    }
+
+    #[test]
+    fn a_car_listed_at_open_stays_in_reach_out_to_sixty_metres_while_it_is_in_sight() {
+        let mut hacks = Hacks { kit: crate::gear::Kit::new(), ..Hacks::default() };
+        let car = Target::new(7, Kind::Lights, 1, None, [45.0, 0.0]);
+        // The phone reaches eight metres: a car at 45 m is out of reach unless it is held.
+        assert_eq!(reach(&hacks, &car, 45.0), Err(Refusal::TooFar));
+        hacks.held = vec![7];
+        assert_eq!(reach(&hacks, &car, 45.0), Ok(()), "held and in sight: in reach");
+        assert_eq!(reach(&hacks, &car, HELD_REACH + 1.0), Err(Refusal::TooFar), "past sixty metres it is not");
+        hacks.held.clear();
+        assert_eq!(reach(&hacks, &car, 45.0), Err(Refusal::TooFar), "not held any more: out of reach again");
+    }
+
+    #[test]
+    fn the_thing_the_player_looks_at_is_listed_first_among_the_ready() {
+        let hacks = Hacks { kit: crate::gear::Kit::new(), facing: Vec2::new(0.0, 1.0), ..Hacks::default() };
+        // Thing 2 is nearer, at the side; thing 1 is further, straight ahead. Both are in reach.
+        let inst = Installed(vec![
+            Installation { target: Target::new(1, Kind::Lights, 1, None, [0.0, 6.0]), label: "Ahead".into(), camera: None },
+            Installation { target: Target::new(2, Kind::Lights, 1, None, [5.0, 0.0]), label: "Side".into(), camera: None },
+        ]);
+        let order: Vec<u32> = listed_now(&hacks, &inst, Vec3::ZERO).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(order, vec![1, 2], "the one looked at comes first");
     }
 
     #[test]

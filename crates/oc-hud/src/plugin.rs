@@ -61,6 +61,7 @@ impl Plugin for HudPlugin {
             .insert_resource(bindings)
             .insert_resource(HudPicture { image, size, dot: 1.0 })
             .init_resource::<Loading>()
+            .init_resource::<Hush>()
             .init_resource::<Writing>()
             .add_message::<KeyboardInput>()
             .init_resource::<AtTitle>()
@@ -1204,6 +1205,7 @@ fn listen(
     time: Res<Time>,
     settings: Res<Settings>,
     (bindings, pad, ways, looks_out): (Res<Bindings>, Res<OnPad>, Ways, Res<LooksOut>),
+    hush: Option<Res<Hush>>,
     on_air: Res<OnAir>,
     wallet: Option<Res<Wallet>>,
     player: Query<(Entity, &Body, Has<Dead>), With<Player>>,
@@ -1242,6 +1244,10 @@ fn listen(
         p.left > 0.0
     });
     for n in notices.read() {
+        // Held back while a play's pictures are taken: only the notices that answer the player's own choice are still shown.
+        if hush.as_deref().is_some_and(|h| h.0) && !n.answer {
+            continue;
+        }
         let text = bindings.rekey(&n.text, side, place);
         if text.starts_with("Autosaved") || text.starts_with("Game saved") {
             hud.saved = FRESH;

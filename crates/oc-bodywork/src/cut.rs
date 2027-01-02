@@ -333,13 +333,19 @@ impl Plan {
     }
 }
 
+/// The longest a bonnet is from its hinge, in metres.
+const BONNET_LONG: f32 = 1.0;
+/// How far a bonnet opens, in radians (about 50 degrees).
+const BONNET_OPEN: f32 = 0.87;
+
 fn bonnet(shell: &Shell, door: f32, high: impl Fn(f32) -> f32) -> Option<Panel> {
     let front = shell.z[1];
     let mut z = front - 0.3;
     while z > door - 0.25 && (high(z - 0.15) - high(z)) / 0.15 < STEEP {
         z -= 0.05;
     }
-    let (base, nose) = ((z + 0.03).max(door - 0.25), front - 0.16);
+    // A real bonnet is about a metre long from its hinge: a longer one lifts its front edge past 1.8 m when it opens.
+    let (base, nose) = ((z + 0.03).max(door - 0.25), (front - 0.16).min(((z + 0.03).max(door - 0.25)) + BONNET_LONG));
     let (up, low) = (high(base), high(nose));
     if nose - base < 0.5 || up > 1.35 {
         // The driver sits over the engine.
@@ -353,7 +359,7 @@ fn bonnet(shell: &Shell, door: f32, high: impl Fn(f32) -> f32) -> Option<Panel> 
         inward: Vec3::NEG_Y * 0.3,
         pivot: Vec3::new(0.0, up, base),
         axis: Vec3::X,
-        open: -0.95,
+        open: -BONNET_OPEN,
         middle: Vec3::new(0.0, (up + low) / 2.0, (base + nose) / 2.0),
         mirror: None,
         sill: None,
