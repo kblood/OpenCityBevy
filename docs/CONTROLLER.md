@@ -69,9 +69,9 @@ table and the code disagree, so the docs describe what the code does.
 
 | Action | Key | Why | Fix |
 |---|---|---|---|
-| Hide a tip | Backspace | the table has no pad button; tips go by themselves | step 3: X+B |
-| Show the car's keys | K | no pad button; only "by the list of controls" | step 3: X+Y |
 | Last weapon in a car | Wheel up | no pad button of its own; reached by the car's weapon wheel | left as it is; the wheel shows all weapons |
+
+Hide a tip (Backspace) is now X+B, and show the car's keys (K) is now X+Y, both added in step 3 and tested in `crates/oc-hud/tests/hud.rs`.
 
 Nothing else in the table has no pad button. The nine weapons, the car's last weapon and the "Eat" chord are reached through the wheel or
 a chord, which is the pad's way.
