@@ -745,7 +745,6 @@ mod tests {
                 far.push(format!("{:?} {:?} at {:.1} m", s.stage, b.role, nearest));
             }
         }
-        eprintln!("builder rule: {} of {checked} pieces have no builder within 2 m: {far:?}", far.len());
         assert_eq!(checked, 298, "the full build has 298 pieces to put up");
         // The plan's count, from the spots of the box in hand: 204 of 298. It was 276, measured with spots inside the walls, which a
         // crew cannot stand in, so that number was not a fair ratchet. It fell from 218 to 204 when a spot was kept 1.25 m inside the
