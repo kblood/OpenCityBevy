@@ -225,6 +225,30 @@ pub fn dispatch(
                 unit.handed_at = None;
             }
         }
+        // Logging only: a car handed over by the raid and standing still says what it is doing, for the raid's stop checks.
+        if unit.handed_since > 0.0 && unit.speed >= 0.5 && !unit.moved_logged && now - unit.handed_since < 120.0 {
+            unit.moved_logged = true;
+            info!("{now:.1} police car {} moves off, {:.1} s after its hand-over at {:.0},{:.0}", unit.number, now - unit.handed_since, at.x, at.y);
+        }
+        if now - unit.handed_since < 60.0 && unit.handed_since > 0.0 && unit.speed < 0.5 && now - unit.stood_log >= 2.0 {
+            unit.stood_log = now;
+            let from = match unit.handed_at {
+                Some(h) => format!("{:.0} m from its hand-over", at.distance(h)),
+                None => "past 60 m from its hand-over".to_string(),
+            };
+            info!(
+                "{now:.1} police car {} stands still {from}: duty {:?}, out {}, speed {:.2} m/s, path s {:.1}, in line {}, patience {:.1} s, held at a light {:.1} s, junction {:.1} s",
+                unit.number,
+                unit.duty,
+                unit.out,
+                unit.speed,
+                unit.go.s,
+                unit.go.in_line,
+                unit.go.patience,
+                unit.held,
+                unit.stand.seconds
+            );
+        }
         match unit.duty {
             Duty::Respond => live += 1,
             Duty::Patrol | Duty::Leave => {

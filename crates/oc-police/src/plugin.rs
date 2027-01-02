@@ -468,6 +468,10 @@ struct Unit {
     /// When it was handed over, and whether its first 20 s were logged (how far it got).
     handed_since: f64,
     handed_20: bool,
+    /// When a "stands still" line was last logged for this car (logging only).
+    stood_log: f64,
+    /// Whether the "moves off" line was logged for this car (logging only).
+    moved_logged: bool,
 }
 
 /// Nobody is led further than this to a car that came for them.
@@ -680,6 +684,8 @@ fn unit_for(number: u32, duty: Duty, crew: Vec<Entity>, at: Vec2, now: f64, out_
         handed_at: None,
         handed_since: 0.0,
         handed_20: false,
+        stood_log: 0.0,
+        moved_logged: false,
     }
 }
 
