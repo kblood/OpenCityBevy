@@ -1,0 +1,20 @@
+# What lies about: the host drops a pistol in front of itself, the guest walks over it and has it; it goes from both screens.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+unseen
+place 250 260 90
+friend seen 240
+wait 12
+drop-gun pistol 4
+place 250 258 90
+wait 2
+wait 3
+shot host-lies
+say g-dropped
+wait 12
+shot host-taken
+told g-done 120

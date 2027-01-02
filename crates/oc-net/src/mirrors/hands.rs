@@ -185,7 +185,9 @@ fn leave_behind(world: &mut World, what: Entity) {
             return;
         }
         ThingKind::Stretcher { .. } => (Role::Medic, AT_THE_BED, true),
-        ThingKind::Bar { .. } | ThingKind::Loose(_) => (Role::Firefighter, AT_THE_HOSE, false),
+        ThingKind::Bar { .. } => (Role::Firefighter, AT_THE_HOSE, false),
+        // It lies where it lies; whoever has it now can walk over it.
+        ThingKind::Loose(_) => return,
     };
     let at = thing.at;
     let mut people = world.query_filtered::<(Entity, &Person, &Body, Option<&Owner>), Without<Dead>>();
@@ -366,6 +368,10 @@ fn net(world: &World, entity: Entity) -> bool {
 /// Why `from` may not have the car, if so.
 fn refusal(world: &mut World, car: Option<Entity>, from: u8) -> Option<&'static str> {
     let Some(car) = car.filter(|&c| !net(world, c)) else { return Some("It is not here to be had.") };
+    // What lies about is whoever's comes first, unless it belongs to an errand.
+    if world.get::<Thing>(car).is_some_and(|t| matches!(t.kind, ThingKind::Loose(_))) && world.get::<Cast>(car).is_none() {
+        return None;
+    }
     let Some(vehicle) = world.get::<Vehicle>(car) else { return Some("That cannot change hands.") };
     if world.get::<Cast>(car).is_some() {
         return Some("That cannot change hands.");
@@ -435,6 +441,7 @@ fn take(world: &mut World, what: NetId, more: Option<&str>) -> bool {
         let mut taken = world.entity_mut(entity);
         taken.insert(Owner("core"));
         crate::puppets::let_be(&mut taken);
+        world.resource_scope(|world, baggage: Mut<Baggage>| baggage.unpack(world, entity, more));
         let due = world.resource::<Time<Real>>().elapsed_secs_f64() + SETTLE;
         world.resource_mut::<Homeward>().new.push((entity, due));
     } else if net(world, entity) {

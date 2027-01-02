@@ -3,6 +3,7 @@
 
 mod baggage;
 mod homing;
+mod loose;
 mod marks;
 mod newcomer;
 pub use newcomer::Newcomer;
@@ -66,6 +67,7 @@ impl Plugin for NetPlugin {
             baggage::BaggagePlugin,
             marks::MarksPlugin,
             things::ThingsPlugin,
+            loose::LoosePlugin,
             homing::HomingPlugin,
             newcomer::NewcomerPlugin,
         ));

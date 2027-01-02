@@ -129,7 +129,7 @@ fn put_on(
                     it.try_insert(now);
                 }
             }
-            // The figures draw a loose thing by its name; nothing of the game's makes one that travels yet.
+            // `loose` draws these.
             ThingKind::Loose(_) => {}
         }
     }

@@ -996,3 +996,30 @@ fn a_stretcher_and_a_hose_go_to_the_new_keeper_with_their_people() {
     net.run(3);
     assert!(net.app(0).world().get_entity(theirs_on).is_err(), "it went in with the medic");
 }
+
+#[test]
+fn what_lies_about_goes_to_who_asks_first_and_the_second_gets_nothing() {
+    let mut net = Net::new(&[x(0.0), x(5.0), x(10.0)]);
+    let lies = |net: &mut Net, at: Vec3| {
+        let thing = Thing { at, yaw: 0.0, kind: ThingKind::Loose("pistol".into()), tie: None };
+        net.app(0).world_mut().spawn(thing).id()
+    };
+    let (gun, bag) = (lies(&mut net, x(2.0)), lies(&mut net, x(3.0)));
+    net.app(0).world_mut().entity_mut(bag).insert(oc_contract::Cast);
+    net.run(3);
+    let (gun_id, bag_id) = (net.id(0, gun), net.id(0, bag));
+    let theirs = net.puppet(1, gun_id);
+    let body = of::<Body>(net.app(1), theirs);
+    let copy = Thing { at: body.at, yaw: 0.0, kind: ThingKind::Loose("pistol".into()), tie: None };
+    net.app(1).world_mut().entity_mut(theirs).insert((Owner(NET), copy));
+    net.say(1, 0, Word::Want { what: gun_id });
+    net.say(2, 0, Word::Want { what: gun_id });
+    net.say(1, 0, Word::Want { what: bag_id });
+    net.run(3);
+    assert_eq!(net.refused(2), ["It is not here to be had."]);
+    assert!(net.refused(1).contains(&"That cannot change hands.".to_string()), "the errand's bag stays its own player's");
+    net.run(2);
+    assert_eq!(of::<Owner>(net.app(0), gun).0, NET);
+    assert_eq!(of::<Owner>(net.app(1), theirs).0, "core", "the first has it");
+    assert_eq!(part::<Kept>(net.app(1), theirs), Kept(1));
+}

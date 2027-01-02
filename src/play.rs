@@ -5045,6 +5045,19 @@ fn act(
             }
             done = Some(known);
         }
+        // `drop-gun pistol [metres]`: a weapon on the ground that far in front of the player, as one that has been let go.
+        "drop-gun" => {
+            let (id, off) = (word(1).to_owned(), number(2, 3.0));
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                let Some(body) = world.get::<oc_contract::Body>(me_id).copied() else { return };
+                let at = body.at + Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()) * off;
+                let until = Some(world.resource::<oc_contract::Clock>().seconds + oc_combat::pickups::WEAPON_SECONDS);
+                let loot = oc_combat::pickups::Loot::Weapon(id, 12);
+                info!("drop-gun {loot:?} at {at:.2}");
+                world.spawn((oc_combat::wants::Pickup { loot, until }, Transform::from_translation(at), oc_contract::Owner("combat")));
+            });
+            done = Some(true);
+        }
         "cash" => {
             send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
             done = Some(true);

@@ -1,6 +1,6 @@
 use super::*;
 use oc_contract::PlayGroup;
-use oc_net::protocol::Friend;
+use oc_net::protocol::{Friend, NetId};
 
 fn app() -> App {
     let mut app = App::new();
@@ -207,4 +207,23 @@ fn a_guest_who_comes_wanted_keeps_its_police_and_is_seen_where_it_lands() {
         }
     }
     panic!("the police were never told where it is");
+}
+
+#[test]
+fn what_the_game_laid_out_for_good_is_not_told_of_and_anothers_is_drawn_without_being_takeable() {
+    use oc_combat::{pickups::Loot, wants::Pickup};
+    use oc_net::{mirrors::Thing, protocol::ThingKind};
+    let mut app = App::new();
+    let lying = |until| (Pickup { loot: Loot::Cash(40), until }, Transform::default());
+    let dropped = app.world_mut().spawn((lying(Some(30.0)), Owner("combat"))).id();
+    let laid = app.world_mut().spawn(lying(None)).id();
+    let thing = Thing { at: Vec3::X, yaw: 0.0, kind: ThingKind::Loose("pistol".into()), tie: None };
+    let other = app.world_mut().spawn((oc_net::puppets::Puppet { id: NetId { maker: 0, count: 1 } }, thing)).id();
+    let given = app.world_mut().spawn((lying(Some(30.0)), Owner(oc_net::mirrors::NET))).id();
+    app.add_systems(Update, (loose::write, loose::draw, loose::given_away));
+    app.update();
+    assert!(app.world().get::<Thing>(dropped).is_some_and(|t| t.kind == ThingKind::Loose("notes".into())));
+    assert!(app.world().get::<Thing>(laid).is_none(), "every machine lays its own");
+    assert!(app.world().get::<Pickup>(other).is_none() && app.world().get::<oc_figures::wants::Loose>(other).is_some());
+    assert!(app.world().get::<Pickup>(given).is_none(), "what was given away cannot be walked over here");
 }

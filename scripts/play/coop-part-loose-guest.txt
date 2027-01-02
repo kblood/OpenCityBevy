@@ -1,0 +1,21 @@
+# The guest's half of coop-part-loose.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+unseen
+wait 6
+friend beside 7
+told g-dropped 90
+place 250 262 90
+wait 2
+shot guest-lies
+place 254 260 90
+wait 3
+place 250 262 90
+wait 2
+shot guest-taken
+say g-done
+wait 3
