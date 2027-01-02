@@ -33,6 +33,9 @@ pub struct Front {
     pub level: u8,
     /// Dirty money washed here today.
     pub washed: i64,
+    /// Clean money put through the books here and not yet paid out: it goes to the account the next morning (`Event::Paid`).
+    #[serde(default)]
+    pub till: i64,
     /// A plain car sits outside.
     pub watched: bool,
     /// The warrant, as hours still to wait. `Some(0)` means now. `None` means no warrant.
@@ -99,8 +102,8 @@ impl Laundry {
         events
     }
 
-    /// The player brings dirty money from the purse to one of our fronts. Takes what the front can still wash today, and no more
-    /// than the purse has.
+    /// The player puts dirty money from the purse through the books of one of our fronts. Takes what the front can still wash today,
+    /// and no more than the purse has. The clean money waits in the front's till and is paid out the next morning (see `pay_tills`).
     pub fn wash_from_purse(&mut self, front: &str, amount: i64) -> Result<Vec<Event>, Refusal> {
         let i = self.front_index(front).ok_or_else(|| Refusal::NoFront(front.into()))?;
         let room = self.fronts[i].room(self.day);
@@ -115,9 +118,25 @@ impl Laundry {
             return Err(Refusal::NothingToWash);
         }
         self.dirty -= amount;
-        let mut events = Vec::new();
-        self.wash(i, amount, &mut events);
-        Ok(events)
+        let loss = amount * LOSS_PCT / 100;
+        let clean = amount - loss;
+        let f = &mut self.fronts[i];
+        f.washed += amount;
+        f.till += clean;
+        self.books.washed += amount;
+        self.books.loss += loss;
+        Ok(vec![Event::Put { front: f.id.clone(), dirty: amount, clean, loss }])
+    }
+
+    /// The morning after: every till is paid out, and the clean money is the books' clean money from now on.
+    pub(crate) fn pay_tills(&mut self, events: &mut Vec<Event>) {
+        for f in &mut self.fronts {
+            if f.till > 0 {
+                let clean = std::mem::take(&mut f.till);
+                self.books.clean += clean;
+                events.push(Event::Paid { front: f.id.clone(), clean });
+            }
+        }
     }
 
     /// Washes `amount` dirty money at front `i`. The caller has taken it out of the purse or a pool already, and has checked the room.

@@ -1015,7 +1015,6 @@ fn steer_map(
     }
     // From mark to mark, the nearest to the player first; in the list only those of the kind that is picked.
     if steps {
-        let reach = hud.city.reach;
         let picked = hud.pages.legend.and_then(|row| kinds.get(row)).map(|k| k.icon);
         let spot = |at: Vec2, icon| Mark { at, icon, far: false };
         match picked {
@@ -1025,7 +1024,8 @@ fn steer_map(
             None => {}
         }
         spots.sort_by(|a, b| a.at.distance_squared(here).total_cmp(&b.at.distance_squared(here)));
-        let places: Vec<Vec2> = spots.iter().map(|m| m.at.clamp(reach.0, reach.1)).collect();
+        // Every mark is a place to centre on, even one beyond the chart's reach: clamping them put several on the same edge point.
+        let places: Vec<Vec2> = spots.iter().map(|m| m.at).collect();
         let now = places.iter().position(|p| p.distance(map.centre) < 1.0);
         let next = match now {
             Some(i) if did.now("mark-after") => (i + 1) % places.len(),

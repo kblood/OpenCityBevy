@@ -48,6 +48,8 @@ pub struct Sight {
     pub patrols: Vec<String>,
     /// Fronts where a raid's officers stand at the door, ready to go in (see `police.rs`, [`HOLD_HOURS`](police::HOLD_HOURS)).
     pub crew_at_door: Vec<String>,
+    /// Fronts where a raid's officers are back in their cars with the books: the car leaves at once (see `police.rs`).
+    pub crew_back: Vec<String>,
 }
 
 /// Running totals, for the tests and the phone page. Every dollar of dirty money is in one of: the purse, a pool, or one of these.
@@ -143,6 +145,7 @@ impl Laundry {
         self.warn(&mut events);
         self.day += 1;
         self.returns(&mut events);
+        self.pay_tills(&mut events);
         let wages = self.wages() + self.guard_wages();
         if wages > 0 {
             events.push(Event::Wages { amount: wages });
@@ -172,6 +175,10 @@ pub enum Event {
     Produced { place: String, amount: i64, full: bool },
     /// A wash: `clean` goes to the account at once.
     Washed { front: String, dirty: i64, clean: i64, loss: i64 },
+    /// Dirty money put through the books at a front: `clean` waits in its till until `Paid` (the next morning).
+    Put { front: String, dirty: i64, clean: i64, loss: i64 },
+    /// A front's till is paid out into the account.
+    Paid { front: String, clean: i64 },
     /// A route starts: a courier or the player drives it with `dirty` in the bag. The world acts it out where the player can see it.
     /// `bag` is the courier's bag, which stays on the road until it is delivered; the player's own route has none and washes at once.
     Sent { from: String, to: String, dirty: i64, courier: bool, bag: Option<u32> },

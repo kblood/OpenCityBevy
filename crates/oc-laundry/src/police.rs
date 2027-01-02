@@ -115,10 +115,16 @@ pub struct Raid {
     /// How many hours the officers have been waited for at the door, before the officers go in (see [`HOLD_HOURS`]).
     #[serde(default)]
     pub held: u8,
+    /// How many hours Leave has waited for the crew to be back in the cars (see [`LEAVE_HOLD_HOURS`]).
+    #[serde(default)]
+    pub leave_held: u8,
 }
 
 /// The officers go in once they stand at the door. They are waited for this many hours at most, then the raid is counted with or without them.
 pub const HOLD_HOURS: u8 = 3;
+
+/// Leave waits for the crew to be back in the cars, at most this many hours. Once they are back, it comes at once (see [`Laundry::raid_back`]).
+pub const LEAVE_HOLD_HOURS: u8 = 1;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -201,7 +207,7 @@ impl Laundry {
     pub(crate) fn start_raid(&mut self, i: usize, sight: &Sight, events: &mut Vec<Event>) {
         let id = self.fronts[i].id.clone();
         self.fronts[i].warrant = None;
-        self.police.raids.push(Raid { front: id, stage: 0, held: 0 });
+        self.police.raids.push(Raid { front: id, stage: 0, held: 0, leave_held: 0 });
         let k = self.police.raids.len() - 1;
         self.raid_stage(k, sight, events);
     }
@@ -219,6 +225,11 @@ impl Laundry {
             self.police.raids[k].held += 1;
             return;
         }
+        // Leave comes once the officers are back in their cars with the books: at once, and an hour later at most.
+        if stage == Stage::Leave && !sight.crew_back.contains(&raid.front) && raid.leave_held < LEAVE_HOLD_HOURS {
+            self.police.raids[k].leave_held += 1;
+            return;
+        }
         events.push(Event::Raid { front: raid.front.clone(), stage });
         let present = sight.player_at.as_deref() == Some(raid.front.as_str());
         match stage {
@@ -234,6 +245,18 @@ impl Laundry {
             _ => {}
         }
         self.police.raids[k].stage += 1;
+    }
+
+    /// Leave for every raid whose officers are back in their cars with the books: the same moment as the drive-off, not an hour later.
+    pub fn raid_back(&mut self, sight: &Sight) -> Vec<Event> {
+        let mut events = Vec::new();
+        for k in (0..self.police.raids.len()).rev() {
+            let r = &self.police.raids[k];
+            if Stage::ALL.get(r.stage as usize) == Some(&Stage::Leave) && sight.crew_back.contains(&r.front) {
+                self.raid_stage(k, sight, &mut events);
+            }
+        }
+        events
     }
 
     /// What a raid takes when nobody is there: the pools of the places that run into the front, and one day's takings.
