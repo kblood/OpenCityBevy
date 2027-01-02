@@ -4,6 +4,7 @@
 //! walks near her at his own pace, and does not follow the player. If the player is hurt, killed, falls or gets into a car, he is set
 //! down on the ground where the arms were, and E picks him up again. He is never made or taken away in sight.
 
+use crate::{look::Retro, stage::Stage};
 use bevy::{camera::visibility::NoFrustumCulling, mesh::MeshTag, prelude::*};
 use oc_combat::wants::HandsFull;
 use oc_contract::*;
@@ -130,6 +131,14 @@ impl Plugin for DunstableJoin {
     fn build(&self, app: &mut App) {
         let ready = resource_exists::<Town>.and_then(resource_exists::<Prompt>);
         app.add_systems(Update, tend.in_set(Phase::Think).run_if(ready));
+        app.add_systems(Update, clothe.run_if(resource_exists::<Stage>));
+    }
+}
+
+/// His mesh wears the game's material, as the animals' mesh does (`zoo::clothe`). Without it Bevy does not draw him.
+fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<Shell>, Without<MeshMaterial3d<Retro>>)>) {
+    for e in &naked {
+        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
     }
 }
 
@@ -229,8 +238,19 @@ fn tend(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use oc_missions::mission::{Mission, What};
     use std::path::Path;
+
+    #[test]
+    fn his_mesh_wears_the_game_material_or_he_is_never_drawn() {
+        // Without the material Bevy does not draw him at all: this is why he was never seen in the game.
+        let mut world = World::new();
+        world.insert_resource(Stage::default());
+        let shell = world.spawn((Shell, Mesh3d(Handle::default()))).id();
+        world.run_system_once(clothe).unwrap();
+        assert!(world.entity(shell).contains::<MeshMaterial3d<Retro>>());
+    }
 
     fn calm(carried: bool) -> Moment {
         Moment { carried, upset: false, picked: false, spot: Some(Vec3::new(1.0, 0.0, 2.0)) }
