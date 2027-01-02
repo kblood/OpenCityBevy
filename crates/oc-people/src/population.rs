@@ -651,35 +651,35 @@ impl Population {
                     self.told.push(format!("{why}, at {:.0}, {here:.0} m from this player, {theirs:.0} m from a friend", m.at));
                 }
             }
-            if std::env::var_os("OC_DOORS").is_some() {
-                if let Some(m) = crowd.get(id) {
-                    let how = if m.dead() {
-                        "dead"
-                    } else if m.entry.as_ref().is_some_and(|e| e.done.is_some()) {
-                        "went in"
-                    } else if m.at.distance(s.player.at) > GONE {
-                        "far"
-                    } else if m.stuck >= 8 {
-                        "stuck"
-                    } else {
-                        "hidden or thinned"
-                    };
-                    let site = sites.iter().find(|(i, _)| *i == id).map_or("?", |(_, t)| *t);
-                    eprintln!(
-                        "END seed {} {} site {} now {:.1} hour {:.2} player {:.1} at {:.2} {:.2} pl {:.2} {:.2} doing {:?}",
-                        m.seed,
-                        how,
-                        site,
-                        s.now,
-                        s.hour,
-                        m.at.distance(s.player.at),
-                        m.at.x,
-                        m.at.y,
-                        s.player.at.x,
-                        s.player.at.y,
-                        m.doing
-                    );
-                }
+            if std::env::var_os("OC_DOORS").is_some()
+                && let Some(m) = crowd.get(id)
+            {
+                let how = if m.dead() {
+                    "dead"
+                } else if m.entry.as_ref().is_some_and(|e| e.done.is_some()) {
+                    "went in"
+                } else if m.at.distance(s.player.at) > GONE {
+                    "far"
+                } else if m.stuck >= 8 {
+                    "stuck"
+                } else {
+                    "hidden or thinned"
+                };
+                let site = sites.iter().find(|(i, _)| *i == id).map_or("?", |(_, t)| *t);
+                eprintln!(
+                    "END seed {} {} site {} now {:.1} hour {:.2} player {:.1} at {:.2} {:.2} pl {:.2} {:.2} doing {:?}",
+                    m.seed,
+                    how,
+                    site,
+                    s.now,
+                    s.hour,
+                    m.at.distance(s.player.at),
+                    m.at.x,
+                    m.at.y,
+                    s.player.at.x,
+                    s.player.at.y,
+                    m.doing
+                );
             }
             crowd.remove(id);
             crowd.deeds.push(Deed::Leaves { who: id });
