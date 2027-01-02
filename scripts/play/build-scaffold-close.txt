@@ -1,0 +1,489 @@
+# The scaffold going up on Cellar Street, then the house, then the scaffold gone: the camera is placed by `cam` (the player stands on the
+# pavement, out of the picture), three cameras at each working step: the front wall, the corner, and the tower side.
+# Pictures: 1N-front-HHMM, 1N-corner-HHMM, 1N-tower-HHMM on the first day and 2N-... on the second.
+# Needs OPENCITY_EARLY=1 in the environment: the building is only in the game with it (the `early` step says so if it is not set).
+#   OPENCITY_EARLY=1 OPENCITY_MUTE=1 node scripts/smoke.mjs --play scripts/play/build-scaffold-close.txt --out test-results/build-scaffold-close --limit 2400
+# Sign of Cellar Street at (54.8, 234.8); the plot's front door at (36, 228.6); the front edge is at z 236, the street lies on its +z side.
+title off
+tap backspace
+guard
+no calls
+no tips
+weather clear
+early
+hour 7.5
+wait 2
+
+# ---- buy the plot and start a small shell with a pitched roof (`plot-start`: the menu's Start the work, without the sign)
+wait 6
+plot-start
+wait 2
+tap backspace
+place 36 246 0
+wait 2
+
+# ---- day one: the working hours
+hour 7.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0765
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-0765
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-0765
+
+hour 8.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0825
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-0825
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-0825
+
+hour 8.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0885
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-0885
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-0885
+
+hour 9.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-0945
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-0945
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-0945
+
+hour 10.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1005
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1005
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1005
+
+hour 10.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1065
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1065
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1065
+
+hour 11.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1125
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1125
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1125
+
+hour 11.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1185
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1185
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1185
+
+hour 12.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1245
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1245
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1245
+
+hour 13.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1305
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1305
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1305
+
+hour 13.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1365
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1365
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1365
+
+hour 14.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1425
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1425
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1425
+
+hour 14.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1485
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1485
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1485
+
+hour 15.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1545
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1545
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1545
+
+hour 16.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1605
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1605
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1605
+
+hour 16.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1665
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1665
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1665
+
+hour 17.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1725
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1725
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1725
+
+hour 17.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 1-front-1785
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 1-corner-1785
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 1-tower-1785
+
+# ---- the van leaves at six; the next morning the work goes on
+hour 18.2
+wait 2
+
+# ---- day two
+hour 6.9
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0690
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-0690
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-0690
+
+hour 7.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0705
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-0705
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-0705
+
+hour 7.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0765
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-0765
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-0765
+
+hour 8.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0825
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-0825
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-0825
+
+hour 8.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0885
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-0885
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-0885
+
+hour 9.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-0945
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-0945
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-0945
+
+hour 10.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1005
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1005
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1005
+
+hour 10.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1065
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1065
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1065
+
+hour 11.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1125
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1125
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1125
+
+hour 11.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1185
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1185
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1185
+
+hour 12.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1245
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1245
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1245
+
+hour 13.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1305
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1305
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1305
+
+hour 13.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1365
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1365
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1365
+
+hour 14.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1425
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1425
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1425
+
+hour 14.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1485
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1485
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1485
+
+hour 15.45
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1545
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1545
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1545
+
+hour 16.05
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1605
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1605
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1605
+
+hour 16.65
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1665
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1665
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1665
+
+hour 17.25
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1725
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1725
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1725
+
+hour 17.85
+wait 1
+cam 36.5 1.6 236.5 180 0.05
+wait 0.3
+shot 2-front-1785
+cam 25 1.6 237 152 0.08
+wait 0.3
+shot 2-corner-1785
+cam 22 1.6 227 95 0.1
+wait 0.3
+shot 2-tower-1785
+
+cam off
+hour 18.2
+wait 2

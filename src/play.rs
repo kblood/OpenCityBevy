@@ -643,6 +643,8 @@ pub(crate) struct Play {
     made: Vec<Entity>,
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
+    /// `cam x y z yaw pitch`: the picture is taken from this point, in this direction, whoever is where (`cam off` ends it).
+    cam: Option<(Vec3, Vec3)>,
     /// `door 25 4`: the picture shows an officer behind the open door of their car, from so many degrees towards its bonnet
     /// and so many metres out.
     door: Option<(f32, f32, Option<Entity>)>,
@@ -2506,6 +2508,41 @@ fn act(
                 _ => false,
             });
         }
+        "plot-start" => {
+            // Play only: buys the Cellar Street plot if it is not bought, and starts a small shell with a pitched roof through the same
+            // call as the menu's Start the work, so that the crew comes and the work is seen going up.
+            let house = oc_build::shells::Build {
+                shell: Some(oc_build::shells::Shell::S),
+                floors: 1,
+                roof: Some(oc_build::shells::Roof::Pitched),
+                fitting: Some(oc_build::shells::Use::Home),
+                ..Default::default()
+            };
+            let plot = oc_build::plots::PLOTS.iter().find(|p| p.id == "cellar-street");
+            done = Some(match (look.built.as_deref_mut(), plot) {
+                (Some(yard), Some(p)) => {
+                    if !yard.save.owned(p) {
+                        yard.save.buy(p);
+                    }
+                    match yard.save.start(p, house) {
+                        Ok(_) => true,
+                        Err(e) => {
+                            play.say(now, format!("plot-start refused: {e:?}"));
+                            false
+                        }
+                    }
+                }
+                (None, _) => {
+                    play.say(now, "building is off: set OPENCITY_EARLY=1");
+                    play.steps.clear();
+                    false
+                }
+                (Some(_), None) => {
+                    play.say(now, "building is off: no Cellar Street plot");
+                    false
+                }
+            });
+        }
         "plot" => {
             // `plot NAME` puts the player in the named place of the plot being built, and looks at the farthest wall of its room.
             let name = line.strip_prefix("plot ").unwrap_or_default().trim();
@@ -4239,6 +4276,14 @@ fn act(
             play.side = (word(1) != "off").then(|| (number(1, 90.0).to_radians(), number(2, 2.6)));
             done = Some(true);
         }
+        "cam" => {
+            play.cam = (word(1) != "off").then(|| {
+                let (yaw, pitch) = (number(4, 0.0).to_radians(), number(5, 0.0).to_radians());
+                let forward = Vec3::new(yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
+                (Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0)), forward)
+            });
+            done = Some(true);
+        }
         "hour" => {
             send.sky.write(SkyOrder { hour: Some(number(1, 12.0)), weather: None, seconds: 0.0 });
             done = Some(true);
@@ -4828,6 +4873,13 @@ fn look_aside(
     mut game: ResMut<Game>,
     mut view: ResMut<View>,
 ) {
+    if let Some((eye, forward)) = play.cam {
+        game.eye.place = eye;
+        game.eye.own = None;
+        (game.eye.yaw, game.eye.pitch) = (forward.x.atan2(forward.z), -forward.y.asin());
+        *view = View { eye, forward };
+        return;
+    }
     if let Some((from, near, who)) = play.door {
         let me = game.eye.place;
         let nearest = || doors.iter().min_by(|a, b| a.1.at.distance(me).total_cmp(&b.1.at.distance(me)));
@@ -5016,6 +5068,7 @@ impl Plugin for PlayPlugin {
             .insert_resource(Play {
                 steps: steps(&script, &|name| fs::read_to_string(self.script.with_file_name(format!("{name}.txt"))).unwrap_or_default()),
                 mark: None,
+                cam: None,
                 t: 0.0,
                 first: true,
                 depth: None,

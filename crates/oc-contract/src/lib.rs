@@ -1781,3 +1781,23 @@ mod together_tests {
         assert_eq!(PlayGroup::away(None, Vec2::ZERO, Vec2::new(130.0, 0.0)), 130.0);
     }
 }
+
+#[cfg(test)]
+mod sign_prompt_tests {
+    use super::*;
+
+    /// At a plot's sign the buy line (rank 4) is the one shown, and not the edge prompt (rank 2) of a ledge the player stands on: a
+    /// player at the sign who is on a ledge is still offered the sign's buy.
+    #[test]
+    fn the_sign_line_wins_over_the_edge_prompt_on_a_ledge() {
+        let mut prompt = Prompt::default();
+        prompt.begin();
+        prompt.offer(2, "{jump}  CATCH THE EDGE");
+        prompt.offer(4, "E  BUY CELLAR STREET PLOT - $2,500");
+        assert_eq!(prompt.line(), "E  BUY CELLAR STREET PLOT - $2,500");
+        prompt.begin();
+        prompt.offer(4, "E  BUY CELLAR STREET PLOT - $2,500");
+        prompt.offer(2, "{jump}  CATCH THE EDGE");
+        assert_eq!(prompt.line(), "E  BUY CELLAR STREET PLOT - $2,500", "the order of the offers does not matter");
+    }
+}
