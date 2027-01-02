@@ -208,6 +208,14 @@ fn host_shows(
     }
 }
 
+/// The time per arrow of a sequence, copied from the settings every frame: the hacks and the safes read it.
+fn key_time(settings: Res<oc_hud::settings::Settings>, mut key: ResMut<oc_contract::KeyTime>) {
+    let secs = oc_hud::settings::KEY_SECS[settings.key_time.min(oc_hud::settings::KEY_SECS.len() - 1)];
+    if key.0 != secs {
+        key.0 = secs;
+    }
+}
+
 /// The season the settings ask for, copied to the sky every frame (an index into `oc_sky::season::LOCKS`). A guest playing together
 /// with the host has the host's; its own setting is left alone.
 fn season_lock(
@@ -271,11 +279,13 @@ impl Plugin for SystemsPlugin {
             .insert_resource(oc_sky::plugin::Seasons { on: seasons, lock: 0 })
             .insert_resource(oc_citylife::plugin::BeachSeason::default())
             .init_resource::<ChristmasCount>()
+            .init_resource::<oc_contract::KeyTime>()
             .add_systems(
                 Update,
                 (
                     host_choices,
                     host_shows,
+                    key_time,
                     season_lock,
                     season_swell,
                     season_beach,

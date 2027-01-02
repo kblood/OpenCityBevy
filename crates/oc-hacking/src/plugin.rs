@@ -535,6 +535,7 @@ fn arrow_word(arrow: Arrow) -> &'static str {
 
 pub fn serve(
     time: Res<Clock>,
+    key: Option<Res<oc_contract::KeyTime>>,
     mut hacks: ResMut<Hacks>,
     installed: Res<Installed>,
     mut opens: MessageReader<Open>,
@@ -579,6 +580,7 @@ pub fn serve(
     }
 
     if let Some(mut session) = hacks.session.take() {
+        session.set_key_time(key.map_or(crate::puzzle::KEY, |k| k.0));
         let finished = connection(
             &mut session,
             &time,
@@ -654,19 +656,17 @@ fn connection(
     }
     let (shown, note) = match session.puzzle() {
         Some(p) => {
-            let done = p.progress();
-            let words: Vec<String> = p
-                .steps()
-                .iter()
-                .enumerate()
-                .map(|(i, a)| match i {
-                    _ if i < done => format!("({})", arrow_word(*a)),
-                    _ if i == done => format!("[{}]", arrow_word(*a)),
-                    _ => arrow_word(*a).to_string(),
-                })
-                .collect();
-            let note = format!("Trace {:.0} %   ·   {:.1} s left   ·   Back: step off", session.trace.share() * 100.0, p.left());
-            (words.join("  "), note)
+            // Only the arrow that is up is shown: it is pressed in time, and there is nothing to remember.
+            let shown = p.next().map_or(String::new(), |a| format!("[{}]", arrow_word(a)));
+            let time = if p.limit().is_finite() { format!("{:.1} s for this arrow", p.left()) } else { "no time limit".to_string() };
+            let note = format!(
+                "Arrow {} of {}   ·   {}   ·   Trace {:.0} %   ·   Back: step off",
+                p.progress() + 1,
+                p.steps().len(),
+                time,
+                session.trace.share() * 100.0
+            );
+            (shown, note)
         }
         None => ("Connecting...".to_string(), format!("Trace {:.0} %", session.trace.share() * 100.0)),
     };

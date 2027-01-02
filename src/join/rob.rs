@@ -38,12 +38,12 @@ const CHARGE: i64 = 90;
 const MOST_CHARGES: u8 = 3;
 /// Seconds of work: through the door of a safe, into the bag, over the tape.
 const DRILLS: f32 = 12.0;
-const PACKS: f32 = 3.0;
+const PACKS: f32 = 1.5;
 /// By ear: so many numbers to feel for on the dial, and then so many bolts to draw in their order.
 const NUMBERS: u8 = 3;
 const BOLTS: usize = 5;
 const WIPES: f32 = 4.0;
-const GRABS: f32 = 2.5;
+const GRABS: f32 = 1.0;
 /// So many stolen things one can carry, and so many more a friend takes.
 const MOST_LOOT: usize = 6;
 const FRIEND_TAKES: usize = 4;
@@ -364,7 +364,7 @@ fn doors(
 
 /// Listens, drills, blows up; empties, cuts and wipes.
 fn work(
-    (town, clock, easier, script, theft): (Res<Town>, Res<Clock>, Res<Easier>, Res<Rehearsal>, Res<Theft>),
+    (town, clock, easier, script, theft, key): (Res<Town>, Res<Clock>, Res<Easier>, Res<Rehearsal>, Res<Theft>, Res<KeyTime>),
     mut rob: ResMut<Robberies>,
     (mut pressed, mut menu, mut prompt): (ResMut<Pressed>, ResMut<Menu>, ResMut<Prompt>),
     mut working: ResMut<Working>,
@@ -422,12 +422,12 @@ fn work(
             } else if p.missing < 1.0 && back.goods.is_some() && laden {
                 prompt.offer(RANK, LADEN);
             } else if p.missing < 1.0 && asks("E  EMPTY THE SAFE") {
-                begin = Some((Task::Pack, Game::Hold { done: 0.0, all: PACKS }));
+                begin = Some((Task::Pack, Game::Timed { done: 0.0, all: PACKS }));
             }
         } else if at(&back.recorder) && !p.recorder_off && asks("E  WIPE THE RECORDER") {
             begin = Some((Task::Wipe, Game::Hold { done: 0.0, all: WIPES }));
         } else if at(&back.alarm) && !p.alarm_off && asks("E  CUT OFF THE ALARM") {
-            begin = Some((Task::Alarm, Game::signs(&mut r.dice, 4)));
+            begin = Some((Task::Alarm, Game::signs(&mut r.dice, 4, key.0)));
         } else if at_case(back) {
             if !p.broken {
                 if asks("E  BREAK THE GLASS") {
@@ -442,7 +442,7 @@ fn work(
             } else if p.taken < 1.0 && laden {
                 prompt.offer(RANK, LADEN);
             } else if p.taken < 1.0 && asks("E  TAKE WHAT IS IN IT") {
-                begin = Some((Task::Grab, Game::Hold { done: 0.0, all: GRABS }));
+                begin = Some((Task::Grab, Game::Timed { done: 0.0, all: GRABS }));
             }
         }
     }
@@ -547,7 +547,7 @@ fn work(
             out.play("click", hands, 0.7, 0.5);
         }
         Word::Done if job.task == Task::Dial && matches!(job.game, Game::Pick { .. }) => {
-            job.game = Game::signs(&mut r.dice, BOLTS);
+            job.game = Game::signs(&mut r.dice, BOLTS, key.0);
             out.play("click", hands, 1.0, 0.8);
             out.note("THE NUMBERS ARE RIGHT · NOW THE BOLTS");
         }

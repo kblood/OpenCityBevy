@@ -7,8 +7,8 @@ use crate::{
     city_map::{CityMap, Flat, NORTH},
     party::{self, Field, GIFTS, Party, PartyOrder, PartyState},
     settings::{
-        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SEASONS, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS,
-        WOBBLES,
+        ADAPTIVE, BACKS, COLOURS, FILMS, FOVS, KEY_TIMES, LIMITS, LOCKS, PICTURES, QUALITIES, SEASONS, SNOWS, STREETS, Settings,
+        TEXT_SIZES, TEXTS, WOBBLES,
     },
     view::{
         EDGED, Icon, Mark, Search, draw_arrow, draw_friend, draw_friend_name, draw_icon, draw_route, draw_search, draw_wide, sixteenth,
@@ -196,6 +196,7 @@ enum Set {
     ToggleAim,
     ToggleCrouch,
     Locks,
+    KeyTime,
     Text,
     Subtitles,
     Names,
@@ -214,7 +215,7 @@ enum Set {
     Season,
     Replays,
 }
-const SETS: [Set; 43] = [
+const SETS: [Set; 44] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -241,6 +242,7 @@ const SETS: [Set; 43] = [
     Set::ToggleAim,
     Set::ToggleCrouch,
     Set::Locks,
+    Set::KeyTime,
     Set::Text,
     Set::Subtitles,
     Set::Names,
@@ -1092,6 +1094,7 @@ fn set_note(set: Set) -> &'static str {
         Set::Dead => "How far a stick leans before it counts. More helps against a stick that drifts.",
         Set::ToggleRun | Set::ToggleAim | Set::ToggleCrouch => "Hold the key, or press once to start and once to end.",
         Set::Locks => "The small games at a car's lock: with more room to hit, or a key to hold instead.",
+        Set::KeyTime => "How long to press each arrow that is shown, in a sequence. A late or wrong one is a slip.",
         Set::Text => "How large all letters are.",
         Set::Names => "Who speaks, before what is said.",
         Set::Back => "What lies behind the words.",
@@ -1148,6 +1151,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Names => ("  Names", on(s.names), None),
         Set::Back => ("  Background", BACKS[s.back].into(), None),
         Set::Locks => ("Locks", LOCKS[s.locks].into(), None),
+        Set::KeyTime => ("Time per arrow", KEY_TIMES[s.key_time].into(), None),
         Set::Films => ("Sequences", FILMS[s.films].into(), None),
         Set::Contrast => ("High contrast", on(s.contrast), None),
         Set::Colours => ("Colour help", COLOURS[s.colours].into(), None),
@@ -1220,6 +1224,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Names => flip(&mut s.names, step),
         Set::Back => pick(&mut s.back, step, BACKS.len()),
         Set::Locks => pick(&mut s.locks, step, LOCKS.len()),
+        Set::KeyTime => pick(&mut s.key_time, step, KEY_TIMES.len()),
         Set::Films => pick(&mut s.films, step, FILMS.len()),
         Set::Contrast => flip(&mut s.contrast, step),
         Set::Colours => pick(&mut s.colours, step, COLOURS.len()),
