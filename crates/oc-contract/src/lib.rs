@@ -873,6 +873,10 @@ pub struct Unstarted;
 /// On one of the last vehicles the player took: whoever clears away what is left behind leaves it there. Written beside the systems.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Spared;
+/// On a car that is not to change hands just now: it crosses a junction, or is too near one to be taken into a lane where it
+/// goes. Written by traffic, and only in a game with friends.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Crossing;
 /// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
 pub type OnRoad = Without<OffRoad>;
 
